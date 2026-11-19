@@ -4,7 +4,8 @@
 
 /**
  * Unit tests for what the ACP agents Settings tab decides for itself: the
- * agent-name rules that differ from MCP's, and the status→dot-class mapping.
+ * agent-name rules that differ from MCP's, the status→dot-class mapping, and
+ * the session-options field.
  * The shared config-tab helpers (form → config, the whole-scope-map producers,
  * scope-of) and the shared name rules are pinned in `unit:mcp-settings`; the
  * live round-trip (config write, agent resolution, availability) is covered by
@@ -16,6 +17,8 @@ import { assert } from '../utilities/test-helpers.js';
 import {
   validateAcpAgentName,
   acpDotClass,
+  acpSeedFormExtra,
+  acpFormToConfigExtra,
   AcpTab,
 } from '../../js/components/settings/subprocess-tabs.js';
 import { isPseudoLocalized } from '../../sdk/lib/i18n.js';
@@ -71,6 +74,30 @@ export async function runTests(_ctx) {
     assert(acpDotClass('anything-else') === 'stopped', 'unknown should default to stopped');
   });
 
+  // --- session options ------------------------------------------------------
+
+  await run('session options: an entry seeds the form text and saves back unchanged', () => {
+    const options = { model: 'big-model', thought_level: 'high' };
+    const seeded = acpSeedFormExtra({ command: 'agy', options });
+    assert(seeded.optionsText === JSON.stringify(options, null, 2), `seeded text: ${seeded.optionsText}`);
+    assert(JSON.stringify(acpFormToConfigExtra(seeded).options) === JSON.stringify(options), 'options changed on the way back');
+  });
+
+  await run('session options: none seeds blank text and saves no key', () => {
+    assert(acpSeedFormExtra({}).optionsText === '', 'an entry without options should seed blank text');
+    for (const text of ['', '   ', '{}']) {
+      assert(!('options' in acpFormToConfigExtra({ optionsText: text })), `${JSON.stringify(text)} should save no options key`);
+    }
+  });
+
+  await run('session options: rejects text that is not a JSON object of text values', () => {
+    for (const text of ['{', '[]', 'null', '"model"', '{"model": 1}', '{"model": {"id": "x"}}']) {
+      let threw = false;
+      try { acpFormToConfigExtra({ optionsText: text }); } catch { threw = true; }
+      assert(threw, `${text} accepted`);
+    }
+  });
+
   // --- en-XA: everything the ACP agents tab draws is a translated message -----
   // The real tab with its ops stubbed and its post-save hook (which enables the
   // ACP provider on the server) replaced, so nothing reaches the real server.
@@ -89,7 +116,7 @@ export async function runTests(_ctx) {
       const ctrl = tab.controller;
       const skip = [
         '.mcp-entry-name', '.provider-info > .mcp-error-hint', '.mcp-remove-row', '.mcp-reveal-btn',
-        '.acp-name-input', '.acp-command-input', '.acp-arg-input', '.acp-env-key',
+        '.acp-name-input', '.acp-command-input', '.acp-arg-input', '.acp-env-key', '.acp-options-input',
       ].join(', ');
       /** @param {string} where */
       const check = (where) => { assertPseudoLocalized(formHost, { skip, where }); };
@@ -205,6 +232,18 @@ export async function runTests(_ctx) {
         await ctrl._save();
         formError('unnamed variable');
         field('env-value').value = '';
+        // The form is redrawn after each error, so the field is found afresh.
+        const typeOptions = (/** @type {string} */ text) => {
+          const input = field('options-input');
+          input.value = text;
+          input.dispatchEvent(new Event('input'));
+        };
+        for (const [text, what] of [['{', 'malformed options'], ['[]', 'options that are not an object'], ['{"model": 1}', 'an option that is not text']]) {
+          typeOptions(text);
+          await ctrl._save();
+          formError(what);
+        }
+        typeOptions('{"model": "8"}');
         failSet = true;
         await ctrl._save();
         formError('save failure');
@@ -212,12 +251,12 @@ export async function runTests(_ctx) {
         failSet = false;
         await ctrl._save();
         assert(!ctrl.editing, 'a valid save should close the form');
+        assert(config.global[9]?.options?.model === '8', `options not saved on add: ${JSON.stringify(config.global[9])}`);
 
         ctrl.openForm('edit', { name: '1' });
         check('edit form');
 
-        // An agent's session options have no form field, so an edit must carry
-        // them through to the saved entry.
+        // An edit that leaves the session options alone saves them unchanged.
         config = { global: { 7: { command: '5', options: { model: '8' } } }, project: {}, hasProject: true };
         items = [{ name: '7', status: 'available', enabled: true }];
         await ctrl.refresh();

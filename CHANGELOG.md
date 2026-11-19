@@ -204,7 +204,7 @@ the current release). The project follows semantic versioning.
 - Skills with 'disable-model-invocation: true' are yours to start with $name, never the model's
 - Open projects in another window directly from the project chooser
 - Clearing a prompt with Escape keeps its images in the prompt history
-- ACP agents can set session options such as model with "options" in acp.json
+- ACP agents can set session options such as model, in settings or acp.json
 - Pinboard Pop-out works in windows connected to another machine's server
 - Popped-out pinboards reopen only on the machine that popped them out
 - Deleting a conversation keeps its popped-out pinboards open, dropping only its Plan and Todo tabs

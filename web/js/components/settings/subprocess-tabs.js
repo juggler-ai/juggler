@@ -403,6 +403,65 @@ export function acpDotClass(status) {
 }
 
 /**
+ * Seed the ACP form's session-options text from a stored agent entry.
+ * @param {import('../config-tab.js').SubprocessConfig} cfg - Stored entry (or {} when adding)
+ * @returns {{optionsText: string}} The options as pretty-printed JSON, or '' when there are none
+ */
+export function acpSeedFormExtra(cfg) {
+  const options = (cfg && cfg.options) || {};
+  return { optionsText: Object.keys(options).length ? JSON.stringify(options, null, 2) : '' };
+}
+
+/**
+ * Build the `{options}` key to persist from the ACP form's session-options
+ * text. Throws on text that is not a JSON object of text values. Pure, and
+ * exported for unit testing.
+ * @param {{optionsText?: string}} f - The form working state
+ * @returns {{options?: Record<string, string>}} Extra entry keys
+ */
+export function acpFormToConfigExtra(f) {
+  const text = (f.optionsText || '').trim();
+  if (!text) return {};
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error(t('Session options must be valid JSON.'));
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(t('Session options must be a JSON object.'));
+  }
+  if (Object.values(parsed).some((value) => typeof value !== 'string')) {
+    throw new Error(t('Every session option value must be text in quotes.'));
+  }
+  return Object.keys(parsed).length ? { options: parsed } : {};
+}
+
+/**
+ * Render the ACP-only form section: the session-options JSON field.
+ * @param {{optionsText?: string}} f - Form working state
+ * @param {HTMLElement} wrap - Form element to append to
+ * @returns {void}
+ */
+function renderAcpFormExtra(f, wrap) {
+  const field = document.createElement('div');
+  field.className = 'mcp-form-field';
+  const label = document.createElement('label');
+  label.className = 'mcp-field-label';
+  label.textContent = t('Session options');
+  field.appendChild(label);
+  const ta = document.createElement('textarea');
+  ta.className = 'mcp-input field-input field-input-sm acp-options-input';
+  ta.rows = 4;
+  ta.placeholder = '{\n  "model": "gemini-3.8-flash"\n}'; // i18n-ignore: example JSON
+  ta.value = f.optionsText || '';
+  ta.addEventListener('input', () => { f.optionsText = ta.value; });
+  field.appendChild(ta);
+  field.appendChild(mcpHint(t('A JSON object of options set on every new session, named by the ids the agent gives them, such as its model. An option the agent rejects fails the turn.')));
+  wrap.appendChild(field);
+}
+
+/**
  * Best-effort: enable the "acp" provider so a newly-added agent shows up in the
  * picker immediately — the handler queues a provider recompute, whose
  * `providers-update` broadcast reaches every model selector. Failure is
@@ -647,10 +706,10 @@ const ACP_SPEC = {
   argRestPlaceholder: markForTranslation('value'),
   envKeyPlaceholder: 'API_KEY', // i18n-ignore: an example variable name
   saveFailMsg: markForTranslation('Failed to save the agent.'),
-  // The form has no field for an agent's session options, so an edit carries
-  // them through untouched rather than dropping them.
-  seedFormExtra: (cfg) => ({ options: /** @type {any} */ (cfg).options }),
-  formToConfigExtra: (f) => (f.options ? { options: f.options } : {}),
+  // Per-agent session options (ACP only).
+  seedFormExtra: acpSeedFormExtra,
+  renderFormExtra: renderAcpFormExtra,
+  formToConfigExtra: acpFormToConfigExtra,
   // Provider AutoDetect is computed once at startup (sync.Once), so it won't
   // notice an agent added mid-session; enabling the provider closes that gap.
   // Only for an enabled agent — a disabled one adds nothing to the picker.

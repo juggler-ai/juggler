@@ -393,6 +393,10 @@ func (t *threadSession) ensureSession(ctx context.Context) (*session, error) {
 		tr.close()
 		return nil, err
 	}
+	if err := s.applyOptions(ctx, agent.Options); err != nil {
+		tr.close()
+		return nil, err
+	}
 	if !resumed {
 		storeSession(c.client.projectRoot, c.convID, t.threadID, key, s.sessionID)
 	}

@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 )
 
@@ -218,6 +219,25 @@ func (s *session) setOption(ctx context.Context, category, value string) (bool, 
 		s.setOptions(res.ConfigOptions)
 	}
 	return true, nil
+}
+
+// applyOptions sets the options a user configured for the agent, keyed by
+// option id, in id order. Unlike setOption it sends each as given — the user
+// named the id, and an agent that rejects the value fails the session.
+func (s *session) applyOptions(ctx context.Context, options map[string]string) error {
+	for _, id := range slices.Sorted(maps.Keys(options)) {
+		raw, err := s.rpc.call(ctx, "session/set_config_option", setConfigOptionParams{
+			SessionID: s.sessionID, ConfigID: id, Value: options[id],
+		})
+		if err != nil {
+			return fmt.Errorf("acp session/set_config_option %s=%q: %w", id, options[id], err)
+		}
+		var res configOptionsResult
+		if json.Unmarshal(raw, &res) == nil && res.ConfigOptions != nil {
+			s.setOptions(res.ConfigOptions)
+		}
+	}
+	return nil
 }
 
 // info is what the session offers as its options now stand.

@@ -647,6 +647,10 @@ const ACP_SPEC = {
   argRestPlaceholder: markForTranslation('value'),
   envKeyPlaceholder: 'API_KEY', // i18n-ignore: an example variable name
   saveFailMsg: markForTranslation('Failed to save the agent.'),
+  // The form has no field for an agent's session options, so an edit carries
+  // them through untouched rather than dropping them.
+  seedFormExtra: (cfg) => ({ options: /** @type {any} */ (cfg).options }),
+  formToConfigExtra: (f) => (f.options ? { options: f.options } : {}),
   // Provider AutoDetect is computed once at startup (sync.Once), so it won't
   // notice an agent added mid-session; enabling the provider closes that gap.
   // Only for an enabled agent — a disabled one adds nothing to the picker.

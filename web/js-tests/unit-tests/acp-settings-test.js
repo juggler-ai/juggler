@@ -215,6 +215,16 @@ export async function runTests(_ctx) {
 
         ctrl.openForm('edit', { name: '1' });
         check('edit form');
+
+        // An agent's session options have no form field, so an edit must carry
+        // them through to the saved entry.
+        config = { global: { 7: { command: '5', options: { model: '8' } } }, project: {}, hasProject: true };
+        items = [{ name: '7', status: 'available', enabled: true }];
+        await ctrl.refresh();
+        ctrl.openForm('edit', { name: '7' });
+        await ctrl._save();
+        assert(!ctrl.editing, 'saving the edit should close the form');
+        assert(config.global[7]?.options?.model === '8', `options dropped on edit: ${JSON.stringify(config.global[7])}`);
       } finally {
         /** @type {any} */ (window).showModal = originalModal;
         tab.dispose();

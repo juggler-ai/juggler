@@ -117,7 +117,9 @@
 // settings-panel "ACP agents" tab. Each enabled agent surfaces as a model in
 // the picker under the ACP provider, keyed by its configured name. The command
 // is resolved on PATH lazily at the first turn, so listing/init never depend on
-// a given agent being installed. See config.go (schema + merge) and ops.go (the
+// a given agent being installed. An entry's optional "options" map sets the
+// agent's session config options, such as its model, on every new session; an
+// option the agent rejects fails the turn. See config.go (schema + merge) and ops.go (the
 // listAgents/getConfig/setConfig ops the settings tab calls).
 //
 // # File map

@@ -120,7 +120,7 @@
 // a given agent being installed. An entry's optional "options" map sets the
 // agent's session config options, such as its model, on every new session; an
 // option the agent rejects fails the turn. See config.go (schema + merge) and ops.go (the
-// listAgents/getConfig/setConfig ops the settings tab calls).
+// listAgents/getConfig/setConfig/probeOptions ops the settings tab calls).
 //
 // # File map
 //
@@ -138,6 +138,8 @@
 //   - conversation.go: provider.Conversation impl + inbound handler.
 //   - client.go      : provider.Provider impl, NewClient, NewAgentClient.
 //   - config.go      : acp.json schema, global/project merge, agent resolution.
-//   - ops.go         : "acp" ops handler (listAgents/getConfig/setConfig) + RegisterOps.
+//   - ops.go         : "acp" ops handler (listAgents/getConfig/setConfig/probeOptions) + RegisterOps.
+//   - probe.go       : probeOptions: start an agent once to list its session
+//     options, without a prompt.
 //   - register.go    : Info() + Register() (provider registry hook).
 package acp

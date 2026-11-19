@@ -44,8 +44,8 @@ type AgentStatus struct {
 }
 
 // Execute dispatches an acp operation. Names mirror the JS ops-api wrappers
-// (listAgents, getConfig, setConfig).
-func (o *operations) Execute(_ context.Context, operation string, params map[string]any) (any, error) {
+// (listAgents, getConfig, setConfig, probeOptions).
+func (o *operations) Execute(ctx context.Context, operation string, params map[string]any) (any, error) {
 	project := o.scope.Root()
 	switch operation {
 	case "listAgents":
@@ -54,6 +54,8 @@ func (o *operations) Execute(_ context.Context, operation string, params map[str
 		return o.getConfig(project)
 	case "setConfig":
 		return o.setConfig(project, params)
+	case "probeOptions":
+		return o.probeOptions(ctx, params)
 	default:
 		return nil, fmt.Errorf("unknown acp operation: %s", operation)
 	}

@@ -226,16 +226,25 @@ func (s *session) setOption(ctx context.Context, category, value string) (bool, 
 // named the id, and an agent that rejects the value fails the session.
 func (s *session) applyOptions(ctx context.Context, options map[string]string) error {
 	for _, id := range slices.Sorted(maps.Keys(options)) {
-		raw, err := s.rpc.call(ctx, "session/set_config_option", setConfigOptionParams{
-			SessionID: s.sessionID, ConfigID: id, Value: options[id],
-		})
-		if err != nil {
-			return fmt.Errorf("acp session/set_config_option %s=%q: %w", id, options[id], err)
+		if err := s.applyOption(ctx, id, options[id]); err != nil {
+			return err
 		}
-		var res configOptionsResult
-		if json.Unmarshal(raw, &res) == nil && res.ConfigOptions != nil {
-			s.setOptions(res.ConfigOptions)
-		}
+	}
+	return nil
+}
+
+// applyOption sets one option by id, and takes the whole set the agent
+// answers with. An error from the agent is wrapped, so errors.As finds it.
+func (s *session) applyOption(ctx context.Context, id, value string) error {
+	raw, err := s.rpc.call(ctx, "session/set_config_option", setConfigOptionParams{
+		SessionID: s.sessionID, ConfigID: id, Value: value,
+	})
+	if err != nil {
+		return fmt.Errorf("acp session/set_config_option %s=%q: %w", id, value, err)
+	}
+	var res configOptionsResult
+	if json.Unmarshal(raw, &res) == nil && res.ConfigOptions != nil {
+		s.setOptions(res.ConfigOptions)
 	}
 	return nil
 }

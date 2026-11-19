@@ -5,7 +5,7 @@
 /**
  * Unit tests for what the ACP agents Settings tab decides for itself: the
  * agent-name rules that differ from MCP's, the status→dot-class mapping, and
- * the session-options field.
+ * the session-options field and its "Load options" button.
  * The shared config-tab helpers (form → config, the whole-scope-map producers,
  * scope-of) and the shared name rules are pinned in `unit:mcp-settings`; the
  * live round-trip (config write, agent resolution, availability) is covered by
@@ -98,6 +98,190 @@ export async function runTests(_ctx) {
     }
   });
 
+  // --- Load options ---------------------------------------------------------
+  // The real tab with every op stubbed; the probe answers only when the test
+  // settles it, so each state can be looked at before the next.
+
+  /** Let the probe's settled promise reach the form's handlers. */
+  const flush = async () => { for (let i = 0; i < 3; i++) await null; };
+
+  /** @returns {{tab: AcpTab, ctrl: any, formHost: HTMLElement, host: HTMLElement, probes: any[]}} A tab whose probe calls queue in `probes` */
+  const probeTab = () => {
+    const host = document.createElement('div');
+    const formHost = document.createElement('div');
+    formHost.id = 'acp-form';
+    host.appendChild(formHost);
+    document.body.appendChild(host);
+    const tab = new AcpTab(host);
+    const ctrl = /** @type {any} */ (tab.controller);
+    /** @type {any[]} */
+    const probes = [];
+    ctrl.spec = {
+      ...ctrl.spec,
+      ops: {
+        list: async () => [],
+        getConfig: async () => ({ global: {}, project: {}, hasProject: false }),
+        setConfig: async () => {},
+        probeOptions: (/** @type {any} */ params, /** @type {AbortSignal} */ signal) => new Promise((resolve, reject) => {
+          probes.push({ params, signal, resolve, reject });
+        }),
+      },
+    };
+    return { tab, ctrl, formHost, host, probes };
+  };
+
+  const agentOptions = () => ({
+    options: [
+      { id: 'model', name: 'Model', currentValue: 'flash', options: [{ value: 'flash', name: 'Flash' }, { value: 'opus', name: 'Opus' }] },
+      { id: 'thought_level', name: 'Thinking Level', currentValue: 'high', options: [{ value: 'low' }, { value: 'high' }] },
+    ],
+  });
+
+  await run('load options: sends the typed agent, shows rows, and a value choice reloads', async () => {
+    const { tab, ctrl, formHost, host, probes } = probeTab();
+    try {
+      await ctrl.refresh();
+      ctrl.openForm('add');
+      const q = (/** @type {string} */ sel) => /** @type {HTMLElement} */ (formHost.querySelector(sel));
+      /** @type {HTMLInputElement} */ (q('.acp-command-input')).value = 'agy';
+      q('.mcp-add-row').click();
+      /** @type {HTMLInputElement} */ (q('.acp-arg-input')).value = 'acp';
+      const typedOptions = /** @type {HTMLTextAreaElement} */ (q('.acp-options-input'));
+      typedOptions.value = '{"thought_level": "low"}';
+      typedOptions.dispatchEvent(new Event('input'));
+
+      q('.acp-load-options').click();
+      assert(probes.length === 1, `probe calls: ${probes.length}`);
+      const sent = probes[0].params;
+      assert(sent.command === 'agy' && JSON.stringify(sent.args) === '["acp"]', `sent ${JSON.stringify(sent)}`);
+      assert(JSON.stringify(sent.options) === '{"thought_level":"low"}', `sent options ${JSON.stringify(sent.options)}`);
+      assert(q('.acp-options-load')?.textContent === 'Asking the agent…', `loading state: ${q('.acp-options-load')?.textContent}`);
+
+      // Text typed while the agent is being asked survives the redraw.
+      /** @type {HTMLInputElement} */ (q('.acp-command-input')).value = 'agy2';
+      probes[0].resolve(agentOptions());
+      await flush();
+      const commandAfter = /** @type {HTMLInputElement} */ (q('.acp-command-input')).value;
+      assert(commandAfter === 'agy2', `command typed during the load was lost: ${JSON.stringify(commandAfter)}`);
+      const rows = formHost.querySelectorAll('.acp-option-row');
+      assert(rows.length === 2, `rows: ${rows.length}`);
+      assert(rows[0].querySelector('.acp-option-id')?.textContent === 'model', 'first row should be model');
+      assert(rows[0].querySelector('.acp-option-name')?.textContent === 'Model', "the agent's name for the option is shown");
+      const pressed = [...rows[0].querySelectorAll('.acp-option-value')].map((b) => `${b.textContent}:${b.getAttribute('aria-pressed')}`);
+      assert(pressed.join(' ') === 'flash:true opus:false', `model values: ${pressed.join(' ')}`);
+
+      const opus = /** @type {HTMLElement} */ ([...rows[0].querySelectorAll('.acp-option-value')].find((b) => b.textContent === 'opus'));
+      opus.focus();
+      opus.click();
+      const focusedText = () => (document.activeElement instanceof HTMLElement && document.activeElement.matches('.acp-option-value')
+        ? document.activeElement.textContent : `not a value: ${document.activeElement?.className}`);
+      assert(focusedText() === 'opus', `focus after choosing: ${focusedText()}`);
+      const text = /** @type {HTMLTextAreaElement} */ (q('.acp-options-input')).value;
+      assert(text === JSON.stringify({ thought_level: 'low', model: 'opus' }, null, 2), `textarea after choosing: ${text}`);
+      assert(probes.length === 2, 'choosing a value should load again');
+      assert(JSON.stringify(probes[1].params.options) === '{"thought_level":"low","model":"opus"}', `reload options ${JSON.stringify(probes[1].params.options)}`);
+
+      // The choice shows at once, over the list already drawn.
+      const modelValues = () => [...formHost.querySelectorAll('.acp-option-row')[0].querySelectorAll('.acp-option-value')];
+      const modelPressed = () => modelValues().map((b) => `${b.textContent}:${b.getAttribute('aria-pressed')}`).join(' ');
+      assert(formHost.querySelectorAll('.acp-option-row').length === 2, 'the list should stay while the agent is asked again');
+      assert(modelPressed() === 'flash:false opus:true', `model values after choosing: ${modelPressed()}`);
+      assert(q('.acp-options-load').getAttribute('aria-busy') === 'true', 'the list should be marked busy while the agent is asked again');
+
+      // An answer that changes nothing leaves the form as it is, typed text included.
+      const kept = formHost.querySelector('.acp-option-row');
+      /** @type {HTMLInputElement} */ (q('.acp-command-input')).value = 'agy3';
+      const confirmed = agentOptions();
+      confirmed.options[0].currentValue = 'opus';
+      probes[1].resolve(confirmed);
+      await flush();
+      assert(kept?.isConnected, 'an unchanged answer redrew the form');
+      assert(/** @type {HTMLInputElement} */ (q('.acp-command-input')).value === 'agy3', 'text typed during the reload was lost');
+      assert(!q('.acp-options-load').hasAttribute('aria-busy'), 'the busy mark should clear when the agent answers');
+
+      // An answer that differs replaces the list.
+      const flash = /** @type {HTMLElement} */ (modelValues().find((b) => b.textContent === 'flash'));
+      flash.focus();
+      flash.click();
+      assert(probes.length === 3 && probes[2].params.command === 'agy3', `third load: ${JSON.stringify(probes[2]?.params)}`);
+      probes[2].resolve({ options: [agentOptions().options[0]], rejected: { id: 'thought_level', value: 'low', message: 'not offered' } });
+      await flush();
+      assert(formHost.querySelectorAll('.acp-option-row').length === 1, 'a different answer should replace the list');
+      assert(q('.acp-options-rejected'), 'a rejection that arrives behind the list should show');
+      assert(focusedText() === 'flash', `focus after the list was replaced: ${focusedText()}`);
+    } finally {
+      tab.dispose();
+      host.remove();
+    }
+  });
+
+  await run('load options: rejection, empty list and failure', async () => {
+    const { tab, ctrl, formHost, host, probes } = probeTab();
+    try {
+      await ctrl.refresh();
+      ctrl.openForm('add');
+      const q = (/** @type {string} */ sel) => /** @type {HTMLElement} */ (formHost.querySelector(sel));
+      /** @type {HTMLInputElement} */ (q('.acp-command-input')).value = 'agy';
+
+      q('.acp-load-options').click();
+      probes[0].resolve({ ...agentOptions(), rejected: { id: 'thought_level', value: 'high', message: 'not offered' } });
+      await flush();
+      assert(q('.acp-options-rejected')?.textContent === 'The agent rejected “high” for thought_level: not offered', `rejection: ${q('.acp-options-rejected')?.textContent}`);
+      assert(formHost.querySelectorAll('.acp-option-row').length === 2, 'the list before the rejection should still show');
+
+      q('.acp-load-options').click();
+      probes[1].resolve({ options: [] });
+      await flush();
+      assert(q('.acp-options-load')?.textContent === 'This agent offers no session options.', `empty: ${q('.acp-options-load')?.textContent}`);
+
+      q('.acp-load-options').click();
+      probes[2].reject(new Error('spawn failed'));
+      await flush();
+      assert(q('.acp-options-error')?.textContent === 'spawn failed', `failure: ${q('.acp-options-error')?.textContent}`);
+    } finally {
+      tab.dispose();
+      host.remove();
+    }
+  });
+
+  await run('load options: a stale answer is dropped and invalid JSON is not sent', async () => {
+    const { tab, ctrl, formHost, host, probes } = probeTab();
+    try {
+      await ctrl.refresh();
+      ctrl.openForm('add');
+      const q = (/** @type {string} */ sel) => /** @type {HTMLElement} */ (formHost.querySelector(sel));
+      /** @type {HTMLInputElement} */ (q('.acp-command-input')).value = 'agy';
+
+      // A newer load supersedes an older one, which is aborted and ignored.
+      q('.acp-load-options').click();
+      q('.acp-load-options').click();
+      assert(probes[0].signal.aborted && !probes[1].signal.aborted, 'the older load should be aborted');
+      probes[0].resolve({ options: [] });
+      await flush();
+      assert(q('.acp-options-load')?.textContent === 'Asking the agent…', 'a superseded answer replaced the newer load');
+      probes[1].resolve(agentOptions());
+      await flush();
+      assert(formHost.querySelectorAll('.acp-option-row').length === 2, 'the newer answer should show');
+
+      // An answer for a form that was closed and reopened is dropped.
+      q('.acp-load-options').click();
+      ctrl.openForm('add');
+      probes[2].resolve(agentOptions());
+      await flush();
+      assert(!q('.acp-options-load'), 'an answer for a closed form was drawn on the new one');
+
+      const typed = /** @type {HTMLTextAreaElement} */ (q('.acp-options-input'));
+      typed.value = '{';
+      typed.dispatchEvent(new Event('input'));
+      q('.acp-load-options').click();
+      assert(probes.length === 3, 'invalid JSON should not start the agent');
+      assert(q('.acp-options-error')?.textContent === 'Session options must be valid JSON.', `invalid JSON: ${q('.acp-options-error')?.textContent}`);
+    } finally {
+      tab.dispose();
+      host.remove();
+    }
+  });
+
   // --- en-XA: everything the ACP agents tab draws is a translated message -----
   // The real tab with its ops stubbed and its post-save hook (which enables the
   // ACP provider on the server) replaced, so nothing reaches the real server.
@@ -117,6 +301,7 @@ export async function runTests(_ctx) {
       const skip = [
         '.mcp-entry-name', '.provider-info > .mcp-error-hint', '.mcp-remove-row', '.mcp-reveal-btn',
         '.acp-name-input', '.acp-command-input', '.acp-arg-input', '.acp-env-key', '.acp-options-input',
+        '.acp-option-row',
       ].join(', ');
       /** @param {string} where */
       const check = (where) => { assertPseudoLocalized(formHost, { skip, where }); };
@@ -138,6 +323,8 @@ export async function runTests(_ctx) {
         let config = { global: {}, project: {}, hasProject: true };
         let failList = false;
         let failSet = false;
+        /** @type {() => Promise<any>} */
+        let probe = async () => ({ options: [] });
         // Non-Error rejections reach the controller's own fallback messages.
         ctrl.spec = {
           ...ctrl.spec,
@@ -148,6 +335,7 @@ export async function runTests(_ctx) {
               if (failSet) throw 'refused';
               config = { ...config, global: map };
             },
+            probeOptions: () => probe(),
           },
           onAfterSave: async () => {},
         };
@@ -255,6 +443,31 @@ export async function runTests(_ctx) {
 
         ctrl.openForm('edit', { name: '1' });
         check('edit form');
+
+        // Every state "Load options" draws. Option ids and values are data,
+        // and so are the agent's own words inside the rejection message.
+        const loadOptions = async (/** @type {string} */ what) => {
+          /** @type {HTMLElement} */ (formHost.querySelector('.acp-load-options')).click();
+          if (what !== 'loading options') await flush();
+          check(what);
+        };
+        probe = () => new Promise(() => {});
+        await loadOptions('loading options');
+        probe = async () => ({ options: [{ id: '1', name: '2', currentValue: '3', options: [{ value: '3' }, { value: '4', name: '5' }] }] });
+        await loadOptions('loaded options');
+        probe = async () => ({ options: [], rejected: { id: '1', value: '2', message: '3' } });
+        await loadOptions('rejected option');
+        translated('.acp-options-rejected', 'rejected option');
+        probe = async () => ({ options: [] });
+        await loadOptions('no options');
+        probe = async () => { throw 'down'; };
+        await loadOptions('load failure');
+        translated('.acp-options-error', 'load failure');
+        const typedOptions = /** @type {HTMLTextAreaElement} */ (formHost.querySelector('.acp-options-input'));
+        typedOptions.value = '{';
+        typedOptions.dispatchEvent(new Event('input'));
+        await loadOptions('invalid options');
+        translated('.acp-options-error', 'invalid options');
 
         // An edit that leaves the session options alone saves them unchanged.
         config = { global: { 7: { command: '5', options: { model: '8' } } }, project: {}, hasProject: true };

@@ -2275,6 +2275,26 @@ export async function acpSetConfig(params, signal) {
   return callOp('acp', 'setConfig', params, signal);
 }
 
+/**
+ * One session option an ACP agent offers.
+ * @typedef {object} AcpConfigOption
+ * @property {string} id - Option id, the key in an agent's `options`
+ * @property {string} [name] - The agent's name for it
+ * @property {string} [currentValue] - The value the session has now
+ * @property {{value: string, name?: string}[]} options - Values it can take
+ */
+
+/**
+ * Start an agent once, as typed in the settings form, and ask which session
+ * options it offers with `options` applied. Sends no prompt.
+ * @param {{command: string, args?: string[], env?: Record<string, string>, options?: Record<string, string>}} params
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<{options: AcpConfigOption[], rejected?: {id: string, value: string, message: string}}>} The options as they stand after the last option the agent accepted, and the option it refused, if any
+ */
+export async function acpProbeOptions(params, signal) {
+  return callOp('acp', 'probeOptions', params, signal);
+}
+
 // ============================================================================
 // Provider accounts (Settings → Providers)
 // ============================================================================

@@ -1623,6 +1623,30 @@ settings-panel .mcp-tool-filter-name {
     white-space: nowrap;
 }
 
+/* ACP agent form: "Load options" and the option rows it draws. */
+settings-panel .acp-load-options {
+    align-self: flex-start;
+}
+
+settings-panel .acp-options-load,
+settings-panel .acp-option-row {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+}
+
+settings-panel .acp-option-head {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-6);
+}
+
+settings-panel .acp-option-values {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-6);
+}
+
 settings-panel .mcp-enabled-field {
     flex-direction: row;
     align-items: center;

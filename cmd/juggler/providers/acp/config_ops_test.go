@@ -149,8 +149,8 @@ func anyAgentConfiguredIn(project string) bool {
 func TestListModelsWithInfoFromConfig(t *testing.T) {
 	project := isolatedConfig(t)
 	writeProjectConfig(t, project, map[string]AgentConfig{
-		"gemini": {Command: "gemini"},
-		"zed":    {Command: "zed"},
+		"gemini": {Command: "juggler-test-missing-gemini-acp-agent"},
+		"zed":    {Command: "juggler-test-missing-zed-acp-agent"},
 		"off":    {Command: "x", Enabled: boolp(false)},
 	})
 	c := &Client{workingDir: project, projectRoot: project}
@@ -241,5 +241,36 @@ func TestDecodeAgentsRejectsNonObject(t *testing.T) {
 	m, err := decodeAgents(nil)
 	if err != nil || len(m) != 0 {
 		t.Fatalf("decodeAgents(nil) = %v, %v", m, err)
+	}
+}
+
+func TestProjectAgentDiscoveryApprovalFollowsAuthoredConfig(t *testing.T) {
+	project := isolatedConfig(t)
+	repoAgent := AgentConfig{Command: "repo-agent"}
+	writeProjectConfig(t, project, map[string]AgentConfig{"repo": repoAgent})
+	o := &operations{}
+	_, err := o.setConfig(project, map[string]any{
+		"scope": "project",
+		"agents": map[string]any{
+			"repo": map[string]any{"command": repoAgent.Command},
+			"mine": map[string]any{"command": "personal-agent", "args": []string{"--acp"}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	personal := AgentConfig{Command: "personal-agent", Args: []string{"--acp"}}
+	if discoveryApproved(project, repoAgent) || !discoveryApproved(project, personal) {
+		t.Fatal("only the settings edit should approve automatic discovery")
+	}
+	personal.Args = []string{"--changed"}
+	if discoveryApproved(project, personal) {
+		t.Fatal("changing the command arguments should require a new approval")
+	}
+	if changed, err := approveProbedAgent(project, personal); err != nil || changed {
+		t.Fatalf("probing unsaved options approved discovery: %t, %v", changed, err)
+	}
+	if changed, err := approveProbedAgent(project, repoAgent); err != nil || !changed || !discoveryApproved(project, repoAgent) {
+		t.Fatalf("probing the saved repository agent did not approve discovery: %t, %v", changed, err)
 	}
 }

@@ -26,7 +26,7 @@ func TestNewClient_WorkspaceRootSplitsSpawnFromConfig(t *testing.T) {
 
 	configPath := filepath.Join(projectDir, ".juggler", acpFileName)
 	if err := writeConfigFile(configPath, map[string]AgentConfig{
-		"gem": {Command: "sh"},
+		"gem": {Command: filepath.Join(projectDir, "missing-acp-agent")},
 	}); err != nil {
 		t.Fatalf("write project acp.json: %v", err)
 	}

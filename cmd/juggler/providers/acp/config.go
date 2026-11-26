@@ -7,6 +7,7 @@ package acp
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -86,22 +87,23 @@ func readConfigFile(path string) (Config, error) {
 // never nil. Either file being absent is fine; a malformed file returns its
 // error so the caller can surface it.
 func loadMergedConfig(projectRoot string) (map[string]AgentConfig, error) {
+	merged, _, err := loadScopedConfig(projectRoot)
+	return merged, err
+}
+
+func loadScopedConfig(projectRoot string) (merged, projectAgents map[string]AgentConfig, err error) {
 	global, err := readConfigFile(globalConfigPath())
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	project, err := readConfigFile(projectConfigPath(projectRoot))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	merged := make(map[string]AgentConfig, len(global.Agents)+len(project.Agents))
-	for name, ac := range global.Agents {
-		merged[name] = ac
-	}
-	for name, ac := range project.Agents {
-		merged[name] = ac // project wins
-	}
-	return merged, nil
+	merged = make(map[string]AgentConfig, len(global.Agents)+len(project.Agents))
+	maps.Copy(merged, global.Agents)
+	maps.Copy(merged, project.Agents)
+	return merged, project.Agents, nil
 }
 
 // writeConfigFile serializes agents to the given acp.json path, creating parent
@@ -149,6 +151,11 @@ func resolveAgent(projectRoot, name string) (Command, error) {
 	if !ok {
 		return Command{}, fmt.Errorf("acp: no agent named %q is configured", name)
 	}
+	return resolveConfiguredAgent(name, ac)
+}
+
+// resolveConfiguredAgent resolves the command of ac, the entry named name.
+func resolveConfiguredAgent(name string, ac AgentConfig) (Command, error) {
 	if !ac.IsEnabled() {
 		return Command{}, fmt.Errorf("acp: agent %q is disabled", name)
 	}
@@ -170,6 +177,10 @@ func enabledAgentNames(projectRoot string) []string {
 	if err != nil {
 		return nil
 	}
+	return enabledNames(merged)
+}
+
+func enabledNames(merged map[string]AgentConfig) []string {
 	names := make([]string, 0, len(merged))
 	for name, ac := range merged {
 		if ac.IsEnabled() && strings.TrimSpace(ac.Command) != "" {

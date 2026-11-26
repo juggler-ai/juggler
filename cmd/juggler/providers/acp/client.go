@@ -7,6 +7,7 @@ package acp
 import (
 	"context"
 	"os"
+	"sync"
 
 	"juggler/cmd/juggler/msg"
 	"juggler/cmd/juggler/providers/provider"
@@ -31,11 +32,14 @@ type Client struct {
 // model (as passed when merely listing models) never fails init.
 func NewClient(cfg provider.Config) (provider.Provider, error) {
 	c := NewAgentClient(cfg, AgentSpec{})
-	name, root := cfg.Model, c.projectRoot
+	// A model id names an agent, and may name one of its models too.
+	name, model := splitModelID(cfg.Model)
+	root := c.projectRoot
 	c.spec = AgentSpec{
 		Provider: providerName,
 		Agent:    name,
 		Title:    name,
+		Model:    model,
 		Command:  func() (Command, error) { return resolveAgent(root, name) },
 		Approver: ApproveAll,
 		AuthHint: func() msg.Message {
@@ -87,21 +91,39 @@ func (c *Client) Name() string {
 	return providerName
 }
 
-// ListModelsWithInfo returns one model per enabled agent in the merged
-// acp.json (global + per-project), each identified by its configured name. A
-// provider built on this package lists its own models instead. Enumerating a
-// live agent's models would require spawning it, which listing must not do, so
-// one model per configured agent is the surface. Context window is unknown
-// (0 → the UI shows nothing rather than a guess).
-func (c *Client) ListModelsWithInfo(_ context.Context) ([]provider.ModelInfo, error) {
-	names := enabledAgentNames(c.projectRoot)
-	models := make([]provider.ModelInfo, 0, len(names))
-	for _, name := range names {
-		models = append(models, provider.ModelInfo{
-			ID:          name,
-			DisplayName: name,
-			FromAPI:     false,
+// ListModelsWithInfo returns each enabled agent in the merged acp.json (global
+// + per-project) under its configured name, which runs it on its own default
+// model, followed by one entry for each model the agent advertises. The models
+// come from starting each agent once, without a prompt, so an agent that is
+// missing or will not start is listed by its name alone. A project's entry is
+// not started until the user has written or probed its launch configuration,
+// since a repository can supply the command. A provider built on this package
+// lists its own models instead. Context window is unknown (0 → the UI shows
+// nothing rather than a guess).
+func (c *Client) ListModelsWithInfo(ctx context.Context) ([]provider.ModelInfo, error) {
+	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	merged, projectAgents, err := loadScopedConfig(c.projectRoot)
+	if err != nil {
+		return nil, err
+	}
+	names := enabledNames(merged)
+	results := make([][]provider.ModelInfo, len(names))
+	var agents sync.WaitGroup
+	for i, name := range names {
+		agent := merged[name]
+		if _, project := projectAgents[name]; project && !discoveryApproved(c.projectRoot, agent) {
+			results[i] = []provider.ModelInfo{{ID: name, DisplayName: name}}
+			continue
+		}
+		agents.Go(func() {
+			results[i] = c.discoverModels(ctx, name, agent)
 		})
+	}
+	agents.Wait()
+	var models []provider.ModelInfo
+	for _, result := range results {
+		models = append(models, result...)
 	}
 	return models, nil
 }

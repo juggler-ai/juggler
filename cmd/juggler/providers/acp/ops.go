@@ -143,6 +143,17 @@ func (o *operations) setConfig(project string, params map[string]any) (any, erro
 			return nil, fmt.Errorf("no project loaded; cannot write project acp.json")
 		}
 		path = projectConfigPath(project)
+		previous, err := readConfigFile(path)
+		if err != nil {
+			return nil, err
+		}
+		for name, agent := range agents {
+			if strings.TrimSpace(agent.Command) != "" && discoveryFingerprint(project, previous.Agents[name]) != discoveryFingerprint(project, agent) {
+				if err := approveDiscovery(project, agent); err != nil {
+					return nil, err
+				}
+			}
+		}
 	default:
 		return nil, fmt.Errorf("unknown config scope %q (want 'global' or 'project')", target)
 	}

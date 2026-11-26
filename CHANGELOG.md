@@ -6,6 +6,9 @@ the current release). The project follows semantic versioning.
 
 ## [Unreleased]
 
+- ACP agents can set session options such as model, in settings or acp.json
+- ACP agent settings can load the session options an agent offers
+- ACP agents now discover models and reasoning levels for the conversation picker
 - Remote viewers get Download for files, in place of Open and Reveal
 - First-run setup spots Ollama or LM Studio and says what's left to start them
 - Fixed a failed bin or delete hiding a conversation that still exists
@@ -204,8 +207,6 @@ the current release). The project follows semantic versioning.
 - Skills with 'disable-model-invocation: true' are yours to start with $name, never the model's
 - Open projects in another window directly from the project chooser
 - Clearing a prompt with Escape keeps its images in the prompt history
-- ACP agents can set session options such as model, in settings or acp.json
-- ACP agent settings can load the session options an agent offers
 - Pinboard Pop-out works in windows connected to another machine's server
 - Popped-out pinboards reopen only on the machine that popped them out
 - Deleting a conversation keeps its popped-out pinboards open, dropping only its Plan and Todo tabs

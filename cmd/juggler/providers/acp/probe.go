@@ -9,9 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"os/exec"
-	"slices"
 	"strings"
 	"time"
 )
@@ -43,10 +41,13 @@ type rejectedOption struct {
 
 // probeResult is the probeOptions op's answer. Options is the agent's list as
 // it stood after the last option it accepted; Rejected is set when it refused
-// one, and no option after it was sent.
+// one, and no option after it was sent. RefreshPicker is set when the probe
+// let the model picker list the agent's models (see approveProbedAgent), so
+// the form asks for the list again.
 type probeResult struct {
-	Options  []probedOption  `json:"options"`
-	Rejected *rejectedOption `json:"rejected,omitempty"`
+	Options       []probedOption  `json:"options"`
+	Rejected      *rejectedOption `json:"rejected,omitempty"`
+	RefreshPicker bool            `json:"refreshPicker,omitempty"`
 }
 
 // probeOptions starts the agent described by params (command, args, env, as
@@ -84,6 +85,12 @@ func (o *operations) probeOptions(ctx context.Context, params map[string]any) (a
 	if err != nil {
 		return nil, err
 	}
+	if res.Rejected == nil {
+		res.RefreshPicker, err = approveProbedAgent(o.scope.Root(), ac)
+		if err != nil {
+			return nil, err
+		}
+	}
 	return res, nil
 }
 
@@ -96,7 +103,7 @@ func probeAgent(ctx context.Context, tr *transport, cwd string, options map[stri
 	if err != nil {
 		return probeResult{}, err
 	}
-	for _, id := range slices.Sorted(maps.Keys(options)) {
+	for _, id := range s.optionOrder(options) {
 		err := s.applyOption(ctx, id, options[id])
 		var re *rpcError
 		if errors.As(err, &re) {

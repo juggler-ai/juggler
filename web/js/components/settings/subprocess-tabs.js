@@ -20,6 +20,7 @@
  */
 
 import wsService from '../../services/websocket.js';
+import providersCache from '../../services/providers-cache.js';
 import { setProviderEnabled } from '../../services/settings-api.js';
 import {
   mcpListServers,
@@ -38,7 +39,6 @@ import {
   acpSetConfig,
   acpProbeOptions,
 } from '../../services/ops-api.js';
-import { errorText } from '../../../sdk/lib/error-utils.js';
 import { ConfigTabController, makeNameValidator } from '../config-tab.js';
 import { isMcpExtensionDisabled, MCP_DISABLED_NOTICE } from '../../services/mcp-availability.js';
 import { t, markForTranslation, formatList } from '../../../sdk/lib/i18n.js';
@@ -497,7 +497,10 @@ function loadAcpOptions(f, ctrl, meanwhile = { loading: true }) {
     renderKeepingFocus(ctrl);
   };
   probe({ command: f.command || '', args: f.args || [], env, options }, abort.signal).then(
-    (res) => show({ result: { options: (res && res.options) || [], rejected: res && res.rejected } }),
+    (res) => {
+      show({ result: { options: (res && res.options) || [], rejected: res && res.rejected } });
+      if (res?.refreshPicker) providersCache.refresh().catch(() => {});
+    },
     (e) => show({ error: e instanceof Error ? errorText(e) : t('Could not load the agent’s options.') }),
   );
 }

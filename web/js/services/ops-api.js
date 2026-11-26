@@ -2289,7 +2289,7 @@ export async function acpSetConfig(params, signal) {
  * options it offers with `options` applied. Sends no prompt.
  * @param {{command: string, args?: string[], env?: Record<string, string>, options?: Record<string, string>}} params
  * @param {AbortSignal} [signal]
- * @returns {Promise<{options: AcpConfigOption[], rejected?: {id: string, value: string, message: string}}>} The options as they stand after the last option the agent accepted, and the option it refused, if any
+ * @returns {Promise<{options: AcpConfigOption[], refreshPicker?: boolean, rejected?: {id: string, value: string, message: string}}>} The options as they stand after the last option the agent accepted, and the option it refused, if any
  */
 export async function acpProbeOptions(params, signal) {
   return callOp('acp', 'probeOptions', params, signal);

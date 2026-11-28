@@ -406,3 +406,37 @@ jobs:
             cat "${f}" || true
             echo
           done
+
+      # The rest of a failed browser run's evidence stays in the pool's kept log
+      # dir (juggler-test-logs-*/): every server.log, the engine-quiet goroutine
+      # dumps, and on macOS the main-thread and WebKit samples taken when
+      # progress first stopped, of which the step above prints only the paths.
+      # It is too large to print and goes with the runner, so a failed run
+      # uploads it whole, beside the fixed stderr dir.
+      - name: Collect browser-suite logs on failure
+        if: ${{ failure() }}
+        shell: bash
+        run: |
+          shopt -s nullglob
+          out="${RUNNER_TEMP}/juggler-failure-logs"
+          mkdir -p "${out}"
+          seen=""
+          for dir in /tmp "${TMPDIR}" "${TEMP}" "${RUNNER_TEMP}"; do
+            [ -n "${dir}" ] || continue
+            dir="${dir%/}"
+            case " ${seen} " in *" ${dir} "*) continue ;; esac
+            seen="${seen} ${dir}"
+            for kept in "${dir}"/juggler-test-logs "${dir}"/juggler-test-logs-*; do
+              [ -d "${kept}" ] && cp -R "${kept}" "${out}/"
+            done
+          done
+          ls -la "${out}"
+
+      - name: Upload browser-suite logs on failure
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-logs-${{ matrix.name }}-attempt${{ github.run_attempt }}
+          path: ${{ runner.temp }}/juggler-failure-logs
+          if-no-files-found: ignore
+          retention-days: 14

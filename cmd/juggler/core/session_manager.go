@@ -56,12 +56,12 @@ type SessionManager struct {
 	binSizeKick chan struct{}
 	// binFiles, a one-slot semaphore (holdBinFiles), is held by this process's own work that opens files under
 	// trash/ off the actor — a bin's strip, the startup sweep, the size walk —
-	// and by a caller about to rename folders out of trash/, around the whole
-	// actor task that renames them. Windows refuses to rename a folder while
-	// anything under it is open, so the rename waits for that work to finish
-	// rather than meeting a handle of our own. Never taken on the actor: the
-	// renaming caller takes it before posting its task, so the actor is never
-	// held up by a strip.
+	// and by a caller about to rename or remove folders under trash/, around the
+	// whole actor task that does it. Windows refuses to rename a folder while
+	// anything under it is open, and a strip writing into a folder being
+	// removed leaves it not empty, so the caller waits for that work to finish
+	// rather than meeting it. Never taken on the actor: the caller takes it
+	// before posting its task, so the actor is never held up by a strip.
 	binFiles chan struct{}
 }
 
@@ -863,6 +863,7 @@ func (m *SessionManager) ListBinnedConversations() []BinnedConvInfo {
 // conversation folder from the trash/, and its record of which files it wrote.
 // Binning keeps that record, since a binned conversation can be restored.
 func (m *SessionManager) DeleteBinnedConversation(convID string) error {
+	defer m.holdBinFiles()()
 	_, err := runWrite(m, func(s *sessionState) (struct{}, error) {
 		return struct{}{}, s.store.removeBinnedConversationFiles(convID)
 	})

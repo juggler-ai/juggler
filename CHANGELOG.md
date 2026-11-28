@@ -10,6 +10,7 @@ the current release). The project follows semantic versioning.
 - Question cards let you add a note to the option you pick
 - Git pin's conflict banner can hand the conflicts to a new conversation
 - Fixed the switcher's new-window button in windows connected to another computer
+- Fixed deleting a just-binned conversation for good failing on Windows
 - Large or binary dropped files are saved to the project for the agent to read
 - Quit, update-restart and relaunch prompts name the background tasks they would stop
 - Downloads are less than half their former size; the Linux tarball is now `.tar.xz`

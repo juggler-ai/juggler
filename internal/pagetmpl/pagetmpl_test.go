@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"golang.org/x/net/html"
 
@@ -109,7 +110,12 @@ var pages = []page{
 
 func render(t *testing.T, p page, data any) string {
 	t.Helper()
-	tmpl, err := ParseFS(web.Files, p.files...)
+	return renderFS(t, web.Files, p, data)
+}
+
+func renderFS(t *testing.T, fsys fs.FS, p page, data any) string {
+	t.Helper()
+	tmpl, err := ParseFS(fsys, p.files...)
 	if err != nil {
 		t.Fatalf("ParseFS(%v): %v", p.files, err)
 	}
@@ -120,9 +126,9 @@ func render(t *testing.T, p page, data any) string {
 	return b.String()
 }
 
-func renderStd(t *testing.T, p page, data any) string {
+func renderStd(t *testing.T, fsys fs.FS, p page, data any) string {
 	t.Helper()
-	tmpl, err := htmltemplate.ParseFS(web.Files, p.files...)
+	tmpl, err := htmltemplate.ParseFS(fsys, p.files...)
 	if err != nil {
 		t.Fatalf("html/template ParseFS(%v): %v", p.files, err)
 	}
@@ -133,22 +139,43 @@ func renderStd(t *testing.T, p page, data any) string {
 	return b.String()
 }
 
+// pageFiles is every page's files with the line endings eol, whatever line
+// endings the checkout gave them.
+func pageFiles(t *testing.T, eol string) fs.FS {
+	t.Helper()
+	files := fstest.MapFS{}
+	for _, p := range pages {
+		for _, name := range p.files {
+			b, err := fs.ReadFile(web.Files, name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			lf := strings.ReplaceAll(string(b), "\r\n", "\n")
+			files[name] = &fstest.MapFile{Data: []byte(strings.ReplaceAll(lf, "\n", eol))}
+		}
+	}
+	return files
+}
+
 // With values that need no escaping in any context, every page renders byte
 // for byte as html/template renders it, both with every branch taken and with
-// none.
+// none, and with either line ending (a Windows checkout gives CRLF).
 func TestPagesRenderAsHTMLTemplateDoes(t *testing.T) {
-	for _, p := range pages {
-		for _, on := range []bool{true, false} {
-			data := p.data("fr", on)
-			got, want := render(t, p, data), renderStd(t, p, data)
-			if got != want {
-				i := 0
-				for i < len(got) && i < len(want) && got[i] == want[i] {
-					i++
+	for _, eol := range []string{"\n", "\r\n"} {
+		fsys := pageFiles(t, eol)
+		for _, p := range pages {
+			for _, on := range []bool{true, false} {
+				data := p.data("fr", on)
+				got, want := renderFS(t, fsys, p, data), renderStd(t, fsys, p, data)
+				if got != want {
+					i := 0
+					for i < len(got) && i < len(want) && got[i] == want[i] {
+						i++
+					}
+					from := max(0, i-80)
+					t.Errorf("%s (on=%v, eol=%q) differs from html/template at byte %d:\n got  …%q…\n want …%q…",
+						p.name, on, eol, i, got[from:min(len(got), i+80)], want[from:min(len(want), i+80)])
 				}
-				from := max(0, i-80)
-				t.Errorf("%s (on=%v) differs from html/template at byte %d:\n got  …%s…\n want …%s…",
-					p.name, on, i, got[from:min(len(got), i+80)], want[from:min(len(want), i+80)])
 			}
 		}
 	}

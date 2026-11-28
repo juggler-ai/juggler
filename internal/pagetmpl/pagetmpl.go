@@ -199,6 +199,21 @@ func isSpace(c byte) bool {
 	return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f'
 }
 
+// jsLineTerminator returns the length of the JavaScript line terminator s
+// begins with, or 0: LF, CR, U+2028 or U+2029, which end a line comment as
+// they do for html/template.
+func jsLineTerminator(s string) int {
+	switch {
+	case s == "":
+		return 0
+	case s[0] == '\n' || s[0] == '\r':
+		return 1
+	case strings.HasPrefix(s, "\u2028") || strings.HasPrefix(s, "\u2029"):
+		return len("\u2028")
+	}
+	return 0
+}
+
 func hasPrefixFold(s, prefix string) bool {
 	return len(s) >= len(prefix) && strings.EqualFold(s[:len(prefix)], prefix)
 }
@@ -360,7 +375,9 @@ func (c *lexCtx) lex(s string) (string, error) {
 		case keep || !isComment(before) && !isComment(after):
 			out.WriteString(s[start : i+1])
 		case before == sJSLineComment && !isComment(after):
-			out.WriteByte('\n')
+			// The line terminator that ended the comment, which is not
+			// part of it.
+			out.WriteString(s[start : i+1])
 		case before == sJSBlockComment && !isComment(after):
 			out.WriteByte(' ')
 		}
@@ -425,8 +442,9 @@ func (c *lexCtx) lexJS(ch byte, rest string) (int, error) {
 			c.st, c.regexp = sScript, no
 		}
 	case sJSLineComment:
-		if ch == '\n' {
+		if n := jsLineTerminator(rest); n > 0 {
 			c.st = sScript
+			return n - 1, nil
 		}
 	case sJSBlockComment:
 		if strings.HasPrefix(rest, "*/") {

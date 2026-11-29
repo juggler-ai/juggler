@@ -15,22 +15,42 @@ import { STATE_REL, statePath, samePath } from '../lib/project-state.js';
 
 const t = translator('@juggler/core');
 
+// The cards stop at a readable width: on a wide board a row's controls would
+// otherwise sit a screen's width from the name they act on.
+//
+// Each file is a card whose rows share one grid — name, value, then the row's
+// two controls — through subgrid, so names, values and controls line up down
+// the card and the add row's two fields sit under the columns they fill.
 injectStylesOnce('env-pin-styles', `
 .env-pin {
   display: flex;
   flex-direction: column;
-  gap: var(--space-12);
+  gap: var(--section-gap);
   height: 100%;
   overflow: auto;
+}
+
+.env-pin > * {
+  flex: none;
+  max-width: 56rem;
+}
+
+/* The explanation is an intro over the cards, not a placeholder in their
+   place: its own height, not the card's. */
+.env-pin > .pin-empty {
+  min-height: 0;
+  padding: 0 var(--space-16);
 }
 
 .env-pin__pending {
   display: flex;
   flex-direction: column;
-  gap: var(--space-8);
-  padding: var(--space-8) var(--space-12);
-  border: 0.0625rem solid var(--accent-orange);
+  align-items: flex-start;
+  gap: var(--stack-gap);
+  padding: var(--stack-gap) var(--pane-inset);
+  border: 0.0625rem solid var(--warning);
   border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--warning) 8%, transparent);
 }
 
 .env-pin__pending-list {
@@ -38,60 +58,96 @@ injectStylesOnce('env-pin-styles', `
   padding-left: var(--space-20);
   font-family: var(--font-mono);
   font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
 }
 
 .env-pin__error {
-  color: var(--danger, var(--text-secondary));
-  font-size: var(--font-size-sm);
+  color: var(--danger);
+  font-size: var(--font-size-meta);
 }
 
 .env-pin__scope {
+  border: 0.0625rem solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: var(--bg-secondary);
+  overflow: hidden;
+}
+
+.env-pin__scope-head {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--stack-gap-tight);
+  padding: var(--stack-gap) var(--pane-inset);
+  border-bottom: 0.0625rem solid var(--border-color);
+  background: var(--wash-1);
 }
-.env-pin__scope-title { font-weight: var(--font-weight-semibold); }
+
+.env-pin__scope-title {
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-semibold);
+}
 
 .env-pin__scope-path {
   color: var(--text-secondary);
-  font-size: var(--font-size-sm);
-  word-break: break-all;
+  font-size: var(--font-size-meta);
+  overflow-wrap: anywhere;
+}
+
+.env-pin__vars {
+  display: grid;
+  grid-template-columns: fit-content(16rem) minmax(0, 1fr) auto auto;
+  column-gap: var(--stack-gap);
+}
+
+.env-pin__row,
+.env-pin__add {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: center;
+  padding: var(--space-4) var(--pane-inset);
 }
 
 .env-pin__row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
+  min-height: 2rem;
   font-family: var(--font-mono);
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-base);
+  transition: background var(--transition-fast);
 }
+.env-pin__row + .env-pin__row { border-top: 0.0625rem solid var(--border-subtle); }
+
+.env-pin__row:hover,
+.env-pin__row:focus-within { background: var(--wash-2); }
 
 .env-pin__name {
-  flex: 0 1 auto;
+  font-weight: var(--font-weight-medium);
   overflow-wrap: anywhere;
 }
 
 .env-pin__value {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow-wrap: anywhere;
   color: var(--text-secondary);
+  overflow-wrap: anywhere;
 }
-.env-pin__shadowed .env-pin__name, .env-pin__shadowed .env-pin__value { text-decoration: line-through; }
-.env-pin__row button { flex-shrink: 0; }
+
+.env-pin__shadowed .env-pin__name,
+.env-pin__shadowed .env-pin__value {
+  color: var(--text-tertiary);
+  text-decoration: line-through;
+}
 
 .env-pin__add {
-  display: flex;
-  gap: var(--space-4);
+  padding-block: var(--stack-gap);
+  border-top: 0.0625rem solid var(--border-color);
+  background: var(--wash-1);
 }
 
-/* Each input is a .field-input .field-input-sm, set in the rows' own type. */
-.env-pin__add input {
+.env-pin__add-name,
+.env-pin__add-value {
+  width: 100%;
   min-width: 0;
-  flex: 1 1 0;
   font-family: var(--font-mono);
-  font-size: var(--font-size-sm);
 }
+.env-pin__add-button { grid-column: 3 / -1; }
 `);
 
 /** What each file is, in the user's terms, in merge order. */
@@ -250,7 +306,7 @@ class EnvPin extends PinboardItemType {
           list.appendChild(createElement('li', 'env-pin__pending-entry', `${name}=${value}`));
         }
         box.appendChild(list);
-        const approve = /** @type {HTMLButtonElement} */ (createElement('button', 'env-pin__approve btn-primary', t('Approve')));
+        const approve = /** @type {HTMLButtonElement} */ (createElement('button', 'env-pin__approve btn btn-sm btn-primary', t('Approve')));
         approve.type = 'button';
         approve.addEventListener('click', () => {
           approve.disabled = true;
@@ -284,8 +340,11 @@ class EnvPin extends PinboardItemType {
      */
     const drawScope = (file) => {
       const section = createElement('section', `env-pin__scope env-pin__scope--${file.scope}`);
-      section.appendChild(createElement('div', 'env-pin__scope-title', t(SCOPE_TITLES[file.scope])));
-      section.appendChild(createElement('div', 'env-pin__scope-path', file.path));
+      const head = createElement('header', 'env-pin__scope-head');
+      head.appendChild(createElement('div', 'env-pin__scope-title', t(SCOPE_TITLES[file.scope])));
+      head.appendChild(createElement('div', 'env-pin__scope-path', file.path));
+      const vars = createElement('div', 'env-pin__vars');
+      section.append(head, vars);
 
       for (const [name, value] of Object.entries(file.env).sort(([a], [b]) => a.localeCompare(b))) {
         const key = `${file.scope}:${name}`;
@@ -297,7 +356,7 @@ class EnvPin extends PinboardItemType {
         row.appendChild(createElement('span', 'env-pin__value', revealed.has(key) ? value : '••••••'));
         if (!inEffect) row.title = file.approved ? t('Overridden by a later file') : t('Waiting for approval');
 
-        const reveal = /** @type {HTMLButtonElement} */ (createElement('button', 'env-pin__reveal btn-secondary',
+        const reveal = /** @type {HTMLButtonElement} */ (createElement('button', 'env-pin__reveal btn btn-xs btn-secondary',
           revealed.has(key) ? t('Hide') : t('Show')));
         reveal.type = 'button';
         reveal.addEventListener('click', () => {
@@ -306,7 +365,7 @@ class EnvPin extends PinboardItemType {
         });
         row.appendChild(reveal);
 
-        const del = /** @type {HTMLButtonElement} */ (createElement('button', 'env-pin__delete icon-btn'));
+        const del = /** @type {HTMLButtonElement} */ (createElement('button', 'env-pin__delete btn btn-icon btn-danger-quiet'));
         del.type = 'button';
         del.title = t('Remove {name}', { name });
         del.setAttribute('aria-label', t('Remove {name}', { name }));
@@ -316,7 +375,7 @@ class EnvPin extends PinboardItemType {
           void edit(file.scope, (env) => { delete env[name]; });
         });
         row.appendChild(del);
-        section.appendChild(row);
+        vars.appendChild(row);
       }
 
       const form = /** @type {HTMLFormElement} */ (createElement('form', 'env-pin__add'));
@@ -328,7 +387,7 @@ class EnvPin extends PinboardItemType {
       valueInput.placeholder = t('value');
       valueInput.setAttribute('aria-label', t('Value'));
       valueInput.spellcheck = false;
-      const add = /** @type {HTMLButtonElement} */ (createElement('button', 'env-pin__add-button btn-secondary', t('Add')));
+      const add = /** @type {HTMLButtonElement} */ (createElement('button', 'env-pin__add-button btn btn-sm btn-neutral', t('Add')));
       add.type = 'submit';
       form.append(nameInput, valueInput, add);
       form.addEventListener('submit', (event) => {
@@ -337,7 +396,7 @@ class EnvPin extends PinboardItemType {
         if (!name) return;
         void edit(file.scope, (env) => { env[name] = valueInput.value; });
       });
-      section.appendChild(form);
+      vars.appendChild(form);
       return section;
     };
 

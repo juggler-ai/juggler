@@ -901,6 +901,7 @@ export async function runTests() {
         // registry and would never upgrade the custom ones.
         const host = doc.createElement('div');
         host.style.cssText = 'position:relative;width:900px;height:600px';
+        host.className = 'window-mode';
         host.innerHTML = '<conversation-bar></conversation-bar>'
           + '<conversation-tabs-container></conversation-tabs-container>'
           + '<div class="pinboard-panel"></div>'
@@ -908,8 +909,12 @@ export async function runTests() {
           + '<header class="app-header">'
           + '<button class="sidebar-toggle-button"></button>'
           + '<div class="app-header__board-title">'
-          + '<button class="app-header__board-conversation">Short</button>'
-          + '<span class="app-header__board-kind">Pinboard</span>'
+          + '<pinboard-tabbar orientation="horizontal"><div class="pinboard-tabbar__list">'
+          + '<div class="pinboard-tabbar__group"><div class="pinboard-tab">'
+          + '<button class="pinboard-tab__button">Git</button></div></div>'
+          + '</div></pinboard-tabbar>'
+          + '<button class="app-header__board-add"></button>'
+          + '<button class="app-header__board-more"></button>'
           + '</div>'
           + '<div class="app-header__centre">'
           + '<project-path-display></project-path-display>'
@@ -949,33 +954,42 @@ export async function runTests() {
           'nor a project chip, since a board window navigates nothing');
         assert(styleOf('.network-button').display === 'none',
           'nor the network button after it, which belongs to the window that opened it');
-        assert(styleOf('.settings-button').display === 'none'
-          && styleOf('.help-button').display === 'none',
-        'nor controls belonging to the window that opened it — even one grouped with the theme button');
-        assert(styleOf('update-button').display === 'none',
-          'nor an update pill, which is the app’s news and not this window’s');
         // Rendered, not merely un-hidden itself: a button whose group is hidden
         // still reports its own display.
         const shown = (/** @type {string} */ sel) =>
           /** @type {Element} */ (host.querySelector(sel)).getClientRects().length > 0;
-        assert(shown('.theme-button') && shown('.zoom-out-button') && shown('.zoom-in-button'),
-          'but theme and zoom stay: a board window is read where the window that opened it is not, and they are the controls that answer to that');
-        assert(shown('.project-colour-button'),
-          'and so does the window border, which says which project the board belongs to and is framed on its own');
+        assert(!shown('.settings-button') && !shown('.help-button'),
+          'nor controls belonging to the window that opened it — even one grouped with the theme button');
+        assert(!shown('update-button'),
+          'nor an update pill, which is the app’s news and not this window’s');
+        assert(!shown('.bell-button'),
+          'nor the bell, which is the opening window’s, though it shares the theme button’s group');
+        // Theme, zoom and the border stay in the row, narrow window or not:
+        // the board, not the header's fixed-width fold, decides when the tabs
+        // need their room.
+        host.style.width = '400px';
+        assert(shown('.theme-button') && shown('.zoom-out-button') && shown('.zoom-in-button') && shown('.project-colour-button'),
+          'theme, zoom and the border are in the row until the board folds them');
+        const actions = /** @type {Element} */ (host.querySelector('header-actions'));
+        actions.classList.add('is-board-folded');
+        assert(!shown('.theme-button') && !shown('.zoom-out-button') && !shown('.project-colour-button'),
+          'and leave it once the board has folded them into its ⋯');
+        actions.classList.remove('is-board-folded');
+        host.style.width = '900px';
         assert(styleOf('.app-header').display !== 'none',
           'but the header itself stays: it is the window’s drag region, and on Windows and Linux it carries the only close button');
         assert(styleOf('.app-header__board-title').display === 'flex',
-          'and what is left says what the window is and what it is showing, side by side');
+          'and the title bar holds the tabs');
 
-        // The name is a control, and everything either side of it is the window's
-        // drag region — so a short name must not leave a press of the empty
-        // header landing on it.
-        const boxOf = (/** @type {string} */ sel) =>
-          /** @type {HTMLElement} */ (host.querySelector(sel)).getBoundingClientRect();
-        const strip = boxOf('.app-header__board-title');
-        const named = boxOf('.app-header__board-conversation');
-        assert(named.width < strip.width / 2,
-          `the name is as wide as the words, not as wide as the room: got ${Math.round(named.width)}px of ${Math.round(strip.width)}px`);
+        // The title bar is the window's drag region. A tab or a button that
+        // dragged the window would swallow its own click, and a gap that did not
+        // would leave the window with nowhere to be picked up by.
+        const draggable = (/** @type {string} */ sel) => styleOf(sel).getPropertyValue('--wails-draggable').trim();
+        assert(draggable('.app-header__board-title') === 'drag',
+          `the gaps between the tabs drag the window, got "${draggable('.app-header__board-title')}"`);
+        for (const sel of ['.pinboard-tab__button', '.app-header__board-add', '.app-header__board-more']) {
+          assert(draggable(sel) === 'no-drag', `${sel} is a control, not a handle, got "${draggable(sel)}"`);
+        }
         assert(styleOf('conversation-tabs-container').display === 'none',
           'nor are its columns');
         assert(styleOf('.pinboard-scrim').display === 'none', 'nor the scrim');
@@ -989,13 +1003,11 @@ export async function runTests() {
           .getBoundingClientRect().width;
         assert(Math.round(width) === 900, `the detached board takes the window, got ${width}px`);
 
-        // A board window is usually narrow, and a narrow header folds zoom and
-        // theme into the "…" popup — which a board window does not have.
+        // A board window is usually narrow, and narrowing it never brings the
+        // opening window's controls back.
         host.style.width = '400px';
-        assert(shown('.zoom-out-button') && shown('.zoom-in-button') && shown('.theme-button') && shown('.project-colour-button'),
-          'zoom, theme and the border stay in a narrow board window, where there is no "…" popup for them to fold into');
         assert(!shown('.help-button') && !shown('.bell-button'),
-          'while what folds with nowhere to go, or belongs to the opening window, stays hidden');
+          'what belongs to the opening window stays hidden at any width');
       } finally {
         frame.remove();
       }
@@ -1149,96 +1161,121 @@ export async function runTests() {
       }
     });
 
-    await run('a board window says which conversation, and what kind of window it is', async () => {
+    await run('a board window carries its tabs in the title bar, and its ⋯ goes to the conversation', async () => {
       const slot = document.createElement('div');
       slot.id = 'board-title';
       document.body.appendChild(slot);
-      /** @returns {string} The conversation the header names. */
-      const shownConversation = () => slot.querySelector('.app-header__board-conversation')?.textContent || '';
-      /** @returns {string} The tag the header names it with. */
-      const nameTag = () => slot.querySelector('.app-header__board-conversation')?.tagName || '';
       asDesktopWindow(true);
       const { teardown, relay } = await mountShell({
         pins: PROBE_BOARD,
         search: `${BOARD_SEARCH}&pin=pin_a`,
       });
       try {
-        // The board's own toolbar band does not say "Pinboard", so the header is
-        // the one place saying what this window is — held at the far end, out of
-        // the way of the name.
-        assert(!!slot.querySelector('.app-header__board-kind')?.textContent,
-          `the header must say what the window is, got ${JSON.stringify(slot.textContent)}`);
-        await waitFor(() => shownConversation() === 'Board conversation',
-          'the header to name the conversation this window is stuck to');
-        assert(slot.firstElementChild?.className === 'app-header__board-conversation',
-          'the conversation follows the logo: it is the window’s name, not a note beside a label');
-        assert(slot.lastElementChild?.classList.contains('app-header__board-kind'),
-          'and what kind of window it is goes to the far end');
+        // The title bar is where a board window's tabs go: one row beside the
+        // window's own controls, with nothing stacked above the pin.
+        await waitFor(() => slot.querySelectorAll('pinboard-tabbar .pinboard-tab').length === PROBE_BOARD.length,
+          'the board window\'s tabs to be drawn in its title bar');
+        assert(slot.querySelector('pinboard-tabbar')?.getAttribute('orientation') === 'horizontal',
+          'as a row');
+        const tab = /** @type {any} */ (slot.querySelector('.pinboard-tab[data-pin-id="pin_b"] .pinboard-tab__button'));
+        tab.click();
+        assert(pinboardView.getActivePinId() === 'pin_b', 'and a tab up there shows its pin');
+        assert(!!slot.querySelector('.app-header__board-add'), 'the + is in the title bar too');
 
-        // And it is the way back to that conversation: this window is a view of
-        // it, and the whole of it is one window away.
-        const name = /** @type {any} */ (slot.querySelector('.app-header__board-conversation'));
-        assert(name.tagName === 'BUTTON',
-          `the name is a control where there is an owner to ask, got <${name.tagName.toLowerCase()}>`);
-        assert(name.getAttribute('aria-label') === 'Show this conversation in the main window',
-          `whose label says which window it acts on, got ${JSON.stringify(name.getAttribute('aria-label'))}`);
-        name.click();
+        // The way back to the conversation is the ⋯'s first row.
+        const more = /** @type {any} */ (slot.querySelector('.app-header__board-more'));
+        assert(!!more, 'the title bar has a ⋯');
+        more.click();
+        /** @returns {HTMLElement|null} The ⋯'s Go to conversation row, if the open menu has one. */
+        const goRow = () => /** @type {HTMLElement|null} */ ([...document.querySelectorAll('.header-overflow-menu .menu-item')]
+          .find((row) => row.textContent?.includes('Go to conversation')) || null);
+        const row = goRow();
+        assert(!!row, 'the ⋯ offers to go to the conversation this window is a view of');
+        /** @type {HTMLElement} */ (row).click();
         const sent = relay.sent.find((/** @type {any} */ m) => m.kind === 'select');
         assert(!!sent && sent.to === 'v_owner',
           `the ask goes to the window that opened this board, got ${JSON.stringify(relay.sent)}`);
         assert(sent.body?.conversation === BOARD_CONVERSATION,
           `naming this board's conversation, not whatever that window is showing, got ${JSON.stringify(sent.body)}`);
+        assert(!document.querySelector('.header-overflow-menu'), 'and the menu closes behind it');
 
-        // The name sits in the window's drag region, so it is one of the places
-        // the window gets picked up by, and that drag ends in a click on it.
-        /** @returns {number} How many asks have been sent. */
-        const asks = () => relay.sent.filter((/** @type {any} */ m) => m.kind === 'select').length;
-        name.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, screenX: 200, screenY: 40 }));
-        document.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, screenX: 340, screenY: 96 }));
-        document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, screenX: 340, screenY: 96 }));
-        name.click();
-        assert(asks() === 1,
-          `a window dragged across the screen by its name is not a press of it, got ${asks()} asks`);
-        name.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, screenX: 200, screenY: 40 }));
-        document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, screenX: 200, screenY: 40 }));
-        name.click();
-        assert(asks() === 2,
-          `and the press after it, which stayed where it was, still is, got ${asks()} asks`);
-
-        // Whether there is anywhere to send it is not known while the page is
-        // parsing — the id arrives on the session frame — so the header is
-        // written again when the answer comes, and a board that cannot be
-        // addressed says the name rather than offering a control that would do
-        // nothing.
+        // Where there is nowhere to send it — no address, or a browser tab that
+        // cannot raise another — the row is left out rather than doing nothing.
         announceViewerId('');
-        assert(nameTag() === 'SPAN',
-          'a board that cannot be addressed says the name rather than offering a control that would do nothing');
+        more.click();
+        assert(!goRow(), 'a board that cannot be addressed offers no way back that would do nothing');
+        more.click();
         announceViewerId('v_self');
-        assert(nameTag() === 'BUTTON',
-          `and it is a control again when the address comes back, got <${nameTag().toLowerCase()}>`);
-
-        // A board in a browser tab is addressable and gets nowhere: the ask
-        // arrives in a tab the browser will not bring forward, so the user sees
-        // nothing happen.
         asDesktopWindow(false);
-        announceViewerId('v_self');
-        assert(nameTag() === 'SPAN',
-          `a board in a browser tab says the name: one tab cannot raise another, got <${nameTag().toLowerCase()}>`);
-        asDesktopWindow(true);
-        announceViewerId('v_self');
-
-        pinboardView.setActivePin('pin_b');
-        await nextTask();
-        assert(!slot.querySelector('.app-header__board-name'),
-          'the selected tab is not named up here — the tab strip below is already showing which one is up');
-        assert(shownConversation() === 'Board conversation',
-          'and the conversation stays exactly where it was: it is the one thing about this window that does not move');
+        more.click();
+        assert(!goRow(), 'nor does a board in a browser tab: one tab cannot raise another');
+        more.click();
       } finally {
+        document.querySelector('.header-overflow-menu')?.remove();
         teardown();
         slot.remove();
         // The lane is a browser tab, and every suite after this one is entitled
         // to find it that way.
         asDesktopWindow(false);
+      }
+    });
+
+    await run('a board window keeps its controls in the row while the tabs fit beside them, and folds them when not', async () => {
+      // The lane cannot wear data-view="pinboard", so a folded header-actions
+      // still takes its room here; what is asserted is the board's decision.
+      const header = document.createElement('div');
+      header.className = 'app-header';
+      header.style.cssText = 'display:flex;align-items:center;width:1200px';
+      const slot = document.createElement('div');
+      slot.id = 'board-title';
+      slot.style.cssText = 'display:flex;align-items:center;gap:6px;flex:1 1 auto;min-width:0';
+      const actions = document.createElement('header-actions');
+      actions.style.cssText = 'display:block;flex:none;width:100px';
+      header.append(slot, actions);
+      document.body.appendChild(header);
+      const { teardown } = await mountShell({
+        pins: PROBE_BOARD,
+        search: `${BOARD_SEARCH}&pin=pin_a`,
+      });
+      try {
+        const folded = () => actions.classList.contains('is-board-folded');
+        const named = () => !slot.querySelector('.pinboard-tab.is-icon-only')
+          && !!slot.querySelector('.pinboard-tabbar__overflow[hidden]');
+        await waitFor(() => slot.querySelectorAll('pinboard-tabbar .pinboard-tab').length === PROBE_BOARD.length,
+          'the board window\'s tabs to be drawn in its title bar');
+        await waitFor(() => !folded() && named(),
+          () => `with room, the controls stay in the row and every tab keeps its name (folded ${folded()}, named ${named()})`);
+
+        header.style.width = '260px';
+        await waitFor(folded, 'the controls to fold when the tabs need their room');
+
+        header.style.width = '1200px';
+        await waitFor(() => !folded() && named(),
+          () => `widened again, the controls come back to the row (folded ${folded()}, named ${named()})`);
+      } finally {
+        teardown();
+        header.remove();
+      }
+    });
+
+    // A board window is one of several in the Window menu and the window
+    // switcher, and titled as its project it read exactly like the main window.
+    // Nothing on screen shows the native title, so a board that stopped
+    // following its pin would look right while doing it.
+    await run('a board window is titled by the pin it is showing', async () => {
+      const { panel, teardown } = await mountShell({
+        pins: PROBE_BOARD,
+        search: `${BOARD_SEARCH}&pin=pin_a`,
+      });
+      try {
+        await waitFor(() => (panel._windowTitle || '').includes('alpha'),
+          `the window to be titled by its first pin, got ${JSON.stringify(panel._windowTitle)}`);
+        pinboardView.setActivePin('pin_b');
+        await nextTask();
+        assert((panel._windowTitle || '').includes('beta') && !panel._windowTitle.includes('alpha'),
+          `and to follow the selection, got ${JSON.stringify(panel._windowTitle)}`);
+      } finally {
+        teardown();
       }
     });
 
@@ -1740,7 +1777,7 @@ export async function runTests() {
       const { shell, teardown } = await mountShell({ pins: PROBE_BOARD, search: '', session });
       try {
         pinboardView.setActivePin('pin_b');
-        const popOut = shell.querySelector('.pinboard-toolbar__popout');
+        const popOut = shell.querySelector('.pinboard-rail__popout');
         assert(!!popOut, 'an attached board offers a window of its own');
         popOut.click();
         await nextTask();
@@ -1894,7 +1931,7 @@ export async function runTests() {
       const { shell, teardown } = await mountShell({ pins: PROBE_BOARD, search: '', session });
       try {
         await openBoard();
-        shell.querySelector('.pinboard-toolbar__popout').click();
+        shell.querySelector('.pinboard-rail__popout').click();
         await nextTask();
         assert(opened.urls.length === 0, `nothing must be opened, got ${opened.urls.length}`);
         const status = shell.querySelector('.pinboard-panel__status');
@@ -1913,7 +1950,7 @@ export async function runTests() {
       const session = makeSession({ conversation: { id: 'conv_main', name: 'Main' } });
       const { shell, teardown } = await mountShell({ pins: PROBE_BOARD, search: '', session });
       try {
-        shell.querySelector('.pinboard-toolbar__popout').click();
+        shell.querySelector('.pinboard-rail__popout').click();
         await nextTask();
         const [, target, features] = opened.calls[0];
         assert(target === '_blank', `a board opens in a new browsing context, got ${JSON.stringify(target)}`);
@@ -1973,7 +2010,7 @@ export async function runTests() {
         const rect = panel.getBoundingClientRect();
         assert(rect.width > 0 && rect.right <= window.innerWidth + 1,
           `the panel is open and in the page before it is measured, got ${JSON.stringify(rect.toJSON())} in ${window.innerWidth}x${window.innerHeight}`);
-        shell.querySelector('.pinboard-toolbar__popout').click();
+        shell.querySelector('.pinboard-rail__popout').click();
         await nextTask();
         assert(sent && sent.width === Math.round(rect.width) && sent.height === Math.round(rect.height),
           `the rect sent is the panel's, got ${JSON.stringify(sent)} for ${rect.width}x${rect.height}`);
@@ -1993,7 +2030,7 @@ export async function runTests() {
       const { shell, teardown } = await mountShell({ pins: PROBE_BOARD, search: '', session });
       try {
         await openBoard();
-        shell.querySelector('.pinboard-toolbar__popout').click();
+        shell.querySelector('.pinboard-rail__popout').click();
         await nextTask();
         const status = shell.querySelector('.pinboard-panel__status');
         assert(!!status?.textContent,
@@ -2012,7 +2049,7 @@ export async function runTests() {
       try {
         announceViewerId('');
         await nextTask();
-        assert(shell.querySelector('.pinboard-toolbar__popout')?.hidden === true,
+        assert(shell.querySelector('.pinboard-rail__popout')?.hidden === true,
           'a peer-to-peer viewer has no id for a board to answer, so a Pop-out button could only open a board whose reveals go nowhere');
       } finally {
         teardown();
@@ -2025,7 +2062,7 @@ export async function runTests() {
       const { shell, teardown } = await mountShell({ pins: PROBE_BOARD, search: '', session });
       try {
         await openBoard();
-        shell.querySelector('.pinboard-toolbar__popout').click();
+        shell.querySelector('.pinboard-rail__popout').click();
         await nextTask();
         assert(opened.urls.length === 1, 'the board opened in a window of its own');
         assert(!pinboardView.isOpen(),
@@ -2057,7 +2094,7 @@ export async function runTests() {
     await run('Pop-out appears once this viewer learns its own address', async () => {
       const { shell, teardown } = await mountShell({ pins: PROBE_BOARD, search: '', viewerId: '' });
       try {
-        const popOut = shell.querySelector('.pinboard-toolbar__popout');
+        const popOut = shell.querySelector('.pinboard-rail__popout');
         assert(!!popOut,
           'the button is built before the answer is in, because the board is static markup and upgrades while the page is still being parsed');
         assert(popOut.hidden, 'and stays out of sight while nothing can address this viewer');
@@ -2105,13 +2142,16 @@ export async function runTests() {
         // The docked board: its toolbar, and an add whose type refused.
         const docked = await mountShell({ pins: PROBE_BOARD, search: '' });
         try {
-          const toolbar = docked.shell.querySelector('.pinboard-toolbar');
-          assert(!!toolbar, 'the docked board has its toolbar');
-          check('identity', [toolbar.querySelector('.pinboard-toolbar__identity')?.textContent || '']);
-          const popOut = toolbar.querySelector('.pinboard-toolbar__popout');
+          const rail = docked.shell.querySelector('pinboard-rail');
+          assert(!!rail, 'the docked board has its rail');
+          const popOut = rail.querySelector('.pinboard-rail__popout');
           check('pop-out', [attr(popOut, 'title'), attr(popOut, 'aria-label'), popOut?.textContent || ''], 3);
-          const close = toolbar.querySelector('.pinboard-toolbar__close');
-          check('close', [attr(close, 'title'), attr(close, 'aria-label')], 2);
+          const hide = rail.querySelector('.pinboard-rail__hide');
+          check('hide', [attr(hide, 'title'), attr(hide, 'aria-label'), hide?.textContent || ''], 3);
+          const add = rail.querySelector('.pinboard-rail__add');
+          check('add', [attr(add, 'title'), attr(add, 'aria-label')], 2);
+          const keep = rail.querySelector('.pinboard-rail__pin');
+          check('keep open', [attr(keep, 'title'), attr(keep, 'aria-label')], 2);
 
           pinboardItemRegistry.getType = /** @type {any} */ (() => ({
             configure: async () => { throw new Error('42'); },
@@ -2126,17 +2166,22 @@ export async function runTests() {
           docked.teardown();
         }
 
-        // A board window that can reach its owner: the header names the
-        // conversation as a control, and says what kind of window this is.
+        // A board window that can reach its owner: the title bar's +, its ⋯,
+        // and the ⋯'s way back to the conversation.
         document.body.appendChild(slot);
         asDesktopWindow(true);
         const linked = await mountShell({ pins: CONVERSATION_BOARD, session: named() });
         try {
-          await waitFor(() => !!slot.querySelector('button.app-header__board-conversation'),
-            'the header to name the conversation as a control', budgetFor(2000));
-          const name = slot.querySelector('.app-header__board-conversation');
-          check('header name control', [attr(name, 'title'), attr(name, 'aria-label')], 2);
-          check('header kind', [slot.querySelector('.app-header__board-kind')?.textContent || '']);
+          await waitFor(() => !!slot.querySelector('.app-header__board-more'),
+            'the title bar to be drawn', budgetFor(2000));
+          const add = slot.querySelector('.app-header__board-add');
+          check('title bar add', [attr(add, 'title'), attr(add, 'aria-label')], 2);
+          const more = /** @type {any} */ (slot.querySelector('.app-header__board-more'));
+          check('title bar more', [attr(more, 'title'), attr(more, 'aria-label')], 2);
+          more.click();
+          const menu = document.querySelector('.header-overflow-menu');
+          check('title bar menu', [...(menu?.querySelectorAll('.menu-item-name') || [])].map((el) => el.textContent || ''), 1);
+          more.click();
 
           // Its conversation goes, and with it the board's only tab: the board
           // names the one it has lost.

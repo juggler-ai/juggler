@@ -639,8 +639,12 @@ class JugglerApp {
     }
 
     // Name the native OS window after the session's project so the macOS
-    // "Window" menu and the Windows/Linux taskbar can tell windows apart.
-    const syncWindowTitle = () => updateWindowTitle(session.projectPath || '');
+    // "Window" menu and the Windows/Linux taskbar can tell windows apart. A
+    // board window is named by the board, after the pin it is showing
+    // (components/pinboard-panel.js), so this leaves it alone.
+    const syncWindowTitle = () => {
+      if (!isPinboardView()) updateWindowTitle(session.projectPath || '');
+    };
     // The native host's menus and dialogs follow this page's language.
     reportUILocale();
     session.subscribe((event) => {

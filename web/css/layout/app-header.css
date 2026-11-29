@@ -178,8 +178,8 @@
     }
 }
 
-/* A detached board window keeps only the theme button of the app-wide
-   controls, so the groups that held the rest take no gap. */
+/* A detached board window keeps only theme, zoom and the window border of the
+   app-wide controls, so the groups that held the rest take no gap. */
 :where([data-view="pinboard"]) .header-group:not(.header-group--view) {
     display: none;
 }

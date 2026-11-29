@@ -27,8 +27,10 @@
 /* Opt interactive regions out of drag — custom property inherits into their children too.
    The project chip stays in the drag region, as the wordmark does: it is most
    of the title bar's middle, and the click that ends a drag by it opens
-   nothing (session-popover.js). */
+   nothing (session-popover.js). A board window's title bar is its tabs, and
+   the gaps between them are the handle, so only its controls opt out. */
 :where(.window-mode) header-actions,
+:where(.window-mode) .app-header__board-title button,
 :where(.window-mode) .network-button,
 :where(.window-mode) .project-path-display__new-window-button,
 :where(.window-mode) .sidebar-toggle-button {

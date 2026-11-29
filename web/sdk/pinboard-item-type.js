@@ -70,6 +70,19 @@ import { validateManifest } from './lib/manifest.js';
  *   carries its own controls, where the toolbar would be a second header saying
  *   less. `describe()` still names the tab; actions belong in that head line,
  *   since the toolbar `getActions()` fills is never shown.
+ * @property {string} [icon] - CSS class of the glyph the board draws for this type's
+ *   pins and its card in the add picker, e.g. 'icon-list' — the same convention a
+ *   strategy's or a workspace provider's icon follows. A type without one gets a
+ *   generic pin glyph.
+ * @property {string} [color] - CSS colour that identifies the type, e.g.
+ *   'var(--accent-blue)' or '#58a6ff'. Only the glyph takes it, and the selected tab
+ *   is a wash of it; the name always goes with it, so colour is never the only cue.
+ *   Prefer a theme variable, which reads on light backgrounds as well as dark. A type
+ *   without one is drawn in neutral tones.
+ * @property {'files'} [section] - Which part of the board's tab list this type's
+ *   pins go in. Leave it unset for a type that is a tool or a view of the project;
+ *   set 'files' for one whose pins are documents, as many as the user cares to open,
+ *   and they are listed together below the rest.
  */
 
 /**
@@ -234,6 +247,8 @@ import { validateManifest } from './lib/manifest.js';
  *   else in the app, so a pin need not supply those actions itself. `title` is
  *   still what the tab says, because a full path across a tab strip is unreadable.
  * @property {string} [badge] - Compact status shown on the tab, e.g. '3/5'. Not a second title.
+ * @property {string} [icon] - CSS class of a glyph for this one pin, where it should
+ *   differ from the type's `icon` — a folder rather than a file, say.
  */
 
 /**

@@ -40,6 +40,8 @@ import { CONVERSATION_TAB_SHOWN } from './conversation-tab.js';
 import { raiseThisWindow } from '../../sdk/lib/window-control.js';
 import { conversationTabFor } from './conversation-bar.js';
 import { capabilityLabel } from '../utils/capability-label.js';
+import { pinTypeLook } from '../services/pin-look.js';
+import { buildPickerCards } from './pinboard-add-picker.js';
 import { t } from '../../sdk/lib/i18n.js';
 import { openWorkspaceCreate } from './workspace-create-dialog.js';
 import { carryOutWorkspaceFinish } from './workspace-finish-dialog.js';
@@ -504,6 +506,9 @@ class PinboardContent extends JugglerElement {
     const previousConversation = this._active?.conversation?.id || '';
     const previousThread = this._active?.thread?.id ?? null;
     this._active = active;
+    // An empty board's cards say what can be added, and that is the context's
+    // to decide: a project arriving makes a card live.
+    if (!this._pin) this._renderEmpty();
     // A review draft belongs to the thread it will be sent to, and the task list
     // puts the conversation being read first, so a move between threads or
     // conversations is news to the services. Told before anything below can
@@ -1516,25 +1521,22 @@ class PinboardContent extends JugglerElement {
   }
 
   /**
-   * Nothing is pinned. The `+` above stays exactly where it is; this offers the
-   * same picker a second way.
+   * Nothing is pinned, so the board's body is the add picker's cards, drawn in
+   * place: the same cards the `+` opens, since an empty board has nothing better
+   * to show than what could go on it.
    * @private
    */
   _renderEmpty() {
-    if (!this._placeholder) return;
+    if (!this._placeholder || !this._active) return;
     const empty = document.createElement('div');
     empty.className = 'pinboard-empty';
-    const line = document.createElement('p');
-    line.className = 'pinboard-empty__line';
-    line.textContent = t('Nothing pinned.');
-    const add = document.createElement('button');
-    add.type = 'button';
-    add.className = 'pinboard-empty__add';
-    add.textContent = t('Add…');
-    add.addEventListener('click', () => {
-      this.dispatchEvent(new CustomEvent('pinboard-add', { bubbles: true }));
+    const { root } = buildPickerCards({
+      active: this._active,
+      inline: true,
+      onPick: (typeId) => this.dispatchEvent(new CustomEvent('pinboard-pick', { detail: { typeId }, bubbles: true })),
+      onShow: (pinId) => this.dispatchEvent(new CustomEvent('pinboard-select', { detail: { pinId }, bubbles: true })),
     });
-    empty.append(line, add);
+    empty.appendChild(root);
     this._showPlaceholder(empty);
   }
 
@@ -1623,6 +1625,15 @@ class PinboardContent extends JugglerElement {
 }
 
 /**
+ * What the chrome says about a pin and how it draws it. The words are the item
+ * type's `describe()`; the look is the type's manifest (services/pin-look.js),
+ * which a pin may override for its glyph alone.
+ * @typedef {import('juggler/pinboard-item-type').PinDescription & {
+ *   icon: string, colour: string, section: string
+ * }} DescribedPin
+ */
+
+/**
  * What the chrome should say about a pin — the item type's own words where it has
  * an opinion, and the bare type id where nothing is left to ask. A title that is
  * the type's English manifest name (the SDK's default describe(), and the
@@ -1630,22 +1641,27 @@ class PinboardContent extends JugglerElement {
  * the type's own — already translated, or data such as a file name.
  * @param {Pin} pin - The pin.
  * @param {PinActiveContext|null} active - The active-context snapshot.
- * @returns {import('juggler/pinboard-item-type').PinDescription} Title, subtitle and badge.
+ * @returns {DescribedPin} Title, subtitle and badge, and the glyph, colour and section.
  */
 export function describePin(pin, active) {
   const type = pinboardItemRegistry.getType(pin.type);
-  if (!type) return { title: pin.type };
+  const look = pinTypeLook(type);
+  if (!type) return { title: pin.type, ...look };
+  /** @type {import('juggler/pinboard-item-type').PinDescription|null} */
+  let words = null;
   try {
     const described = type.describe(pin.config, /** @type {PinActiveContext} */ (active));
     if (described && typeof described.title === 'string' && described.title) {
-      return described.title === type.name
+      words = described.title === type.name
         ? { ...described, title: capabilityLabel(type.name, pin.type, pinboardItemRegistry) }
         : described;
     }
   } catch (err) {
     console.error(`[Pinboard] Item type "${pin.type}" failed to describe a pin:`, err);
   }
-  return { title: capabilityLabel(type.name, pin.type, pinboardItemRegistry) };
+  if (!words) words = { title: capabilityLabel(type.name, pin.type, pinboardItemRegistry) };
+  const own = typeof words.icon === 'string' ? words.icon.trim() : '';
+  return { ...words, ...look, icon: own || look.icon };
 }
 
 customElements.define('pinboard-content', PinboardContent);

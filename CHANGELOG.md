@@ -15,6 +15,7 @@ the current release). The project follows semantic versioning.
 - Large or binary dropped files are saved to the project for the agent to read
 - Quit, update-restart and relaunch prompts name the background tasks they would stop
 - Downloads are less than half their former size; the Linux tarball is now `.tar.xz`
+- Pinboard redesigned: colour-coded side rail, card picker, tabs in a popped-out board's title bar
 
 ## [0.8.3] - 2026-11-26
 

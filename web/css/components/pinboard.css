@@ -68,7 +68,9 @@ pinboard-shell.is-open .pinboard-scrim {
     right: 0;
     bottom: 0;
     display: flex;
-    flex-direction: column;
+
+    /* A row: the rail down the board's left edge, then the pin. */
+    flex-direction: row;
     width: var(--pinboard-width, 34rem);
     max-width: 100%;
     background: var(--bg-primary);
@@ -126,62 +128,158 @@ pinboard-shell.is-open .pinboard-panel {
     background: var(--resize-handle-bg);
 }
 
-/* Band 1: the board toolbar. It establishes the surface, so no item beneath it
-   has to repeat the word. */
-.pinboard-toolbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-8);
-    padding: var(--space-8) var(--space-12);
-    border-bottom: 0.0625rem solid var(--border-divider);
-    font-family: var(--font-ui);
-}
-
-.pinboard-toolbar__identity {
-    color: var(--text-secondary);
-}
-
-.pinboard-toolbar__controls {
-    display: flex;
-    align-items: center;
-    gap: var(--space-6);
-}
-
-/* Icon and word together (`btn btn-xs btn-ghost`): the glyph is what the eye
-   finds beside the close button, and the word is what stops it being guessed
-   at. It keeps its width however crowded the toolbar gets. */
-.pinboard-toolbar__popout {
-    flex-shrink: 0;
-}
-
-/* Band 2: the tab strip. Tabs wrap onto as many rows as they need — the board
-   is a narrow column with height to spare, so a second row costs less than
-   hiding half the pins behind a pair of arrows. `+` is pinned to the top so it
-   holds its corner however many rows the tabs take. */
-pinboard-tabbar {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--space-6);
-    padding: var(--space-6) var(--space-8);
-    border-bottom: 0.0625rem solid var(--border-divider);
-    font-family: var(--font-ui);
-}
-
-.pinboard-tabbar__list {
+.pinboard-panel__main {
     display: flex;
     flex: 1 1 auto;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-6);
+    flex-direction: column;
     min-width: 0;
+    min-height: 0;
 }
 
-/* Adding a pin is the board's one creating action, so it wears the house's
-   green fill rather than sitting in the strip as another quiet glyph. */
-.pinboard-tabbar__add {
-    flex-shrink: 0;
+/* The rail. Its own box keeps a fixed slot in the row — a glyph's width, or the
+   full width once it is kept open — and the column inside it is what grows: on
+   a resting pointer or keyboard focus it widens over the pin, with a shadow, and
+   gives the slot back when it closes, so the pin never moves under the reader.
+   Kept open, the slot itself is wide and the pin is pushed over. */
+pinboard-rail {
+    --pinboard-rail-collapsed: 2.6rem;
+    --pinboard-rail-expanded: 12rem;
+
+    position: relative;
+    flex: none;
+    width: var(--pinboard-rail-collapsed);
+    font-family: var(--font-ui);
+}
+
+pinboard-rail.is-pinned {
+    width: var(--pinboard-rail-expanded);
+}
+
+.pinboard-rail__inner {
+    position: absolute;
+    inset: 0 auto 0 0;
+
+    /* Over the pin it opens across, and under the board's resize handle, whose
+       grab strip lies half over the rail's edge. */
+    z-index: var(--z-base);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    width: 100%;
+    padding: var(--space-6) var(--space-4);
+    overflow: hidden;
+    border-right: 0.0625rem solid var(--border-divider);
+    background: var(--bg-secondary);
+    transition: width var(--transition-base), box-shadow var(--transition-base);
+}
+
+pinboard-rail.is-open .pinboard-rail__inner {
+    width: var(--pinboard-rail-expanded);
+    box-shadow: 0.5rem 0 1.5rem var(--overlay-dark-25);
+}
+
+.pinboard-rail__top {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding-bottom: var(--space-4);
+    border-bottom: 0.0625rem solid var(--border-divider);
+}
+
+/* Hide and Pop out: drawn as tabs are, so the column reads as one list of
+   glyphs, and named the same way once the rail opens. */
+.pinboard-rail__action {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-8);
+    height: 1.95rem;
+    padding: 0 var(--space-8);
+    border: 0;
+    border-radius: var(--radius-md);
+    background: transparent;
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: var(--font-size-base);
+    white-space: nowrap;
+    transition: background var(--transition-base), color var(--transition-base);
+}
+
+.pinboard-rail__action:hover {
+    background: var(--bg-raised);
+    color: var(--text-primary);
+}
+
+.pinboard-rail__action > [class^="icon-"] {
+    width: 1rem;
+    height: 1rem;
+}
+
+/* The foot keeps to the bottom of the rail however few pins there are. */
+.pinboard-rail__foot {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-4);
+    margin-top: auto;
+    padding-top: var(--space-4);
+}
+
+pinboard-rail.is-expanded .pinboard-rail__foot {
+    align-items: flex-end;
+    padding-inline: var(--space-2);
+}
+
+/* The `+`, in the rail and in a board window's title bar. Adding a pin is the
+   board's one creating action, so it is the one green thing in the list: a
+   tab-shaped square in the green wash a selected tab wears in its pin's
+   colour (the same wash as patterns/tints.css's .tint-green), so it reads as
+   part of the row and still stands out from it. Each place sizes it as its
+   own tabs. It comes straight after the last tab, where the pin it adds will
+   go. */
+.pinboard-rail__add,
+.app-header__board-add {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-md);
+    background: color-mix(in srgb, var(--accent-green) 15%, transparent);
+    color: var(--accent-green);
+    transition: background var(--transition-base);
+}
+
+.pinboard-rail__add:hover,
+.app-header__board-add:hover {
+    background: color-mix(in srgb, var(--accent-green) 25%, transparent);
+}
+
+.pinboard-rail__add > .icon-plus,
+.app-header__board-add > .icon-plus {
+    width: 1rem;
+    height: 1rem;
+}
+
+/* Breathing room above the rail's `+` while the rail has it to spare. Its
+   shrink factor is out of all proportion to the list's, so when the pins run
+   past the foot this goes before the list gives up a pixel. */
+.pinboard-rail__gap {
+    flex: 0 1000 var(--space-8);
+    min-height: 0;
+}
+
+/* A rail tab's width and height, so its glyph is on the line through theirs
+   and stays put as the rail opens. */
+.pinboard-rail__add {
     align-self: flex-start;
+    width: 1.95rem;
+    height: 1.95rem;
+}
+
+.pinboard-rail__pin {
     display: flex;
     align-items: center;
     justify-content: center;
@@ -189,34 +287,98 @@ pinboard-tabbar {
     height: 1.75rem;
     padding: 0;
     border: 0;
-    border-radius: 50%;
-    background: var(--accent-green);
-    color: var(--bg-primary);
-    transition: background var(--transition-base), transform var(--transition-base);
-}
-
-.pinboard-tabbar__add svg {
-    width: 1.125rem;
-    height: 1.125rem;
-    fill: currentcolor;
-}
-
-.pinboard-tabbar__add:hover {
-    background: var(--accent-green-strong);
-}
-
-/* Pills, on the pattern of the conversation sidebar's tabs — the board's tabs
-   wrap into rows rather than sitting on one edge, so there is no edge for a
-   folder tab to be attached to. */
-.pinboard-tab {
-    display: flex;
-    align-items: center;
-    max-width: 14rem;
-    border: 0.0625rem solid var(--border-color);
-    border-radius: var(--radius-2xl);
-    background: var(--bg-primary);
+    border-radius: var(--radius-md);
+    background: transparent;
     color: var(--text-secondary);
-    transition: background var(--transition-base), border-color var(--transition-base), color var(--transition-base);
+}
+
+.pinboard-rail__pin:hover {
+    background: var(--bg-raised);
+    color: var(--text-primary);
+}
+
+.pinboard-rail__pin > [class^="icon-"] {
+    width: 1rem;
+    height: 1rem;
+}
+
+/* Collapsed, the rail is glyphs alone: the names and the close buttons wait for
+   it to open. */
+pinboard-rail:not(.is-expanded) .pinboard-rail__label,
+pinboard-rail:not(.is-expanded) .pinboard-tab__label,
+pinboard-rail:not(.is-expanded) .pinboard-tab__close {
+    display: none;
+}
+
+/* The list of pins, in either orientation. The main section, a rule, then the
+   files, which in the rail scroll on their own when there are more than fit. */
+pinboard-tabbar {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    font-family: var(--font-ui);
+}
+
+.pinboard-tabbar__list {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: var(--space-4);
+    min-width: 0;
+    min-height: 0;
+}
+
+.pinboard-tabbar__group {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+}
+
+/* In the rail the list is only as tall as its pins, so the `+` after it sits
+   under the last one; with more than fit it shrinks, and the files scroll. */
+pinboard-tabbar[orientation="vertical"] {
+    flex: 0 1 auto;
+}
+
+pinboard-tabbar[orientation="vertical"] .pinboard-tabbar__group--files {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden auto;
+}
+
+/* Each of these sets its own display, and an author display beats the UA
+   sheet's [hidden] at any specificity. */
+.pinboard-tabbar__group[hidden],
+.pinboard-tabbar__divider[hidden],
+.pinboard-tabbar__overflow[hidden],
+.pinboard-tab[hidden] {
+    display: none;
+}
+
+.pinboard-tabbar__divider {
+    flex: none;
+    margin: var(--space-2) var(--space-4);
+    border-top: 0.0625rem solid var(--border-divider);
+}
+
+/* A tab: the pin's glyph in its type's colour, its name, and a close button.
+   Only the glyph takes the colour. The selected tab is a wash of it, and a pin
+   with no colour of its own — a file, or a type that names none — gets the
+   neutral wash; the glyph and the name always say the same as the colour. */
+.pinboard-tab {
+    position: relative;
+    display: flex;
+    flex: none;
+    align-items: center;
+    min-width: 0;
+    border-radius: var(--radius-md);
+    background: transparent;
+    color: var(--text-secondary);
+    transition: background var(--transition-base), color var(--transition-base);
 }
 
 .pinboard-tab:hover {
@@ -224,40 +386,134 @@ pinboard-tabbar {
     color: var(--text-primary);
 }
 
-/* Purple, where the conversation tabs are blue. The two strips are the same
-   shape and sit a few centimetres apart, so sharing an accent made the board
-   read as more conversation tabs; the hue is the whole of the difference.
-   Darkened by the same mix the conversation tabs use, for the same reason —
-   white text on the raw accent clears nothing in either theme. */
 .pinboard-tab.is-selected {
-    background: color-mix(in srgb, var(--accent-purple) 70%, var(--bg-raised));
-    border-color: color-mix(in srgb, var(--accent-purple) 70%, var(--bg-raised));
-    color: var(--text-on-accent);
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+}
+
+.pinboard-tab.is-selected.is-tinted {
+    background: color-mix(in srgb, var(--pin-colour, var(--bg-tertiary)) 22%, var(--bg-raised));
+}
+
+.pinboard-tab__button {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: var(--space-8);
+    min-width: 0;
+    height: 1.95rem;
+    padding: 0 var(--space-8);
+    border: 0;
+    border-radius: inherit;
+    background: transparent;
+    color: inherit;
+    font-family: inherit;
+    font-size: var(--font-size-base);
+    line-height: var(--leading-snug);
+    text-align: left;
+    white-space: nowrap;
+}
+
+/* The glyph and the count dot that rides on it. */
+.pinboard-tab__glyph {
+    position: relative;
+    display: inline-flex;
+    flex: none;
+}
+
+.pinboard-tab__icon {
+    width: 1rem;
+    height: 1rem;
+}
+
+/* On the glyph's box rather than the glyph: the glyph's class list is the
+   type's to choose, so a rule naming it can be outranked by anything. */
+.pinboard-tab.is-tinted .pinboard-tab__glyph,
+.pinboard-folded-menu__item.is-tinted .pinboard-tab__glyph {
+    color: var(--pin-colour, currentcolor);
+}
+
+.pinboard-tab__label {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.pinboard-tab__badge {
+    position: absolute;
+    top: -0.35rem;
+    right: -0.45rem;
+    min-width: 0.9rem;
+    height: 0.9rem;
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-pill);
+    background: var(--accent-blue);
+    color: var(--bg-primary);
+    font-size: var(--font-size-2xs);
+    font-weight: var(--font-weight-semibold);
+    line-height: var(--leading-snug);
+    text-align: center;
+}
+
+/* A cross, revealed on hover and on the selected tab, never out of reach for
+   the keyboard. */
+.pinboard-tab__close {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 1.2rem;
+    height: 1.2rem;
+    margin-right: var(--space-4);
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: inherit;
+    opacity: 0;
+    transition: opacity var(--transition-base), background var(--transition-base);
+}
+
+.pinboard-tab__close > .icon-close {
+    width: 0.65rem;
+    height: 0.65rem;
+}
+
+.pinboard-tab:hover .pinboard-tab__close,
+.pinboard-tab.is-selected .pinboard-tab__close,
+.pinboard-tab__close:focus-visible {
+    opacity: 0.75;
+}
+
+.pinboard-tab__close:hover {
+    opacity: 1;
+    background: var(--wash-3);
+}
+
+@media (hover: none) {
+    .pinboard-tab__close {
+        opacity: 0.7;
+    }
 }
 
 /* Drag to reorder, on the shared gesture (utils/reorder-drag.js). The dragged
-   tab travels as a floating clone while the real one stays in the strip as an
+   tab travels as a floating clone while the real one stays in the list as an
    invisible placeholder, and the rest slide into the order the drop would
-   produce — so the strip shows the answer rather than a marker predicting it.
-   The clone is parked on the tabbar rather than in the list, so it is not one
-   of the tabs being measured around it. The clone is opaque and untransformed, so
-   WebKit paints it into the page rather than as a blurred layer of its own
+   produce — so the list shows the answer rather than a marker predicting it.
+   The clone is parked on the tabbar rather than in the group, so it is not one
+   of the tabs being measured around it. The clone is opaque and untransformed,
+   so WebKit paints it into the page rather than as a blurred layer of its own
    (see the conversation-bar ghost). */
 .pinboard-tab.drag-ghost {
     position: fixed;
     z-index: var(--z-dropdown);
     margin: 0;
+    background: var(--bg-raised);
     box-shadow: 0 0.25rem 1rem var(--overlay-dark-25);
     cursor: grabbing;
     pointer-events: none;
 }
 
-/* The bin is hover-revealed, and a clone is never hovered. */
-.pinboard-tab.drag-ghost .pinboard-tab__remove {
-    opacity: 0;
-}
-
-/* The grip is hover-revealed too, and this one is the thing being held. */
+/* The grip is hover-revealed, and this one is the thing being held. */
 .pinboard-tab.drag-ghost .drag-grip {
     opacity: 1;
 }
@@ -268,14 +524,14 @@ pinboard-tabbar {
 
 /* Only while a drag is live: the rest of the time the tabs must take their new
    places instantly, or a board edit made elsewhere animates like a drag. */
-.pinboard-tabbar__list.is-dragging .pinboard-tab:not(.drag-source) {
+.pinboard-tabbar__group.is-dragging .pinboard-tab:not(.drag-source) {
     transition: transform var(--transition-base);
 }
 
-/* The ring goes on the wrapper, because the wrapper is the pill: the button
-   holds only the label and stops short of the bin beside it, so a ring drawn on
-   it traces a shape that is not the one being focused. Scoped to the tab button
-   so that focusing the bin rings the bin, not the whole tab. */
+/* The ring goes on the wrapper, because the wrapper is the tab: the button
+   stops short of the close button beside it, so a ring drawn on it traces a
+   shape that is not the one being focused. Scoped to the tab button so that
+   focusing the cross rings the cross, not the whole tab. */
 .pinboard-tab:has(.pinboard-tab__button:focus-visible) {
     outline: var(--focus-ring);
     outline-offset: var(--focus-ring-offset);
@@ -286,82 +542,19 @@ pinboard-tabbar {
 }
 
 /* The grip a finger drags a tab by — the shared one, whose `touch-action: none`
-   and hover-reveal are patterns/drag-grip.css. What is the strip's own is the
-   size of the target and the gap before it. */
+   and hover-reveal are patterns/drag-grip.css. It sits over the tab's leading
+   edge rather than beside it, so it costs the collapsed rail no width. */
 .pinboard-tab > .drag-grip {
-    width: 1rem;
-    margin-left: var(--space-4);
-    font-size: var(--font-size-sm);
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 0.5rem;
+    font-size: var(--font-size-2xs);
 }
 
 /* A finger has no hover to find it with, and needs a target it can hit. */
 @media (pointer: coarse) {
     .pinboard-tab > .drag-grip {
-        width: 1.75rem;
-        font-size: var(--font-size-xl);
-    }
-}
-
-.pinboard-tab__button {
-    display: flex;
-    align-items: center;
-    gap: var(--space-6);
-    min-width: 0;
-    padding: var(--space-6) var(--space-10);
-    border: 0;
-    border-radius: inherit;
-    background: transparent;
-    color: inherit;
-    font-family: inherit;
-    font-size: var(--font-size-base);
-    line-height: var(--leading-snug);
-}
-
-.pinboard-tab__badge {
-    flex-shrink: 0;
-    padding: 0 var(--space-4);
-    border-radius: var(--radius-sm);
-    background: var(--wash-2);
-    font-size: var(--font-size-2xs);
-}
-
-/* Out of the way for the pointer, never out of reach for the keyboard. */
-.pinboard-tab__remove {
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 1.25rem;
-    height: 1.25rem;
-    margin-right: var(--space-6);
-    padding: 0;
-    border: 0;
-    border-radius: 50%;
-    background: transparent;
-    color: inherit;
-    line-height: 1;
-    opacity: 0;
-    transition: opacity var(--transition-base), background var(--transition-base);
-}
-
-.pinboard-tab:hover .pinboard-tab__remove,
-.pinboard-tab__remove:focus-visible {
-    opacity: 0.8;
-}
-
-.pinboard-tab__remove:hover {
-    opacity: 1;
-    background: var(--wash-3);
-    color: var(--text-primary);
-}
-
-.pinboard-tab.is-selected .pinboard-tab__remove:hover {
-    background: color-mix(in srgb, var(--text-on-accent) 15%, transparent);
-}
-
-@media (hover: none) {
-    .pinboard-tab__remove {
-        opacity: 0.7;
+        width: 0.75rem;
     }
 }
 
@@ -500,7 +693,6 @@ pinboard-content:focus {
     height: 100%;
 }
 
-.pinboard-empty,
 .pinboard-placeholder {
     display: flex;
     flex-direction: column;
@@ -513,7 +705,6 @@ pinboard-content:focus {
     text-align: center;
 }
 
-.pinboard-empty__line,
 .pinboard-placeholder__line {
     margin: 0;
     color: var(--text-primary);
@@ -536,20 +727,11 @@ pinboard-content:focus {
     text-align: left;
 }
 
-.pinboard-empty__add {
-    padding: var(--space-6) var(--space-16);
-    border: 0.0625rem solid var(--border-color);
-    border-radius: var(--radius-2xl);
-    background: var(--bg-raised);
-    color: var(--text-primary);
-    font-family: inherit;
-    font-size: var(--font-size-base);
-    transition: background var(--transition-base), border-color var(--transition-base);
-}
-
-.pinboard-empty__add:hover {
-    background: var(--bg-secondary);
-    border-color: var(--text-tertiary);
+/* An empty board is the add picker's cards, from the top. */
+.pinboard-empty {
+    height: 100%;
+    padding: var(--space-4);
+    overflow: auto;
 }
 
 /* What the last edit had to say for itself, and nothing at all when it went
@@ -562,17 +744,258 @@ pinboard-content:focus {
     font-size: var(--font-size-sm);
 }
 
+/* The add picker: a grid of cards, one per type — its glyph in its colour, its
+   name, and a line saying what it is. The popup is as wide as two columns of
+   them and no wider than the screen. */
+.pinboard-add-picker {
+    width: 30rem;
+    max-width: calc(100vw - var(--space-32));
+    padding: var(--space-10);
+}
+
+.pinboard-add-picker__heading {
+    margin: 0 0 var(--space-10);
+    color: var(--text-secondary);
+}
+
 .pinboard-add-picker__filter {
     width: 100%;
-    margin-bottom: var(--space-6);
+    margin-bottom: var(--space-8);
     font-family: var(--font-ui);
 }
 
+.pinboard-add-picker__cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+    gap: var(--space-8);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.pinboard-add-picker__item {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-10);
+    padding: var(--space-10) var(--space-12);
+    border: 0.0625rem solid var(--border-color);
+    border-radius: var(--radius-lg);
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font-family: var(--font-ui);
+    text-align: left;
+    white-space: normal;
+    cursor: pointer;
+    transition: background var(--transition-base), border-color var(--transition-base);
+}
+
+.pinboard-add-picker__item:hover {
+    border-color: var(--text-tertiary);
+    background: var(--bg-raised);
+}
+
+/* Dimmed only for a type that really cannot be added now, which then says why
+   in place of what it is. */
+.pinboard-add-picker__item[aria-disabled="true"] {
+    opacity: var(--disabled-opacity);
+    cursor: default;
+}
+
+/* The glyph's box carries the colour: the glyph's own class list is the type's
+   to choose. */
+.pinboard-add-picker__glyph {
+    display: inline-flex;
+    flex: none;
+    margin-top: var(--space-2);
+    color: var(--text-secondary);
+}
+
+.pinboard-add-picker__item.is-tinted .pinboard-add-picker__glyph {
+    color: var(--pin-colour, currentcolor);
+}
+
+.pinboard-add-picker__icon {
+    width: 1.25rem;
+    height: 1.25rem;
+}
+
+.pinboard-add-picker__text {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+}
+
+.pinboard-add-picker__title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-6);
+    font-weight: var(--font-weight-semibold);
+}
+
+.pinboard-add-picker__on-board {
+    color: var(--accent-green);
+    font-size: var(--font-size-2xs);
+    font-weight: var(--font-weight-medium);
+}
+
+.pinboard-add-picker__desc,
 .pinboard-add-picker__note {
-    margin-left: auto;
-    padding-left: var(--space-12);
     color: var(--text-tertiary);
     font-size: var(--font-size-sm);
+}
+
+/* The keys that do what no button on the board does. */
+.pinboard-add-picker__hints {
+    display: grid;
+    gap: var(--space-4);
+    margin-top: var(--space-12);
+    padding-top: var(--space-10);
+    border-top: 0.0625rem solid var(--border-divider);
+    color: var(--text-tertiary);
+    font-family: var(--font-ui);
+    font-size: var(--font-size-sm);
+}
+
+.pinboard-add-picker__hint kbd {
+    margin-inline: var(--space-2);
+}
+
+/* The docked board's bar on a phone (components/pinboard-mobile-bar.js): ‹, a
+   chooser naming the pin being read, ›, then + and the control that puts the
+   board away. Always built, and shown only at the breakpoint below. Every
+   target is a finger's width. */
+pinboard-mobile-bar {
+    display: none;
+    flex: none;
+    align-items: center;
+    gap: var(--space-4);
+    padding: var(--space-6);
+    border-bottom: 0.0625rem solid var(--border-divider);
+    font-family: var(--font-ui);
+}
+
+.pinboard-mobile-bar__step,
+.pinboard-mobile-bar__add,
+.pinboard-mobile-bar__hide {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-md);
+    background: transparent;
+    color: var(--text-secondary);
+}
+
+.pinboard-mobile-bar__step:disabled {
+    opacity: var(--disabled-opacity);
+}
+
+.pinboard-mobile-bar__add {
+    border-radius: 50%;
+    background: var(--accent-green);
+    color: var(--bg-primary);
+}
+
+.pinboard-mobile-bar__step > [class^="icon-"],
+.pinboard-mobile-bar__add > [class^="icon-"],
+.pinboard-mobile-bar__hide > [class^="icon-"] {
+    width: 1.1rem;
+    height: 1.1rem;
+}
+
+/* The chooser wears the pin's colour as the rail's selected tab does: a wash
+   of it, with the glyph in it, and neutral for a pin that has none. */
+.pinboard-mobile-bar__chooser {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    min-width: 0;
+    max-width: 13rem;
+    height: 2.25rem;
+    padding: 0 var(--space-10);
+    border: 0.0625rem solid var(--border-color);
+    border-radius: var(--radius-lg);
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: var(--font-size-base);
+    font-weight: var(--font-weight-semibold);
+}
+
+.pinboard-mobile-bar__chooser.is-tinted {
+    border-color: transparent;
+    background: color-mix(in srgb, var(--pin-colour, var(--bg-tertiary)) 22%, var(--bg-raised));
+}
+
+.pinboard-mobile-bar__chooser.is-tinted .pinboard-tab__glyph,
+.pinboard-mobile-menu__item.is-tinted .pinboard-tab__glyph {
+    color: var(--pin-colour, currentcolor);
+}
+
+.pinboard-mobile-bar__caret {
+    color: var(--text-tertiary);
+    font-size: var(--font-size-xs);
+}
+
+.pinboard-mobile-bar__spacer {
+    flex: 1 1 auto;
+}
+
+.pinboard-mobile-menu {
+    width: 20rem;
+    max-width: calc(100vw - var(--space-32));
+}
+
+.pinboard-mobile-menu__item {
+    gap: var(--space-10);
+    min-height: 2.6rem;
+}
+
+.pinboard-mobile-menu__item.is-selected {
+    background: var(--bg-tertiary);
+}
+
+.pinboard-mobile-menu__item.is-selected.is-tinted {
+    background: color-mix(in srgb, var(--pin-colour, var(--bg-tertiary)) 22%, var(--bg-raised));
+}
+
+.pinboard-mobile-menu__text {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.pinboard-mobile-menu__folder {
+    color: var(--text-tertiary);
+    font-family: var(--font-mono);
+    font-size: var(--font-size-2xs);
+}
+
+.pinboard-mobile-menu__close {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: inherit;
+    opacity: 0.7;
+}
+
+.pinboard-mobile-menu__close > .icon-close {
+    width: 0.75rem;
+    height: 0.75rem;
 }
 
 @media (width <= 36rem) {
@@ -584,6 +1007,16 @@ pinboard-content:focus {
 
     .pinboard-resize-handle {
         display: none;
+    }
+
+    /* The rail gives way to the bar. Only on the docked board: a narrow board
+       window keeps its tabs in its title bar, and folds them. */
+    :root:not([data-view="pinboard"]) pinboard-rail {
+        display: none;
+    }
+
+    :root:not([data-view="pinboard"]) pinboard-mobile-bar {
+        display: flex;
     }
 }
 
@@ -616,91 +1049,153 @@ pinboard-content:focus {
 }
 
 /* The header stays. It is the window's drag region, and on Windows and Linux it
-   carries the only close button — so a board window keeps the strip and loses
-   what it held: a sidebar toggle for a sidebar that is not there, a project chip
-   for a project this window does not navigate, and controls belonging to the
-   window that opened it.
-
-   Theme, zoom and the window border are the exceptions, and stay. A board
-   window is read where the window that opened it is not — the other screen,
-   the other light, the other distance — so it keeps the controls that answer
-   to that, and the border that says which project it belongs to. They are the
-   app's own buttons, wired in every mode, and each window stores what they set
-   under its own role, so a board is themed, sized and framed on its own and
-   exactly as Juggler is. */
+   carries the only close button — so a board window keeps the strip and gives
+   it to the board: the tabs, the `+`, a `⋯` when it holds anything, and at
+   the end theme, zoom and the window border. What it held goes: a sidebar
+   toggle for a sidebar that is not there, a project chip for a project this
+   window does not navigate, and controls belonging to the window that opened
+   it. When the tabs need the room, the board folds the controls into the `⋯`
+   (.is-board-folded, components/pinboard-panel.js), which lends them out of
+   the header while it is open (utils/header-overflow-menu.js). */
 [data-view="pinboard"] .sidebar-toggle-button,
 [data-view="pinboard"] project-path-display,
 [data-view="pinboard"] .network-button,
-[data-view="pinboard"] header-actions > :not(.header-actions-controls),
-[data-view="pinboard"] .header-actions-controls button:not(.theme-button, .zoom-out-button, .zoom-in-button, .project-colour-button) {
+[data-view="pinboard"] update-button,
+[data-view="pinboard"] .tool-grouping-button,
+[data-view="pinboard"] .bell-button,
+[data-view="pinboard"] .help-button,
+[data-view="pinboard"] header-actions.is-board-folded {
     display: none;
 }
 
-/* Zoom, theme and the border button fold into the "…" popup on a narrow
-   header, and a board window is narrow and has no "…" button — so here they
-   never fold, and the row they sit in holds nothing else to make room for. */
-[data-view="pinboard"] .header-foldable:has(> .header-zoom) {
+/* The board decides when its controls fold, by the room its tabs leave, so the
+   header's own fold at a fixed width does not apply. */
+[data-view="pinboard"] header-actions .header-foldable {
     display: contents;
 }
 
-/* What is left says what the window is showing. Written by the board itself, so
-   it is empty and out of the way everywhere else. */
+/* The board's title bar. Written by the board itself, so it is empty and out
+   of the way everywhere else. */
 .app-header__board-title {
     display: none;
 }
 
 [data-view="pinboard"] .app-header__board-title {
     display: flex;
-    align-items: baseline;
-    gap: var(--space-16);
+    align-items: center;
+    gap: var(--space-6);
     flex: 1 1 auto;
     min-width: 0;
-    margin-right: auto;
-    overflow: hidden;
     font-family: var(--font-ui);
     white-space: nowrap;
 }
 
-/* Which conversation the window is a view of. It follows the logo and reads as
-   the window's name: the one thing about a board that never changes, and the one
-   thing nothing else on screen says. As wide as the words and no wider — it is a
-   control, and the room left over belongs to the window's drag region — but free
-   to give way to the ellipsis when there is not enough of it. */
-.app-header__board-conversation {
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    color: var(--text-primary);
-    font-size: var(--font-size-base);
-    font-weight: var(--font-weight-medium);
-    text-overflow: ellipsis;
+/* A title-bar tab's height (pinboard-tabbar[orientation="horizontal"]). */
+.app-header__board-add {
+    width: 1.85rem;
+    height: 1.85rem;
 }
 
-/* The same words, as the control that takes you to the conversation itself. It
-   is drawn as a button only where there is a window to send it to, so it keeps
-   the type it had as text and takes none of a button's chrome — what marks it as
-   a control is that it answers the pointer. */
-button.app-header__board-conversation {
+.app-header__board-more > .icon-more-horiz {
+    width: 1rem;
+    height: 1rem;
+}
+
+/* The `+` follows the tabs, as the next one would; the `⋯` keeps to the far
+   end with the window's controls. */
+.app-header__board-more {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    margin-left: auto;
     padding: 0;
     border: 0;
-    background: none;
-    font-family: inherit;
-    line-height: inherit;
-    text-align: left;
-    cursor: pointer;
-}
-
-button.app-header__board-conversation:hover {
-    text-decoration: underline;
-}
-
-/* What the window is, in the treatment the board's own toolbar band used to
-   wear — it says this once now, and says it here. Held at the far end, away from
-   the name: a label read at a glance and then not again. */
-.app-header__board-kind {
-    flex-shrink: 0;
-    margin-left: auto;
+    border-radius: var(--radius-md);
+    background: transparent;
     color: var(--text-secondary);
+}
+
+.app-header__board-more:hover {
+    background: var(--bg-raised);
+    color: var(--text-primary);
+}
+
+/* The tabs as one row, each with its name while they all fit. Short of room,
+   the tools other than the selected one go to their glyphs (.is-icon-only); a
+   document keeps its name, framed so the two kinds read apart. What still does
+   not fit folds behind "⋯ N" (components/pinboard-tabbar.js). */
+pinboard-tabbar[orientation="horizontal"] {
+    flex: 0 1 auto;
+    flex-direction: row;
+}
+
+pinboard-tabbar[orientation="horizontal"] .pinboard-tabbar__list {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-4);
+    overflow: hidden;
+}
+
+pinboard-tabbar[orientation="horizontal"] .pinboard-tabbar__group {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-4);
+}
+
+pinboard-tabbar[orientation="horizontal"] .pinboard-tabbar__divider {
+    align-self: center;
+    height: 1.1rem;
+    margin: 0 var(--space-2);
+    border-top: 0;
+    border-left: 0.0625rem solid var(--border-divider);
+}
+
+pinboard-tabbar[orientation="horizontal"] .pinboard-tab {
+    max-width: 12rem;
+}
+
+pinboard-tabbar[orientation="horizontal"] .pinboard-tab__button {
+    height: 1.85rem;
+}
+
+pinboard-tabbar[orientation="horizontal"] .pinboard-tab.is-file:not(.is-selected) {
+    border: 0.0625rem solid var(--border-divider);
+}
+
+.pinboard-tab.is-icon-only .pinboard-tab__label,
+.pinboard-tab.is-icon-only .pinboard-tab__close {
+    display: none;
+}
+
+.pinboard-tab.is-icon-only .pinboard-tab__button {
+    justify-content: center;
+    width: 1.85rem;
+    padding: 0;
+}
+
+.pinboard-tabbar__overflow {
+    flex: none;
+    height: 1.85rem;
+    padding: 0 var(--space-8);
+    border: 0.0625rem dashed var(--border-color);
+    border-radius: var(--radius-md);
+    background: transparent;
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: var(--font-size-sm);
+    white-space: nowrap;
+}
+
+.pinboard-tabbar__overflow:hover {
+    background: var(--bg-raised);
+    color: var(--text-primary);
+}
+
+.pinboard-folded-menu__item {
+    gap: var(--space-8);
 }
 
 [data-view="pinboard"] pinboard-shell {
@@ -708,6 +1203,7 @@ button.app-header__board-conversation:hover {
 }
 
 [data-view="pinboard"] .pinboard-panel {
+    flex-direction: column;
     position: static;
     width: 100%;
     height: 100%;

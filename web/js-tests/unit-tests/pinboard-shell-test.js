@@ -30,6 +30,7 @@ import { __resetPopupManagerForTests, isAnyPopupOpen } from '../../js/utils/popu
 import PinboardItemType from 'juggler/pinboard-item-type';
 import '../../js/components/pinboard-shell.js';
 import '../../js/components/conversation-bar.js';
+import tooltipManager from '../../js/services/tooltip-manager.js';
 import { composeForThread } from '../../js/components/pinboard-content.js';
 import { CONVERSATION_TAB_SHOWN } from '../../js/components/conversation-tab.js';
 import { budgetFor } from '../utilities/test-deadline.js';
@@ -57,7 +58,7 @@ class ProbePin extends PinboardItemType {
   };
 
   describe(config) {
-    return { title: config.label || 'Probe', subtitle: 'probe item', badge: config.badge };
+    return { title: config.label || 'Probe', subtitle: 'probe item', badge: config.badge, icon: config.icon };
   }
 
   mount(container, pinContext) {
@@ -75,6 +76,44 @@ class ProbePin extends PinboardItemType {
 
   static configFromSource(source) {
     return { label: source.label };
+  }
+}
+
+/** A type that declares its own glyph and colour, as the built-in types do. */
+class TintedPin extends PinboardItemType {
+  static MANIFEST = {
+    id: 'tinted',
+    name: 'Tinted',
+    version: '1.0.0',
+    description: 'A pin with an icon and a colour of its own',
+    icon: 'icon-list',
+    color: 'rgb(1, 2, 3)',
+  };
+
+  mount(container) {
+    container.textContent = 'tinted body';
+    return () => {};
+  }
+}
+
+/** A type whose pins are documents, listed below the rest as file pins are. */
+class DocPin extends PinboardItemType {
+  static MANIFEST = {
+    id: 'doc',
+    name: 'Doc',
+    version: '1.0.0',
+    description: 'A pin listed with the files',
+    instances: 'multiple',
+    section: 'files',
+  };
+
+  describe(config) {
+    return { title: config.label || 'Doc' };
+  }
+
+  mount(container, pinContext) {
+    container.textContent = `doc:${pinContext.pin.config.label || ''}`;
+    return () => {};
   }
 }
 
@@ -634,8 +673,49 @@ export async function runTests(_ctx) {
   pinboardItemRegistry.registerClass(WatcherPin, { extensionId: 'test' });
   pinboardItemRegistry.registerClass(KeysPin, { extensionId: 'test' });
   pinboardItemRegistry.registerClass(TallPin, { extensionId: 'test' });
+  pinboardItemRegistry.registerClass(TintedPin, { extensionId: 'test' });
+  pinboardItemRegistry.registerClass(DocPin, { extensionId: 'test' });
 
   try {
+    await run('a rail tab\'s tooltip follows the rail opening under the pointer, and a file always names its path', async () => {
+      const tabbar = /** @type {any} */ (document.createElement('pinboard-tabbar'));
+      tabbar.setAttribute('orientation', 'vertical');
+      document.body.appendChild(tabbar);
+      try {
+        tabbar.setTabs([
+          { id: 'tool', title: 'Git', icon: 'icon-git', colour: '', section: '' },
+          { id: 'doc', title: 'main.go', icon: 'icon-file', colour: '', section: 'files', path: '/proj/src/main.go' },
+        ], 'tool');
+        const button = (/** @type {string} */ id) => /** @type {HTMLElement} */ (
+          tabbar.querySelector(`.pinboard-tab[data-pin-id="${id}"] .pinboard-tab__button`));
+        const hover = (/** @type {HTMLElement} */ el) => el.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
+        const leave = (/** @type {HTMLElement} */ el) => el.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, pointerType: 'mouse', relatedTarget: document.body }));
+
+        tabbar.setLabelsShown(false);
+        assert(tooltipManager.textFor(button('tool')) === 'Git', 'a bare glyph is named by its tooltip');
+        assert(tooltipManager.textFor(button('doc')) === '/proj/src/main.go', 'a file is given its whole path');
+        tabbar.setLabelsShown(true);
+        assert(tooltipManager.textFor(button('doc')) === '/proj/src/main.go',
+          `and keeps it with the names showing, which say only the file's name, got "${tooltipManager.textFor(button('doc'))}"`);
+
+        // The rail opens while the pointer rests on a tab, as hovering it does.
+        // The tooltip took that tab's title when the pointer arrived, and must
+        // not put back a name the open rail is already showing.
+        for (const id of ['tool', 'doc']) {
+          tabbar.setLabelsShown(false);
+          hover(button(id));
+          tabbar.setLabelsShown(true);
+          leave(button(id));
+        }
+        assert(tooltipManager.textFor(button('tool')) === null,
+          `a named tab needs no tooltip saying its name again, got "${tooltipManager.textFor(button('tool'))}"`);
+        assert(tooltipManager.textFor(button('doc')) === '/proj/src/main.go',
+          `a file's path is not on the tab however wide the rail is, so its tooltip stays, got "${tooltipManager.textFor(button('doc'))}"`);
+      } finally {
+        tabbar.remove();
+      }
+    });
+
     await run('the header toggle opens and closes the board', async () => {
       const { shell, toggle, teardown } = await mountShell([]);
       try {
@@ -917,14 +997,18 @@ export async function runTests(_ctx) {
       }
     });
 
-    await run('an empty board keeps its chrome and offers the same picker', async () => {
-      const { shell, teardown } = await mountShell([]);
+    await run('an empty board draws the picker\'s cards in place, and a card adds its pin', async () => {
+      const { shell, server, teardown } = await mountShell([]);
       try {
         pinboardView.open();
-        assert(bodyText(shell).includes('Nothing pinned.'),
-          `the empty state must say so, got "${bodyText(shell)}"`);
-        assert(!!shell.querySelector('.pinboard-tabbar__add'),
+        const card = /** @type {any} */ (shell.querySelector('.pinboard-empty .pinboard-add-picker__item[data-type-id="probe"]'));
+        assert(!!card, 'the empty board is the add picker\'s cards');
+        assert(!!shell.querySelector('.pinboard-rail__add'),
           'the + stays where it is, so its position never depends on the board');
+        card.click();
+        await nextTask();
+        assert(server.board.length === 1 && server.board[0].type === 'probe',
+          'a card on the empty board adds a pin of its type, as the same card in the + does');
       } finally {
         teardown();
       }
@@ -955,6 +1039,81 @@ export async function runTests(_ctx) {
         assert(probeCalls.teardowns > 0, 'the pin being left must be torn down');
       } finally {
         teardown();
+      }
+    });
+
+    // A third-party type is free to declare neither an icon nor a colour, and the
+    // board must still draw it as a pin rather than as a gap: a generic glyph, and
+    // the neutral selection a file pin gets.
+    await run('a tab takes its type\'s icon and colour, with a fallback for a type that has neither', async () => {
+      const { shell, teardown } = await mountShell([
+        { id: 'pin_t', type: 'tinted', config: {} },
+        { id: 'pin_p', type: 'probe', config: { label: 'plain' } },
+        { id: 'pin_o', type: 'probe', config: { label: 'own', icon: 'icon-folder' } },
+      ]);
+      try {
+        pinboardView.open();
+        /**
+         * @param {string} pinId - The pin whose tab to read.
+         * @returns {{icon: string[], colour: string}} Its glyph's classes and its colour.
+         */
+        const look = (pinId) => {
+          const tab = /** @type {HTMLElement|null} */ (shell.querySelector(`.pinboard-tab[data-pin-id="${pinId}"]`));
+          const icon = tab?.querySelector('.pinboard-tab__icon');
+          return {
+            icon: icon ? [...icon.classList] : [],
+            colour: tab?.style.getPropertyValue('--pin-colour') || '',
+          };
+        };
+        const tinted = look('pin_t');
+        assert(tinted.icon.includes('icon-list'), `a type's own icon is drawn, got ${tinted.icon.join(' ')}`);
+        assert(tinted.colour === 'rgb(1, 2, 3)', `a type's colour reaches its tab, got "${tinted.colour}"`);
+        const plain = look('pin_p');
+        assert(plain.icon.includes('icon-pushpin'),
+          `a type with no icon gets the generic one, got ${plain.icon.join(' ')}`);
+        assert(plain.colour === '', `a type with no colour sets none, got "${plain.colour}"`);
+        const own = look('pin_o');
+        assert(own.icon.includes('icon-folder') && !own.icon.includes('icon-pushpin'),
+          `a pin's own icon beats its type's, got ${own.icon.join(' ')}`);
+      } finally {
+        teardown();
+      }
+    });
+
+    // Keeping the rail open is a choice about how the board is laid out, like
+    // its width, and a choice the board forgot on the next launch would be one
+    // made again every morning.
+    await run('the rail stays open once asked to, and is still open when the board comes back', async () => {
+      const first = await mountShell([{ id: 'pin_a', type: 'probe', config: { label: 'alpha' } }]);
+      try {
+        pinboardView.open();
+        const rail = first.shell.querySelector('pinboard-rail');
+        assert(!rail.classList.contains('is-pinned'), 'the rail starts as glyphs');
+        rail.querySelector('.pinboard-rail__pin').click();
+        assert(rail.classList.contains('is-pinned') && rail.classList.contains('is-expanded'),
+          'the chevron keeps the rail open');
+        assert(rail.querySelector('.pinboard-rail__pin').getAttribute('aria-pressed') === 'true',
+          'and says so to anything that cannot see the width');
+      } finally {
+        first.teardown();
+      }
+      const again = await mountShell([{ id: 'pin_a', type: 'probe', config: { label: 'alpha' } }]);
+      try {
+        await nextTask();
+        const rail = again.shell.querySelector('pinboard-rail');
+        assert(rail.classList.contains('is-pinned'), 'a board mounted afresh opens with the rail kept open');
+        rail.querySelector('.pinboard-rail__pin').click();
+        assert(!rail.classList.contains('is-pinned'), 'and the chevron lets it go again');
+      } finally {
+        again.teardown();
+      }
+      const last = await mountShell([]);
+      try {
+        await nextTask();
+        assert(!last.shell.querySelector('pinboard-rail').classList.contains('is-pinned'),
+          'letting it go is remembered too');
+      } finally {
+        last.teardown();
       }
     });
 
@@ -1017,7 +1176,7 @@ export async function runTests(_ctx) {
           pointerId: 1, pointerType: 'mouse', button: 0, buttons: 1, clientX: grabX, clientY: grabY, bubbles: true,
         }));
         document.dispatchEvent(new PointerEvent('pointermove', {
-          pointerId: 1, buttons: 1, clientX: grabX + 40, clientY: grabY, bubbles: true,
+          pointerId: 1, buttons: 1, clientX: grabX, clientY: grabY + 40, bubbles: true,
         }));
         document.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1, bubbles: true }));
         assert(captured.join(',') === 'wrapper',
@@ -1074,7 +1233,7 @@ export async function runTests(_ctx) {
             pointerId: 1, pointerType: 'touch', button: 0, buttons: 1, clientX: x, clientY: y, bubbles: true,
           }));
           document.dispatchEvent(new PointerEvent('pointermove', {
-            pointerId: 1, buttons: 1, clientX: x + 60, clientY: y, bubbles: true,
+            pointerId: 1, buttons: 1, clientX: x, clientY: y + 60, bubbles: true,
           }));
           const lifted = !!shell.querySelector('.drag-ghost');
           document.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1, bubbles: true }));
@@ -1100,8 +1259,8 @@ export async function runTests(_ctx) {
         pinboardView.open();
         const tabs = shell.querySelectorAll('.pinboard-tab__button');
         tabs[0].focus();
-        tabs[0].dispatchEvent(press('ArrowRight'));
-        assert(document.activeElement === tabs[1], 'ArrowRight moves focus along the strip');
+        tabs[0].dispatchEvent(press('ArrowDown'));
+        assert(document.activeElement === tabs[1], 'ArrowDown moves focus down the rail');
         assert(bodyText(shell) === 'probe:beta',
           `and shows what it lands on, as the same key does in the body, got "${bodyText(shell)}"`);
         tabs[1].dispatchEvent(press('Enter'));
@@ -1283,12 +1442,61 @@ export async function runTests(_ctx) {
       try {
         pinboardView.open();
         const first = shell.querySelector('.pinboard-tab__button');
-        first.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true, bubbles: true }));
+        first.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true }));
         await nextTask();
         assert(server.board.map((p) => p.id).join(',') === 'pin_b,pin_a',
           `the move must reach the shared board, got ${server.board.map((p) => p.id).join(',')}`);
         assert(tabLabels(shell).join(',') === 'beta,alpha', 'the strip must follow the board');
         assert(bodyText(shell) === 'probe:alpha', 'reordering must not change which pin is being read');
+      } finally {
+        teardown();
+      }
+    });
+
+    // The board is one shared list, and nothing stops it interleaving documents
+    // with tools — a board from before the rail grouped them, or one another
+    // viewer reordered. The rail always lists the tools first, so every way of
+    // stepping has to follow the rail rather than the stored order, or the
+    // selection jumps about on screen. And a reorder moves a pin among its own
+    // section: it can never land in the other one.
+    await run('the rail lists files below the rest, and stepping and reordering follow it', async () => {
+      const { shell, server, teardown } = await mountShell([
+        { id: 'pin_d1', type: 'doc', config: { label: 'd1' } },
+        { id: 'pin_b1', type: 'probe', config: { label: 'b1' } },
+        { id: 'pin_d2', type: 'doc', config: { label: 'd2' } },
+        { id: 'pin_b2', type: 'probe', config: { label: 'b2' } },
+      ]);
+      try {
+        pinboardView.open();
+        assert(tabLabels(shell).join(',') === 'b1,b2,d1,d2',
+          `the rail puts the files section last, got ${tabLabels(shell).join(',')}`);
+        assert(!!shell.querySelector('.pinboard-tabbar__group--files .pinboard-tab[data-pin-id="pin_d1"]'),
+          'the files have a group of their own, below the divider');
+
+        const button = (/** @type {string} */ id) =>
+          /** @type {HTMLElement} */ (shell.querySelector(`.pinboard-tab[data-pin-id="${id}"] .pinboard-tab__button`));
+        pinboardView.setActivePin('pin_b2');
+        button('pin_b2').focus();
+        button('pin_b2').dispatchEvent(press('ArrowDown'));
+        assert(pinboardView.getActivePinId() === 'pin_d1',
+          `ArrowDown from the last tool goes to the first file, got ${pinboardView.getActivePinId()}`);
+        assert(pinboardView.selectRelative(1) === 'pin_d2', 'the next-pin step follows the rail too');
+        assert(pinboardView.selectRelative(-1) === 'pin_d1', 'and so does the previous-pin step');
+        assert(pinboardView.selectRelative(-1) === 'pin_b2',
+          'stepping back from the first file reaches the last tool, not whatever is stored before it');
+
+        button('pin_b2').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true }));
+        await nextTask();
+        assert(server.board.map((p) => p.id).join(',') === 'pin_d1,pin_b1,pin_d2,pin_b2',
+          `the last tool cannot be moved down into the files, got ${server.board.map((p) => p.id).join(',')}`);
+
+        button('pin_d1').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true }));
+        await nextTask();
+        assert(tabLabels(shell).join(',') === 'b1,b2,d2,d1',
+          `Alt+ArrowDown moves a file past the next file, got ${tabLabels(shell).join(',')}`);
+        const order = server.board.map((p) => p.id);
+        assert(order.indexOf('pin_d1') > order.indexOf('pin_d2'),
+          `and the shared board agrees, got ${order.join(',')}`);
       } finally {
         teardown();
       }
@@ -1301,7 +1509,7 @@ export async function runTests(_ctx) {
       ]);
       try {
         pinboardView.open();
-        shell.querySelector('.pinboard-tab__remove').click();
+        shell.querySelector('.pinboard-tab__close').click();
         await nextTask();
         assert(server.board.length === 1 && server.board[0].id === 'pin_b',
           'a tab close removes the pin from the shared board, not just this viewer');
@@ -1383,7 +1591,7 @@ export async function runTests(_ctx) {
           'and say the config is kept — re-enabling the extension must lose nothing');
         assert(tabLabels(shell).join(',') === 'nobody/owns-this',
           'the tab stays, labelled with the type nothing provides');
-        shell.querySelector('.pinboard-tab__remove').click();
+        shell.querySelector('.pinboard-tab__close').click();
         await nextTask();
         assert(server.board.length === 0, 'the placeholder tab is closable');
       } finally {
@@ -1408,7 +1616,7 @@ export async function runTests(_ctx) {
       const { shell, server, teardown } = await mountShell([]);
       try {
         pinboardView.open();
-        shell.querySelector('.pinboard-tabbar__add').click();
+        shell.querySelector('.pinboard-rail__add').click();
         const picker = document.querySelector('.pinboard-add-picker');
         assert(!!picker, 'the + must open the picker');
         assertMenuShape(picker, 'add picker');
@@ -1432,7 +1640,7 @@ export async function runTests(_ctx) {
       const { shell, teardown } = await mountShell([]);
       try {
         pinboardView.open();
-        shell.querySelector('.pinboard-tabbar__add').click();
+        shell.querySelector('.pinboard-rail__add').click();
         const picker = /** @type {any} */ (document.querySelector('.pinboard-add-picker'));
         const headings = [...picker.querySelectorAll('.menu-header')];
         assert(headings.length === 0,
@@ -1469,23 +1677,33 @@ export async function runTests(_ctx) {
       }
     });
 
-    await run('a type already on the board is offered as a row that cannot be picked', async () => {
+    // A singleton already on the board is not a type that cannot be had: it is
+    // one that is already there. Its card says so and takes you to it — greyed
+    // out, it read as unavailable, which is the one thing it is not.
+    await run('a type already on the board offers to show it, and showing it adds nothing', async () => {
       // 'broken' is a singleton, so one on the board is all there can be.
-      const { shell, server, teardown } = await mountShell([{ id: 'pin_b', type: 'broken', config: {} }]);
+      const { shell, server, teardown } = await mountShell([
+        { id: 'pin_p', type: 'probe', config: { label: 'alpha' } },
+        { id: 'pin_b', type: 'broken', config: {} },
+      ]);
       try {
         pinboardView.open();
-        shell.querySelector('.pinboard-tabbar__add').click();
+        assert(pinboardView.getActivePinId() === 'pin_p', 'the board starts on the probe');
+        shell.querySelector('.pinboard-rail__add').click();
         const picker = /** @type {any} */ (document.querySelector('.pinboard-add-picker'));
         const row = /** @type {any} */ (picker.querySelector('[data-type-id="broken"]'));
         assert(!!row, 'the row stays, so the list is the same list every time it opens');
-        assert(row.getAttribute('aria-disabled') === 'true' && row.classList.contains('menu-item-unavailable'),
-          'and is dead: a click on it could not add anything, and a row that looks live and does nothing is worse than one that says it is spent');
-        assert(!row.querySelector('.pinboard-add-picker__note'),
-          'with nothing written beside it — being dead already says it is on the board');
+        assert(row.getAttribute('aria-disabled') !== 'true' && !row.classList.contains('menu-item-unavailable'),
+          'and is live: there is something to do with it');
+        assert(!!row.querySelector('.pinboard-add-picker__on-board'),
+          'and it says the pin is already on the board, and that choosing it shows it');
 
         row.click();
         await nextTask();
-        assert(server.board.length === 1, 'and clicking it adds nothing');
+        assert(server.board.length === 2, `choosing it adds nothing, got ${server.board.length} pins`);
+        assert(pinboardView.getActivePinId() === 'pin_b',
+          `choosing it shows the pin that is there, got ${pinboardView.getActivePinId()}`);
+        assert(!document.querySelector('.pinboard-add-picker'), 'and the picker closes behind it');
       } finally {
         document.querySelector('.pinboard-add-picker')?.remove();
         teardown();
@@ -1768,11 +1986,11 @@ export async function runTests(_ctx) {
         await pinboardView.remove('pin_only');
         await nextTask();
 
-        assert(shell.querySelector('.pinboard-empty__line').textContent === 'Nothing pinned.',
+        assert(!!shell.querySelector('.pinboard-empty .pinboard-add-picker__cards'),
           'an empty board shows the empty state');
         // Both halves matter. The toolbar carries an author `display: flex`, so
         // `hidden` alone leaves it on screen — name, divider and all — sitting
-        // above the "Nothing pinned." it contradicts.
+        // above the cards of an empty board it contradicts.
         assert(toolbar.hidden, 'the item toolbar is hidden once nothing is pinned');
         assert(getComputedStyle(toolbar).display === 'none',
           `and is actually off the screen, got display: ${getComputedStyle(toolbar).display}`);
@@ -1921,6 +2139,8 @@ export async function runTests(_ctx) {
         pinboardItemRegistry.registerClass(WatcherPin, { extensionId: 'test' });
         pinboardItemRegistry.registerClass(KeysPin, { extensionId: 'test' });
         pinboardItemRegistry.registerClass(TallPin, { extensionId: 'test' });
+        pinboardItemRegistry.registerClass(TintedPin, { extensionId: 'test' });
+        pinboardItemRegistry.registerClass(DocPin, { extensionId: 'test' });
       }
     });
 
@@ -1935,7 +2155,8 @@ export async function runTests(_ctx) {
         // document has its own registry and would never upgrade them.
         const host = doc.createElement('div');
         host.style.cssText = 'position:relative;width:360px;height:480px';
-        host.innerHTML = '<div class="pinboard-panel"></div>'
+        host.innerHTML = '<div class="pinboard-panel"><pinboard-rail></pinboard-rail>'
+          + '<div class="pinboard-panel__main"><pinboard-mobile-bar></pinboard-mobile-bar></div></div>'
           + '<button class="btn-icon-header pinboard-header-button"></button>'
           + '<button class="btn-icon-header pinboard-header-button" hidden></button>';
         doc.body.appendChild(host);
@@ -1944,6 +2165,13 @@ export async function runTests(_ctx) {
         const buttons = host.querySelectorAll('.pinboard-header-button');
         assert(Math.round(panel.getBoundingClientRect().width) === 360,
           `the phone board is full width, got ${panel.getBoundingClientRect().width}px`);
+        // A rail is a column a finger has to hit and the board has no width to
+        // spare it, so on a phone the pins are one bar across the top instead.
+        const shownHere = (/** @type {string} */ sel) =>
+          doc.defaultView?.getComputedStyle(/** @type {Element} */ (host.querySelector(sel))).display;
+        assert(shownHere('pinboard-rail') === 'none', `the rail gives way on a phone, got ${shownHere('pinboard-rail')}`);
+        assert(shownHere('pinboard-mobile-bar') === 'flex',
+          `to the chooser bar, got ${shownHere('pinboard-mobile-bar')}`);
         assert(doc.defaultView?.getComputedStyle(buttons[0]).display !== 'none',
           'the toggle is the way in at every width, phone included');
         assert(doc.defaultView?.getComputedStyle(buttons[1]).display === 'none',
@@ -2000,7 +2228,7 @@ export async function runTests(_ctx) {
           check('toolbar title', [title?.textContent || ''], 1);
 
           // The picker: names, addLabel, reasons (own and given), filter.
-          shell.querySelector('.pinboard-tabbar__add').click();
+          shell.querySelector('.pinboard-rail__add').click();
           const picker = /** @type {any} */ (document.querySelector('.pinboard-add-picker'));
           assert(!!picker, 'the + opens the picker');
           const ids = [...picker.querySelectorAll('.pinboard-add-picker__item')].map((/** @type {any} */ r) => r.dataset.typeId);
@@ -2008,10 +2236,11 @@ export async function runTests(_ctx) {
             `the stand-in types are offered, got ${ids.join(',')}`);
           const filter = /** @type {HTMLInputElement|null} */ (picker.querySelector('.pinboard-add-picker__filter'));
           assert(!!filter, 'nine types earn the filter box');
-          check('picker', shownStrings(picker), 12);
+          // A key is a key in every language: the hints' keys are data.
+          check('picker', shownStrings(picker, 'kbd'), 12);
           /** @type {HTMLInputElement} */ (filter).value = '9';
           /** @type {HTMLInputElement} */ (filter).dispatchEvent(new Event('input'));
-          check('picker, nothing matched', shownStrings(picker), 1);
+          check('picker, nothing matched', shownStrings(picker, 'kbd'), 1);
           picker.remove();
 
           // A failed action: one message around the pin's translated label.
@@ -2024,8 +2253,16 @@ export async function runTests(_ctx) {
           teardown();
         }
       }, {
-        [I18N_EXT]: ['Plain probe', 'Self probe', 'Add a self probe…', 'Throwing probe', 'Shine', 'Needs 7'],
-        test: ['Probe', 'Broken', 'Actions', 'Watch something…', 'Keys', 'Tall'],
+        [I18N_EXT]: [
+          'Plain probe', 'Self probe', 'Add a self probe…', 'Throwing probe', 'Shine', 'Needs 7',
+          'A pin titled by its manifest name', 'A pin that names itself', 'A pin that cannot answer canAdd',
+        ],
+        test: [
+          'Probe', 'Broken', 'Actions', 'Watch something…', 'Keys', 'Tall', 'Tinted', 'Doc',
+          'A pin that exists only in this test', 'A pin that fails on purpose', 'A pin that offers the toolbar something',
+          'A pin that watches files', 'A pin that has opinions about the keyboard', 'A pin with more in it than fits',
+          'A pin with an icon and a colour of its own', 'A pin listed with the files',
+        ],
       });
       assert(raw.length === 0, `plain English under en-XA: ${JSON.stringify(raw)}`);
     });
@@ -2050,9 +2287,9 @@ export async function runTests(_ctx) {
           const attr = (/** @type {Element|null} */ el, /** @type {string} */ name) => el?.getAttribute(name) || '';
           check('panel name', [attr(shell.querySelector('#pinboard-panel'), 'aria-label')]);
           check('tab list name', [attr(shell.querySelector('.pinboard-tabbar__list'), 'aria-label')]);
-          const add = shell.querySelector('.pinboard-tabbar__add');
+          const add = shell.querySelector('.pinboard-rail__add');
           check('add button', [attr(add, 'title'), attr(add, 'aria-label')], 2);
-          const removes = [...shell.querySelectorAll('.pinboard-tab__remove')].map((el) => attr(el, 'aria-label'));
+          const removes = [...shell.querySelectorAll('.pinboard-tab__close')].map((el) => attr(el, 'aria-label'));
           check('remove buttons', removes, 2);
 
           // The detached board (its own window) names its panel through the
@@ -2116,7 +2353,9 @@ export async function runTests(_ctx) {
           await nextTask();
           const line = empty.shell.querySelector('.pinboard-empty');
           assert(!!line, 'an empty board draws its placeholder');
-          check('empty board', shownStrings(/** @type {Element} */ (line)), 2);
+          // The board's own words: the heading and the hints. The cards are the
+          // types' words, which the picker's own case reads; the keys are data.
+          check('empty board', shownStrings(/** @type {Element} */ (line), '.pinboard-add-picker__cards, kbd'), 3);
           // The header's toggle, which the shell adopts, is named in the user's language.
           check('header toggle', [empty.toggle.title, String(empty.toggle.getAttribute('aria-label'))], 2);
         } finally {

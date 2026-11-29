@@ -14,7 +14,7 @@
  * @module unit-tests/window-title-test
  */
 
-import { windowTitleForProject } from '../../js/utils/window-title.js';
+import { windowTitleForProject, windowTitleForBoard } from '../../js/utils/window-title.js';
 import { assert } from '../utilities/test-helpers.js';
 import { isPseudoLocalized } from '../../sdk/lib/i18n.js';
 import { underPseudoLocale } from '../utilities/pseudo-locale.js';
@@ -108,6 +108,47 @@ export async function runTests(_ctx) {
           const title = windowTitleForProject(path, host);
           assert(isPseudoLocalized(title),
             `title for ${JSON.stringify(path)} on ${JSON.stringify(host)}: ${JSON.stringify(title)}`);
+        }
+      }
+    });
+  });
+
+  // A board window is a window of its own in the Window menu and the window
+  // switcher. Titled like the main window, the two read the same; titled by
+  // the pin it is showing, each says what is in it.
+  await test('a board window is titled by its pin, then its project', () => {
+    assert(windowTitleForBoard('Git', '/Users/me/code/juggler') === 'Git — juggler',
+      `expected "Git — juggler", got "${windowTitleForBoard('Git', '/Users/me/code/juggler')}"`);
+    assert(windowTitleForBoard('index.html', 'C:\\code\\juggler\\') === 'index.html — juggler',
+      'a file pin is named by its file, and the project by its leaf on any platform');
+    assert(windowTitleForBoard('Git', '/Users/me/code/juggler') !== windowTitleForProject('/Users/me/code/juggler'),
+      'and a board window never reads like the main window of the same project');
+  });
+
+  await test('a board window with nothing pinned is titled as a board', () => {
+    assert(windowTitleForBoard('', '/Users/me/code/juggler') === 'Pinboard — juggler',
+      `expected "Pinboard — juggler", got "${windowTitleForBoard('', '/Users/me/code/juggler')}"`);
+    assert(windowTitleForBoard('', '') === 'Pinboard', 'and with no project either, as a board alone');
+    assert(windowTitleForBoard('Git', '') === 'Git', 'a pin with no project is titled by the pin alone');
+  });
+
+  await test('a board window on another server names that server too', () => {
+    const remote = windowTitleForBoard('Git', '/home/me/juggler', 'devbox:8080');
+    assert(remote.includes('Git') && remote.includes('juggler') && remote.includes('devbox:8080'),
+      `expected the pin, the project and the host in "${remote}"`);
+  });
+
+  await test('under en-XA a board window\'s title is one translated message', async () => {
+    await underPseudoLocale('window-title-test', () => {
+      for (const pin of ['', '6']) {
+        for (const path of ['/7/8', '']) {
+          for (const host of ['', '9:9']) {
+            const title = windowTitleForBoard(pin, path, host);
+            // A pin's own name with nothing around it is data, not a message.
+            if (pin && !path && !host) continue;
+            assert(isPseudoLocalized(title),
+              `title for ${JSON.stringify(pin)} in ${JSON.stringify(path)} on ${JSON.stringify(host)}: ${JSON.stringify(title)}`);
+          }
         }
       }
     });

@@ -28,6 +28,7 @@ import pinboardStore from './pinboard-store.js';
 import pinboardItemRegistry from '../registries/pinboard-item-registry.js';
 import { initialPinId, isPinboardView } from '../utils/view-mode.js';
 import { cachedWindowPref, getWindowPref, setWindowPref } from './prefs.js';
+import { displayOrder } from './pin-look.js';
 import { errorText } from '../../sdk/lib/error-utils.js';
 import { t } from '../../sdk/lib/i18n.js';
 
@@ -478,16 +479,18 @@ const pinboardView = {
    * Move the selection one tab along the board — what every "next pin" key ends
    * up calling, wherever focus happens to be.
    *
-   * It stops at the ends rather than wrapping, which is the rule the tab strip's
-   * own arrows already follow. A board is a short row read left to right, and a
-   * key held down to reach the far end should arrive there and stay, not set off
-   * again from the beginning.
-   * @param {number} delta - -1 for the tab to the left, 1 for the one to the right.
+   * It goes in the order the pins are listed on screen (services/pin-look.js),
+   * not the order they are stored in, so the selection moves to the tab beside
+   * the one it left. It stops at the ends rather than wrapping, which is the
+   * rule the rail's own arrows follow: a key held down to reach the far end
+   * should arrive there and stay, not set off again from the beginning.
+   * @param {number} delta - -1 for the pin before, 1 for the one after.
    * @returns {string|null} The pin now active, or null when the board is empty.
    */
   selectRelative(delta) {
-    const pins = pinboardStore.get();
-    if (!pins.length) return null;
+    const stored = pinboardStore.get();
+    if (!stored.length) return null;
+    const pins = displayOrder(stored);
     // The remembered index is the fallback for a board whose active pin has been
     // removed by another viewer between the keypress and here: stepping from
     // where that pin was is what the reader is looking at.

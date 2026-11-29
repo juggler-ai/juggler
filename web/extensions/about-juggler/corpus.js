@@ -79,11 +79,27 @@ clients can attach at once.
 
 ## Pinboard
 
-A tabbed panel behind the right edge of the window. Each tab is a "pin" supplied
-by an extension; pins belong to the project session, so every viewer sees the
-same board. A pin is only a view: pinning a file shows it to you, not to the
-model, and the agent can request a pin but cannot list or read the board.
-Built-in pins:
+A panel behind the right edge of the window (⌥⌘P / Ctrl+Alt+P shows or hides
+it). Each entry is a "pin" supplied by an extension; pins belong to the project
+session, so every viewer sees the same board. A pin is only a view: pinning a
+file shows it to you, not to the model, and the agent can request a pin but
+cannot list or read the board.
+
+The pins are a rail down the board's left edge: icons, built-in pins first and
+then file pins below a rule, each named in a tooltip. Resting the pointer on the
+rail (or tabbing into it) opens it to show names and a close ✕ on each pin; the
+chevron at its foot keeps it open. Each built-in type has a colour (Git orange,
+Plan blue, Todos teal, Running tasks green, Memory pink, Environment yellow,
+Project files purple): its icon is drawn in it and the selected pin is a wash of
+it. The + after the last tab opens a card per pin type, each saying what it is;
+one already on the board offers to show it instead. An empty board shows those
+cards itself. Pop out (top of the rail) moves the board into a window of its
+own, whose tabs sit in its title bar beside theme, zoom and window border
+(which fold under its ⋯ when the tabs need the room; Go to conversation is
+there too); the window is titled after the pin it shows. On a
+phone the rail becomes one bar: ‹, a chooser of every pin, ›, + and close.
+⌥⌘←/→ (Ctrl+Page Up/Down) step through the pins, and Ctrl+Tab goes back to the
+last one. Built-in pins:
 
 - **Plan** and **Todos** — the plan or checklist of the thread you are reading,
   else of the nearest parent with one. Read-only; they change through their tools.

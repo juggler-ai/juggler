@@ -32,7 +32,6 @@ import { branchPhrase, countsPhrase, divergencePhrase, fileStatusWords } from '.
 import { baseName, join, parentOf, relativePath } from '../lib/workspace-paths.js';
 import { choice, field, nextFormSequence, showNote } from '../lib/setup-fields.js';
 import { formatList, markUntranslated, translator } from 'juggler/i18n';
-import { injectStylesOnce } from 'juggler/ui';
 import { gitClientOf } from '../lib/git-client.js';
 
 const t = translator('@juggler/core');
@@ -437,19 +436,6 @@ function parseUnmerged(text) {
   }
   return found;
 }
-
-// The branch glyph the manifest's `icon` names: this provider's own class,
-// so it is styled here rather than by the host.
-injectStylesOnce('git-worktree-provider-icon', `
-  .icon-git-branch {
-    display: inline-block;
-    width: 0.875rem;
-    height: 0.875rem;
-    flex-shrink: 0;
-    background-color: currentcolor;
-    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='6' y1='3' x2='6' y2='15'/%3E%3Ccircle cx='18' cy='6' r='3'/%3E%3Ccircle cx='6' cy='18' r='3'/%3E%3Cpath d='M18 9a9 9 0 0 1-9 9'/%3E%3C/svg%3E") center/contain no-repeat;
-  }
-`);
 
 /**
  * Whether an open row of this provider still describes a tree its path matched:

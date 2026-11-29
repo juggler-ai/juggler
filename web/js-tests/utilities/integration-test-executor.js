@@ -494,6 +494,7 @@ import { runTests as runPopupBackButtonTests } from '../unit-tests/popup-back-bu
 import { runTests as runPopupSurfaceTests } from '../unit-tests/popup-surface-test.js';
 import { runTests as runModelDisplayTests } from '../unit-tests/model-display-test.js';
 import { runTests as runWindowTitleTests } from '../unit-tests/window-title-test.js';
+import { runTests as runFoldTabsTests } from '../unit-tests/fold-tabs-test.js';
 import { runTests as runContextSyncWaitTests } from '../unit-tests/context-sync-wait-test.js';
 import { runTests as runConversationNoticesTests } from '../unit-tests/conversation-notices-test.js';
 import './golden-comparator.js'; // Initialize window.__integrationTestHelpers
@@ -1136,6 +1137,7 @@ const UNIT_TEST_SUITES = [
   { name: 'unit:popup-surface', run: runPopupSurfaceTests, needsExclusiveRun: true },
   { name: 'unit:model-display', run: runModelDisplayTests },
   { name: 'unit:window-title', run: runWindowTitleTests },
+  { name: 'unit:fold-tabs', run: runFoldTabsTests },
   { name: 'unit:context-sync-wait', run: runContextSyncWaitTests },
   { name: 'unit:conversation-notices', run: runConversationNoticesTests },
 ];

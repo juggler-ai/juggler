@@ -112,9 +112,11 @@ class MemoryPin extends PinboardItemType {
     id: 'memory',
     name: 'Memory',
     version: '1.0.0',
-    description: 'Shows the project facts the assistant keeps',
+    description: 'The project facts the assistant keeps',
     // Last of the starting tabs: the one that changes least often.
     order: 60,
+    icon: 'icon-bookmark',
+    color: 'var(--pin-colour-memory)',
     defaultPin: true,
   };
 

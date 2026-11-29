@@ -109,6 +109,16 @@
     --project-colour-purple: #9333ea;
     --project-colour-pink: #db2777;
 
+    /* The pin types' colours (see tokens/theme-dark.css), deep enough for a
+       glyph to read on a light board and for a wash of them to stay pale. */
+    --pin-colour-plan: #0969da;
+    --pin-colour-todo: #1b7c83;
+    --pin-colour-git: #bc4c00;
+    --pin-colour-tasks: #1a7f37;
+    --pin-colour-memory: #bf3989;
+    --pin-colour-env: #9a6700;
+    --pin-colour-project-files: #8250df;
+
     /* The header/sidebar line pattern's strength (see tokens/theme-dark.css). */
     --chrome-pattern-strength: 0.06;
 

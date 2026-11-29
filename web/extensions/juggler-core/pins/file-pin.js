@@ -114,7 +114,7 @@ class FilePin extends PinboardItemType {
     id: 'file',
     name: 'File',
     version: '1.0.0',
-    description: 'Keeps a live file within reach',
+    description: 'A live file or folder; an HTML file renders as its page',
     instances: 'multiple',
     // The one type that shows whatever the user names rather than something the
     // conversation already has, so it leads the add picker and says in the row
@@ -123,6 +123,8 @@ class FilePin extends PinboardItemType {
     // the agent.
     addLabel: 'Add a file to view…',
     order: -1,
+    icon: 'icon-document',
+    section: 'files',
     // This pin takes any file at all, so it is the answer only where nothing more
     // specific wants the path — a patch, a notebook, a diagram. Being asked last
     // is what lets a type built for one suffix have its say despite loading after
@@ -214,6 +216,9 @@ class FilePin extends PinboardItemType {
    * The tab is named for the file; the toolbar is the path itself, which the
    * host draws along with the controls that act on it. The name above the path
    * said the same thing twice, and the tab was already saying the short half.
+   *
+   * The glyph tells the three kinds of thing a file pin can be apart at a
+   * glance: a folder, a page that renders, and any other file (the type's own).
    * @param {Record<string, unknown>} config - The pin's config.
    * @param {import('juggler/pinboard-item-type').PinActiveContext} active - The active context.
    * @returns {import('juggler/pinboard-item-type').PinDescription} The tab's word and the file.
@@ -222,10 +227,13 @@ class FilePin extends PinboardItemType {
     const path = filePinPath(config);
     if (!path) return { title: t(this.name) };
     const name = basename(path) || path;
-    return {
+    const described = {
       title: config.isDirectory ? `${name}/` : name,
       path: absoluteFilePinPath(config, active),
     };
+    if (config.isDirectory) return { ...described, icon: 'icon-folder' };
+    if (/\.html?$/i.test(name)) return { ...described, icon: 'icon-code' };
+    return described;
   }
 
   /**

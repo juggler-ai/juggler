@@ -338,8 +338,10 @@ class TasksPin extends PinboardItemType {
     id: 'tasks',
     name: 'Running tasks',
     version: '2.0.0',
-    description: "Lists every command this project's conversations are running",
+    description: 'Every command the conversations are running, each with a Stop',
     order: 50,
+    icon: 'icon-terminal',
+    color: 'var(--pin-colour-tasks)',
     defaultPin: true,
   };
 

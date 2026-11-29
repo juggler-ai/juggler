@@ -146,8 +146,10 @@ class EnvPin extends PinboardItemType {
     id: 'env',
     name: 'Environment',
     version: '1.0.0',
-    description: 'The environment variables commands run with in this project',
+    description: "The variables commands run with, and the env file's approval",
     order: 70,
+    icon: 'icon-braces',
+    color: 'var(--pin-colour-env)',
   };
 
   /**

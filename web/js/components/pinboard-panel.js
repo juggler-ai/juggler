@@ -3,8 +3,11 @@
 //   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   AGPL-3.0-or-later - see LICENSE
 
 /**
- * <pinboard-panel> — the board itself, in three bands: a toolbar that names the
- * surface, a strip of tabs, and the active pin. It is the only piece that reads
+ * <pinboard-panel> — the board itself: the list of pins, and the active pin
+ * beside it. Docked, the list is the rail down the board's left edge
+ * (components/pinboard-rail.js), which also carries the controls that put the
+ * board away; in a board window it is a row of tabs in the window's title bar.
+ * It is the only piece that reads
  * both the shared board and this viewer's view of it, and it routes every edit
  * through the host service rather than the store, so dedupe, reveal and the
  * status line all happen in one place.
@@ -32,23 +35,22 @@ import { whenRegistriesReady } from '../registries/registry-ready.js';
 import { THREAD_FOCUS_CHANGED } from './conversation-tab.js';
 import { isEditableTarget } from '../services/key-shortcut-manager.js';
 import { extractErrorMessage } from '../../sdk/lib/error-utils.js';
-import { t } from '../../sdk/lib/i18n.js';
-import { escapeHtml } from '../../sdk/lib/html.js';
+import { t, markForTranslation } from '../../sdk/lib/i18n.js';
+import { setupHeaderOverflowMenu } from '../utils/header-overflow-menu.js';
+import { updateBoardWindowTitle } from '../utils/window-title.js';
 import { openAddPicker } from './pinboard-add-picker.js';
 import { describePin, revealInConversation, composeForThread, showConversation } from './pinboard-content.js';
 import { closeThisWindow, isDesktopWindow } from '../../sdk/lib/window-control.js';
 import { ownerLink, satelliteLink, canLinkBoards, onLinkAvailability, frameHintOf } from '../services/pinboard-link.js';
 import { isPinboardView, boardConversationId, ownerViewerId } from '../utils/view-mode.js';
-import { dragGuard } from '../utils/drag-guard.js';
 import { displayConversationName } from '../model/conversation-naming.js';
 import { focusedThreadItemId } from '../services/nearest-context-item.js';
 import './pinboard-tabbar.js';
+import './pinboard-rail.js';
+import './pinboard-mobile-bar.js';
 import './pinboard-content.js';
 
 /** @typedef {import('juggler/pinboard-item-type').PinActiveContext} PinActiveContext */
-
-/** Material "open in new" icon, for the control that gives the board a window. */
-const POPOUT_ICON_PATH = 'M120-120v-320h80v184l504-504H520v-80h320v320h-80v-184L256-200h184v80H120Z';
 
 /**
  * The last segment of a path, whichever separator the platform uses.
@@ -67,8 +69,26 @@ class PinboardPanel extends JugglerElement {
     this._session = null;
     /** @type {(() => void)|null} @private */
     this._unsubscribeSession = null;
-    /** @type {any} @private */
+    /** @type {any} @private The list of pins: the rail's, or the title bar's. */
     this._tabbar = null;
+    /** @type {any} @private The docked board's rail; null in a board window. */
+    this._rail = null;
+    /** @type {any} @private The docked board's bar on a phone; null in a board window. */
+    this._mobileBar = null;
+    /** @type {HTMLButtonElement|null} @private A board window's `+`, in its title bar. */
+    this._boardAddButton = null;
+    /** @type {HTMLElement[]} @private What a board window puts in its title bar. */
+    this._titleParts = [];
+    /** @type {HTMLButtonElement|null} @private A board window's `⋯`, in its title bar. */
+    this._boardMoreButton = null;
+    /** @type {boolean} @private Whether a board window's theme, zoom and border are in its `⋯` rather than its row. */
+    this._controlsFolded = false;
+    /** @type {() => boolean} @private Whether the `⋯` leaves out its Go to conversation row. */
+    this._goRowOmitted = () => true;
+    /** @type {string|null} @private The title this board window last asked its native window for. */
+    this._windowTitle = null;
+    /** @type {string} @private What that title was made from, to spot a real change. */
+    this._windowTitleKey = '';
     /** @type {any} @private */
     this._content = null;
     /** @type {HTMLElement|null} @private */
@@ -105,10 +125,6 @@ class PinboardPanel extends JugglerElement {
      * @type {string} @private
      */
     this._boardTitle = '';
-    /** @type {HTMLButtonElement|null} @private Shown once this viewer has an address. */
-    this._popOutButton = null;
-    /** @type {string} @private What the window header was last told to say. */
-    this._namedAs = '';
   }
 
   connectedCallback() {
@@ -126,11 +142,6 @@ class PinboardPanel extends JugglerElement {
     // is why a board with no owner left is a board that still works.
     if (isPinboardView()) {
       satelliteLink.start();
-      // Whether this window can ask its owner anything is not known while the
-      // page is being parsed — the id arrives on the session frame — and it is
-      // what decides whether the conversation in the header is a control. So the
-      // header is written again once the answer is in.
-      this.addCleanup(onLinkAvailability(() => this._nameWindow(this._boardTitle)));
     } else {
       this._restoreBoards();
     }
@@ -400,22 +411,12 @@ class PinboardPanel extends JugglerElement {
   }
 
   /**
-   * Build the three bands once.
+   * Build the board once: the list of pins, and the column the active pin goes in.
    * @private
    */
   _build() {
     if (this._tabbar) return;
 
-    // The toolbar names the surface and carries the controls that put it away.
-    // A board window needs none of it: the window frame is the chrome, its own
-    // header already says what is being shown, and both controls are
-    // meaningless there — a board in a window has nothing to pop out of, and
-    // closing it would leave an empty frame the window's own controls already
-    // handle. Built here, the band would be a full-width strip reading
-    // "Pinboard" directly beneath a header reading "Pinboard".
-    const toolbar = isPinboardView() ? null : this._buildToolbar();
-
-    const tabbar = document.createElement('pinboard-tabbar');
     const content = document.createElement('pinboard-content');
 
     const placeholder = document.createElement('div');
@@ -427,9 +428,41 @@ class PinboardPanel extends JugglerElement {
     status.setAttribute('role', 'status');
     status.hidden = true;
 
-    if (toolbar) this.append(toolbar);
-    this.append(tabbar, content, placeholder, status);
-    this._tabbar = tabbar;
+    const main = document.createElement('div');
+    main.className = 'pinboard-panel__main';
+    main.append(content, placeholder, status);
+
+    if (isPinboardView()) {
+      // A board window has no rail: the window frame is the chrome, and its
+      // title bar is where the tabs go. Hide and Pop out mean nothing there — a
+      // board in a window has nothing to pop out of, and putting it away is the
+      // window's own close button.
+      this._buildTitleBar();
+      this.append(main);
+      this._mountTitleBar();
+    } else {
+      const rail = /** @type {any} */ (document.createElement('pinboard-rail'));
+      // On a phone the rail gives way to a bar across the top; CSS decides
+      // which shows, at the breakpoint that gives the board the whole width.
+      const mobileBar = /** @type {any} */ (document.createElement('pinboard-mobile-bar'));
+      main.prepend(mobileBar);
+      this.append(rail, main);
+      this._rail = rail;
+      this._mobileBar = mobileBar;
+      this.on(this, 'pinboard-step', (e) => {
+        pinboardView.selectRelative(/** @type {CustomEvent} */ (e).detail.delta);
+      });
+      this._tabbar = rail.tabbar;
+      // A viewer nothing can address — a peer-to-peer one, whose channel opens
+      // with no request to carry an id — could not be followed by the board it
+      // opened. Whether this viewer has an address is not yet known here: the
+      // id arrives on the session frame, and this runs while the page is still
+      // being parsed. So Pop out is offered once the answer is in.
+      this._syncPopOut();
+      this.addCleanup(onLinkAvailability(() => this._syncPopOut()));
+      this.on(this, 'pinboard-hide', () => pinboardView.close());
+      this.on(this, 'pinboard-popout', () => { void this._popOut(); });
+    }
     this._content = content;
     this._placeholder = placeholder;
     this._status = status;
@@ -437,18 +470,35 @@ class PinboardPanel extends JugglerElement {
     // whatever is already held rather than relying on that call's own push.
     /** @type {any} */ (content).setSession(this._session);
 
-    this.on(this, 'pinboard-select', (e) => {
-      pinboardView.setActivePin(/** @type {CustomEvent} */ (e).detail.pinId);
-    });
-    this.on(this, 'pinboard-remove', (e) => {
-      void pinboardView.remove(/** @type {CustomEvent} */ (e).detail.pinId, this._activeContext());
-    });
-    this.on(this, 'pinboard-move', (e) => {
-      const { pinId, index } = /** @type {CustomEvent} */ (e).detail;
-      const bounded = Math.max(0, Math.min(pinboardStore.get().length - 1, index));
-      void pinboardView.move(pinId, bounded);
-    });
-    this.on(this, 'pinboard-add', () => this._openPicker());
+    /** @type {Record<string, (e: Event) => void>} */
+    const tabEvents = {
+      'pinboard-select': (e) => {
+        pinboardView.setActivePin(/** @type {CustomEvent} */ (e).detail.pinId);
+      },
+      'pinboard-remove': (e) => {
+        void pinboardView.remove(/** @type {CustomEvent} */ (e).detail.pinId, this._activeContext());
+      },
+      'pinboard-move': (e) => {
+        const { pinId, index } = /** @type {CustomEvent} */ (e).detail;
+        const bounded = Math.max(0, Math.min(pinboardStore.get().length - 1, index));
+        void pinboardView.move(pinId, bounded);
+      },
+    };
+    for (const [type, handle] of Object.entries(tabEvents)) {
+      this.on(this, type, handle);
+      // A board window's tabs live in the window's title bar, outside this
+      // element, so what they report is heard where it is said — and stopped
+      // there, for the case where there is no title bar and they are in here.
+      if (isPinboardView()) {
+        this.on(this._tabbar, type, (e) => {
+          e.stopPropagation();
+          handle(e);
+        });
+      }
+    }
+    this.on(this, 'pinboard-add', (e) => this._openPicker(/** @type {CustomEvent} */ (e).detail?.anchor || null));
+    // A card the empty board draws in place of a pin.
+    this.on(this, 'pinboard-pick', (e) => { void this._add(/** @type {CustomEvent} */ (e).detail.typeId); });
 
     // On the panel rather than the document, which is the whole of how the board
     // and its pins share a keyboard: a pin's own handler sits deeper in the tree,
@@ -537,134 +587,146 @@ class PinboardPanel extends JugglerElement {
   }
 
   /**
-   * The board's top band, for a board sharing a window with everything else: it
-   * names the surface, and holds the two controls that move or close it.
-   * @returns {HTMLElement} The toolbar.
+   * Build what a board window puts in its title bar: the tabs as one row, the
+   * `+`, and a `⋯` for what the row has no room for.
+   *
+   * A board window is read where the window that opened it is not — the other
+   * screen, the other light, the other distance — so it keeps the controls that
+   * answer to that: theme, zoom and the window border. They are the header's
+   * own buttons, at the end of the row while there is room for them beside the
+   * tabs' names ({@link PinboardPanel#_fitTitleBar}). When there is not, they
+   * fold into the `⋯`, which is the header's own overflow menu
+   * (utils/header-overflow-menu.js): lent into it while it is open and handed
+   * back after, so their handlers, their state and their tooltips go with them.
+   *
+   * Its first row goes to the conversation this window is a view of, which is
+   * the whole of the conversation one window away. It is left out where there is
+   * no window to send it to, or where that window cannot be brought forward — a
+   * board restored after its opener closed, a viewer nothing can address, or
+   * browser tabs, which cannot raise one another — rather than being a row that
+   * quietly does nothing.
    * @private
    */
-  _buildToolbar() {
-    const toolbar = document.createElement('div');
-    toolbar.className = 'pinboard-toolbar';
+  _buildTitleBar() {
+    const tabbar = document.createElement('pinboard-tabbar');
+    tabbar.setAttribute('orientation', 'horizontal');
+    this._tabbar = tabbar;
 
-    const identity = document.createElement('span');
-    identity.className = 'pinboard-toolbar__identity caps-label';
-    identity.textContent = t('Pinboard');
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'app-header__board-add';
+    add.title = t('Add a pin');
+    add.setAttribute('aria-label', t('Add a pin'));
+    add.setAttribute('aria-haspopup', 'menu');
+    add.setAttribute('aria-expanded', 'false');
+    add.innerHTML = '<span class="icon-plus" aria-hidden="true"></span>';
+    this.on(add, 'click', () => this._openPicker());
+    this._boardAddButton = add;
 
-    const controls = document.createElement('div');
-    controls.className = 'pinboard-toolbar__controls';
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'app-header__board-more';
+    more.title = t('Go to conversation · theme · zoom · window border');
+    more.setAttribute('aria-label', t('More controls'));
+    more.setAttribute('aria-haspopup', 'menu');
+    more.setAttribute('aria-expanded', 'false');
+    more.innerHTML = '<span class="icon-more-horiz" aria-hidden="true"></span>';
+    // The desktop app raises the window it is pointed at; a browser tab can
+    // only ask, and a browser declining to raise a tab nobody clicked on is
+    // within its rights — so in a tab the ask would land where nobody sees it.
+    this._goRowOmitted = () => !(isDesktopWindow() && !!ownerViewerId() && canLinkBoards() && !!this._boardTitle);
+    const menu = setupHeaderOverflowMenu(more, [{
+      label: markForTranslation('Go to conversation'),
+      run: () => satelliteLink.selectConversation(boardConversationId()),
+      omit: () => this._goRowOmitted(),
+    }], {
+      // Only what the row has folded away: a control still in the row is
+      // already where it can be pressed.
+      controls: () => (this._controlsFolded ? /** @type {HTMLElement[]} */ (['#theme-button', '#header-zoom', 'window-border-button']
+        .map((sel) => document.querySelector(sel))
+        .filter(Boolean)) : []),
+    });
+    this.addCleanup(() => menu.dispose());
+    this._boardMoreButton = more;
 
-    // A viewer nothing can address — a peer-to-peer one, whose channel opens
-    // with no request to carry an id — could not be followed by the board it
-    // opened. Whether this viewer has an address is not yet known here: the id
-    // arrives on the session frame, and this runs while the page is still being
-    // parsed. So the button is built now and shown once the answer is in,
-    // rather than asked a question that only ever has one answer this early.
-    const popOut = document.createElement('button');
-    popOut.type = 'button';
-    popOut.className = 'btn btn-xs btn-ghost pinboard-toolbar__popout';
-    popOut.title = t('Open this board in its own window');
-    popOut.setAttribute('aria-label', t('Pop out Pinboard'));
-    // eslint-disable-next-line juggler/escape-html-interpolation -- POPOUT_ICON_PATH is this module's constant path data
-    popOut.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="${POPOUT_ICON_PATH}"/></svg><span>${escapeHtml(t('Pop-out'))}</span>`;
-    popOut.hidden = !canLinkBoards();
-    this.on(popOut, 'click', () => { void this._popOut(); });
-    controls.appendChild(popOut);
-    this._popOutButton = popOut;
-    this.addCleanup(onLinkAvailability(() => this._syncPopOut()));
+    // The room the row has changes with the window and with the zoom, and
+    // either can move the controls into the `⋯` or bring them back.
+    if (typeof ResizeObserver === 'function') {
+      const resize = new ResizeObserver(() => this._fitTitleBar());
+      resize.observe(document.querySelector('.app-header') || document.documentElement);
+      this.addCleanup(() => resize.disconnect());
+    }
+    // Whether there is a way back to the conversation is learnt after the board
+    // is drawn, and it decides whether a `⋯` with no folded controls is shown.
+    this.addCleanup(onLinkAvailability(() => this._fitTitleBar()));
 
-    const close = document.createElement('button');
-    close.type = 'button';
-    // The app's close button, glyph and all: a surface that puts itself away
-    // should not have a private way of saying so.
-    close.className = 'btn btn-icon btn-icon-lg btn-ghost pinboard-toolbar__close';
-    close.title = t('Close Pinboard');
-    close.setAttribute('aria-label', t('Close Pinboard'));
-    close.innerHTML = '<span class="icon-close"></span>';
-    this.on(close, 'click', () => pinboardView.close());
-    controls.appendChild(close);
-
-    toolbar.append(identity, controls);
-    return toolbar;
+    this._titleParts = [tabbar, add, more];
   }
 
   /**
-   * Say what this window is showing, in the strip the window frame leaves behind.
+   * Share a board window's title bar between its tabs and its controls. The
+   * tabs' names come first: theme, zoom and the border stay in the row only
+   * while every tab still fits with its name beside them, and otherwise fold
+   * into the `⋯`. The `⋯` is shown only while it holds something — the folded
+   * controls, or the way back to the conversation.
    *
-   * Only a board window has anything to put there — in the ordinary view the
-   * header is the app's own and the panel is a guest in it. The element lives
-   * outside this component because it belongs to the window rather than to the
-   * board, and the board is the only thing that knows which conversation and
-   * which pin are up.
-   *
-   * Two parts, at the two ends. The conversation follows the logo, because it is
-   * what this window is a view of and the one thing nothing else on screen says;
-   * what kind of window it is sits away at the far end, where it is available to
-   * be read and not in the way of the name. The selected tab is not named here —
-   * the tab strip below is already showing which one is up.
-   *
-   * The name is a control when there is a window to send it to and that window
-   * can be brought forward: this board is a view of that conversation, and the
-   * whole of the conversation is one window away. Where there is no owner to ask
-   * — a board restored after the window that opened it closed, or a viewer
-   * nothing can address — or where these are browser tabs, which cannot raise
-   * one another, it is the plain text it has always been, rather than a control
-   * that quietly does nothing.
-   * @param {string} conversationTitle - The conversation's name, or '' for none.
+   * Tried with the controls in the row every time rather than from wherever
+   * they were last, so a row that folded them when it was narrow takes them
+   * back once it is wide again.
    * @private
    */
-  _nameWindow(conversationTitle) {
-    if (!isPinboardView()) return;
-    const slot = document.getElementById('board-title');
-    if (!slot) return;
-
-    // Every render says what the window is showing, and nearly every render says
-    // the same thing. Rebuilding regardless would throw away a control the user
-    // may have keyboard focus on, to replace it with one exactly like it.
-    // The desktop app raises the window it is pointed at; a browser tab can only
-    // ask, and a browser declining to raise a tab nobody clicked on is within its
-    // rights. So in a tab the ask lands somewhere the user cannot see it happen,
-    // which is a control that does nothing as far as they are concerned.
-    const linked = isDesktopWindow() && !!ownerViewerId() && canLinkBoards();
-    const state = `${linked}\u0000${conversationTitle}`;
-    if (state === this._namedAs) return;
-    this._namedAs = state;
-
-    /** @type {HTMLElement[]} */
-    const parts = [];
-    if (conversationTitle) {
-      if (linked) {
-        const button = document.createElement('button');
-        button.className = 'app-header__board-conversation';
-        button.textContent = conversationTitle;
-        button.type = 'button';
-        button.title = t('Show this conversation in the main window');
-        button.setAttribute('aria-label', t('Show this conversation in the main window'));
-        // Listeners rather than `this.on`: the node is replaced whenever the name
-        // changes, and a per-render cleanup entry for a node already discarded
-        // would be a list that only grows.
-        //
-        // The name sits in the window's drag region, so it is one of the places
-        // the window gets picked up by — and the release that ends that drag is
-        // delivered here as a click.
-        const drag = dragGuard();
-        button.addEventListener('pointerdown', drag.watch);
-        button.addEventListener('click', () => {
-          if (drag.dragged()) return;
-          satelliteLink.selectConversation(boardConversationId());
-        });
-        parts.push(button);
-      } else {
-        const name = document.createElement('span');
-        name.className = 'app-header__board-conversation';
-        name.textContent = conversationTitle;
-        parts.push(name);
-      }
+  _fitTitleBar() {
+    const tabbar = this._tabbar;
+    const more = this._boardMoreButton;
+    if (!isPinboardView() || !tabbar || !more) return;
+    const actions = document.querySelector('header-actions');
+    const setFolded = (/** @type {boolean} */ folded) => {
+      this._controlsFolded = folded;
+      actions?.classList.toggle('is-board-folded', folded);
+      more.hidden = tabbar.hidden || (!folded && this._goRowOmitted());
+    };
+    // With no tabs on show — the board is still loading, or cannot be shown —
+    // there is nothing to make room for.
+    setFolded(false);
+    if (tabbar.hidden || !actions) return;
+    if (!tabbar.fit()) {
+      setFolded(true);
+      tabbar.fit();
     }
-    const kind = document.createElement('span');
-    kind.className = 'app-header__board-kind caps-label';
-    kind.textContent = t('Pinboard');
-    parts.push(kind);
-    slot.replaceChildren(...parts);
+  }
+
+  /**
+   * Name this board window after the pin it is showing, so the Window menu and
+   * the window switcher list it by what is in it rather than as a second copy
+   * of the main window's name. Asked for only when it changes: most renders
+   * show the same pin.
+   * @param {string} pinTitle - The selected pin's name, or '' for none.
+   * @param {string} projectPath - The project.
+   * @private
+   */
+  _titleWindow(pinTitle, projectPath) {
+    const key = `${pinTitle}\u0000${projectPath}`;
+    if (key === this._windowTitleKey) return;
+    this._windowTitleKey = key;
+    this._windowTitle = updateBoardWindowTitle(pinTitle, projectPath);
+  }
+
+  /**
+   * Put the title bar's parts where they go: the window header's slot when the
+   * page has one, else the top of the board itself, so a board shown anywhere
+   * else still has its tabs.
+   * @private
+   */
+  _mountTitleBar() {
+    const parts = this._titleParts;
+    const first = parts[0];
+    if (!first) return;
+    const slot = document.getElementById('board-title');
+    if (slot) {
+      if (first.parentElement !== slot) slot.replaceChildren(...parts);
+    } else if (first.parentElement !== this) {
+      this.prepend(...parts);
+    }
   }
 
   /**
@@ -672,7 +734,7 @@ class PinboardPanel extends JugglerElement {
    * @private
    */
   _syncPopOut() {
-    if (this._popOutButton) this._popOutButton.hidden = !canLinkBoards();
+    this._rail?.setPopOutOffered(canLinkBoards());
   }
 
   /**
@@ -724,16 +786,28 @@ class PinboardPanel extends JugglerElement {
     this._contextJson = json;
 
     const activeId = pinboardView.getActivePinId();
-    this._tabbar.setTabs(
-      pins.map((pin) => {
-        const described = describePin(pin, active);
-        return { id: pin.id, title: described.title, badge: described.badge };
-      }),
-      activeId,
-    );
+    const tabs = pins.map((pin) => {
+      const described = describePin(pin, active);
+      return {
+        id: pin.id,
+        title: described.title,
+        badge: described.badge,
+        icon: described.icon,
+        colour: described.colour,
+        section: described.section,
+        // A file's tab is too short to say where it is; its tooltip does.
+        path: described.section === 'files' ? described.path || '' : '',
+      };
+    });
+    this._tabbar.setTabs(tabs, activeId);
+    this._mobileBar?.setTabs(tabs, activeId, active.project.path);
 
     const activePin = pins.find((pin) => pin.id === activeId) || null;
-    this._nameWindow(active.conversation?.title || '');
+    if (isPinboardView()) {
+      this._mountTitleBar();
+      this._fitTitleBar();
+      this._titleWindow(activePin ? describePin(activePin, active).title : '', active.project.path);
+    }
     // A retained pin stays mounted while another tab is showing, so the board is
     // the only thing that can say it has gone. The board is shared: it may have
     // been removed by a viewer that is not this one.
@@ -772,8 +846,14 @@ class PinboardPanel extends JugglerElement {
 
     placeholder.hidden = !showing;
     this._tabbar.hidden = showing;
+    // The `+` and the `⋯` beside the tabs go with them: there is nothing yet to
+    // add to, and nothing to go back to.
+    for (const part of this._titleParts) part.hidden = showing;
     this._content.hidden = showing;
     if (!showing) return false;
+    this._fitTitleBar();
+    // Nor is the window still named after a pin it has stopped showing.
+    this._titleWindow('', this._activeContext().project.path);
     // Nothing may still be reading against a conversation this board cannot
     // show: a pin left mounted here would go on polling for one, and a tab left
     // standing would name it.
@@ -784,9 +864,6 @@ class PinboardPanel extends JugglerElement {
     // here would go on running against a conversation this board can no longer
     // show, which is the very thing this branch exists to prevent.
     this._content.syncPins([]);
-    // A board that cannot name its conversation yet says only what it is, so the
-    // header holds no name from a conversation this window has stopped showing.
-    this._nameWindow('');
 
     const gone = this._boardState === 'missing';
     const line = document.createElement('p');
@@ -851,11 +928,13 @@ class PinboardPanel extends JugglerElement {
 
   /**
    * Open the add picker against whichever control asked for it.
+   * @param {HTMLElement|null} [from] - The control that asked, when it is not the
+   *   rail's or the title bar's `+` — the phone bar's.
    * @private
    */
-  _openPicker() {
+  _openPicker(from = null) {
     this._closePicker?.();
-    const anchor = /** @type {HTMLElement|null} */ (this._tabbar?.getAddButton());
+    const anchor = /** @type {HTMLElement|null} */ (from || this._rail?.getAddButton() || this._boardAddButton);
     if (!anchor) return;
     this._closePicker = openAddPicker({
       anchor,
@@ -863,6 +942,10 @@ class PinboardPanel extends JugglerElement {
       onPick: (typeId) => {
         this._closePicker = null;
         void this._add(typeId);
+      },
+      onShow: (pinId) => {
+        this._closePicker = null;
+        pinboardView.setActivePin(pinId);
       },
     });
   }

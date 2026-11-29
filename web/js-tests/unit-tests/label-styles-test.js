@@ -30,7 +30,7 @@ const EYEBROWS = [
   '.menu-header',
   '.skill-panel-heading', '.skills-section-title',
   '.command-page-group-title', '.workspace-move-now-lead', '.workspace-banner-lead',
-  'conversation-bar .info-card__eyebrow', '.pinboard-toolbar__identity', '.app-header__board-kind',
+  'conversation-bar .info-card__eyebrow', '.pinboard-add-picker__heading',
   '.session-switcher-heading', '.plugin-tree-section', '.connectivity-address-label', '.question-custom-option .option-btn-label'
 ];
 

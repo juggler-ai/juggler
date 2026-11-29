@@ -23,7 +23,7 @@ An extension bundles any mix of nine capability types — each a class you
 | **Strategy** | Controls how the agentic loop runs — turns, tools, stopping | `juggler/strategy-type` | `default`, `read-only`, `yolo` |
 | **Command** | A user-invoked slash command (`/clear`, `/compact`) | `juggler/command-type` | `clear`, `compact`, `thread` |
 | **Info Card** | An ambient tile in the sidebar's spare space | `juggler/info-card-type` | `usage`, `git-status` |
-| **Pinboard Item** | A tab on the Pinboard, the workbench behind the right edge | `juggler/pinboard-item-type` | `file` |
+| **Pinboard Item** | A pin on the Pinboard, the workbench behind the right edge | `juggler/pinboard-item-type` | `file` |
 | **File Viewer** | How a file type is shown to you and extracted for the model | `juggler/file-viewer` | `text`, `pdf`, `image` |
 | **Workspace Provider** | Makes and looks after a place a conversation works in | `juggler/workspace-provider` | — |
 | **Hook** | Policy and notes around every tool call, whatever the strategy — deny, ask, allow, or tell the model something | `juggler/hook-type` | — |
@@ -737,13 +737,14 @@ observers), or a resize will leak one per drop. Full reference:
 **`web/sdk/info-card-type.js`**. Templates: `cards/usage-card.js` and
 `cards/git-status-card.js` (both poll the host).
 
-### Pinboard Item — a tab on the Pinboard
+### Pinboard Item — a pin on the Pinboard
 
-The Pinboard is the tabbed workspace behind the right edge of the window. Each
-tab is one **pin**: a configured instance of an item type, kept in server-backed
-session state so every viewer of the project sees the same board. You supply the
-body of the tab; the host owns the tabs, the toolbar, drag, remove, and the
-loading and error shells.
+The Pinboard is the workspace behind the right edge of the window. Each entry in
+its rail is one **pin**: a configured instance of an item type, kept in
+server-backed session state so every viewer of the project sees the same board.
+You supply the pin's body; the host owns the rail (and a board window's title-bar
+tabs), the add picker's card, the toolbar, drag, close, and the loading and error
+shells.
 
 Pinboard items are **viewer-only**, like info cards — they touch the DOM and
 never run in the engine, so there is no worker twin to think about.
@@ -768,7 +769,10 @@ class ClockPin extends PinboardItemType {
     instances: 'multiple',   // 'single' (default) makes the type a singleton
     order: 0,                // add-picker sort key, ascending; ties keep registration order
     addLabel: 'Add a clock…',// what the add picker calls it, where that differs from name
-    addable: true            // default; false for a type only ever pinned from a source
+    addable: true,           // default; false for a type only ever pinned from a source
+    icon: 'icon-play',       // CSS class of its glyph in the rail and on its picker card
+    color: 'var(--accent-blue)', // CSS colour its glyph and selected wash take
+    // section: 'files',     // list its pins with the files, below the rest
   };
 
   describe(config) {
@@ -788,6 +792,17 @@ class ClockPin extends PinboardItemType {
 
 export default ClockPin;
 ```
+
+**How a pin looks is the manifest's.** `icon` is a CSS class, as a strategy's or
+a workspace provider's is; `color` is any CSS colour, and a theme variable reads
+on light backgrounds as well as dark. Only the glyph takes the colour, and the
+selected pin is a wash of it; its name always goes with it, so colour is never
+the only cue. A type that names neither gets a generic pin glyph and the neutral
+wash a file pin has. `description` is the one line under its name on its card
+in the add picker, so make it say what the pin is for. `section: 'files'` is for
+a type whose pins are documents, as many as the user cares to open: they are
+listed together below the rest. One pin may draw a glyph of its own by returning
+`icon` from `describe()` — a folder rather than a file, say.
 
 **Config is the only thing that persists**, so keep it small, JSON-serializable,
 and meaningful without the machine that produced it: a path, not file bytes.
@@ -903,7 +918,7 @@ leave the review alone.
 
 **The board and your pin share a keyboard, and position decides who gets a key.**
 While focus is on the board itself — the region a reader lands on when the board
-opens — the arrows step along the tabs, the Page/Home/End keys scroll your pin,
+opens — ←/→ step through the pins, ↑/↓ and the Page/Home/End keys scroll your pin,
 and Return goes into it. Once focus is inside your pin, the keys are yours: the
 board keeps only ←/→, so a reader who has tabbed to the last button in your pin
 is not stranded there, and Escape, which takes them back out to the region.

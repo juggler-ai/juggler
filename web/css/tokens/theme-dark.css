@@ -142,6 +142,18 @@
     --project-colour-purple: #c084fc;
     --project-colour-pink: #f472b6;
 
+    /* The colour each built-in pin type is known by on the Pinboard
+       (components/pinboard.css): its glyph is drawn in it, and its selected tab
+       is a wash of it. Spaced round the wheel so neighbouring tabs never share a
+       hue, and never alone — the glyph and the name always say the same. */
+    --pin-colour-plan: #58a6ff;
+    --pin-colour-todo: #39c5cf;
+    --pin-colour-git: #f0883e;
+    --pin-colour-tasks: #3fb950;
+    --pin-colour-memory: #db61a2;
+    --pin-colour-env: #e3b341;
+    --pin-colour-project-files: #bc8cff;
+
     /* How strongly the line pattern behind the header and sidebar is inked
        (layout/app-shell.css). Per theme because light lines on dark and dark
        lines on light don't read at the same opacity. */

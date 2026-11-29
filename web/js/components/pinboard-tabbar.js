@@ -3,21 +3,32 @@
 //   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   AGPL-3.0-or-later - see LICENSE
 
 /**
- * <pinboard-tabbar> — the pinboard's middle band: one tab per pin, and a `+` that
- * never moves. Tabs wrap onto as many rows as they need. The board is a tall
- * narrow column with height to spare and width to spare nowhere, so a second row
- * of tabs costs less than hiding half of them behind a pair of arrows — and every
- * pin stays readable and one click away at any board width.
+ * <pinboard-tabbar> — the board's list of pins: one tab per pin, each its type's
+ * glyph, its name, a count dot when the type supplies one, and a close button.
  *
- * The `+` is the strip's last child and pinned to the top, so it holds the same
- * corner however many rows the tabs take.
+ * Two sections. Pins of a type that is a tool or a view come first; pins of a
+ * `section: 'files'` type — documents, as many as the user cares to open — come
+ * after a divider, in a group of their own that scrolls on its own when there
+ * are more than fit. Within each, the board's stored order.
+ *
+ * The same list serves two places, set by `orientation`:
+ * - `vertical` — the docked board's rail (components/pinboard-rail.js). The
+ *   rail is icons alone until it is opened, so it says whether the names are
+ *   showing ({@link PinboardTabbar#setLabelsShown}) and the tabs carry a tooltip
+ *   only while they are not.
+ * - `horizontal` — the tabs in a board window's title bar. One row, never
+ *   wrapped. Every tab shows its name while they all fit; when they don't, the
+ *   tools other than the selected one shrink to their glyphs (a document always
+ *   keeps its name, which is the whole of how two of them are told apart), and
+ *   if that is still too wide the end-most tabs fold behind a "⋯ N" button —
+ *   never the selected one (utils/fold-tabs.js).
  *
  * It renders and reports, and decides nothing: selecting, removing and reordering
  * are emitted as events for {@link module:components/pinboard-panel} to route
- * through the host service. The board is shared state, and a tab strip is not the
- * place that edits it.
+ * through the host service. The board is shared state, and a list of tabs is not
+ * the place that edits it.
  *
- * Each visual tab is a wrapper holding a `role="tab"` button and a separate remove
+ * Each visual tab is a wrapper holding a `role="tab"` button and a separate close
  * button beside it — never one interactive control inside another. The wrapper is
  * `role="presentation"` so the tablist still sees only tabs.
  * @module components/pinboard-tabbar
@@ -26,39 +37,94 @@
 import JugglerElement from './juggler-element.js';
 import { startReorderDrag } from '../utils/reorder-drag.js';
 import { createDragGrip, pointerMayGrab } from '../utils/drag-grip.js';
+import { foldTabs } from '../utils/fold-tabs.js';
+import { sectionMoveIndex } from '../services/pin-look.js';
+import { presentPopup } from '../utils/popup-surface.js';
+import { applyMenuRoles, attachMenuKeyboard } from '../utils/menu-roles.js';
 import { t } from '../../sdk/lib/i18n.js';
+
+/**
+ * One tab's worth of what the board says about a pin.
+ * @typedef {object} PinboardTab
+ * @property {string} id - The pin's id.
+ * @property {string} title - What the tab says.
+ * @property {string} [badge] - A compact count or status, drawn as a dot on the glyph.
+ * @property {string} icon - CSS class of the glyph.
+ * @property {string} colour - CSS colour of the pin's type, or '' for none.
+ * @property {string} section - 'files' for the lower group, '' for the rest.
+ * @property {string} [path] - The file the pin shows, for its tooltip.
+ */
 
 /** The id the active tab labels — the one body the panel mounts into. */
 export const PINBOARD_BODY_ID = 'pinboard-body';
 
-/** Material "add" icon, for the `+`. */
-const ADD_ICON_PATH = 'M440-440H200v-80h240v-240h80v240h240v80H520v240h-80v-240Z';
+/** Shared popup id for the folded tabs' menu. */
+const FOLD_POPUP_ID = 'pinboard-folded-tabs';
 
 class PinboardTabbar extends JugglerElement {
   constructor() {
     super();
-    /** @type {Array<{id: string, title: string, badge?: string}>} @private */
+    /** @type {PinboardTab[]} @private Board order. */
     this._tabs = [];
     /** @type {string|null} @private */
     this._activeId = null;
-    /** @type {HTMLElement|null} @private */
+    /** @type {HTMLElement|null} @private The tablist. */
     this._list = null;
-    /** @type {HTMLButtonElement|null} @private */
-    this._addButton = null;
-    /** @type {boolean} @private Whether a reorder drag is arranging the strip. */
+    /** @type {HTMLElement|null} @private The main section's group. */
+    this._main = null;
+    /** @type {HTMLElement|null} @private The files section's group. */
+    this._files = null;
+    /** @type {HTMLElement|null} @private The rule between them. */
+    this._divider = null;
+    /** @type {HTMLButtonElement|null} @private "⋯ N", for the folded tabs of a row. */
+    this._overflow = null;
+    /** @type {boolean} @private Whether the names are on screen (a vertical list). */
+    this._labelsShown = true;
+    /** @type {boolean} @private Whether a reorder drag is arranging the list. */
     this._dragging = false;
     /** @type {boolean} @private Whether a board change arrived while it was. */
     this._renderDeferred = false;
+    /** @type {ResizeObserver|null} @private Refolds a row when its room changes. */
+    this._resize = null;
+    /** @type {string[]} @private The tabs folded out of the row, in display order. */
+    this._folded = [];
+    /** @type {boolean} @private Whether a row's unselected tools are glyphs alone. */
+    this._compact = false;
+  }
+
+  /** @returns {'vertical'|'horizontal'} How the list is laid out. */
+  get orientation() {
+    return this.getAttribute('orientation') === 'horizontal' ? 'horizontal' : 'vertical';
   }
 
   connectedCallback() {
     this._build();
+    const list = /** @type {HTMLElement} */ (this._list);
+    this.on(list, 'keydown', (e) => this._onKeyDown(/** @type {KeyboardEvent} */ (e)));
+    const overflow = this._overflow;
+    if (overflow) {
+      this.on(overflow, 'click', () => this._openFolded());
+      // A row's room changes with the window, with the controls beside it and
+      // with the names in it, and every one of those can push a tab off the end.
+      // The row is only as wide as its tabs, so the room growing around it is
+      // something only its parent sees.
+      if (typeof ResizeObserver === 'function') {
+        const resize = new ResizeObserver(() => this._fold());
+        resize.observe(this);
+        if (this.parentElement) resize.observe(this.parentElement);
+        this._resize = resize;
+        this.addCleanup(() => {
+          resize.disconnect();
+          if (this._resize === resize) this._resize = null;
+        });
+      }
+    }
     this.render();
   }
 
   /**
    * Show these tabs, with this one selected.
-   * @param {Array<{id: string, title: string, badge?: string}>} tabs - One entry per pin, in board order.
+   * @param {PinboardTab[]} tabs - One entry per pin, in board order.
    * @param {string|null} activeId - The selected pin's id.
    * @returns {void}
    */
@@ -69,42 +135,73 @@ class PinboardTabbar extends JugglerElement {
   }
 
   /**
-   * The `+` button, so the panel can anchor the add picker to it and put focus
-   * back on it when the picker closes.
-   * @returns {HTMLButtonElement|null} The add button.
+   * Say whether the names are on screen, so a tab carries a tooltip naming it
+   * only while it is a bare glyph. A name already showing needs no second copy
+   * under the pointer.
+   * @param {boolean} shown - Whether the labels are visible.
+   * @returns {void}
    */
-  getAddButton() {
-    return this._addButton;
+  setLabelsShown(shown) {
+    if (this._labelsShown === shown) return;
+    this._labelsShown = shown;
+    this.render();
   }
 
   /**
-   * Build the fixed chrome once: the wrapping tablist, and the `+` beside it.
+   * The tabs in the order they are listed: the main section, then the files.
+   * @returns {PinboardTab[]} The tabs, as drawn.
+   */
+  displayed() {
+    return [
+      ...this._tabs.filter((tab) => tab.section !== 'files'),
+      ...this._tabs.filter((tab) => tab.section === 'files'),
+    ];
+  }
+
+  /**
+   * Build the fixed chrome once: the tablist and its two groups.
    * @private
    */
   _build() {
     if (this._list) return;
+    const vertical = this.orientation === 'vertical';
 
     const list = document.createElement('div');
     list.className = 'pinboard-tabbar__list';
     list.setAttribute('role', 'tablist');
     list.setAttribute('aria-label', t('Pinned items'));
+    list.setAttribute('aria-orientation', this.orientation);
 
-    const add = document.createElement('button');
-    add.type = 'button';
-    add.className = 'pinboard-tabbar__add';
-    add.title = t('Add pin');
-    add.setAttribute('aria-label', t('Add pin'));
-    add.setAttribute('aria-haspopup', 'menu');
-    add.setAttribute('aria-expanded', 'false');
-    // eslint-disable-next-line juggler/escape-html-interpolation -- ADD_ICON_PATH is this module's constant path data
-    add.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960" aria-hidden="true"><path d="${ADD_ICON_PATH}"/></svg>`;
-    this.on(add, 'click', () => this._emit('pinboard-add', {}));
+    const main = document.createElement('div');
+    main.className = 'pinboard-tabbar__group';
+    main.setAttribute('role', 'presentation');
 
-    this.append(list, add);
+    const divider = document.createElement('div');
+    divider.className = 'pinboard-tabbar__divider';
+    divider.setAttribute('role', 'presentation');
+    divider.hidden = true;
+
+    const files = document.createElement('div');
+    files.className = 'pinboard-tabbar__group pinboard-tabbar__group--files';
+    files.setAttribute('role', 'presentation');
+
+    list.append(main, divider, files);
+    this.append(list);
     this._list = list;
-    this._addButton = add;
+    this._main = main;
+    this._files = files;
+    this._divider = divider;
 
-    this.on(list, 'keydown', (e) => this._onKeyDown(/** @type {KeyboardEvent} */ (e)));
+    if (!vertical) {
+      const overflow = document.createElement('button');
+      overflow.type = 'button';
+      overflow.className = 'pinboard-tabbar__overflow';
+      overflow.setAttribute('aria-haspopup', 'menu');
+      overflow.setAttribute('aria-expanded', 'false');
+      overflow.hidden = true;
+      list.appendChild(overflow);
+      this._overflow = overflow;
+    }
   }
 
   /**
@@ -113,9 +210,10 @@ class PinboardTabbar extends JugglerElement {
    * click that landed between press and release.
    */
   render() {
-    const list = this._list;
-    if (!list) return;
-    // A drag has the strip arranged as the drop would leave it. Reconciling
+    const main = this._main;
+    const files = this._files;
+    if (!main || !files || !this._divider) return;
+    // A drag has the list arranged as the drop would leave it. Reconciling
     // against board order mid-gesture would snatch the tabs back from under the
     // pointer, so a change arriving now is drawn when the drag lets go.
     if (this._dragging) {
@@ -125,29 +223,208 @@ class PinboardTabbar extends JugglerElement {
 
     /** @type {Map<string, HTMLElement>} */
     const existing = new Map();
-    for (const el of Array.from(list.children)) {
-      const id = /** @type {HTMLElement} */ (el).dataset.pinId;
-      if (id) existing.set(id, /** @type {HTMLElement} */ (el));
+    for (const group of [main, files]) {
+      for (const el of Array.from(group.children)) {
+        const id = /** @type {HTMLElement} */ (el).dataset.pinId;
+        if (id) existing.set(id, /** @type {HTMLElement} */ (el));
+      }
     }
 
-    let expected = list.firstChild;
-    for (const tab of this._tabs) {
-      const wrapper = existing.get(tab.id) || this._buildTab(tab.id);
-      existing.delete(tab.id);
-      this._fillTab(wrapper, tab);
-      if (wrapper !== expected) list.insertBefore(wrapper, expected);
-      expected = wrapper.nextSibling;
+    for (const [group, inFiles] of /** @type {Array<[HTMLElement, boolean]>} */ ([[main, false], [files, true]])) {
+      let expected = group.firstChild;
+      for (const tab of this._tabs) {
+        if ((tab.section === 'files') !== inFiles) continue;
+        const wrapper = existing.get(tab.id) || this._buildTab(tab.id);
+        existing.delete(tab.id);
+        this._fillTab(wrapper, tab);
+        if (wrapper !== expected) group.insertBefore(wrapper, expected);
+        expected = wrapper.nextSibling;
+      }
     }
     for (const stale of existing.values()) stale.remove();
+
+    this._divider.hidden = !main.childElementCount || !files.childElementCount;
+    files.hidden = !files.childElementCount;
+    this._fold();
   }
 
   /**
-   * Build one tab: the selectable button, and the remove control beside it.
+   * Fit a row's tabs to its room. Every tab keeps its name while they all fit;
+   * when they don't, the tools other than the selected one shrink to their
+   * glyphs, and if that is still too wide the end-most tabs fold behind "⋯ N".
+   * Only a row folds; a rail scrolls its files instead.
+   * @returns {boolean} Whether every tab is in the row with its name.
+   * @private
+   */
+  _fold() {
+    const overflow = this._overflow;
+    const list = this._list;
+    if (!overflow || !list) return true;
+    if (this._dragging) return !this._compact && !this._folded.length;
+    const shown = this.displayed();
+    const wrappers = shown.map((tab) => /** @type {HTMLElement|null} */ (list.querySelector(`.pinboard-tab[data-pin-id="${CSS.escape(tab.id)}"]`)));
+    for (const wrapper of wrappers) if (wrapper) wrapper.hidden = false;
+    overflow.hidden = false;
+    overflow.textContent = `⋯ ${shown.length}`;
+    const overflowWidth = overflow.getBoundingClientRect().width;
+    overflow.hidden = true;
+    const gap = parseFloat(getComputedStyle(list).columnGap) || 0;
+    const row = {
+      selected: shown.findIndex((tab) => tab.id === this._activeId),
+      // Half a pixel of slack: widths are fractional, and a row that fits to
+      // the last subpixel should not fold over the rounding.
+      available: this._room() + 0.5,
+      overflowWidth,
+      gap,
+    };
+    const measure = () => wrappers.map((wrapper) => wrapper?.getBoundingClientRect().width || 0);
+    this._setCompact(false, shown, wrappers);
+    let folded = foldTabs({ ...row, widths: measure() });
+    if (folded.length) {
+      this._setCompact(true, shown, wrappers);
+      folded = foldTabs({ ...row, widths: measure() });
+    }
+    this._folded = folded.map((index) => /** @type {PinboardTab} */ (shown[index]).id);
+    folded.forEach((index) => {
+      const wrapper = wrappers[index];
+      if (wrapper) wrapper.hidden = true;
+    });
+    // The divider says where the files begin; with every file folded away there
+    // is nothing on the far side of it to begin.
+    if (this._divider && this._files) {
+      const visibleFiles = Array.from(this._files.children).some((el) => !(/** @type {HTMLElement} */ (el).hidden));
+      this._divider.hidden = !this._main?.childElementCount || !visibleFiles;
+    }
+    overflow.hidden = !folded.length;
+    overflow.textContent = `⋯ ${folded.length}`;
+    const label = t('{count, plural, one {# more pin} other {# more pins}}', { count: folded.length });
+    overflow.title = label;
+    overflow.setAttribute('aria-label', label);
+    return !this._compact && !folded.length;
+  }
+
+  /**
+   * Fit a row to its room now, for whoever has just changed the room around it
+   * and needs the answer before deciding anything else.
+   * @returns {boolean} Whether every tab is in the row with its name.
+   */
+  fit() {
+    return this._fold();
+  }
+
+  /**
+   * Say whether a row's tools other than the selected one show their glyphs
+   * alone, and redraw the tabs to match.
+   * @param {boolean} compact - Whether they do.
+   * @param {PinboardTab[]} shown - The tabs, as drawn.
+   * @param {Array<HTMLElement|null>} wrappers - Their elements, in the same order.
+   * @private
+   */
+  _setCompact(compact, shown, wrappers) {
+    this._compact = compact;
+    shown.forEach((tab, i) => {
+      const wrapper = wrappers[i];
+      if (wrapper) this._fillTab(wrapper, tab);
+    });
+  }
+
+  /**
+   * The room a row has for its tabs. A row is as wide as its tabs, so its own
+   * width says only how much they already take; the room is what its parent
+   * leaves once the controls beside it have theirs. Measured that way it does
+   * not depend on how the tabs are drawn, so a row that has folded or shrunk
+   * opens out again once its tabs fit.
+   * @returns {number} The width the tabs may use.
+   * @private
+   */
+  _room() {
+    const list = /** @type {HTMLElement} */ (this._list);
+    const own = list.getBoundingClientRect().width;
+    const parent = this.parentElement;
+    if (!parent) return own;
+    const style = getComputedStyle(parent);
+    if (!style.display.includes('flex') || !style.flexDirection.startsWith('row')) return own;
+    const items = Array.from(parent.children).filter((el) => {
+      const each = getComputedStyle(el);
+      return each.display !== 'none' && each.position !== 'absolute' && each.position !== 'fixed';
+    });
+    const others = items
+      .filter((el) => el !== this)
+      .reduce((sum, el) => sum + el.getBoundingClientRect().width, 0);
+    const content = parent.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
+    const gaps = Math.max(0, items.length - 1) * (parseFloat(style.columnGap) || 0);
+    // Whatever the row itself puts around its list (padding, a border).
+    const chrome = this.getBoundingClientRect().width - own;
+    return Math.max(0, content - others - gaps - chrome);
+  }
+
+  /**
+   * List the folded tabs in a menu under "⋯ N", and show the one picked.
+   * @private
+   */
+  _openFolded() {
+    const anchor = this._overflow;
+    if (!anchor || !this._folded.length) return;
+    const byId = new Map(this._tabs.map((tab) => [tab.id, tab]));
+    const menu = document.createElement('nav');
+    menu.className = 'dropdown-menu pinboard-folded-menu is-open';
+    const list = document.createElement('menu');
+    /** @type {(() => void)|null} */
+    let release = null;
+    const close = () => {
+      anchor.setAttribute('aria-expanded', 'false');
+      release?.();
+      release = null;
+    };
+    for (const id of this._folded) {
+      const tab = byId.get(id);
+      if (!tab) continue;
+      const row = document.createElement('li');
+      row.className = 'menu-item pinboard-folded-menu__item';
+      row.dataset.pinId = id;
+      if (tab.colour) {
+        row.classList.add('is-tinted');
+        row.style.setProperty('--pin-colour', tab.colour);
+      }
+      const glyph = document.createElement('span');
+      glyph.className = 'pinboard-tab__glyph';
+      const icon = document.createElement('span');
+      icon.className = `pinboard-tab__icon ${tab.icon}`;
+      icon.setAttribute('aria-hidden', 'true');
+      glyph.appendChild(icon);
+      const name = document.createElement('span');
+      name.className = 'menu-item-name';
+      name.textContent = tab.title;
+      row.append(glyph, name);
+      row.addEventListener('click', () => {
+        close();
+        this._emit('pinboard-select', { pinId: id });
+      });
+      list.appendChild(row);
+    }
+    applyMenuRoles(list, t('More pins'));
+    menu.appendChild(list);
+    anchor.setAttribute('aria-expanded', 'true');
+    release = presentPopup({
+      surface: menu,
+      anchor,
+      id: FOLD_POPUP_ID,
+      onClose: close,
+      align: 'left',
+      gap: 6,
+      insideSelectors: ['.pinboard-folded-menu'],
+    });
+    attachMenuKeyboard(list, { close, autoFocus: true });
+  }
+
+  /**
+   * Build one tab: the selectable button, and the close control beside it.
    * @param {string} pinId - The pin this tab stands for.
    * @returns {HTMLElement} The wrapper element.
    * @private
    */
   _buildTab(pinId) {
+    const vertical = this.orientation === 'vertical';
     const wrapper = document.createElement('div');
     wrapper.className = 'pinboard-tab';
     wrapper.setAttribute('role', 'presentation');
@@ -156,8 +433,8 @@ class PinboardTabbar extends JugglerElement {
     // Selection is the whole tab's, not the button's. A tab is a button with a
     // grip beside it, and both of them look like the tab to whoever clicked:
     // landing on the grip and getting nothing is the tab refusing a click aimed
-    // squarely at it. The bin is the one part that means something else, and it
-    // stops its own click below.
+    // squarely at it. The close button is the one part that means something
+    // else, and it stops its own click below.
     wrapper.addEventListener('click', () => this._emit('pinboard-select', { pinId }));
 
     // The grip a finger drags by — the shared one (utils/drag-grip.js). A touch
@@ -172,67 +449,87 @@ class PinboardTabbar extends JugglerElement {
     button.id = `pinboard-tab-${pinId}`;
     button.setAttribute('role', 'tab');
     button.setAttribute('aria-controls', PINBOARD_BODY_ID);
-    // Reordering has to be reachable without a pointer, and the strip is the only
-    // place that says so.
-    button.setAttribute('aria-keyshortcuts', 'Alt+ArrowLeft Alt+ArrowRight');
-    button.innerHTML = '<span class="pinboard-tab__label text-truncate"></span><span class="pinboard-tab__badge" hidden></span>';
+    // Reordering has to be reachable without a pointer, and the list is the
+    // only place that says so.
+    button.setAttribute('aria-keyshortcuts', vertical ? 'Alt+ArrowUp Alt+ArrowDown' : 'Alt+ArrowLeft Alt+ArrowRight');
+    button.innerHTML = '<span class="pinboard-tab__glyph"><span class="pinboard-tab__icon" aria-hidden="true"></span><span class="pinboard-tab__badge" hidden></span></span><span class="pinboard-tab__label text-truncate"></span>';
 
-    const remove = document.createElement('button');
-    remove.type = 'button';
-    remove.className = 'pinboard-tab__remove';
-    // A bin, not a cross: the tab goes and so does the pin behind it, which is
-    // the same promise the conversation tabs' bin makes.
-    remove.innerHTML = '<span class="icon-trashcan"></span>';
-    remove.addEventListener('click', (e) => {
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'pinboard-tab__close';
+    // A cross, not a bin: closing takes the pin off the board, and the `+` puts
+    // one back — nothing of the pin's own is thrown away.
+    close.title = t('Close · re-add from +');
+    close.innerHTML = '<span class="icon-close" aria-hidden="true"></span>';
+    close.addEventListener('click', (e) => {
       e.stopPropagation();
       this._emit('pinboard-remove', { pinId });
     });
 
-    wrapper.append(grip, button, remove);
+    wrapper.append(grip, button, close);
     return wrapper;
   }
 
   /**
-   * Write a tab's current label, badge and selected state.
+   * Write a tab's current glyph, label, badge and selected state.
    * @param {HTMLElement} wrapper - The tab wrapper.
-   * @param {{id: string, title: string, badge?: string}} tab - What it should say.
+   * @param {PinboardTab} tab - What it should say.
    * @private
    */
   _fillTab(wrapper, tab) {
     const active = tab.id === this._activeId;
+    const vertical = this.orientation === 'vertical';
     const button = /** @type {HTMLElement} */ (wrapper.querySelector('.pinboard-tab__button'));
+    const icon = /** @type {HTMLElement} */ (wrapper.querySelector('.pinboard-tab__icon'));
     const label = /** @type {HTMLElement} */ (wrapper.querySelector('.pinboard-tab__label'));
     const badge = /** @type {HTMLElement} */ (wrapper.querySelector('.pinboard-tab__badge'));
-    const remove = /** @type {HTMLElement} */ (wrapper.querySelector('.pinboard-tab__remove'));
+    const close = /** @type {HTMLElement} */ (wrapper.querySelector('.pinboard-tab__close'));
 
     // The wrapper carries the look as well as the button its aria-selected:
     // the drag ghost is a copy of the wrapper that must look like the tab it
     // carries while answering to no `[aria-selected]` query (see prepareGhost).
     wrapper.classList.toggle('is-selected', active);
+    // A row short of room shrinks its tools to their glyphs, all but the one
+    // being read; a document keeps its name, which is all that tells two of
+    // them apart.
+    const iconOnly = !vertical && this._compact && !active && tab.section !== 'files';
+    wrapper.classList.toggle('is-icon-only', iconOnly);
+    wrapper.classList.toggle('is-file', tab.section === 'files');
+    wrapper.classList.toggle('is-tinted', !!tab.colour);
+    if (tab.colour) wrapper.style.setProperty('--pin-colour', tab.colour);
+    else wrapper.style.removeProperty('--pin-colour');
     button.setAttribute('aria-selected', String(active));
-    // Roving tabindex: one stop for the whole strip, and the arrow keys move
+    // Roving tabindex: one stop for the whole list, and the arrow keys move
     // within it.
     button.tabIndex = active ? 0 : -1;
-    // No tooltip: it would only repeat the label the tab is already showing.
+    icon.className = `pinboard-tab__icon ${tab.icon}`;
     label.textContent = tab.title;
     badge.textContent = tab.badge || '';
     badge.hidden = !tab.badge;
-    // The label is for anything that cannot see a bin. A tooltip would only put
-    // the same words under the pointer, on a control whose glyph has never
-    // needed them.
-    remove.setAttribute('aria-label', t('Remove {title} from Pinboard', { title: tab.title }));
+    // A tooltip only where the tab is not already saying it: a file is given
+    // its whole path, which no tab has room for whatever its width, and a bare
+    // glyph is named.
+    const nameHidden = vertical ? !this._labelsShown : iconOnly;
+    // Emptied rather than removed. The tooltip manager holds a hovered
+    // element's title while the pointer rests on it and puts it back on leave
+    // unless the element has been given another; an empty one counts, so a
+    // tooltip withdrawn under the pointer — the rail opening because it rests
+    // there — stays withdrawn.
+    button.title = tab.path || (nameHidden ? tab.title : '');
+    // An icon-only tab still has a name for anything that cannot see the glyph.
+    button.setAttribute('aria-label', tab.badge ? `${tab.title} (${tab.badge})` : tab.title);
+    close.setAttribute('aria-label', t('Close {title}', { title: tab.title }));
   }
 
   /**
-   * ARIA tabs keyboard behaviour, activating as it goes: the arrows move focus
-   * and show the tab they land on, Enter/Space says so again for anyone who
-   * expected to have to. Alt+arrow moves the tab itself.
+   * ARIA tabs keyboard behaviour, activating as it goes: the arrows along the
+   * list move focus and show the tab they land on, Enter/Space says so again
+   * for anyone who expected to have to. Alt+arrow moves the tab itself, within
+   * its section.
    *
    * Showing the tab straight away is what the same arrows do everywhere else on
-   * the board, and a strip whose arrows only pointed at tabs would be the one
-   * place they mean something weaker. The cost is a pin mounted in passing on
-   * the way to the far end of a wide board, which is a pin doing the work it was
-   * pinned to do.
+   * the board, and a list whose arrows only pointed at tabs would be the one
+   * place they mean something weaker.
    * @param {KeyboardEvent} e - The keydown.
    * @private
    */
@@ -240,25 +537,27 @@ class PinboardTabbar extends JugglerElement {
     const button = /** @type {HTMLElement|null} */ (/** @type {HTMLElement} */ (e.target).closest?.('.pinboard-tab__button'));
     if (!button) return;
     const pinId = /** @type {string} */ (/** @type {HTMLElement} */ (button.parentElement).dataset.pinId);
-    const index = this._tabs.findIndex((t) => t.id === pinId);
+    const shown = this.displayed();
+    const index = shown.findIndex((tab) => tab.id === pinId);
     if (index < 0) return;
+    const [back, forward] = this.orientation === 'vertical' ? ['ArrowUp', 'ArrowDown'] : ['ArrowLeft', 'ArrowRight'];
 
-    /** @param {number} to - Index to focus and show. */
+    /** @param {number} to - Display index to focus and show. */
     const goTo = (to) => {
-      const buttons = Array.from(this.querySelectorAll('.pinboard-tab__button'));
-      const at = Math.max(0, Math.min(buttons.length - 1, to));
-      /** @type {HTMLElement|undefined} */ (buttons[at])?.focus();
-      // Focus first: selecting redraws the strip, and the tab being moved to
+      const at = Math.max(0, Math.min(shown.length - 1, to));
+      const tab = shown[at];
+      if (!tab) return;
+      // Focus first: selecting redraws the list, and the tab being moved to
       // should be the one holding its tab stop by the time it does.
-      const tab = this._tabs[at];
-      if (tab) this._emit('pinboard-select', { pinId: tab.id });
+      /** @type {HTMLElement|null} */ (this.querySelector(`.pinboard-tab[data-pin-id="${CSS.escape(tab.id)}"] .pinboard-tab__button`))?.focus();
+      this._emit('pinboard-select', { pinId: tab.id });
     };
 
     switch (e.key) {
-      case 'ArrowLeft':
-      case 'ArrowRight': {
-        const delta = e.key === 'ArrowLeft' ? -1 : 1;
-        if (e.altKey) this._emit('pinboard-move', { pinId, index: index + delta });
+      case back:
+      case forward: {
+        const delta = e.key === back ? -1 : 1;
+        if (e.altKey) this._moveWithinSection(pinId, delta);
         else goTo(index + delta);
         break;
       }
@@ -266,7 +565,7 @@ class PinboardTabbar extends JugglerElement {
         goTo(0);
         break;
       case 'End':
-        goTo(this._tabs.length - 1);
+        goTo(shown.length - 1);
         break;
       case 'Enter':
       case ' ':
@@ -280,7 +579,26 @@ class PinboardTabbar extends JugglerElement {
   }
 
   /**
-   * Drag a tab to reorder it, on the strip's own gesture.
+   * Move a tab one place along its own section, and no further: a tool is never
+   * pushed in among the files, nor a file among the tools.
+   * @param {string} pinId - The tab.
+   * @param {number} delta - -1 or 1.
+   * @private
+   */
+  _moveWithinSection(pinId, delta) {
+    const tab = this._tabs.find((each) => each.id === pinId);
+    if (!tab) return;
+    const peers = this._tabs.filter((each) => each.section === tab.section);
+    const at = peers.indexOf(tab);
+    const to = at + delta;
+    // Counted without the tab itself, so one place down is the slot after the
+    // next tab — which is `to` once the tab has been taken out from in front.
+    if (to < 0 || to > peers.length - 1) return;
+    this._emit('pinboard-move', { pinId, index: sectionMoveIndex(this._tabs, pinId, to) });
+  }
+
+  /**
+   * Drag a tab to reorder it within its section, on the list's own gesture.
    *
    * A mouse grabs anywhere on the tab; a finger or a pen must grab the grip.
    * Nothing else claims a touch here, so without that gate the browser keeps the
@@ -288,11 +606,10 @@ class PinboardTabbar extends JugglerElement {
    * before it crosses its threshold — and were it not cancelled, every tap that
    * drifted five pixels would reorder the board.
    *
-   * The strip wraps, so the drag is read in both axes and in reading order
-   * across rows: the tabs rearrange into the order the drop would produce
-   * rather than showing a marker predicting it. The move is emitted once, on
-   * release, and the click that follows still selects the tab — having moved a
-   * pin, looking at it is what you wanted.
+   * The tabs rearrange into the order the drop would produce rather than showing
+   * a marker predicting it. The move is emitted once, on release, and the click
+   * that follows still selects the tab — having moved a pin, looking at it is
+   * what you wanted.
    * @param {Event} e - The pointerdown.
    * @param {HTMLElement} wrapper - The tab being pressed.
    * @private
@@ -304,14 +621,14 @@ class PinboardTabbar extends JugglerElement {
     // a menu, which swallows the release, so it must not be taken for a grab.
     if (start.ctrlKey) return;
     const target = /** @type {HTMLElement|null} */ (start.target);
-    // The bin removes the pin; grabbing the tab out from under that press would
-    // take the click with it.
-    if (target?.closest?.('.pinboard-tab__remove')) return;
+    // The close button takes the pin off the board; grabbing the tab out from
+    // under that press would take the click with it.
+    if (target?.closest?.('.pinboard-tab__close')) return;
     if (!pointerMayGrab(start)) return;
     const pinId = /** @type {string} */ (wrapper.dataset.pinId);
-    if (this._tabs.findIndex((t) => t.id === pinId) < 0 || this._tabs.length < 2) return;
-    const list = this._list;
-    if (!list) return;
+    const group = /** @type {HTMLElement|null} */ (wrapper.parentElement);
+    if (!group || group.childElementCount < 2) return;
+    if (this._tabs.findIndex((tab) => tab.id === pinId) < 0) return;
 
     startReorderDrag(start, {
       // The wrapper moves, and the wrapper answers to the click — so it also
@@ -320,13 +637,14 @@ class PinboardTabbar extends JugglerElement {
       // to: capturing anywhere else would put the click above the listener,
       // wherever the press had landed.
       item: wrapper,
-      items: () => /** @type {HTMLElement[]} */ (Array.from(list.children)),
-      strip: list,
-      // The clone is parked on the strip itself rather than in the list, so it
+      // One section at a time: a tab is dragged among its own, and the other
+      // section is not somewhere it can be dropped.
+      items: () => /** @type {HTMLElement[]} */ (Array.from(group.children).filter((el) => !(/** @type {HTMLElement} */ (el).hidden))),
+      strip: group,
+      // The clone is parked on the list itself rather than in the group, so it
       // is not one of the tabs being measured and rearranged around it.
       ghostHost: this,
-      axis: 'xy',
-      wrap: true,
+      axis: this.orientation === 'vertical' ? 'y' : 'x',
       classes: { ghost: 'drag-ghost', source: 'drag-source', dragging: 'is-dragging' },
       prepareGhost: (clone) => {
         // A copy of a tab is not a tab: it must not answer to a pin id, own a
@@ -340,14 +658,14 @@ class PinboardTabbar extends JugglerElement {
       onDragStart: () => { this._dragging = true; },
       onDragEnd: () => {
         this._dragging = false;
-        // Draw whatever arrived while the strip was busy — including, after a
+        // Draw whatever arrived while the list was busy — including, after a
         // move, the board order this drag just asked for.
         if (this._renderDeferred) {
           this._renderDeferred = false;
           this.render();
         }
       },
-      onCommit: ({ toIndex }) => this._emit('pinboard-move', { pinId, index: toIndex }),
+      onCommit: ({ toIndex }) => this._emit('pinboard-move', { pinId, index: sectionMoveIndex(this._tabs, pinId, toIndex) }),
     });
   }
 

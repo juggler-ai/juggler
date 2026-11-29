@@ -7,10 +7,10 @@
  *
  * A held send ("Send later") waits in the thread's queue, and the zone says
  * what for: "Sends at 14:05", or "After this run". On a held message it offers
- * Send now (the worker drops the hold) and Edit (the text goes back into an
- * empty box and the send leaves the queue). Every queued message offers Remove,
- * which asks the worker to take the whole send — the context items queued for
- * it too — rather than deleting the message alone.
+ * Send now (the worker drops the hold). Every queued message offers Move back
+ * (the text goes back into an empty box and the send leaves the queue) and
+ * Remove, which asks the worker to take the whole send — the context items
+ * queued for it too — rather than deleting the message alone.
  *
  * The tab clock is lit while any thread of the conversation holds a held send,
  * read from a flag kept by watching the document's transactions: it is
@@ -126,8 +126,8 @@ export async function runTests() {
     assert(badge('q-timed').includes('14:05'), `timed badge must read the 24h clock, got ${JSON.stringify(badge('q-timed'))}`);
     assert(badge('q-run-end') === t('After this run'), `run-end badge = ${JSON.stringify(badge('q-run-end'))}`);
     assert(!bubble(list, 'q-plain').querySelector('.queued-message-hold'), 'an untimed message drew a hold badge');
-    assert(!bubble(list, 'q-plain').querySelector('.queued-message-send-now-btn, .queued-message-edit-btn'),
-      'an untimed message offers Send now or Edit');
+    assert(!bubble(list, 'q-plain').querySelector('.queued-message-send-now-btn'),
+      'an untimed message offers Send now');
   });
 
   await run('a hold that lifts takes its badge and actions with it', () => {
@@ -141,8 +141,10 @@ export async function runTests() {
     assert(!!bubble(list, 'q-lift').querySelector('.queued-message-hold'), 'no badge while held');
     delete (/** @type {any} */ (fields)).notBefore;
     ensurePendingMessages(area, list);
-    assert(!bubble(list, 'q-lift').querySelector('.queued-message-hold, .queued-message-send-now-btn, .queued-message-edit-btn'),
+    assert(!bubble(list, 'q-lift').querySelector('.queued-message-hold, .queued-message-send-now-btn'),
       'a released message kept its badge or its held-only actions');
+    assert(!!bubble(list, 'q-lift').querySelector('.queued-message-to-box-btn'),
+      'a released message lost Move back');
   });
 
   await run('Send now asks the worker to release the send', () => {
@@ -158,21 +160,33 @@ export async function runTests() {
     assert(JSON.stringify(calls) === JSON.stringify([['remove', 'q-timed'], ['remove', 'q-plain']]), `calls = ${JSON.stringify(calls)}`);
   });
 
-  await run('Edit into an empty box restores the message and removes the send', () => {
+  await run('Move back into an empty box restores the message and removes the send, held or not', () => {
     const attachments = [{ id: 'a1', mime: 'image/png', filename: 'x.png', bytes: 1, width: 1, height: 1 }];
     const held = item({ type: MESSAGE_TYPES.USER, itemId: 'q-edit', content: 'edit me', notBefore, attachments });
-    const { list, calls } = drawQueue([held]);
-    click(bubble(list, 'q-edit'), '.queued-message-edit-btn');
+    const { list, calls } = drawQueue([held, plain]);
+    click(bubble(list, 'q-edit'), '.queued-message-to-box-btn');
     assert(calls.length === 2 && calls[0][0] === 'restore' && calls[1][0] === 'remove' && calls[1][1] === 'q-edit',
       `calls = ${JSON.stringify(calls)}`);
     assert(calls[0][1].content === 'edit me' && calls[0][1].attachments?.[0]?.id === 'a1',
       `restored ${JSON.stringify(calls[0][1])}`);
+    calls.length = 0;
+    click(bubble(list, 'q-plain'), '.queued-message-to-box-btn');
+    assert(calls.length === 2 && calls[0][1].content === 'plain' && calls[1][0] === 'remove' && calls[1][1] === 'q-plain',
+      `calls = ${JSON.stringify(calls)}`);
   });
 
-  await run('Edit into a box with a message in it refuses, and changes nothing', () => {
+  await run('Move back on a queued shell command restores it as typed', () => {
+    const shell = item({ type: 'tool-action', itemId: 'q-shell', toolUseId: 'usershell_1', toolInput: { command: 'ls -la' } });
+    const { list, calls } = drawQueue([shell]);
+    click(bubble(list, 'q-shell'), '.queued-message-to-box-btn');
+    assert(calls.length === 2 && calls[0][1].content === '! ls -la' && calls[1][0] === 'remove' && calls[1][1] === 'q-shell',
+      `calls = ${JSON.stringify(calls)}`);
+  });
+
+  await run('Move back into a box with a message in it refuses, and changes nothing', () => {
     const { list, calls } = drawQueue([timed], { boxEmpty: false });
-    click(bubble(list, 'q-timed'), '.queued-message-edit-btn');
-    assert(JSON.stringify(calls) === JSON.stringify([['warn', t('Clear the message box to edit a scheduled message')]]),
+    click(bubble(list, 'q-timed'), '.queued-message-to-box-btn');
+    assert(JSON.stringify(calls) === JSON.stringify([['warn', t('Clear the message box to move a queued message back into it')]]),
       `calls = ${JSON.stringify(calls)}`);
   });
 

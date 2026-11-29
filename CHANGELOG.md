@@ -8,6 +8,7 @@ the current release). The project follows semantic versioning.
 
 - LAN servers can be listed and opened from https://juggler.studio/sessions in any browser on your network
 - Question cards let you add a note to the option you pick
+- Any queued message can be moved back into the message box to edit
 - Git pin's conflict banner can hand the conflicts to a new conversation
 - Fixed the switcher's new-window button in windows connected to another computer
 - Fixed deleting a just-binned conversation for good failing on Windows

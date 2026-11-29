@@ -196,7 +196,7 @@ export function queuedHoldLabel(item) {
 /**
  * Ensure a queued message has its inline controls, matched to the hold it
  * carries now: a held message ("Send later") gets a badge saying what it waits
- * for, Send now and Edit; every queued message gets Remove. Kept outside
+ * for and Send now; every queued message gets Move back and Remove. Kept outside
  * `<article>` so user-message can keep rendering/copy behavior exactly like a
  * normal user bubble while the pending zone adds queue-only controls.
  *
@@ -227,16 +227,16 @@ function ensureQueuedControls(area, el, item) {
   const thread = () => area?.getMessageThread?.();
   ensureQueuedButton(el, held, 'queued-message-send-now-btn', 'icon-play', t('Send now'),
     () => thread()?.releaseQueued?.(itemId));
-  ensureQueuedButton(el, held, 'queued-message-edit-btn', 'icon-edit-file', t('Edit scheduled message'),
-    () => editQueuedMessage(area, itemId));
+  ensureQueuedButton(el, true, 'queued-message-to-box-btn', 'icon-arrow-down', t('Move back to message box'),
+    () => moveQueuedToBox(area, itemId));
   ensureQueuedButton(el, true, 'queued-message-delete-btn', 'icon-trashcan', t('Remove from queue'),
     () => thread()?.removeQueued?.(itemId), true);
 }
 
 /**
  * Add or drop one inline queued-message button. Buttons keep one order — Send
- * now, Edit, Remove — however a hold comes and goes, so a new one goes ahead of
- * Remove.
+ * now, Move back, Remove — however a hold comes and goes, so a new one goes
+ * ahead of the first of Move back and Remove already drawn.
  * @param {HTMLElement} el - The queued user-message element
  * @param {boolean} wanted - Whether the message offers this action now
  * @param {string} className - The button's own class
@@ -269,29 +269,31 @@ function ensureQueuedButton(el, wanted, className, icon, label, act, destructive
     event.stopPropagation();
     act();
   });
-  const remove = el.querySelector(':scope > .queued-message-delete-btn');
-  el.insertBefore(button, remove);
+  const after = el.querySelector(':scope > .queued-message-to-box-btn, :scope > .queued-message-delete-btn');
+  el.insertBefore(button, after);
 }
 
 /**
- * Edit on a held message: its text and attachments go back into the column's
- * box and its send leaves the queue, to be sent or scheduled again from there.
- * Refused, with a warning in the box, while the box holds a message — restoring
- * over it would push that message into history unasked.
+ * Move back on a queued message: its text and attachments go back into the
+ * column's box and its send leaves the queue, to be edited and sent or
+ * scheduled again from there. A queued shell command goes back as typed,
+ * `! cmd`. Refused, with a warning in the box, while the box holds a message —
+ * restoring over it would push that message into history unasked.
  * @param {any} area - ConversationArea instance
- * @param {string} itemId - The queued user message
+ * @param {string} itemId - The queued user message or user shell command
  */
-function editQueuedMessage(area, itemId) {
+function moveQueuedToBox(area, itemId) {
   const thread = area?.getMessageThread?.();
   const composer = area?.composer;
   const entry = (thread?.pendingItems || []).find((/** @type {any} */ it) => it.get('itemId') === itemId);
   if (!entry || !composer) return;
   if (!composer.isEmpty()) {
-    composer.showWarning(t('Clear the message box to edit a scheduled message'));
+    composer.showWarning(t('Clear the message box to move a queued message back into it'));
     return;
   }
+  const command = userShellCommandOf(entry);
   composer.restoreMessage({
-    content: entry.get('content') || '',
+    content: command !== null ? `! ${command}` : (entry.get('content') || ''),
     attachments: normalizeAttachments(entry.get('attachments')),
   });
   thread.removeQueued(itemId);

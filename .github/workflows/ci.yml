@@ -6,7 +6,7 @@ name: CI
 #   * No secrets are referenced anywhere in this workflow, ever.
 #   * GitHub-hosted runners ONLY — never self-hosted. (The old workflow's
 #     self-hosted Mac has been re-registered with the private release repo;
-#     the public CI now uses hosted macos-latest instead.)
+#     the public CI now uses a hosted macOS image instead.)
 #   * No packaging, no releases, no artifact publishing. Official binaries are
 #     built and published by the maintainer's private release pipeline.
 on:
@@ -63,8 +63,17 @@ jobs:
           # that Linux and Windows can't surface. (Packaging/signing still
           # lives in the private release pipeline; this leg just builds +
           # lints + tests.)
+          #
+          # On macOS 27 (the `xcode-27` image), not `macos-latest`, which is
+          # macOS 26. On macOS 26's WebKit the browser pool's server wedges with
+          # its main thread in RemoteScrollingCoordinatorProxyMac::
+          # displayDidRefresh: every display-link tick is dispatched to the main
+          # thread uncoalesced, and each waits out a scrolling-thread sync while
+          # the page's scrolling tree is active (a scroll animation, such as the
+          # transcript's auto-follow glide). WebKit fixed this in 313360@main
+          # and 317920@main; macOS 27's WebKit has both, macOS 26's neither.
           - name: macos
-            os: macos-latest
+            os: xcode-27
 
     steps:
       - name: Configure Git

@@ -46,6 +46,10 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	default:
 		runFakeServer()
+		// A test that must know the server ended names a file here.
+		if exited := os.Getenv("MCP_FAKE_EXITED"); exited != "" {
+			_ = os.WriteFile(exited, []byte("exited\n"), 0o600)
+		}
 		os.Exit(0)
 	}
 }
@@ -110,6 +114,38 @@ func fakeServerConfig(mode string) ServerConfig {
 	return ServerConfig{
 		Command: os.Args[0],
 		Env:     map[string]string{"MCP_FAKE_MODE": mode},
+	}
+}
+
+// TestManagerCloseEndsStdioServers pins that Close stops a stdio server's
+// process before it returns, and that no server starts afterwards: a process
+// left running when the session exits is orphaned, and nothing would notice.
+func TestManagerCloseEndsStdioServers(t *testing.T) {
+	exited := filepath.Join(t.TempDir(), "exited")
+	cfg := fakeServerConfig("serve")
+	cfg.Env["MCP_FAKE_EXITED"] = exited
+	writeGlobalConfig(t, map[string]ServerConfig{"fake": cfg})
+
+	m := NewManager()
+	m.Start()
+	m.Reconcile("")
+	if !waitFor(t, 15*time.Second, func() bool {
+		s := m.ListServers()
+		return len(s) == 1 && s[0].Status == statusRunning
+	}) {
+		t.Fatalf("fake server never reached running: %+v", m.ListServers())
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := m.Close(ctx); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if _, err := os.Stat(exited); err != nil {
+		t.Errorf("the server process had not ended when Close returned: %v", err)
+	}
+	if _, err := m.CallTool(context.Background(), "fake", "echo", map[string]any{}); err == nil {
+		t.Error("a tool call after Close started the server again")
 	}
 }
 

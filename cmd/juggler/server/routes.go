@@ -228,11 +228,12 @@ func (s *Server) setupSessionRoutes(sessionAPI *handlers.SessionAPI) {
 	// <convDir>/assets/<sha>.<ext>. {sha} is validated as 64-char lowercase hex.
 	api.HandleFunc("/session/conversations/{convId}/assets/{sha}", sessionAPI.HandleGetAsset).Methods("GET")
 	// Upload raw image bytes (mime in Content-Type) → content-addressed store;
-	// returns the AssetRef.
+	// returns the AssetRef. The server's body cap on it is the largest asset's
+	// (bodyCapFor, handlers.IsAssetUploadPath).
 	api.HandleFunc("/session/conversations/{convId}/assets", sessionAPI.HandleUploadAsset).Methods("POST")
 	// Upload a dropped file too large or too binary to inline → streamed to
 	// <project>/.juggler-drops/<sha prefix>/<name>; returns the DropRef. Exempt
-	// from the blanket body cap (withBodyLimit, handlers.IsDropUploadPath).
+	// from the server's body cap (bodyCapFor, handlers.IsDropUploadPath).
 	api.HandleFunc("/session/conversations/{convId}/drops", sessionAPI.HandleUploadDrop).Methods("POST")
 	// A program tool's snapshot while one of its calls waits on the user, kept
 	// in <convDir>/programs/<toolUseId>.json (worker.ProgramStore).

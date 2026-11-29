@@ -157,14 +157,10 @@ type repoID struct{ gitDir, commonDir string }
 // and a `commondir` file in it names the common directory relative to it. Both
 // come back absolute with their links resolved, as GitDirs gives them.
 //
-// false is a repository this does not recognise, or one git would be pointed
-// elsewhere for by its environment; such a read is simply not cached.
+// The environment cannot point git elsewhere: gitcmd strips the variables that
+// would. false is a repository this does not recognise; such a read is simply
+// not cached.
 func repoIdentity(dir string) (repoID, bool) {
-	for _, v := range []string{"GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY"} {
-		if os.Getenv(v) != "" {
-			return repoID{}, false
-		}
-	}
 	dotGit := filepath.Join(dir, ".git")
 	info, err := os.Stat(dotGit)
 	if err != nil {

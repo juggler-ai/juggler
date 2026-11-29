@@ -10,6 +10,8 @@
  * with no prefix carries only the status and the server's own words, which is
  * what a caller whose error the model reads builds its English from — so that
  * form stays as it is, and so does the pinboard transport's, which a tool reads.
+ *
+ * Also: a request with a deadline leaves the caller's signal as it found it.
  * @module unit-tests/http-errors
  */
 
@@ -190,6 +192,35 @@ export async function runTests() {
         assert(text === `HTTP 409: ${pseudoLocalize('no project loaded')}`, `errorText = ${JSON.stringify(text)}`);
       });
     });
+  });
+
+  // A turn hands one long-lived signal to every request it makes, so a request
+  // that leaves its abort listener on it holds its own controller for the turn.
+  await run('a request with a deadline leaves no listener on the caller\'s signal', async () => {
+    const caller = new AbortController();
+    const signal = /** @type {any} */ (caller.signal);
+    /** @type {Set<unknown>} */
+    const listening = new Set();
+    const add = signal.addEventListener.bind(signal);
+    const remove = signal.removeEventListener.bind(signal);
+    signal.addEventListener = (/** @type {string} */ type, /** @type {any} */ fn, /** @type {any} */ opts) => {
+      if (type === 'abort') listening.add(fn);
+      add(type, fn, opts);
+    };
+    signal.removeEventListener = (/** @type {string} */ type, /** @type {any} */ fn, /** @type {any} */ opts) => {
+      if (type === 'abort') listening.delete(fn);
+      remove(type, fn, opts);
+    };
+    await withFetch(answering(200, JSON.stringify({ success: true, data: { content: '' } })), async () => {
+      for (let i = 0; i < 3; i++) {
+        await fetchJson(url, { signal, timeoutMs: 60000 });
+        await readFile({ path: 'x.txt' }, signal);
+      }
+    });
+    await withFetch(answering(500, ''), async () => {
+      await rejection(() => fetchJson(url, { signal, timeoutMs: 60000 }));
+    });
+    assert(listening.size === 0, `${listening.size} abort listener(s) left on the caller's signal`);
   });
 
   await run('errorText of an error with no server message is extractErrorMessage', async () => {

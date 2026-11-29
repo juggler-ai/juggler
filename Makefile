@@ -1165,26 +1165,13 @@ lint-deadcode: app-icon-embed wails-runtime-embed
 ## install` to populate it.
 NPM_BIN := tooling/node_modules/.bin
 
-## node-deps: Ensure the JS/CSS/type linters (tooling/node_modules) are present,
-## installing them on demand the SAME way lint-go bootstraps golangci-lint. This
-## is the ONLY place the toolchain is installed — a single tooling/node_modules,
-## never duplicated. Fails hard when npm is unavailable instead of skipping: a
-## `make lint` that reports success without ever running eslint/stylelint/tsc is
-## worse than a clear error. An install is kept only while it matches the
-## lockfile it was made from (a copy kept beside it), so a pull that moves a
-## pinned version reinstalls rather than linting with the old one.
-NODE_DEPS_STAMP := tooling/node_modules/.installed-package-lock.json
+## node-deps: Ensure the JS/CSS/type linters (tooling/node_modules) are present
+## and match the lockfile, installing them on demand the SAME way lint-go
+## bootstraps golangci-lint. The check and the install are
+## scripts/ensure-node-deps, which lint-files runs too, so both lint with the
+## versions the lockfile pins.
 node-deps:
-	@if [ ! -x $(NPM_BIN)/eslint ] || [ ! -x $(NPM_BIN)/stylelint ] || [ ! -x $(NPM_BIN)/tsc ] \
-		|| ! cmp -s tooling/package-lock.json $(NODE_DEPS_STAMP); then \
-		if ! command -v npm > /dev/null 2>&1; then \
-			echo "npm not found on PATH — cannot lint JS/CSS. Install Node.js and retry." >&2; \
-			exit 2; \
-		fi; \
-		echo "Installing JS/CSS linters (cd tooling && npm ci)..."; \
-		(cd tooling && npm ci --no-audit --no-fund --ignore-scripts) || exit 2; \
-		cp tooling/package-lock.json $(NODE_DEPS_STAMP); \
-	fi
+	@scripts/ensure-node-deps
 
 ## lint-types: Run TypeScript type checking on JavaScript files — the browser
 ## tree and its tests, less the not-yet-converted tests tooling/jsconfig.lint.json
@@ -1224,6 +1211,7 @@ lint-js-rules: node-deps
 	@NODE_NO_WARNINGS=1 node tooling/eslint-rules/escape-html-interpolation.test.js
 	@NODE_NO_WARNINGS=1 node tooling/eslint-rules/no-private-test-wait.test.js
 	@NODE_NO_WARNINGS=1 node tooling/eslint-rules/no-literal-svg-colour.test.js
+	@NODE_NO_WARNINGS=1 node tooling/eslint-config-overrides.test.js
 
 lint-js-app: lint-js-rules
 	@key=$$(cat tooling/eslint.config.js tooling/eslint-rules/*.js tooling/sdk-boundary.json tooling/package-lock.json | git hash-object --stdin) || exit 1; \

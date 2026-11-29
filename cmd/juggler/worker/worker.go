@@ -1109,7 +1109,7 @@ func (r *run) handleFlushPersistence(payload json.RawMessage) {
 	if err := r.flushNow(); err != nil {
 		r.log.Error("Failed to flush persistence: %v", err)
 	}
-	r.send(AckMessage{Type: msgAck, AckID: ackID})
+	r.reply(AckMessage{Type: msgAck, AckID: ackID})
 }
 
 // flushNow is the synchronous save behind both flush paths — the run loop's

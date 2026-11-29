@@ -31,7 +31,7 @@ func TestFlushToolCalls_NonContiguousIndicesAllEmitted(t *testing.T) {
 		return nil, nil
 	}
 
-	if err := flushToolCalls(buffers, cb); err != nil {
+	if _, err := flushToolCalls(buffers, cb); err != nil {
 		t.Fatalf("flushToolCalls: %v", err)
 	}
 	if len(seen) != 3 {
@@ -52,11 +52,41 @@ func TestFlushToolCalls_EmptyBuffersEmitsNothing(t *testing.T) {
 		called++
 		return nil, nil
 	}
-	if err := flushToolCalls(map[int]*toolCallAccumulator{}, cb); err != nil {
+	if _, err := flushToolCalls(map[int]*toolCallAccumulator{}, cb); err != nil {
 		t.Fatal(err)
 	}
 	if called != 0 {
 		t.Fatalf("expected no callback invocations, got %d", called)
+	}
+}
+
+// TestFlushToolCalls_UnidentifiedCallsSkipped pins that a Chat Completions call
+// whose id or name never streamed is not emitted — its result could not be
+// matched back to it — and is not counted, so the stop reason the caller bases
+// on the count is not tool_use for a turn with nothing to run.
+func TestFlushToolCalls_UnidentifiedCallsSkipped(t *testing.T) {
+	buffers := map[int]*toolCallAccumulator{
+		0: {id: "", name: "tool_a", argsBuilder: stringsBuilderWith(`{}`)},
+		1: {id: "b", name: "", argsBuilder: stringsBuilderWith(`{}`)},
+		2: {id: "c", name: "tool_c", argsBuilder: stringsBuilderWith(`{}`)},
+	}
+	var seen []string
+	cb := func(chunk provider.StreamChunk) (*provider.ToolResult, error) {
+		seen = append(seen, chunk.ToolUseID)
+		return nil, nil
+	}
+	n, err := flushToolCalls(buffers, cb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 || len(seen) != 1 || seen[0] != "c" {
+		t.Fatalf("emitted %v (count %d), want only c (count 1)", seen, n)
+	}
+	if got := chatStopReason("tool_calls", 0); got != provider.StopReasonEndTurn {
+		t.Errorf("tool_calls finish with nothing emitted = %q, want end_turn", got)
+	}
+	if got := chatStopReason("tool_calls", 1); got != provider.StopReasonToolUse {
+		t.Errorf("tool_calls finish with a call emitted = %q, want tool_use", got)
 	}
 }
 

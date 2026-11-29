@@ -94,6 +94,7 @@ import { failedModulesMessage, showConversationLimitAlert } from './services/app
 import { SESSION_MESSAGE_HANDLERS } from './protocol/session-message-handlers.js';
 import { markUntranslated } from '../sdk/lib/i18n.js';
 import { exportConversation } from './components/conversation-export-dialog.js';
+import { whenTabShown } from './components/conversation-tab.js';
 import { setFaultSink, reportFault } from './utils/fault-report.js';
 import { startWordOfMouth } from './components/word-of-mouth.js';
 
@@ -934,6 +935,12 @@ class JugglerApp {
       return;
     }
     const { item } = located;
+    // A user message is restored into the new tab's composer once that is up,
+    // which is after awaits in which the source item may be edited or deleted,
+    // so its fields are read now (as the rollback path does).
+    const restore = item.get('type') === 'user'
+      ? { content: item.get('content') || '', attachments: normalizeAttachments(item.get('attachments')) }
+      : null;
 
     // Duplicate the conversation (creates a clone with new ID). Exclusive: the
     // copy is cut below, so it must be this fork's alone — refused, not shared,
@@ -956,14 +963,15 @@ class JugglerApp {
       }
 
       // For user messages, restore the whole message (text + attachments)
-      // into the composer. The branch clone copied the source's asset blobs
-      // (server duplicateConversationFiles copies assets/), so the restored
-      // refs resolve against the new conversation's asset store. A fork at a
-      // reply leaves the composer as it is, for the next message.
-      if (item.get('type') === 'user') {
-        setTimeout(() => {
-          this._loadMessageIntoInput(newConv, item);
-        }, 50);
+      // into the composer once the new tab is shown and so has one — not on a
+      // clock, which a slow machine outlasts. A switch overtaken first restores
+      // nothing: the user has gone elsewhere. The branch clone copied the
+      // source's asset blobs (server duplicateConversationFiles copies assets/),
+      // so the restored refs resolve against the new conversation's asset
+      // store. A fork at a reply leaves the composer as it is, for the next
+      // message.
+      if (restore && await whenTabShown(session, newConvId)) {
+        this._loadMessageIntoInput(newConv, restore);
       }
     }
   }

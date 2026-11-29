@@ -426,7 +426,7 @@ func Serve(opts ServeOptions) error {
 	if err := lock.UpdateAddr(s.addr); err != nil {
 		jlog.Error("serve: failed to record server address: %v", err)
 	}
-	s.httpSrv = &http.Server{Handler: s.routes(), ReadHeaderTimeout: 10 * time.Second}
+	s.httpSrv = &http.Server{Handler: s.handler(), ReadHeaderTimeout: 10 * time.Second}
 
 	fg := opts.Foreground
 	if fg != nil {

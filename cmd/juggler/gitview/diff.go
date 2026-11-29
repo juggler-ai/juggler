@@ -737,15 +737,25 @@ func gitFilePatch(ctx context.Context, dir string, scope resolvedScope, paths []
 // gitIsUntracked reports whether git has never been told about this path. A
 // missing file is not untracked — it is nothing — so a path git does not know
 // and disk does not hold is reported as tracked-and-unchanged, which is what an
-// empty diff already said.
+// empty diff already said. Only git answering no (a non-zero exit) is
+// untracked: a git that could not start, or was cancelled, said nothing about
+// the file, and is an error.
 func gitIsUntracked(ctx context.Context, dir, fileRel string) (bool, error) {
 	if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(fileRel))); err != nil {
 		return false, nil
 	}
-	if err := gitCommand(ctx, dir, "ls-files", "--error-unmatch", "--", fileRel).Run(); err != nil {
+	err := gitCommand(ctx, dir, "ls-files", "--error-unmatch", "--", fileRel).Run()
+	if err == nil {
+		return false, nil
+	}
+	if ctx.Err() != nil {
+		return false, ctx.Err()
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
 		return true, nil
 	}
-	return false, nil
+	return false, err
 }
 
 // untrackedDiff fills resp with a file that is entirely new: one hunk holding

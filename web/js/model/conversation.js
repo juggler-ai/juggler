@@ -2943,7 +2943,7 @@ class Conversation {
           // composer for editing before send. Commands never touch the DOM;
           // they declare intent and the tab splices it in, caret at the end.
           this._session?.events.notify('composer:draft-requested',
-            { conversationId: this.id, text: String(data.text ?? '') });
+            { conversationId: this.id, text: `${data.text ?? ''}` });
           break;
         }
         case 'openCommandManager': {

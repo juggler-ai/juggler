@@ -16,6 +16,7 @@ import { noteSwitchInputs, switchIsCostly, switchStrategy, toolsetSignature } fr
 import { contextPositionOf } from '../services/system-prompt-builder.js';
 import { openSettings } from '../services/settings-launcher.js';
 import { capabilityLabel } from '../utils/capability-label.js';
+import { guarded } from '../utils/fault-report.js';
 import { t } from '../../sdk/lib/i18n.js';
 import { escapeHtml } from '../../sdk/lib/html.js';
 
@@ -345,9 +346,12 @@ class StrategySelector extends JugglerElement {
     // tokens, tool output) and the caution is suppressed anyway — recomputing
     // per change would re-render the button on every token. The turn's end
     // rebaselines via the completedTurns bump.
-    this._itemsObserver = () => {
+    // Guarded before registering, and stored guarded so unobserve still
+    // matches: Yjs calls this mid-transaction, so a throw here would abandon
+    // the observers queued behind it rather than reaching a caller.
+    this._itemsObserver = guarded('strategy-selector:items', () => {
       if (this._isIdle()) this._recomputeImpact();
-    };
+    });
     yarray.observeDeep(this._itemsObserver);
     this._bindContainerObserver(thread);
     this._refreshCacheInputs({ rebaseline: true });
@@ -372,9 +376,10 @@ class StrategySelector extends JugglerElement {
     this._containerObserver = null;
     this._observedContainer = container;
     if (!container) return;
-    this._containerObserver = (/** @type {any} */ event) => {
+    // Guarded for the same reason as the items observer.
+    this._containerObserver = guarded('strategy-selector:container', (/** @type {any} */ event) => {
       if (event?.keysChanged?.has?.('modelConfig') && this._isIdle()) this._recomputeImpact();
-    };
+    });
     container.observe(this._containerObserver);
   }
 

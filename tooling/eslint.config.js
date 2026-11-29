@@ -69,6 +69,118 @@ const TEST_LOCAL_WAITFOR_SELECTORS = [
   { selector: "VariableDeclarator[id.name='waitFor']", message: LOCAL_WAITFOR_MESSAGE },
 ];
 
+// ===================================================================
+// The browser tree's no-restricted-syntax guards, in named groups
+// ===================================================================
+// Flat config does not merge a rule's options: a later block that sets
+// no-restricted-syntax replaces the whole list for its files. So every block
+// that sets it starts from restrictedSyntaxExcept(...), naming only the groups
+// it means to exempt, and adds its own selectors after.
+
+// Session-wide flow (strategy onActivate/onWorkerIdle, tool execution) runs in
+// the ONE engine, decided by the worker — never in a per-iframe "owner" elected
+// by matching an iframe nonce stored in the doc. That trick silently stops
+// hooks firing for any conversation reopened in a fresh page. The worker
+// dispatches run-strategy-hook to the engine.
+const OWNER_ELECTION_SELECTORS = [
+  {
+    selector: "Literal[value='strategyOwnerIframeId']",
+    message: 'FORBIDDEN: strategyOwnerIframeId reintroduces per-viewer ownership election for session-wide flow. The worker drives strategy hooks in the engine (run-strategy-hook).'
+  },
+];
+
+// Services, registries, and stores MUST use ES6 imports. Acceptable window.*
+// usage: showAlert, showConfirm, showPrompt, jugglerApp (debugging), browser APIs.
+const WINDOW_SINGLETON_SELECTORS = [
+  {
+    selector: "AssignmentExpression[left.object.name='window'][left.property.name=/^(apiService|wsService|actionExecutor|Session|Conversation|eventBus|escapeHtml)$/]",
+    message: 'Do not assign service/registry singletons to window. Use ES6 export default instead.'
+  },
+  {
+    selector: "MemberExpression[object.name='window'][property.name=/^(apiService|wsService|actionExecutor|Session|Conversation|eventBus)$/]",
+    message: 'Do not access services/registries via window globals. Import them using ES6 imports instead. Example: import apiService from \'./services/api.js\''
+  },
+];
+
+// All backend operations MUST go through ops-api.js for type safety. The URL
+// itself is built by apiUrl() (juggler/no-absolute-api-url), so the call to
+// catch is apiUrl('/ops/call').
+const OPS_CALL_MESSAGE = 'FORBIDDEN: Direct fetch() to /api/ops/call detected. Use typed functions from ops-api.js instead. Example: import { readFile } from \'./services/ops-api.js\' and call readFile(params)';
+const OPS_CALL_SELECTORS = [
+  { selector: "CallExpression[callee.name='apiUrl'] > Literal[value=/^\\/ops\\/call/]", message: OPS_CALL_MESSAGE },
+  { selector: "CallExpression[callee.name='apiUrl'] > TemplateLiteral:has(TemplateElement[value.raw=/^\\/ops\\/call/])", message: OPS_CALL_MESSAGE },
+];
+
+// LLM context is built from context items and messages: the worker assembles
+// it, and the system prompt comes from system-prompt-builder.js.
+const CONTEXT_CONCAT_SELECTORS = [
+  {
+    selector: "AssignmentExpression[operator='+='][left.name=/^(context|llmContext|llmMessage|currentMessage)$/]",
+    message: 'FORBIDDEN: Manual LLM context string concatenation detected. Contribute through a context item, or for the system prompt through system-prompt-builder.js (assembleSystemPrompt).'
+  },
+];
+
+// String() on an object produces "[object Object]". Use extractErrorMessage()
+// from error-utils.js instead.
+const STRING_ERROR_SELECTORS = [
+  {
+    selector: "CallExpression[callee.name='String'][arguments.0.type='Identifier'][arguments.0.name=/^(error|err|reason|result|outcome|response)$/]",
+    message: 'Avoid String(error) - use extractErrorMessage() from error-utils.js instead. String() on objects produces "[object Object]".'
+  },
+  {
+    selector: "CallExpression[callee.name='String'][arguments.0.type='LogicalExpression'][arguments.0.left.type='MemberExpression']",
+    message: 'Avoid String(obj.prop || fallback) - use extractErrorMessage() from error-utils.js for error handling. String() on objects produces "[object Object]".'
+  },
+];
+
+// Direct mutations to conversation.items bypass the worker and cause state
+// desync. The assignment rule is in conversation.js's own block (to avoid
+// false positives in other classes that have their own 'items' property).
+const ITEMS_MUTATION_SELECTORS = [
+  {
+    selector: "CallExpression[callee.property.name=/^(push|pop|shift|unshift|splice)$/][callee.object.property.name='items']",
+    message: 'FORBIDDEN: Direct mutation of .items detected. Route through worker: workerManager.insertItem() or workerManager.removeItemsAt(). Direct mutations cause proxy/worker state desync.'
+  },
+];
+
+// Tool-name string comparisons (e.g. `toolName === 'bash'`) embed plugin-
+// specific behavior in general UI/service code, breaking the ContextItem plugin
+// contract. Override the relevant method (renderToolActionDetails,
+// getResultSectionLabel, getStatusUI, ...) on the plugin class instead. See
+// web/sdk/context-item.js. Only a tool-name-shaped identifier or property
+// (/toolName/i) compared to a known tool name is caught, so unrelated string
+// comparisons (`category === 'read'`) are not.
+const TOOL_NAMES = [
+  'bash', 'read', 'read_file', 'write', 'write_file', 'edit', 'replace_text', 'grep', 'search', 'glob',
+  'batch_read', 'batch_grep', 'websearch', 'webfetch', 'query_code', 'askuserquestion', 'plan',
+];
+const TOOL_NAME_LITERAL = `/^(${TOOL_NAMES.join('|')})$/`;
+const TOOL_NAME_MESSAGE = 'FORBIDDEN: Hardcoded plugin tool-name comparison. Add behavior to the ContextItem plugin class (renderToolActionDetails, getResultSectionLabel, getStatusUI, etc.) instead of branching in general code. See web/sdk/context-item.js.';
+const TOOL_NAME_SELECTORS = [['left', 'right'], ['right', 'left']].flatMap(([named, literal]) => [
+  ['Identifier', 'name'],
+  ['MemberExpression', 'property.name'],
+].map(([type, nameField]) => ({
+  selector: `BinaryExpression[operator=/^(===|==|!==|!=)$/][${named}.type='${type}'][${named}.${nameField}=/[Tt]oolName/][${literal}.type='Literal'][${literal}.value=${TOOL_NAME_LITERAL}]`,
+  message: TOOL_NAME_MESSAGE,
+})));
+
+const RESTRICTED_SYNTAX_GROUPS = [
+  OWNER_ELECTION_SELECTORS,
+  WINDOW_SINGLETON_SELECTORS,
+  OPS_CALL_SELECTORS,
+  CONTEXT_CONCAT_SELECTORS,
+  STRING_ERROR_SELECTORS,
+  ITEMS_MUTATION_SELECTORS,
+  TOOL_NAME_SELECTORS,
+];
+
+/**
+ * The browser tree's no-restricted-syntax selectors, less the groups named.
+ * @param {...Array<{selector: string, message: string}>} exempt - Groups (above) the block exempts
+ * @returns {Array<{selector: string, message: string}>} The selectors that still apply
+ */
+const restrictedSyntaxExcept = (...exempt) => RESTRICTED_SYNTAX_GROUPS.filter((group) => !exempt.includes(group)).flat();
+
 // The rules every first-party file is held to, browser and Node alike.
 const SHARED_RULES = {
   // Indentation - enforce 2-space indent (auto-fixable). Catches the
@@ -292,117 +404,8 @@ export default [
     rules: {
       ...SHARED_RULES,
 
-      // ===================================================================
-      // Enforce ES6 imports - prevent window global pollution
-      // ===================================================================
-      // This prevents regression back to the old window.* pattern.
-      // Services, registries, and stores MUST use ES6 imports.
-      // Acceptable window.* usage: showAlert, showConfirm, showPrompt,
-      // jugglerApp (debugging), browser APIs
-      'no-restricted-syntax': [
-        'error',
-        // ===================================================================
-        // Forbid the strategyOwnerIframeId ownership-election bodge
-        // ===================================================================
-        // Session-wide flow (strategy onActivate/onWorkerIdle, tool execution)
-        // runs in the ONE engine, decided by the worker — never in a per-iframe
-        // "owner" elected by matching an iframe nonce stored in the doc. That
-        // trick silently stops hooks firing for any conversation reopened in a
-        // fresh page. The worker dispatches run-strategy-hook to the engine.
-        {
-          selector: "Literal[value='strategyOwnerIframeId']",
-          message: 'FORBIDDEN: strategyOwnerIframeId reintroduces per-viewer ownership election for session-wide flow. The worker drives strategy hooks in the engine (run-strategy-hook).'
-        },
-        {
-          selector: "AssignmentExpression[left.object.name='window'][left.property.name=/^(apiService|wsService|actionExecutor|Session|Conversation|eventBus|escapeHtml)$/]",
-          message: 'Do not assign service/registry singletons to window. Use ES6 export default instead.'
-        },
-        {
-          selector: "MemberExpression[object.name='window'][property.name=/^(apiService|wsService|actionExecutor|Session|Conversation|eventBus)$/]",
-          message: 'Do not access services/registries via window globals. Import them using ES6 imports instead. Example: import apiService from \'./services/api.js\''
-        },
-        // ===================================================================
-        // Enforce typed ops-api.js - prevent direct /api/ops/call usage
-        // ===================================================================
-        // All backend operations MUST go through ops-api.js for type safety.
-        // This prevents runtime errors from parameter typos and wrong types.
-        // The URL itself is built by apiUrl() (juggler/no-absolute-api-url),
-        // so the call to catch is apiUrl('/ops/call').
-        {
-          selector: "CallExpression[callee.name='apiUrl'] > Literal[value=/^\\/ops\\/call/]",
-          message: 'FORBIDDEN: Direct fetch() to /api/ops/call detected. Use typed functions from ops-api.js instead. Example: import { readFile } from \'./services/ops-api.js\' and call readFile(params)'
-        },
-        {
-          selector: "CallExpression[callee.name='apiUrl'] > TemplateLiteral:has(TemplateElement[value.raw=/^\\/ops\\/call/])",
-          message: 'FORBIDDEN: Direct fetch() to /api/ops/call detected. Use typed functions from ops-api.js instead. Example: import { readFile } from \'./services/ops-api.js\' and call readFile(params)'
-        },
-        // ===================================================================
-        // Prevent manual context string concatenation
-        // ===================================================================
-        // LLM context is built from context items and messages: the worker
-        // assembles it, and the system prompt comes from system-prompt-builder.js.
-        // This prevents hardcoded formatting and ensures provider flexibility.
-        {
-          selector: "AssignmentExpression[operator='+='][left.name=/^(context|llmContext|llmMessage|currentMessage)$/]",
-          message: 'FORBIDDEN: Manual LLM context string concatenation detected. Contribute through a context item, or for the system prompt through system-prompt-builder.js (assembleSystemPrompt).'
-        },
-        // ===================================================================
-        // Prevent dangerous String() coercion on error objects
-        // ===================================================================
-        // String() on an object produces "[object Object]" which is useless.
-        // Use extractErrorMessage() from error-utils.js instead.
-        {
-          selector: "CallExpression[callee.name='String'][arguments.0.type='Identifier'][arguments.0.name=/^(error|err|reason|result|outcome|response)$/]",
-          message: 'Avoid String(error) - use extractErrorMessage() from error-utils.js instead. String() on objects produces "[object Object]".'
-        },
-        {
-          selector: "CallExpression[callee.name='String'][arguments.0.type='LogicalExpression'][arguments.0.left.type='MemberExpression']",
-          message: 'Avoid String(obj.prop || fallback) - use extractErrorMessage() from error-utils.js for error handling. String() on objects produces "[object Object]".'
-        },
-        // ===================================================================
-        // Enforce worker-only item mutations - prevent proxy cache desync
-        // ===================================================================
-        // Direct mutations to conversation.items bypass the worker and cause
-        // state desync. Use worker commands: workerManager.insertItem() or
-        // workerManager.removeItemsAt() instead.
-        // NOTE: The method call rule (push/splice) is here. Assignment rule is
-        // in a separate override for conversation.js only (to avoid false
-        // positives in other classes that have their own 'items' property).
-        {
-          selector: "CallExpression[callee.property.name=/^(push|pop|shift|unshift|splice)$/][callee.object.property.name='items']",
-          message: 'FORBIDDEN: Direct mutation of .items detected. Route through worker: workerManager.insertItem() or workerManager.removeItemsAt(). Direct mutations cause proxy/worker state desync.'
-        },
-        // ===================================================================
-        // Enforce plugin polymorphism - prevent hardcoded tool-name branches
-        // ===================================================================
-        // Tool-name string comparisons (e.g. `toolName === 'bash'`) embed
-        // plugin-specific behavior in general UI/service code. That breaks
-        // the ContextItem plugin contract. Override the relevant method
-        // (renderToolActionDetails, getResultSectionLabel, getStatusUI, ...)
-        // on the plugin class instead. See web/sdk/context-item.js.
-        // The base plugin classes themselves are exempted by the override
-        // block for `web/sdk/**` below.
-        // Match when a tool-name-shaped variable/property is compared to a known
-        // plugin tool-name literal. Restricting the LHS to identifiers/properties
-        // matching `/toolName/i` avoids false positives on unrelated string
-        // comparisons (e.g. `category === 'read'`, `status === 'plan...'`).
-        {
-          selector: "BinaryExpression[operator=/^(===|==|!==|!=)$/][left.type='Identifier'][left.name=/[Tt]oolName/][right.type='Literal'][right.value=/^(bash|read|read_file|write|write_file|edit|replace_text|grep|search|glob|batch_read|batch_grep|websearch|webfetch|query_code|askuserquestion|plan)$/]",
-          message: 'FORBIDDEN: Hardcoded plugin tool-name comparison. Add behavior to the ContextItem plugin class (renderToolActionDetails, getResultSectionLabel, getStatusUI, etc.) instead of branching in general code. See web/sdk/context-item.js.'
-        },
-        {
-          selector: "BinaryExpression[operator=/^(===|==|!==|!=)$/][left.type='MemberExpression'][left.property.name=/[Tt]oolName/][right.type='Literal'][right.value=/^(bash|read|read_file|write|write_file|edit|replace_text|grep|search|glob|batch_read|batch_grep|websearch|webfetch|query_code|askuserquestion|plan)$/]",
-          message: 'FORBIDDEN: Hardcoded plugin tool-name comparison. Add behavior to the ContextItem plugin class instead. See web/sdk/context-item.js.'
-        },
-        {
-          selector: "BinaryExpression[operator=/^(===|==|!==|!=)$/][right.type='Identifier'][right.name=/[Tt]oolName/][left.type='Literal'][left.value=/^(bash|read|read_file|write|write_file|edit|replace_text|grep|search|glob|batch_read|batch_grep|websearch|webfetch|query_code|askuserquestion|plan)$/]",
-          message: 'FORBIDDEN: Hardcoded plugin tool-name comparison. Add behavior to the ContextItem plugin class instead. See web/sdk/context-item.js.'
-        },
-        {
-          selector: "BinaryExpression[operator=/^(===|==|!==|!=)$/][right.type='MemberExpression'][right.property.name=/[Tt]oolName/][left.type='Literal'][left.value=/^(bash|read|read_file|write|write_file|edit|replace_text|grep|search|glob|batch_read|batch_grep|websearch|webfetch|query_code|askuserquestion|plan)$/]",
-          message: 'FORBIDDEN: Hardcoded plugin tool-name comparison. Add behavior to the ContextItem plugin class instead. See web/sdk/context-item.js.'
-        }
-      ],
+      // Every group applies here; what each guards: RESTRICTED_SYNTAX_GROUPS above.
+      'no-restricted-syntax': ['error', ...restrictedSyntaxExcept()],
     },
   },
   // ===================================================================
@@ -616,16 +619,15 @@ export default [
   // ===================================================================
   // Infrastructure files - exempt from /api/ops/call restriction
   // ===================================================================
+  // (Tests set their own list in the test block below.)
   {
     files: [
       'web/js/services/ops-api.js',
       'web/js/services/action-executor.js',
-      'web/js-tests/**/*.js',
-      'web/extensions/**/_tests/**/*.js'
     ],
     rules: {
       // These files are allowed to call /api/ops/call directly
-      'no-restricted-syntax': 'off'
+      'no-restricted-syntax': ['error', ...restrictedSyntaxExcept(OPS_CALL_SELECTORS)],
     }
   },
   // ===================================================================
@@ -638,6 +640,7 @@ export default [
     rules: {
       'no-restricted-syntax': [
         'error',
+        ...restrictedSyntaxExcept(),
         {
           selector: "AssignmentExpression[left.property.name='items'][left.object.type='ThisExpression']",
           message: 'FORBIDDEN: Direct assignment to this.items detected. Route the mutation through a worker command.'
@@ -668,6 +671,7 @@ export default [
     rules: {
       'no-restricted-syntax': [
         'error',
+        ...restrictedSyntaxExcept(),
         {
           selector: "AssignmentExpression[left.property.name='state'][left.object.type='Identifier']",
           message: 'FORBIDDEN: Direct mutation of item.state detected. Route through worker: workerManager.completeToolAction() or workerManager.resolveApproval().'
@@ -689,7 +693,6 @@ export default [
   {
     files: [
       'web/sdk/lib/error-utils.js',
-      'web/extensions/juggler-core/context-items/*.js',
       // Worker entry/diagnostic files follow the same safe
       // `err instanceof Error ? err.message : String(err)` pattern.
       'web/js/engine-worker-runtime.js',
@@ -697,7 +700,16 @@ export default [
     ],
     rules: {
       // These files follow safe error handling patterns
-      'no-restricted-syntax': 'off'
+      'no-restricted-syntax': ['error', ...restrictedSyntaxExcept(STRING_ERROR_SELECTORS)],
+    }
+  },
+  // The tool items' helper modules (read-history.js and the like) follow the
+  // same String() pattern, and are plugin code, where a branch on a tool's own
+  // name belongs. The items themselves are the next block's.
+  {
+    files: ['web/extensions/juggler-core/context-items/*.js'],
+    rules: {
+      'no-restricted-syntax': ['error', ...restrictedSyntaxExcept(STRING_ERROR_SELECTORS, TOOL_NAME_SELECTORS)],
     }
   },
   // ===================================================================
@@ -706,8 +718,12 @@ export default [
   {
     files: ['web/extensions/**/*-context-item.js'],
     rules: {
+      // The String() pattern these follow is the safe one the block above
+      // describes, their own Yjs-mutation selector covers .items, and a plugin
+      // is where a branch on its own tool names belongs.
       'no-restricted-syntax': [
         'error',
+        ...restrictedSyntaxExcept(STRING_ERROR_SELECTORS, ITEMS_MUTATION_SELECTORS, TOOL_NAME_SELECTORS),
         {
           // Prevent direct Yjs mutations in plugins
           selector: "CallExpression[callee.property.name=/^(push|insert|delete|splice)$/][callee.object.property.name=/^(items|contextItems)$/]",
@@ -770,9 +786,9 @@ export default [
       'web/sdk/command-type.js'
     ],
     rules: {
-      // Base classes have helper methods like emitEvent() that use document.dispatchEvent
-      // for lifecycle events (context-item:created, context-item:activated, etc.)
-      'no-restricted-syntax': 'off'
+      // The base classes are where a tool's default behaviour is written, so
+      // they may name a tool.
+      'no-restricted-syntax': ['error', ...restrictedSyntaxExcept(TOOL_NAME_SELECTORS)],
     }
   },
   // ===================================================================

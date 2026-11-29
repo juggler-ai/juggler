@@ -290,7 +290,7 @@ func (h tunnelHost) PeerFingerprint() string {
 }
 
 func (h tunnelHost) NewIngressHTTPServer() *http.Server {
-	handler := h.s.routes()
+	handler := h.s.handler()
 	tag := ingressTag{tunnel: h.t}
 	return &http.Server{
 		ReadHeaderTimeout: 10 * time.Second,
@@ -367,7 +367,7 @@ func (s *Server) ingressServer() *pipeListener {
 	s.ingressOnce.Do(func() {
 		ln := &pipeListener{conns: make(chan net.Conn), done: make(chan struct{})}
 		srv := &http.Server{
-			Handler:           s.routes(),
+			Handler:           s.handler(),
 			ReadHeaderTimeout: 10 * time.Second,
 			ConnContext: func(ctx context.Context, c net.Conn) context.Context {
 				if tc, ok := c.(*taggedConn); ok {

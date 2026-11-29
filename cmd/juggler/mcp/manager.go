@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"juggler/internal/httpx"
@@ -137,6 +138,8 @@ const (
 	reqControl
 	reqGetLog
 	reqSetHook
+	reqClose
+	reqSync
 	// internal events posted by connect/monitor goroutines
 	evStarting
 	evConnected
@@ -186,6 +189,14 @@ type Manager struct {
 	// settleWaiters are snapshot callers parked until no server is still on its
 	// first connect attempt. Owned by the run goroutine, like onChange.
 	settleWaiters []chan mcpResp
+	// closed is set by Close, after which no server starts. Owned by the run
+	// goroutine, like onChange.
+	closed bool
+	// connects counts the connect goroutines still in their handshake, and
+	// sessionCloses the sessions being closed (closeSession), so Close can wait
+	// for both. Each Add is made on the run goroutine.
+	connects      sync.WaitGroup
+	sessionCloses sync.WaitGroup
 }
 
 // pkg-global manager instance, wired by Register (ops.go).
@@ -198,6 +209,65 @@ func NewManager() *Manager {
 
 // Start launches the manager goroutine. Call once at process startup.
 func (m *Manager) Start() { go m.run() }
+
+// Close stops every server — closing a stdio server's session ends its
+// process — and waits until they have stopped or ctx ends, whichever is first.
+// No server starts after it: a tool call made later fails. The manager goroutine
+// keeps answering, so nothing that asks of it afterwards hangs.
+func (m *Manager) Close(ctx context.Context) error {
+	if err := m.roundTrip(ctx, reqClose); err != nil {
+		return err
+	}
+	// A handshake still in flight hands back a session after the stop; it is
+	// closed as superseded once the run goroutine sees it, which the sync round
+	// trip orders before the wait on the closes.
+	if err := waitGroupCtx(ctx, &m.connects); err != nil {
+		return err
+	}
+	if err := m.roundTrip(ctx, reqSync); err != nil {
+		return err
+	}
+	return waitGroupCtx(ctx, &m.sessionCloses)
+}
+
+// roundTrip sends one request to the manager goroutine and waits for its
+// answer, or for ctx to end.
+func (m *Manager) roundTrip(ctx context.Context, kind reqKind) error {
+	resp := make(chan mcpResp, 1)
+	select {
+	case m.reqCh <- mcpReq{kind: kind, resp: resp}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	select {
+	case <-resp:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// waitGroupCtx waits for wg, or for ctx to end.
+func waitGroupCtx(ctx context.Context, wg *sync.WaitGroup) error {
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// closeSession closes sess off the manager goroutine, counted so Close can wait
+// for it. Must run on the manager goroutine.
+func (m *Manager) closeSession(sess *mcp.ClientSession) {
+	m.sessionCloses.Add(1)
+	go func() {
+		defer m.sessionCloses.Done()
+		_ = sess.Close()
+	}()
+}
 
 // notifyChange fires the change hook without blocking the manager goroutine.
 func (m *Manager) notifyChange() {
@@ -257,6 +327,16 @@ func (m *Manager) run() {
 
 		case reqSetHook:
 			m.onChange = req.hookFn
+
+		case reqClose:
+			m.closed = true
+			for _, s := range servers {
+				m.stopServer(s)
+			}
+			req.resp <- mcpResp{}
+
+		case reqSync:
+			req.resp <- mcpResp{}
 
 		case reqGetLog:
 			log := ""
@@ -436,6 +516,10 @@ func (m *Manager) startServer(s *serverState) {
 	// Every start — reconcile, a tool call, Start/Restart, a crash restart —
 	// comes through here, so this is the one gate on running a command a
 	// repository supplied.
+	if m.closed {
+		m.failStart(s, "MCP has shut down")
+		return
+	}
 	if s.cfg.untrusted {
 		s.status = statusUntrusted
 		s.lastErr = untrustedMessage
@@ -472,7 +556,11 @@ func (m *Manager) startServer(s *serverState) {
 	name := s.name
 	cfg := s.cfg
 	jlog.Info("[mcp] starting server %q (%s)", name, cfg.transportKind())
-	go m.connect(name, gen, cfg)
+	m.connects.Add(1)
+	go func() {
+		defer m.connects.Done()
+		m.connect(name, gen, cfg)
+	}()
 }
 
 // stopServer closes a running session and marks the server stopped. Bumping the
@@ -481,8 +569,7 @@ func (m *Manager) startServer(s *serverState) {
 func (m *Manager) stopServer(s *serverState) {
 	s.generation++
 	if s.session != nil {
-		sess := s.session
-		go func() { _ = sess.Close() }()
+		m.closeSession(s.session)
 		s.session = nil
 	}
 	s.status = statusStopped
@@ -621,8 +708,7 @@ func (m *Manager) handleConnected(servers map[string]*serverState, req mcpReq) {
 	if s == nil || s.generation != req.generation {
 		// Superseded; drop this session.
 		if req.session != nil {
-			sess := req.session
-			go func() { _ = sess.Close() }()
+			m.closeSession(req.session)
 		}
 		return
 	}

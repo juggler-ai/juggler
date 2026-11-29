@@ -173,7 +173,7 @@ func turnRefWrite(ctx context.Context, dir string, args ...string) error {
 func gitOutput(ctx context.Context, dir string, env []string, args ...string) (string, error) {
 	cmd := gitcmd.Command(ctx, dir, gitcmd.Read, args...)
 	if env != nil {
-		cmd.Env = append(os.Environ(), env...)
+		cmd.Env = append(cmd.Env, env...)
 	}
 	var stderr strings.Builder
 	cmd.Stderr = &stderr

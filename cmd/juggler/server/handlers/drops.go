@@ -29,7 +29,7 @@ var maxDropBytes int64 = 2 << 30 // 2 GiB
 var dropRoutePath = regexp.MustCompile(`^/api/session/conversations/[^/]+/drops$`)
 
 // IsDropUploadPath reports whether p is the drop upload route's path. The
-// server's blanket request-body cap skips that route, whose handler streams to
+// server's request-body cap skips that route, whose handler streams to
 // disk under its own, larger cap.
 func IsDropUploadPath(p string) bool { return dropRoutePath.MatchString(p) }
 

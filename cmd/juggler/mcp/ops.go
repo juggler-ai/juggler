@@ -48,6 +48,15 @@ func StartDiscovery(project string) {
 	}
 }
 
+// Close stops the process-global manager's servers, waiting until they have
+// stopped or ctx ends (Manager.Close). No-op if Register hasn't run.
+func Close(ctx context.Context) error {
+	if manager == nil {
+		return nil
+	}
+	return manager.Close(ctx)
+}
+
 // SetChangeHook installs the callback fired whenever the discovered tool
 // snapshot changes (server ready, crashed, or tools/list_changed). The server
 // wires this to a plugin-changed broadcast so connected engines reload their

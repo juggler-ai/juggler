@@ -58,7 +58,12 @@ var Observe func(ctx context.Context, args []string)
 // configuration — and refreshes nothing.
 //
 // A Write takes the locks it needs, which is what serializes it against every
-// other writer of the repository; see Exec for how one is run.
+// other writer of the repository; see Exec for how one is run. It is also told
+// never to wait on a terminal or an editor nobody can see.
+//
+// Every command runs in the inherited environment less the variables that
+// would point it at another repository (strippedEnv), so a caller adding its
+// own appends to cmd.Env rather than to os.Environ().
 func Command(ctx context.Context, dir string, mode Mode, args ...string) *exec.Cmd {
 	return command(ctx, dir, mode, true, args)
 }
@@ -78,6 +83,7 @@ func command(ctx context.Context, dir string, mode Mode, literal bool, args []st
 	}
 	cmd := exec.CommandContext(ctx, "git", append(flags, args...)...)
 	cmd.Dir = dir
+	cmd.Env = commandEnv(mode)
 	// With no git that can run (see Available), the command is never started:
 	// Start, Run and Output all return the error that says so, and on macOS the
 	// stub that would open the Command Line Tools dialog is never touched.

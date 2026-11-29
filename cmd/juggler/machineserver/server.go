@@ -164,6 +164,10 @@ type Server struct {
 	// extraRoutes registers a distribution's routes on the control API
 	// (ServeOptions.ExtraRoutes); nil registers none.
 	extraRoutes ExtraRoutes
+	// handlerOnce builds rootHandler, the one handler every listener serves
+	// (handler).
+	handlerOnce sync.Once
+	rootHandler http.Handler
 	// tunnel is the running tunnel, if any (tunnel.go).
 	tunnel atomic.Pointer[runningTunnel]
 	// findable is whether the server is findable through the registered LAN
@@ -254,6 +258,16 @@ func (s *Server) childEnv(id string) []string {
 		ingress.SupervisorAddrEnv+"="+s.addr,
 		ingress.SupervisorTokenEnv+"="+s.token,
 		ingress.SupervisorSessionEnv+"="+id)
+}
+
+// handler is the machine server's handler (routes), built on first use and
+// shared by every listener — the local one, each tunnel's ingress server and
+// the in-process ingress — each wrapping it as it needs. Built once, so
+// ExtraRoutes is called once and the state a distribution's routes keep is one
+// state whichever way a request arrives.
+func (s *Server) handler() http.Handler {
+	s.handlerOnce.Do(func() { s.rootHandler = s.routes() })
+	return s.rootHandler
 }
 
 // routes builds the machine server's handler: the sessions page at / and the

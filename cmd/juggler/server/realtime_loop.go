@@ -237,7 +237,11 @@ func (s *Server) runRealtimeClientLoop(ctx context.Context, client RealtimeClien
 				select {
 				case shellStartChan <- shellReq:
 				default:
-					jlog.Error("Realtime: shell-start channel full, dropping")
+					// Refused to the requester, as a rejected start is below, so its
+					// shellStreaming settles rather than waiting on a shell that
+					// never starts.
+					jlog.Error("Realtime: shell-start channel full, refusing shellID=%s", shellReq.ShellID)
+					client.Send(shellRefusedFrame(shellReq.ShellID, "Too many shells starting at once"))
 				}
 
 			case frameShellCancel:

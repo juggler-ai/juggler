@@ -304,13 +304,14 @@ export default class AutoApproveStrategyType extends DefaultStrategyType {
   /**
    * Run one review attempt, cancelling it as soon as nobody needs the answer.
    *
-   * The request is aborted when the turn is cancelled, and also when the call
-   * stops being parked — the human approved or denied it first. The second is
-   * what makes `REVIEW_TIMEOUT_MS` affordable: an overtaken review releases its
-   * slot in the shared out-of-band pool within a poll interval instead of
-   * holding it for the rest of its bound while sibling reviews are refused.
-   * Polled through `_stillParked` rather than observed, so it works for any host
-   * that exposes its tool actions, under the same permissive reading.
+   * The request is aborted when the call stops being parked: the human approved
+   * or denied it first, or the turn was cancelled, which takes the call out of
+   * pending too. That is what makes `REVIEW_TIMEOUT_MS` affordable: an overtaken
+   * review releases its slot in the shared out-of-band pool within a poll
+   * interval instead of holding it for the rest of its bound while sibling
+   * reviews are refused. Polled through `_stillParked` rather than observed, so
+   * it works for any host that exposes its tool actions, under the same
+   * permissive reading.
    * @param {string} toolUseId - The parked call's id
    * @param {{level: string, body: string}} policy - From `resolvePolicy`
    * @param {string} prompt - The transcript and parked call, from `buildReviewerPrompt`
@@ -319,18 +320,13 @@ export default class AutoApproveStrategyType extends DefaultStrategyType {
    */
   async _reviewWhileParked(toolUseId, policy, prompt) {
     const controller = new AbortController();
-    const turnSignal = this._abortController?.signal;
-    const abort = () => controller.abort();
-    if (turnSignal?.aborted) abort();
-    turnSignal?.addEventListener('abort', abort, { once: true });
     const poll = setInterval(() => {
-      if (!this._stillParked(toolUseId)) abort();
+      if (!this._stillParked(toolUseId)) controller.abort();
     }, this._parkedPollMs);
     try {
       return await this._review(policy, prompt, controller.signal);
     } finally {
       clearInterval(poll);
-      turnSignal?.removeEventListener('abort', abort);
     }
   }
 
@@ -345,7 +341,7 @@ export default class AutoApproveStrategyType extends DefaultStrategyType {
    * retries the two that are worth retrying and otherwise leaves the call parked.
    * @param {{level: string, body: string}} policy - From `resolvePolicy`
    * @param {string} prompt - The transcript and parked call, from `buildReviewerPrompt`
-   * @param {AbortSignal} [signal] - Aborts the review when the turn is cancelled
+   * @param {AbortSignal} [signal] - Aborts the review once the call is no longer parked
    * @returns {Promise<{verdict: 'allow'|'deny', reason: string}>} The verdict and (deny-only) reason
    * @private
    */
@@ -426,13 +422,10 @@ export default class AutoApproveStrategyType extends DefaultStrategyType {
    */
   async _loadPolicySettings() {
     try {
-      const config = await extensionConfigResolve({ extId: '@juggler/core' }, this._abortController?.signal);
+      const config = await extensionConfigResolve({ extId: '@juggler/core' });
       return config && typeof config === 'object' ? /** @type {Record<string, unknown>} */ (config) : {};
     } catch (err) {
-      // A cancelled turn is reported by the completion that follows, not here.
-      if (/** @type {any} */ (err)?.name !== 'AbortError') {
-        console.warn('[auto-approve] could not read review policy settings, using the default:', err);
-      }
+      console.warn('[auto-approve] could not read review policy settings, using the default:', err);
       return {};
     }
   }

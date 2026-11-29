@@ -570,21 +570,23 @@ func (c *Client) streamMessageResponses(ctx context.Context, req provider.Messag
 		textContent.Len(), thinkingContent.Len(), len(functionCalls), inputTokens, outputTokens)
 
 	// Stream tool_use blocks to frontend, in the order the model emitted them.
+	emitted := 0
 	for _, idx := range slices.Sorted(maps.Keys(functionCalls)) {
-		acc, ok := functionCalls[idx].accumulator(idx)
-		if !ok {
-			continue
-		}
-		if err := emitToolCall(acc, callback); err != nil {
+		ok, err := emitToolCall(functionCalls[idx].accumulator(), callback)
+		if err != nil {
 			return nil, err
+		}
+		if ok {
+			emitted++
 		}
 	}
 
 	// A truncated turn that still asked for tools stays "tool_use": the calls
-	// were emitted above and the loop has to resolve them.
+	// were emitted above and the loop has to resolve them. Only calls emitted
+	// count — one never identified was dropped, and leaves nothing to resolve.
 	stopReason := provider.StopReasonEndTurn
 	switch {
-	case len(functionCalls) > 0:
+	case emitted > 0:
 		stopReason = provider.StopReasonToolUse
 	case incompleteStop != "":
 		stopReason = incompleteStop
@@ -707,13 +709,8 @@ func (fc *responsesFunctionCall) identify(callID, name string) {
 
 // accumulator resolves the call's arguments — the complete value from a done
 // event, else the deltas, else what the added item carried — into the
-// accumulator emitToolCall takes. A call never identified cannot be emitted:
-// with no call id its result could not be matched back to it.
-func (fc *responsesFunctionCall) accumulator(outputIndex int64) (*toolCallAccumulator, bool) {
-	if fc.callID == "" || fc.name == "" {
-		jlog.Info("[openai-responses] dropping function call at output %d: no call id or name ever arrived (call id %q, name %q)", outputIndex, fc.callID, fc.name)
-		return nil, false
-	}
+// accumulator emitToolCall takes, which drops a call never identified.
+func (fc *responsesFunctionCall) accumulator() *toolCallAccumulator {
 	args := fc.final
 	if args == "" {
 		args = fc.deltas.String()
@@ -721,12 +718,12 @@ func (fc *responsesFunctionCall) accumulator(outputIndex int64) (*toolCallAccumu
 	if args == "" {
 		args = fc.initial
 	}
-	if args == "" {
+	if args == "" && fc.callID != "" && fc.name != "" {
 		// emitToolCall runs it as `{}`; a tool with required parameters will
 		// then refuse it, and this line says the arguments never streamed.
 		jlog.Info("[openai-responses] function call %s (%s) streamed no arguments", fc.name, fc.callID)
 	}
 	acc := &toolCallAccumulator{id: fc.callID, name: fc.name}
 	acc.argsBuilder.WriteString(args)
-	return acc, true
+	return acc
 }

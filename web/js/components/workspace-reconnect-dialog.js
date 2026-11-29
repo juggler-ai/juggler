@@ -120,11 +120,13 @@ export function openWorkspaceReconnect(conversation) {
       if (modal.closed) return;
       root.replaceChildren();
 
-      const backdrop = document.createElement('div');
+      // The move dialog's chrome: the shared scrim and the shared card, so this
+      // is the same object as every other dialog in the app.
+      const backdrop = document.createElement('modal-backdrop');
       backdrop.className = 'workspace-move-backdrop';
       root.appendChild(backdrop);
 
-      const dialog = document.createElement('div');
+      const dialog = document.createElement('modal-panel');
       dialog.className = 'workspace-move-dialog';
       dialog.setAttribute('role', 'dialog');
       dialog.setAttribute('aria-modal', 'true');
@@ -146,6 +148,12 @@ export function openWorkspaceReconnect(conversation) {
       header.appendChild(close);
       dialog.appendChild(header);
 
+      // Between the header and the buttons, scrolling, so a long list of places
+      // never carries either off the screen.
+      const body = document.createElement('div');
+      body.className = 'workspace-move-body';
+      dialog.appendChild(body);
+
       // What is being decided, and for whom. The count is the reason to answer
       // this rather than simply moving: one answer brings every conversation
       // bound to that workspace back with it.
@@ -156,14 +164,15 @@ export function openWorkspaceReconnect(conversation) {
       lead.className = 'workspace-move-work-lead';
       lead.textContent = t('{count, plural, =0 {This session has no record of the workspace this conversation works in. Naming where it was puts it back.} one {This session has no record of the workspace this conversation works in. Naming where it was puts it back.} other {{count} conversations work in a workspace this session has no record of. Naming where it was puts it back for all of them.}}', { count: bound });
       explains.appendChild(lead);
-      dialog.appendChild(explains);
+      body.appendChild(explains);
 
       const rows = places();
       if (rows.length) {
+        const section = document.createElement('div');
         const heading = document.createElement('div');
         heading.className = 'setup-section-title';
         heading.textContent = t('Places with no workspace');
-        dialog.appendChild(heading);
+        section.appendChild(heading);
 
         const group = buildPlaceRows({
           rows,
@@ -174,25 +183,26 @@ export function openWorkspaceReconnect(conversation) {
           onAdopt: (row) => { void reconnect(row); }
         });
         group.addEventListener('keydown', (event) => handlePlaceRowKey(event, root));
-        dialog.appendChild(group);
+        section.appendChild(group);
+        body.appendChild(section);
       } else {
         // Said rather than left as an empty dialog. A tree that has been deleted
         // is not coming back, and the ways out are on the banner behind this.
         const nothing = document.createElement('div');
         nothing.className = 'setup-row-detail text-truncate';
         nothing.textContent = t('No provider can find a place that has no workspace.');
-        dialog.appendChild(nothing);
+        body.appendChild(nothing);
       }
 
       if (error) {
         const failure = document.createElement('div');
         failure.className = 'setup-error';
         failure.textContent = error;
-        dialog.appendChild(failure);
+        body.appendChild(failure);
       }
 
       const actions = document.createElement('div');
-      actions.className = 'setup-actions';
+      actions.className = 'workspace-move-footer';
       actions.appendChild(setupButton('btn-secondary workspace-move-cancel', t('Cancel'),
         () => modal.close(undefined)));
       dialog.appendChild(actions);

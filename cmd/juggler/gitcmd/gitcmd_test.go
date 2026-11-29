@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestMain keeps the user's git configuration out of every repository here.
@@ -147,19 +148,28 @@ func TestExecFailureIsTheHooksComplaint(t *testing.T) {
 	}
 }
 
-// A server started from inside a git hook inherits GIT_DIR and GIT_INDEX_FILE;
-// a write must still act on the repository it names.
-func TestExecIgnoresInheritedRepository(t *testing.T) {
+// A server started from inside a git hook inherits GIT_DIR, GIT_WORK_TREE and
+// GIT_INDEX_FILE; a write and a read alike must still act on the repository
+// they name.
+func TestCommandsIgnoreInheritedRepository(t *testing.T) {
 	dir := newRepo(t)
 	other := newRepo(t)
 	t.Setenv("GIT_DIR", filepath.Join(other, ".git"))
+	t.Setenv("GIT_WORK_TREE", other)
 	t.Setenv("GIT_INDEX_FILE", filepath.Join(other, ".git", "index"))
 	res, err := Exec(t.Context(), Request{Dir: dir, Args: []string{"rev-parse", "--git-dir"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := strings.TrimSpace(string(res.Stdout)); got != ".git" {
-		t.Errorf("git dir = %q, want this repository's own", got)
+		t.Errorf("write: git dir = %q, want this repository's own", got)
+	}
+	out, err := Capture(t.Context(), dir, time.Minute, 1<<20, "rev-parse", "--git-dir")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(string(out.Kept)); got != ".git" {
+		t.Errorf("read: git dir = %q, want this repository's own", got)
 	}
 }
 

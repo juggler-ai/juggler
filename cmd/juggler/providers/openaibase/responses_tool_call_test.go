@@ -19,6 +19,14 @@ import (
 // returns the tool_use chunks it emitted, in emission order.
 func streamResponsesToolCalls(t *testing.T, body string) []provider.StreamChunk {
 	t.Helper()
+	calls, _ := streamResponses(t, body)
+	return calls
+}
+
+// streamResponses streams body through the Responses parser and returns the
+// tool_use chunks it emitted, in emission order, and its result.
+func streamResponses(t *testing.T, body string) ([]provider.StreamChunk, *provider.StreamResult) {
+	t.Helper()
 	httpClient := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		header := make(http.Header)
 		header.Set("Content-Type", "text/event-stream")
@@ -39,17 +47,37 @@ func streamResponsesToolCalls(t *testing.T, body string) []provider.StreamChunk 
 		t.Fatalf("NewClient: %v", err)
 	}
 	var calls []provider.StreamChunk
-	if _, err := c.streamMessage(context.Background(), provider.MessageRequest{
+	result, err := c.streamMessage(context.Background(), provider.MessageRequest{
 		Messages: []provider.Message{{Type: "user", Content: "go"}},
 	}, func(chunk provider.StreamChunk) (*provider.ToolResult, error) {
 		if chunk.Type == provider.ContentBlockTypeToolUse {
 			calls = append(calls, chunk)
 		}
 		return nil, nil
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatalf("streamMessage: %v", err)
 	}
-	return calls
+	return calls, result
+}
+
+// TestResponsesStopReasonFollowsEmittedCalls pins that a turn whose only
+// function call never named itself — arguments streamed for an output index no
+// added or done item identified — ends as end_turn, not tool_use: the call
+// cannot be emitted (its result could not be matched back), and a tool_use
+// turn with no tool calls leaves the loop waiting on results that never come.
+func TestResponsesStopReasonFollowsEmittedCalls(t *testing.T) {
+	calls, result := streamResponses(t, sseBody(
+		`{"type":"response.output_text.delta","item_id":"msg_1","output_index":0,"content_index":0,"sequence_number":1,"delta":"done"}`,
+		`{"type":"response.function_call_arguments.delta","item_id":"fc_x","output_index":1,"sequence_number":2,"delta":"{\"command\":\"ls\"}"}`,
+		`{"type":"response.completed","sequence_number":99,"response":{"id":"resp_1","status":"completed","output":[]}}`,
+	))
+	if len(calls) != 0 {
+		t.Fatalf("emitted %d tool calls, want none: %+v", len(calls), calls)
+	}
+	if result.StopReason != provider.StopReasonEndTurn {
+		t.Errorf("stop reason = %q, want %q", result.StopReason, provider.StopReasonEndTurn)
+	}
 }
 
 // TestResponsesToolCallArguments covers how a streamed function call gets its

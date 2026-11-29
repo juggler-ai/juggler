@@ -914,6 +914,17 @@ const maxAssetUploadBytes = 25 << 20 // 25 MiB
 // and above any vendor's inline video limit.
 const maxVideoUploadBytes = 100 << 20 // 100 MiB
 
+// MaxAssetUploadBody is the largest body HandleUploadAsset accepts of any type
+// (a video's), the server's outer body cap on that route (IsAssetUploadPath).
+const MaxAssetUploadBody = maxVideoUploadBytes
+
+// assetRoutePath matches the asset upload route's path.
+var assetRoutePath = regexp.MustCompile(`^/api/session/conversations/[^/]+/assets$`)
+
+// IsAssetUploadPath reports whether p is the asset upload route's path, which
+// the server caps at MaxAssetUploadBody rather than its default.
+func IsAssetUploadPath(p string) bool { return assetRoutePath.MatchString(p) }
+
 // maxTextAssetBytes caps an uploaded text asset — one side of an edit's diff,
 // which is a whole source file. A file past it is kept inline by the client.
 const maxTextAssetBytes = 16 << 20 // 16 MiB

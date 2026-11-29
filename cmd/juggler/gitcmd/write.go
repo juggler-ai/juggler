@@ -32,9 +32,10 @@ const (
 // cancelled, because a commit hook may legitimately take minutes.
 var writeGrace = 10 * time.Second
 
-// strippedEnv is the git environment a write must not inherit. A server
-// started from inside a git hook or a `git rebase --exec` carries these, and
-// every write would then act on that repository rather than the one it names.
+// strippedEnv is the git environment no command may inherit. A server started
+// from inside a git hook or a `git rebase --exec` carries these, and every
+// read and write would then act on that repository rather than the one it
+// names.
 var strippedEnv = []string{
 	"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR",
 	"GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX",
@@ -131,7 +132,7 @@ func (w streamWriter) Write(p []byte) (int, error) {
 // platform with no interrupt to send, it is killed at once.
 func Exec(ctx context.Context, req Request) (Result, error) {
 	cmd := command(ctx, req.Dir, Write, !req.NoPathspecs, req.Args)
-	cmd.Env = writeEnv(req.Env)
+	cmd.Env = append(cmd.Env, req.Env...)
 	if req.Stdin != nil {
 		cmd.Stdin = bytes.NewReader(req.Stdin)
 	}
@@ -200,19 +201,21 @@ func Exec(ctx context.Context, req Request) (Result, error) {
 	return result, failure
 }
 
-// writeEnv is the inherited environment without the variables that would point
-// a write at another repository, with git told never to wait on a terminal or
-// an editor nobody can see, and then the caller's own.
-func writeEnv(extra []string) []string {
-	env := make([]string, 0, len(os.Environ())+len(extra)+2)
+// commandEnv is the inherited environment without the variables that would
+// point a command at another repository, and for a write, git told never to
+// wait on a terminal or an editor nobody can see.
+func commandEnv(mode Mode) []string {
+	env := make([]string, 0, len(os.Environ())+2)
 	for _, kv := range os.Environ() {
 		name, _, _ := strings.Cut(kv, "=")
 		if !isStripped(name) {
 			env = append(env, kv)
 		}
 	}
-	env = append(env, "GIT_TERMINAL_PROMPT=0", "GIT_EDITOR=:")
-	return append(env, extra...)
+	if mode == Write {
+		env = append(env, "GIT_TERMINAL_PROMPT=0", "GIT_EDITOR=:")
+	}
+	return env
 }
 
 func isStripped(name string) bool {

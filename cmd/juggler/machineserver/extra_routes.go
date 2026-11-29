@@ -24,6 +24,10 @@ import (
 // shadows none, and is behind everything the control API is — the tunnel and
 // LAN gates, the host and origin guards, and the control token (tokenGuard).
 // host is what the machine server lends those routes.
+//
+// It is called exactly once per server: every listener (local, tunnel,
+// in-process ingress) serves the one handler it registers on, so state the
+// routes keep is shared by all of them.
 type ExtraRoutes func(api *mux.Router, host Host)
 
 // Host is what the machine server lends a distribution's routes

@@ -16,8 +16,15 @@ import "juggler/cmd/juggler/mailbox"
 // broadcast (set and broadcast serialize through the actor), and each client
 // observes broadcasts and targeted sends in exactly the order the worker
 // issued them (single delivery goroutine draining a FIFO).
+//
+// Once stopped, every op returns at once: a send is dropped and a query
+// answers its zero value (no engine, no callback). A turn that outlives the
+// worker's shutdown grace still makes them, and must not hang the shutdown
+// waiting on it.
 type callbackRegistry struct {
 	ch chan cbOp
+	// done is closed by the actor when it stops.
+	done chan struct{}
 }
 
 type cbOpKind int
@@ -71,7 +78,7 @@ func newCbMailbox(fn func([]byte)) *mailbox.Mailbox[cbMsg] {
 }
 
 func newCallbackRegistry() *callbackRegistry {
-	r := &callbackRegistry{ch: make(chan cbOp, 100)}
+	r := &callbackRegistry{ch: make(chan cbOp, 100), done: make(chan struct{})}
 	go r.run()
 	return r
 }
@@ -133,42 +140,80 @@ func (r *callbackRegistry) run() {
 			for _, box := range boxes {
 				box.Stop()
 			}
+			close(r.done)
 			return
 		}
 	}
 }
 
+// submit hands op to the actor, or drops it once the registry has stopped,
+// reporting which.
+func (r *callbackRegistry) submit(op cbOp) bool {
+	select {
+	case <-r.done:
+		return false
+	default:
+	}
+	select {
+	case r.ch <- op:
+		return true
+	case <-r.done:
+		return false
+	}
+}
+
+// ask submits a query and waits for its answer, or answers the zero value once
+// the registry has stopped.
+func ask[T any](r *callbackRegistry, op cbOp, result chan T) T {
+	var zero T
+	if !r.submit(op) {
+		return zero
+	}
+	select {
+	case v := <-result:
+		return v
+	case <-r.done:
+		// Answered before the stop, perhaps: the actor runs ops in order.
+		select {
+		case v := <-result:
+			return v
+		default:
+			return zero
+		}
+	}
+}
+
 func (r *callbackRegistry) set(id string, fn func([]byte)) {
-	r.ch <- cbOp{kind: cbSet, clientID: id, fn: fn}
+	r.submit(cbOp{kind: cbSet, clientID: id, fn: fn})
 }
 
 func (r *callbackRegistry) remove(id string) {
-	r.ch <- cbOp{kind: cbRemove, clientID: id}
+	r.submit(cbOp{kind: cbRemove, clientID: id})
 }
 
 func (r *callbackRegistry) broadcast(data []byte) {
-	r.ch <- cbOp{kind: cbBroadcast, data: data}
+	r.submit(cbOp{kind: cbBroadcast, data: data})
 }
 
 // broadcastExcept delivers data to every client but one, in the same order as
 // broadcast relative to every other send ("" leaves nobody out).
 func (r *callbackRegistry) broadcastExcept(except string, data []byte) {
-	r.ch <- cbOp{kind: cbBroadcast, clientID: except, data: data}
+	r.submit(cbOp{kind: cbBroadcast, clientID: except, data: data})
 }
 
 func (r *callbackRegistry) sendTo(id string, data []byte) {
-	r.ch <- cbOp{kind: cbSendTo, clientID: id, data: data}
+	r.submit(cbOp{kind: cbSendTo, clientID: id, data: data})
 }
 
 // setEngine marks which client is the engine (the single tool executor), so the
 // worker can push state to it directly. "" detaches.
 func (r *callbackRegistry) setEngine(id string) {
-	r.ch <- cbOp{kind: cbSetEngine, clientID: id}
+	r.submit(cbOp{kind: cbSetEngine, clientID: id})
 }
 
 // sendToEngine delivers data to the attached engine client (no-op if none).
 func (r *callbackRegistry) sendToEngine(data []byte) {
-	r.ch <- cbOp{kind: cbSendToEngine, data: data}
+	r.submit(cbOp{kind: cbSendToEngine, data: data})
 }
 
 // engineAttached reports whether an engine client is currently registered. Used
@@ -176,8 +221,7 @@ func (r *callbackRegistry) sendToEngine(data []byte) {
 // execute them (e.g. Go unit tests with no engine peer).
 func (r *callbackRegistry) engineAttached() bool {
 	result := make(chan bool, 1)
-	r.ch <- cbOp{kind: cbHasEngine, boolResult: result}
-	return <-result
+	return ask(r, cbOp{kind: cbHasEngine, boolResult: result}, result)
 }
 
 // engineClientID returns the currently-attached engine client ID, or "" if none.
@@ -186,16 +230,16 @@ func (r *callbackRegistry) engineAttached() bool {
 // connection) — the identity fence that makes stale reports inadmissible.
 func (r *callbackRegistry) engineClientID() string {
 	result := make(chan string, 1)
-	r.ch <- cbOp{kind: cbEngineID, strResult: result}
-	return <-result
+	return ask(r, cbOp{kind: cbEngineID, strResult: result}, result)
 }
 
 func (r *callbackRegistry) get(id string) func([]byte) {
 	result := make(chan func([]byte), 1)
-	r.ch <- cbOp{kind: cbGet, clientID: id, result: result}
-	return <-result
+	return ask(r, cbOp{kind: cbGet, clientID: id, result: result}, result)
 }
 
+// stop ends the actor after every op submitted before it; a second stop, like
+// every op after the first, returns at once.
 func (r *callbackRegistry) stop() {
-	r.ch <- cbOp{kind: cbStop}
+	r.submit(cbOp{kind: cbStop})
 }

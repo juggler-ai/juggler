@@ -166,6 +166,41 @@ export function withApiToken(headers) {
 }
 
 /**
+ * A request's deadline, delivered as an abort, chained to the caller's signal.
+ *
+ * The deadline must be told apart from the caller's own cancellation: an
+ * expiry is an ordinary failure, while the caller's abort is an AbortError that
+ * must reach it unchanged. So `expired()` says which it was. The caller's
+ * signal still cancels the request through `signal`, and `dispose()` — called
+ * in a `finally` — clears the timer and unchains it again: a turn hands one
+ * long-lived signal to every request it makes, and a listener left on it would
+ * hold this request's controller for the turn. With no `ms`, `signal` is the
+ * caller's own and nothing is chained.
+ * @param {AbortSignal|undefined} signal - The caller's signal, if any
+ * @param {number|undefined} ms - The deadline; 0 or absent for none
+ * @returns {{signal: AbortSignal|undefined, expired: () => boolean, dispose: () => void}} The request's signal, whether the deadline fired, and its teardown
+ */
+export function withDeadline(signal, ms) {
+  if (!ms) return { signal, expired: () => false, dispose: () => {} };
+  const deadline = new AbortController();
+  let expired = false;
+  const timer = setTimeout(() => { expired = true; deadline.abort(); }, ms);
+  const onCallerAbort = () => deadline.abort();
+  if (signal) {
+    if (signal.aborted) deadline.abort();
+    else signal.addEventListener('abort', onCallerAbort, { once: true });
+  }
+  return {
+    signal: deadline.signal,
+    expired: () => expired,
+    dispose: () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onCallerAbort);
+    },
+  };
+}
+
+/**
  * Fetch a URL and return its JSON body under one shared failure policy.
  *
  * `body` is JSON-encoded (with the matching Content-Type) unless it is already
@@ -189,26 +224,10 @@ export async function fetchJson(url, options = {}) {
   const { method, body, headers, signal, timeoutMs, errorPrefix, fallback } = options;
   const usesFallback = Object.prototype.hasOwnProperty.call(options, 'fallback');
 
-  // A timeout is delivered as an abort, so track whether WE were the one who
-  // fired it: the catch below has to tell our expiry (ordinary failure —
-  // warn and fall back) from the caller's cancellation (always re-thrown).
-  // The caller's signal is chained onto ours so both still cancel the request.
-  let timedOut = false;
-  /** @type {AbortController|null} */
-  const timeoutController = timeoutMs ? new AbortController() : null;
-  /** @type {any} */
-  let timeoutId = null;
-  if (timeoutController) {
-    timeoutId = setTimeout(() => {
-      timedOut = true;
-      timeoutController.abort();
-    }, timeoutMs);
-    if (signal) {
-      if (signal.aborted) timeoutController.abort();
-      else signal.addEventListener('abort', () => timeoutController.abort(), { once: true });
-    }
-  }
-  const effectiveSignal = timeoutController ? timeoutController.signal : signal;
+  // The catch below tells our expiry (ordinary failure — warn and fall back)
+  // from the caller's cancellation (always re-thrown).
+  const deadline = withDeadline(signal, timeoutMs);
+  const effectiveSignal = deadline.signal;
 
   try {
     const isRawBody = body === undefined || typeof body === 'string'
@@ -248,7 +267,7 @@ export async function fetchJson(url, options = {}) {
   } catch (error) {
     // Our own expiry: report it as a plain timeout rather than an abort, so it
     // reads as the request failing (which it did) and honours the fallback.
-    if (timedOut) {
+    if (deadline.expired()) {
       const timeout = new Error(errorPrefix
         ? t('{prefix}: timed out after {ms}ms', { prefix: errorPrefix, ms: timeoutMs })
         : t('Request timed out after {ms}ms', { ms: timeoutMs }));
@@ -265,6 +284,6 @@ export async function fetchJson(url, options = {}) {
     }
     return fallback;
   } finally {
-    if (timeoutId !== null) clearTimeout(timeoutId);
+    deadline.dispose();
   }
 }

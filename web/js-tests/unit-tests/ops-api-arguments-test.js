@@ -131,15 +131,10 @@ export async function runTests() {
   });
 
   // Extensions call these by position, so the shapes that left out a slot are
-  // still read correctly: the grant goes as the grant, the id as the workspace.
+  // still read correctly by every rooted op: the grant goes as the grant, the id
+  // as the workspace.
   /** @type {[string, (paths: any, ws: any) => Promise<any>][]} */
-  const signalless = [
-    ['fileHash', (p, w) => fileHash({ path: 'a' }, p, w)],
-    ['stat', (p, w) => stat({ path: 'a' }, p, w)],
-    ['mkdir', (p, w) => mkdir({ path: 'a' }, p, w)],
-    ['getTree', (p, w) => getTree({}, p, w)],
-    ['expandDirectory', (p, w) => expandDirectory({ path: 'a' }, p, w)],
-  ];
+  const signalless = rooted.map(([name, call]) => [name, (p, w) => call(p, w, /** @type {any} */ (undefined))]);
   for (const [name, call] of signalless) {
     await run(`${name} still reads (params, allowedPaths, workspaceId)`, async () => {
       const sent = await sentBy(() => call(grant, where));

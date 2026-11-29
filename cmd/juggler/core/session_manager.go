@@ -45,6 +45,8 @@ type SessionManager struct {
 	writeChan    chan sessionTask
 	shutdownChan chan struct{}
 	shutdownOnce sync.Once
+	// actorDone is closed when the actor goroutine (run) has returned.
+	actorDone chan struct{}
 	// goroutines counts the actor, the background helpers started with the
 	// manager, and any later work handed to goBackground, so Shutdown can wait
 	// for the last of them to stop touching the project directory before it
@@ -109,6 +111,7 @@ func startManager(store *FileSessionStore, projectPath string) *SessionManager {
 		readChan:     make(chan sessionTask, 64),
 		writeChan:    make(chan sessionTask, 64),
 		shutdownChan: make(chan struct{}),
+		actorDone:    make(chan struct{}),
 		projectPath:  projectPath,
 		binSizeKick:  make(chan struct{}, 1),
 		binFiles:     make(chan struct{}, 1),
@@ -124,7 +127,11 @@ func startManager(store *FileSessionStore, projectPath string) *SessionManager {
 	// that was still writing into it.
 	orphans := store.orphanedEmptyingDirs()
 	m.goroutines.Add(3)
-	go func() { defer m.goroutines.Done(); m.run() }()
+	go func() {
+		defer m.goroutines.Done()
+		defer close(m.actorDone)
+		m.run()
+	}()
 	go func() { defer m.goroutines.Done(); m.runBinSizeMonitor(store) }()
 	go func() { defer m.goroutines.Done(); m.sweepOrphanedEmptyingDirs(orphans) }()
 	return m
@@ -295,25 +302,54 @@ type pair[A, B any] struct {
 	b B
 }
 
-// runOn submits fn to one of the actor's channels and waits for its result.
-func runOn[T any](ch chan<- sessionTask, fn func(*sessionState) (T, error)) (T, error) {
+// ErrSessionClosed is the answer to a call made of a SessionManager that has
+// shut down: its actor will never run the call.
+var ErrSessionClosed = errors.New("the session has shut down")
+
+// runOn submits fn to one of the actor's channels and waits for its result, or
+// returns ErrSessionClosed once the manager has shut down — a task submitted
+// then is never picked up, and a caller left waiting on it (a turn that
+// outlived its worker's shutdown grace) would hang whatever waits on it.
+func runOn[T any](m *SessionManager, ch chan<- sessionTask, fn func(*sessionState) (T, error)) (T, error) {
+	var zero T
 	out := make(chan pair[T, error], 1)
-	ch <- func(s *sessionState) {
+	task := func(s *sessionState) {
 		v, err := fn(s)
 		out <- pair[T, error]{v, err}
 	}
-	r := <-out
-	return r.a, r.b
+	select {
+	case <-m.shutdownChan:
+		return zero, ErrSessionClosed
+	default:
+	}
+	select {
+	case ch <- task:
+	case <-m.shutdownChan:
+		return zero, ErrSessionClosed
+	}
+	select {
+	case r := <-out:
+		return r.a, r.b
+	case <-m.actorDone:
+		// The actor finishes the task it picked up before it exits, so a task
+		// it ran has answered by now, and one it never ran never will.
+		select {
+		case r := <-out:
+			return r.a, r.b
+		default:
+			return zero, ErrSessionClosed
+		}
+	}
 }
 
 // runRead submits fn to the read channel and waits for its result.
 func runRead[T any](m *SessionManager, fn func(*sessionState) (T, error)) (T, error) {
-	return runOn(m.readChan, fn)
+	return runOn(m, m.readChan, fn)
 }
 
 // runWrite submits fn to the write channel and waits for its result.
 func runWrite[T any](m *SessionManager, fn func(*sessionState) (T, error)) (T, error) {
-	return runOn(m.writeChan, fn)
+	return runOn(m, m.writeChan, fn)
 }
 
 // runLookup runs a read that answers (value, found) and cannot fail.

@@ -62,6 +62,39 @@ func expectInOrder(t *testing.T, ch chan string, want []string, skip string) {
 	}
 }
 
+// TestCallbackRegistry_OpsAfterStopReturn pins that a stopped registry answers
+// at once: a turn that outlives the worker's shutdown grace still calls
+// engineClientID / engineAttached and still broadcasts, and a registry that
+// left those blocked would hang run.Stop and Manager.Shutdown behind it.
+func TestCallbackRegistry_OpsAfterStopReturn(t *testing.T) {
+	r := newCallbackRegistry()
+	r.setEngine("engine")
+	r.stop()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := range 500 {
+			r.broadcast(fmt.Appendf(nil, "m%d", i))
+			r.sendToEngine([]byte("x"))
+		}
+		if id := r.engineClientID(); id != "" {
+			t.Errorf("engineClientID after stop = %q, want \"\"", id)
+		}
+		if r.engineAttached() {
+			t.Error("engineAttached after stop = true, want false")
+		}
+		if fn := r.get("c"); fn != nil {
+			t.Error("get after stop returned a callback")
+		}
+		r.stop()
+	}()
+	select {
+	case <-done:
+	case <-time.After(registryTestTimeout):
+		t.Fatal("registry ops after stop never returned")
+	}
+}
+
 // TestCallbackRegistry_WedgedClientDoesNotStallBroadcasts pins the core
 // starvation property: with one client wedged mid-delivery, broadcasts must
 // still reach every other client, in order.

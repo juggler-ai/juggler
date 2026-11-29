@@ -18,6 +18,21 @@ import (
 	"juggler/cmd/juggler/msg"
 )
 
+// TestExtraRoutesCalledOnce pins that every listener a server serves — the
+// local one, each tunnel's ingress server, the in-process ingress — shares one
+// handler, so a distribution's routes are registered once: state they keep
+// (pro's import jobs) is then one state, whichever way a request came in.
+func TestExtraRoutesCalledOnce(t *testing.T) {
+	calls := 0
+	s := &Server{reg: newRegistry(), token: testToken, extraRoutes: func(*mux.Router, Host) { calls++ }}
+	h := tunnelHost{s: s}
+	_ = h.NewIngressHTTPServer()
+	_ = h.NewIngressHTTPServer()
+	if calls != 1 {
+		t.Fatalf("ExtraRoutes called %d times for two ingress servers; want 1", calls)
+	}
+}
+
 // TestExtraRoutesSeam proves the ExtraRoutes seam: a distribution's route is
 // served on the control API behind its token and shadows no built-in one, and
 // the Host it is lent opens a session that its spawner's token reaches, held

@@ -28,6 +28,33 @@ func stillRunning() string {
 	return string(buf[:runtime.Stack(buf, true)])
 }
 
+// A call made of a manager that has shut down returns at once rather than
+// waiting on an actor that will never run it: a worker's turn can outlive the
+// shutdown grace and still ask the session things, and a call that blocked
+// would hang the shutdown that is waiting on that turn.
+func TestCallsAfterShutdownReturn(t *testing.T) {
+	m, err := NewSessionManagerForPath(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Shutdown()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 200 {
+			if _, ok := m.ConvDir("c1"); ok {
+				t.Error("ConvDir after Shutdown found a conversation")
+			}
+			_ = m.ConvNames()
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatalf("calls after Shutdown never returned:\n%s", stillRunning())
+	}
+}
+
 // Shutdown is documented as a barrier: once it returns, no goroutine of this
 // manager writes into the project directory again. The server releases the
 // project's lock the moment it returns, so a straggler writes into a directory

@@ -71,9 +71,8 @@ function findRequestEntry(requests, id) {
  *
  * Caller controls only:
  *   - the request payload (via `fillRequest`)
- *   - the abort signal (typically a strategy's _abortController.signal, or
- *     a caller-passed AbortSignal). Abort flips `cancelRequested:true` on
- *     the entry; the orchestrator picks that up and aborts dispatch.
+ *   - the abort signal, if it passes one. Abort flips `cancelRequested:true`
+ *     on the entry; the orchestrator picks that up and aborts dispatch.
  * @param {import('../model/message-thread.js').default} thread - The submitting thread (owns the queue).
  * @param {'createThread'|'continue'|'deliverTaskOutput'} kind
  * @param {(reqMap: any) => void} fillRequest - Populates the entry's request Y.Map.

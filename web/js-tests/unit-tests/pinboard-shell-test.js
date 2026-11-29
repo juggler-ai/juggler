@@ -1778,6 +1778,37 @@ export async function runTests(_ctx) {
       }
     });
 
+    await run('a reveal whose switch is overtaken settles then, saying it landed nowhere', async () => {
+      const Panel = /** @type {any} */ (customElements.get('pinboard-panel'));
+      assert(!!Panel, 'pinboard-panel is not defined');
+      /** @type {((event: any) => void)[]} */
+      const listeners = [];
+      const stand = {
+        _session: {
+          getConversation: () => ({}),
+          getVisibleConversation: () => ({ id: 'somewhere-else' }),
+          ensureConversationLoaded: async () => {},
+          switchConversation: () => true,
+          events: {
+            subscribe: (/** @type {(event: any) => void} */ cb) => {
+              listeners.push(cb);
+              return () => listeners.splice(listeners.indexOf(cb), 1);
+            },
+          },
+        },
+      };
+      /** @type {boolean|undefined} */
+      let landed;
+      const shown = Panel.prototype._showConversationForBoard.call(stand, 'board-overtaken')
+        .then((/** @type {boolean} */ ok) => { landed = ok; });
+      await waitFor(() => listeners.length === 1, 'the reveal to wait on its tab');
+      listeners[0]({ type: 'conversation:switched', data: { id: 'another' } });
+      await new Promise((r) => setTimeout(r, 0));
+      assert(landed === false, `a reveal overtaken by another switch settles at once, false; got ${landed}`);
+      assert(listeners.length === 0, 'and stops listening');
+      await shown;
+    });
+
     await run("a board's text that could not be sent says so on the board", async () => {
       const Panel = /** @type {any} */ (customElements.get('pinboard-panel'));
       assert(!!Panel, 'pinboard-panel is not defined');

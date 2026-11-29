@@ -65,16 +65,23 @@ type toolCallAccumulator struct {
 }
 
 // emitToolCall unmarshals one accumulator's streamed arguments and emits its
-// tool_use stream chunk. Empty arguments are treated as an empty object so a
-// no-argument tool call still emits (rather than failing JSON parsing).
-func emitToolCall(acc *toolCallAccumulator, callback provider.StructuredStreamCallback) error {
+// tool_use stream chunk, reporting whether it did. Empty arguments are treated
+// as an empty object so a no-argument tool call still emits (rather than
+// failing JSON parsing). A call never identified is not emitted: with no call
+// id its result could not be matched back to it, and with no name there is
+// nothing to run.
+func emitToolCall(acc *toolCallAccumulator, callback provider.StructuredStreamCallback) (bool, error) {
+	if acc.id == "" || acc.name == "" {
+		jlog.Info("[openai] dropping tool call: no call id or name ever arrived (call id %q, name %q)", acc.id, acc.name)
+		return false, nil
+	}
 	argsStr := acc.argsBuilder.String()
 	if argsStr == "" {
 		argsStr = "{}"
 	}
 	var input map[string]any
 	if err := json.Unmarshal([]byte(argsStr), &input); err != nil {
-		return fmt.Errorf("LLM generated invalid JSON for tool %s (id: %s): %w\nRaw args: %s", acc.name, acc.id, err, argsStr)
+		return false, fmt.Errorf("LLM generated invalid JSON for tool %s (id: %s): %w\nRaw args: %s", acc.name, acc.id, err, argsStr)
 	}
 	if _, err := callback(provider.StreamChunk{
 		Type:      provider.ContentBlockTypeToolUse,
@@ -82,29 +89,45 @@ func emitToolCall(acc *toolCallAccumulator, callback provider.StructuredStreamCa
 		ToolName:  acc.name,
 		ToolInput: input,
 	}); err != nil {
-		return err
+		return false, err
 	}
-	return nil
+	return true, nil
 }
 
 // flushToolCalls emits a tool_use stream chunk for every accumulator, in
-// ascending index order. The map is keyed on the wire-side index, which OpenAI
-// itself streams as contiguous {0..N-1} but other openaibase-derived
-// providers may stream sparsely.
+// ascending index order, and returns how many it emitted. The map is keyed on
+// the wire-side index, which OpenAI itself streams as contiguous {0..N-1} but
+// other openaibase-derived providers may stream sparsely.
 // Iterating 0..len-1 would silently drop sparse entries.
-func flushToolCalls(buffers map[int]*toolCallAccumulator, callback provider.StructuredStreamCallback) error {
+func flushToolCalls(buffers map[int]*toolCallAccumulator, callback provider.StructuredStreamCallback) (int, error) {
 	indices := make([]int, 0, len(buffers))
 	for idx := range buffers {
 		indices = append(indices, idx)
 	}
 	sort.Ints(indices)
 
+	emitted := 0
 	for _, idx := range indices {
-		if err := emitToolCall(buffers[idx], callback); err != nil {
-			return err
+		ok, err := emitToolCall(buffers[idx], callback)
+		if err != nil {
+			return emitted, err
+		}
+		if ok {
+			emitted++
 		}
 	}
-	return nil
+	return emitted, nil
+}
+
+// chatStopReason is a Chat Completions turn's stop reason: its finish reason,
+// except that a tool_calls finish with no call emitted is end_turn — the loop
+// would otherwise wait on results for calls that never ran.
+func chatStopReason(finishReason string, emitted int) provider.StopReason {
+	stop := mapOpenAIFinishReason(finishReason)
+	if stop == provider.StopReasonToolUse && emitted == 0 {
+		return provider.StopReasonEndTurn
+	}
+	return stop
 }
 
 // buildChatUserMessage builds the Chat Completions user message for one unified
@@ -558,14 +581,15 @@ func (c *Client) streamMessageChatCompletions(ctx context.Context, req provider.
 	}
 
 	// Stream tool_use blocks to frontend (no execution - frontend handles that)
-	if err := flushToolCalls(toolCallBuffers, callback); err != nil {
+	emitted, err := flushToolCalls(toolCallBuffers, callback)
+	if err != nil {
 		return nil, err
 	}
 
 	inputTokens, inputTokensApproximate, outputTokens := estimateMissingUsage(req, inputTokens, outputTokens, textContent.String())
 
 	return &provider.StreamResult{
-		StopReason:             mapOpenAIFinishReason(lastFinishReason),
+		StopReason:             chatStopReason(lastFinishReason, emitted),
 		InputTokens:            inputTokens,
 		InputTokensApproximate: inputTokensApproximate,
 		OutputTokens:           outputTokens,

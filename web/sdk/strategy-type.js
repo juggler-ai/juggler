@@ -233,8 +233,10 @@ export const APPROVAL_POLICY = Object.freeze({
 // ============================================================================
 
 /**
- * Error thrown when strategy execution is aborted by user.
- * Strategies should not catch this — let it propagate to the framework.
+ * An error named 'AbortError', the name a cancelled operation rejects with (as
+ * fetch's DOMException does) and the one to test for in a catch. Nothing in the
+ * base class throws it; it is exported for strategies that cancel work of
+ * their own and want to reject the same way.
  */
 export class AbortError extends Error {
   constructor(message = 'Operation aborted') {
@@ -406,15 +408,6 @@ class StrategyType {
      */
     this.state = {};
 
-    /**
-     * Abort controller for cancellation, consulted by the worker-request
-     * primitives (createThread/continueConversation) via optional chaining.
-     * @type {AbortController|null}
-     * @protected
-     * @internal
-     */
-    this._abortController = null;
-
     // Validate manifest on construction. FallbackStrategy reaches the app
     // without ever being registered, so this is its only check.
     validateManifest(this.constructor);
@@ -477,16 +470,14 @@ class StrategyType {
    * The thread appears in the conversation UI. Blocks until thread completes.
    * @param {{goal: string, prompt: string, parentThreadItemId?: string|null, isContinuation?: boolean}} options - `goal` is a short UI label; `prompt` is the complete task.
    * @returns {Promise<{threadItemId: string, result: string}>} Thread result with item ID
-   * @throws {AbortError} If cancelled
    */
   async createThread({ goal, prompt, parentThreadItemId = this.messageThread.threadItemId, isContinuation = false }) {
-    this._checkAborted();
     return submitPendingRequest(this.messageThread, 'createThread', (reqMap) => {
       reqMap.set('goal', goal);
       reqMap.set('prompt', prompt);
       if (parentThreadItemId !== null && parentThreadItemId !== undefined) reqMap.set('parentThreadItemId', parentThreadItemId);
       reqMap.set('isContinuation', isContinuation === true);
-    }, this._abortController?.signal);
+    });
   }
 
   /**
@@ -496,13 +487,11 @@ class StrategyType {
    * multi-phase strategy at the end of a phase to produce a summary turn.
    * @param {{threadItemId?: string|null}} [options]
    * @returns {Promise<void>}
-   * @throws {AbortError} If cancelled
    */
   async continueConversation({ threadItemId = null } = {}) {
-    this._checkAborted();
     await submitPendingRequest(this.messageThread, 'continue', (reqMap) => {
       if (threadItemId !== null && threadItemId !== undefined) reqMap.set('threadItemId', threadItemId);
-    }, this._abortController?.signal);
+    });
   }
 
   /**
@@ -655,22 +644,6 @@ class StrategyType {
     void info;
     // Default: no-op — the tool stays parked until the user (or an overriding
     // strategy) resolves it.
-  }
-
-  // ============================================================================
-  // INTERNAL HELPERS
-  // ============================================================================
-
-  /**
-   * Check if operation was aborted and throw if so.
-   * @private
-   * @internal
-   * @throws {AbortError} If aborted
-   */
-  _checkAborted() {
-    if (this._abortController?.signal?.aborted) {
-      throw new AbortError('Strategy execution was cancelled');
-    }
   }
 
   // ============================================================================

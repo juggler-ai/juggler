@@ -16,7 +16,7 @@
  * - Single source of truth for API contracts
  */
 
-import { extractHttpErrorDetail, extractHttpErrorParts, withApiToken } from './http.js';
+import { extractHttpErrorDetail, extractHttpErrorParts, withApiToken, withDeadline } from './http.js';
 import { apiUrl } from '../utils/api-url.js';
 
 // ============================================================================
@@ -157,7 +157,8 @@ function requireParam(params, name, alias) {
  * array) in the signal's place, or a workspace id (a string) in the grant's; the
  * canonical order never puts either there. These are public `juggler/ops`
  * exports called by position from extension code, so a call in the signal-less
- * order is honoured rather than sent with its grant as a workspace.
+ * order is honoured rather than sent with its grant as a workspace. Every rooted
+ * op reads its trailing arguments through this (unit:ops-api-arguments).
  * @param {any} signal - Second argument.
  * @param {any} allowedPaths - Third argument.
  * @param {any} workspaceId - Fourth argument.
@@ -530,21 +531,10 @@ async function callOp(toolId, operation, params, signal, allowedPaths, workspace
 
   const headers = withApiToken({ 'Content-Type': 'application/json' });
 
-  // The deadline is delivered as an abort, so it must be told apart from the
-  // caller's own cancellation: an expiry is an ordinary failure the tool reports,
-  // while the caller's abort is an AbortError that must reach it unchanged (the
-  // executor turns that into a cancelled result). The caller's signal is chained
-  // onto ours so Escape still cancels the request — and unchained in `finally`,
-  // because a turn hands one long-lived signal to every op it runs, and each
-  // listener left on it would hold this request's controller for the turn.
-  const deadline = new AbortController();
-  let expired = false;
-  const timer = setTimeout(() => { expired = true; deadline.abort(); }, timeoutMs);
-  const onCallerAbort = () => deadline.abort();
-  if (signal) {
-    if (signal.aborted) deadline.abort();
-    else signal.addEventListener('abort', onCallerAbort, { once: true });
-  }
+  // An expiry is an ordinary failure the tool reports, while the caller's abort
+  // (Escape) is an AbortError that must reach it unchanged — the executor turns
+  // that into a cancelled result (withDeadline).
+  const deadline = withDeadline(signal, timeoutMs);
 
   /** @type {OpsResponse<T>} */
   let result;
@@ -572,13 +562,12 @@ async function callOp(toolId, operation, params, signal, allowedPaths, workspace
     }
     result = await response.json();
   } catch (err) {
-    if (expired) {
+    if (deadline.expired()) {
       throw new OpsError(`Couldn't finish ${toolId}.${operation}: the backend never answered, so it was given up on after ${Math.round(timeoutMs / 1000)}s.`);
     }
     throw err;
   } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener('abort', onCallerAbort);
+    deadline.dispose();
   }
 
   if (!result.success) {
@@ -610,6 +599,7 @@ async function callOp(toolId, operation, params, signal, allowedPaths, workspace
  * @returns {Promise<ReadFileLoadResult>} File content and metadata
  */
 export async function readFile(params, signal, allowedPaths, workspaceId) {
+  [signal, allowedPaths, workspaceId] = rootedArgs(signal, allowedPaths, workspaceId);
   requireParam(params, 'path');
   return callOp('read-file', 'loadFile', params, signal, allowedPaths, workspaceId);
 }
@@ -639,6 +629,7 @@ export const MAX_READ_FILES_PATHS = 64;
  * @returns {Promise<{files: ReadFilesEntry[]}>} The answers, in order
  */
 export async function readFiles(params, signal, allowedPaths, workspaceId) {
+  [signal, allowedPaths, workspaceId] = rootedArgs(signal, allowedPaths, workspaceId);
   requireParam(params, 'paths');
   return callOp('read-file', 'loadFiles', params, signal, allowedPaths, workspaceId);
 }
@@ -822,6 +813,7 @@ export async function deleteProgramSnapshot(convId, toolUseId) {
  * @returns {Promise<ReadFileWriteResult>} Write operation result with path and metadata
  */
 export async function writeFile(params, signal, allowedPaths, workspaceId) {
+  [signal, allowedPaths, workspaceId] = rootedArgs(signal, allowedPaths, workspaceId);
   requireParam(params, 'path');
   if (params.content === undefined || params.content === null) {
     throw new TypeError('content is required');
@@ -844,6 +836,7 @@ export async function writeFile(params, signal, allowedPaths, workspaceId) {
  *   file's current bytes).
  */
 export async function editFile(params, signal, allowedPaths, workspaceId) {
+  [signal, allowedPaths, workspaceId] = rootedArgs(signal, allowedPaths, workspaceId);
   requireParam(params, 'path');
   // Accept old_str or any alias (backend normalizes)
   if (!params.old_str && !params.oldContent && !params.old && !params.pattern && !params.search) {
@@ -865,6 +858,7 @@ export async function editFile(params, signal, allowedPaths, workspaceId) {
  * @returns {Promise<ReadFileEditLinesResult>} Line edit operation result with file metadata
  */
 export async function editFileLines(params, signal, allowedPaths, workspaceId) {
+  [signal, allowedPaths, workspaceId] = rootedArgs(signal, allowedPaths, workspaceId);
   requireParam(params, 'path');
   if (params.edits !== undefined) {
     // Batch mode: validate the edits array, skip the single-edit fields.
@@ -998,6 +992,7 @@ export async function expandDirectory(params, signal, allowedPaths, workspaceId)
  * @returns {Promise<TreeGlobResult>} Matching files sorted by modification time
  */
 export async function glob(params, signal, allowedPaths, workspaceId) {
+  [signal, allowedPaths, workspaceId] = rootedArgs(signal, allowedPaths, workspaceId);
   requireParam(params, 'pattern');
   return callOp('tree', 'glob', params, signal, allowedPaths, workspaceId);
 }
@@ -1038,6 +1033,7 @@ export async function glob(params, signal, allowedPaths, workspaceId) {
  * @returns {Promise<TreeCopyResult>} What was copied
  */
 export async function copyTree(params, signal, allowedPaths, workspaceId) {
+  [signal, allowedPaths, workspaceId] = rootedArgs(signal, allowedPaths, workspaceId);
   requireParam(params, 'to');
   return callOp('tree', 'copy', params, signal, allowedPaths, workspaceId);
 }
@@ -1072,6 +1068,7 @@ export async function copyTree(params, signal, allowedPaths, workspaceId) {
  * @returns {Promise<TreeCompareResult>} What differs
  */
 export async function compareTrees(params, signal, allowedPaths, workspaceId) {
+  [signal, allowedPaths, workspaceId] = rootedArgs(signal, allowedPaths, workspaceId);
   if (!params.left || !params.right) {
     throw new TypeError('left and right are required');
   }
@@ -1091,6 +1088,7 @@ export async function compareTrees(params, signal, allowedPaths, workspaceId) {
  * @returns {Promise<GrepSearchResult>} Search results with matching files and lines
  */
 export async function grep(params, signal, allowedPaths, workspaceId) {
+  [signal, allowedPaths, workspaceId] = rootedArgs(signal, allowedPaths, workspaceId);
   requireParam(params, 'pattern');
   // Validate maxResults if provided
   if (params.maxResults !== undefined) {
@@ -1110,8 +1108,11 @@ export async function grep(params, signal, allowedPaths, workspaceId) {
  * @returns {Promise<GrepFindSymbolResult>} Symbol definitions found across files
  */
 export async function findSymbol(params, signal, allowedPaths, workspaceId) {
-  // (params, signal, workspaceId), which carried no grant, is honoured too.
-  if (typeof allowedPaths === 'string') [allowedPaths, workspaceId] = [undefined, allowedPaths];
+  // (params, signal, workspaceId), which carried no grant, is honoured too, so
+  // a string in the grant's place is the workspace unless a grant sits in the
+  // signal's — the signal-less order rootedArgs reads.
+  if (Array.isArray(signal)) [signal, allowedPaths, workspaceId] = rootedArgs(signal, allowedPaths, workspaceId);
+  else if (typeof allowedPaths === 'string') [allowedPaths, workspaceId] = [undefined, allowedPaths];
   requireParam(params, 'symbol');
   return callOp('grep', 'findSymbol', params, signal, allowedPaths, workspaceId);
 }

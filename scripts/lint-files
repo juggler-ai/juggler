@@ -174,25 +174,15 @@ fi
 
 status=0
 
-# Ensure a tooling/node_modules linter is present, installing the JS/CSS
-# toolchain on demand the SAME way the Go path below bootstraps golangci-lint.
-# A per-file lint that silently passes without ever running eslint/stylelint is
-# worse than a clear failure — so if npm is unavailable we exit non-zero rather
-# than skip (that silent skip is the bug this replaces). The linters live in
-# exactly one place, tooling/node_modules, never duplicated elsewhere.
+# Ensure the tooling/node_modules linters are present and match the lockfile,
+# installing the JS/CSS toolchain on demand through the same script as the
+# Makefile's node-deps (scripts/ensure-node-deps), the way the Go path below
+# bootstraps golangci-lint. It fails rather than skips when npm is unavailable:
+# a per-file lint that silently passes without ever running eslint/stylelint is
+# worse than a clear failure.
 ensure_node_tooling() {
 	local bin="$1"
-	if [ -x "$NPM_BIN/$bin" ]; then return 0; fi
-	if ! command -v npm &> /dev/null; then
-		echo "lint-files: npm not found on PATH — cannot lint JS/CSS." >&2
-		echo "Install Node.js (or run 'cd tooling && npm ci') and retry." >&2
-		exit 2
-	fi
-	echo "Installing JS/CSS linters (cd tooling && npm ci)..."
-	( cd tooling && npm ci --no-audit --no-fund --ignore-scripts ) || {
-		echo "lint-files: 'npm ci' in tooling/ failed." >&2
-		exit 2
-	}
+	scripts/ensure-node-deps || exit 2
 	if [ ! -x "$NPM_BIN/$bin" ]; then
 		echo "lint-files: $bin still missing after 'npm ci'." >&2
 		exit 2

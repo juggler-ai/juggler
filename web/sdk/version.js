@@ -33,8 +33,8 @@
  *   Y.Map objects returned by `messageThread.items` / `CommandType.items` beyond
  *   the documented `@plugin-api` surface.
  * - Members tagged `@internal` / `@deprecated` in the SDK JSDoc (e.g.
- *   `ContextItem._resolveStatusBranch`, `StrategyType._checkAborted`, core-only
- *   MANIFEST fields), and any member whose name starts with `_`.
+ *   `ContextItem._resolveStatusBranch`, core-only MANIFEST fields), and any
+ *   member whose name starts with `_`.
  * Reaching past the documented surface works today but can break at any release.
  */
 export const ENGINE_API_VERSION = '1.4.0';

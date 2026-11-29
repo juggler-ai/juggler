@@ -63,7 +63,7 @@ func (s *Server) serverLifetimeContext() (context.Context, context.CancelFunc) {
 // (e.g. Wails' Metal shader load) is denied.
 func (s *Server) newHTTPServer() *http.Server {
 	return &http.Server{
-		Handler:           withBodyLimit(s.router, defaultMaxBodyBytes),
+		Handler:           withBodyLimit(s.router),
 		IdleTimeout:       60 * time.Second,
 		ReadHeaderTimeout: 10 * time.Second,
 		MaxHeaderBytes:    1 << 20, // 1 MiB; default is 1 MiB but pin it explicitly.

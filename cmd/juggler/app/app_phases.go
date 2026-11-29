@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"juggler/cmd/juggler/core"
+	"juggler/cmd/juggler/mcp"
 	"juggler/cmd/juggler/providers/accounts"
 	"juggler/cmd/juggler/providers/claudecode"
 	"juggler/cmd/juggler/providers/provider"
@@ -26,6 +27,9 @@ import (
 	"juggler/internal/logpaths"
 	"juggler/internal/srcroot"
 )
+
+// mcpCloseTimeout bounds how long shutdown waits for the MCP servers to stop.
+const mcpCloseTimeout = 5 * time.Second
 
 // loadConfig determines the project path (from --project) and loads
 // .juggler/config.json from it. A launch that serves in this process serves
@@ -279,6 +283,15 @@ func (a *App) initServer() error {
 	// instead, the turn that asks for the tool list is the one that starts
 	// discovery, and it ships without a single MCP tool.
 	srv.StartMCP()
+	// Stop the MCP servers it starts — a stdio server is a child process — with
+	// a bounded wait, so one that ignores its closed stdin cannot hold the exit.
+	a.pushCleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), mcpCloseTimeout)
+		defer cancel()
+		if err := mcp.Close(ctx); err != nil {
+			jlog.Error("MCP shutdown: %v", err)
+		}
+	})
 
 	// Tell the spawner (the machine server, `juggler run` or the test harness)
 	// the address actually bound — findAvailablePort may have moved past the

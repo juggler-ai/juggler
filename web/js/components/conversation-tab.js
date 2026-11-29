@@ -42,6 +42,42 @@ export { THREAD_FOCUS_CHANGED };
 export const CONVERSATION_TAB_SHOWN = 'juggler:conversation-tab-shown';
 
 /**
+ * Wait for the progress a switch to a conversation makes: its tab on screen
+ * with its columns synced ({@link CONVERSATION_TAB_SHOWN}), and so its composer
+ * there. Switching mounts the tab and shows it, but not necessarily in the
+ * same turn — a first showing syncs its columns a task later.
+ *
+ * It is bounded by that progress, not by a clock: it settles false when the
+ * switch is overtaken — the session switches to another conversation first, or
+ * this one is deleted — since nothing will then show it. A clock would give up
+ * on a slow machine and act on a tab that was not there yet.
+ * @param {any} session - The session the switch was made in.
+ * @param {string} conversationId - The conversation switched to.
+ * @returns {Promise<boolean>} True once its tab is shown; false if the switch was overtaken.
+ */
+export function whenTabShown(session, conversationId) {
+  const tab = /** @type {any} */ (document.getElementById(`conversation-tab-${conversationId}`));
+  if (tab?.shown) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    /** @param {Event} e */
+    const onShown = (e) => {
+      if (/** @type {CustomEvent} */ (e).detail?.conversationId === conversationId) done(true);
+    };
+    const unsubscribe = session?.events?.subscribe?.((/** @type {any} */ event) => {
+      if (event.type === 'conversation:switched' && event.data?.id !== conversationId) done(false);
+      if (event.type === 'conversation:deleted' && event.data?.id === conversationId) done(false);
+    });
+    /** @param {boolean} shown */
+    const done = (shown) => {
+      document.removeEventListener(CONVERSATION_TAB_SHOWN, onShown);
+      unsubscribe?.();
+      resolve(shown);
+    };
+    document.addEventListener(CONVERSATION_TAB_SHOWN, onShown);
+  });
+}
+
+/**
  * How much of the column it moved past a column-level scroll leaves showing, in
  * rem (so it tracks zoom, as every other column measurement does).
  *

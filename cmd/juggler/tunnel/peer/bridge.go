@@ -48,9 +48,10 @@ const (
 const chunkSize = 16 * 1024
 
 // maxRequestBodyBytes is the largest request body a link forwards: a
-// session's own cap on every request body (defaultMaxBodyBytes in
-// cmd/juggler/server/body_limit.go), so nothing a session would accept is
-// refused here, and nothing it would refuse is held here first.
+// session's default cap on a request body (defaultMaxBodyBytes in
+// cmd/juggler/server/body_limit.go). A frame holds a request whole, so the
+// routes a session caps higher (bodyCapFor there: asset, import and drop
+// uploads) are refused past it on this transport.
 const maxRequestBodyBytes = 32 << 20
 
 // maxResponseBodyBytes is the largest answer a link carries back. A frame

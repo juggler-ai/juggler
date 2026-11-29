@@ -36,7 +36,7 @@ import { insertAtCaret } from './composer-paste-tokens.js';
 import findBar from './find-bar.js';
 import { REFRESH_SVG } from '../utils/icons.js';
 import { PINBOARD_BODY_ID } from './pinboard-tabbar.js';
-import { CONVERSATION_TAB_SHOWN } from './conversation-tab.js';
+import { whenTabShown } from './conversation-tab.js';
 import { raiseThisWindow } from '../../sdk/lib/window-control.js';
 import { conversationTabFor } from './conversation-bar.js';
 import { capabilityLabel } from '../utils/capability-label.js';
@@ -213,39 +213,6 @@ export function resolveToolTarget(conversation, target) {
 }
 
 /**
- * Wait until a conversation's column is the one on screen, so a reveal aimed at
- * it has something to aim at. Switching mounts the tab and shows it, but not
- * necessarily in the same turn — a first showing syncs its columns a task later
- * — and a reveal that arrives before that has no columns to scroll. The tab
- * says when it is ready with CONVERSATION_TAB_SHOWN.
- *
- * It resolves on the deadline rather than hanging: a tab that never arrives is a
- * reveal that lands nowhere, which is a better outcome than a promise nothing
- * settles. A timer rather than a frame, because the window may still be behind
- * another when this runs, and a hidden window paints none.
- * @param {string} conversationId - The conversation whose column to wait for.
- * @param {number} [timeoutMs] - How long to wait before giving up.
- * @returns {Promise<void>} Resolves when the column is up, or on the deadline.
- */
-function waitForTab(conversationId, timeoutMs = 1000) {
-  const tab = /** @type {any} */ (document.getElementById(`conversation-tab-${conversationId}`));
-  if (tab?.shown) return Promise.resolve();
-  return new Promise((resolve) => {
-    /** @param {Event} e */
-    const onShown = (e) => {
-      if (/** @type {CustomEvent} */ (e).detail?.conversationId === conversationId) done();
-    };
-    const done = () => {
-      clearTimeout(deadline);
-      document.removeEventListener(CONVERSATION_TAB_SHOWN, onShown);
-      resolve();
-    };
-    const deadline = setTimeout(done, timeoutMs);
-    document.addEventListener(CONVERSATION_TAB_SHOWN, onShown);
-  });
-}
-
-/**
  * Bring this window forward on a conversation, switching to it if it is not the
  * one on screen — what every reveal aimed at another conversation does first.
  *
@@ -254,8 +221,9 @@ function waitForTab(conversationId, timeoutMs = 1000) {
  * @param {any} session - This viewer's session.
  * @param {string} conversationId - The conversation to show.
  * @returns {Promise<boolean>} False when a switch was called for and did not
- *   happen, so there is no point going on to point at anything. A conversation
- *   this viewer does not have is not a failure — there was nothing to switch to.
+ *   happen, or was overtaken before its tab was shown (whenTabShown), so there
+ *   is no point going on to point at anything. A conversation this viewer does
+ *   not have is not a failure — there was nothing to switch to.
  */
 export async function showConversation(session, conversationId) {
   // Raised first, and not at the end. A window nobody is looking at has its
@@ -269,8 +237,7 @@ export async function showConversation(session, conversationId) {
   // no thread to point at yet, and a reveal after this would land on nothing.
   await session.ensureConversationLoaded?.(conversationId);
   if (!session.switchConversation?.(conversationId)) return false;
-  await waitForTab(conversationId);
-  return true;
+  return whenTabShown(session, conversationId);
 }
 
 /**

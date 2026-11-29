@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+#
+# Ensure the JS/CSS/type linters in tooling/node_modules are present and are
+# the versions tooling/package-lock.json pins, installing them (npm ci) if
+# either is not so.
+#
+# An install is kept only while it matches the lockfile it was made from (a
+# copy kept beside it, the stamp): a pull that moves a pinned version
+# reinstalls rather than linting with the old one. Checking only that the
+# binaries EXIST is not enough -- it leaves whatever version was installed
+# first in charge, and a stale linter silently disagrees with CI.
+#
+# Fails hard when npm is unavailable instead of skipping: a lint that reports
+# success without ever running eslint/stylelint/tsc is worse than a clear
+# error. This is the ONLY place the toolchain is installed -- a single
+# tooling/node_modules, never duplicated.
+#
+# Used by the Makefile's node-deps and by scripts/lint-files. Run from the repo
+# root.
+
+set -euo pipefail
+
+npm_bin="tooling/node_modules/.bin"
+stamp="tooling/node_modules/.installed-package-lock.json"
+
+if [ -x "$npm_bin/eslint" ] && [ -x "$npm_bin/stylelint" ] && [ -x "$npm_bin/tsc" ] \
+	&& cmp -s tooling/package-lock.json "$stamp"; then
+	exit 0
+fi
+
+if ! command -v npm > /dev/null 2>&1; then
+	echo "npm not found on PATH — cannot lint JS/CSS. Install Node.js and retry." >&2
+	exit 2
+fi
+echo "Installing JS/CSS linters (cd tooling && npm ci)..."
+(cd tooling && npm ci --no-audit --no-fund --ignore-scripts) || {
+	echo "ensure-node-deps: 'npm ci' in tooling/ failed." >&2
+	exit 2
+}
+cp tooling/package-lock.json "$stamp"

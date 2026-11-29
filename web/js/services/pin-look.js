@@ -52,7 +52,7 @@ export function pinTypeLook(type) {
  * @param {Pin} pin - The pin.
  * @returns {string} 'files', or '' for the main section.
  */
-export function pinSection(pin) {
+function pinSection(pin) {
   return pinTypeLook(pinboardItemRegistry.getType(pin.type)).section;
 }
 

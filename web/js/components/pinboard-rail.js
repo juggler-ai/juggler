@@ -37,7 +37,7 @@ import './pinboard-tabbar.js';
 const OPEN_DELAY_MS = 300;
 
 /** Whether the rail is kept open, as a preference of this window. */
-export const PINNED_PREF = 'juggler-pinboard-rail-pinned';
+const PINNED_PREF = 'juggler-pinboard-rail-pinned';
 
 /**
  * A button of the rail's: its glyph, and the name it shows while the rail is open.

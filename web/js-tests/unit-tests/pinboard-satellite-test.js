@@ -1233,10 +1233,13 @@ export async function runTests() {
       actions.style.cssText = 'display:block;flex:none;width:100px';
       header.append(slot, actions);
       document.body.appendChild(header);
-      const { teardown } = await mountShell({
+      const { teardown, panel } = await mountShell({
         pins: PROBE_BOARD,
         search: `${BOARD_SEARCH}&pin=pin_a`,
       });
+      // A resize reaches the board through a ResizeObserver, which a lane that
+      // never paints does not deliver; this is the refit it runs.
+      const refit = () => /** @type {any} */ (panel)._fitTitleBar();
       try {
         const folded = () => actions.classList.contains('is-board-folded');
         const named = () => !slot.querySelector('.pinboard-tab.is-icon-only')
@@ -1247,11 +1250,13 @@ export async function runTests() {
           () => `with room, the controls stay in the row and every tab keeps its name (folded ${folded()}, named ${named()})`);
 
         header.style.width = '260px';
-        await waitFor(folded, 'the controls to fold when the tabs need their room');
+        refit();
+        assert(folded(), 'the controls fold when the tabs need their room');
 
         header.style.width = '1200px';
-        await waitFor(() => !folded() && named(),
-          () => `widened again, the controls come back to the row (folded ${folded()}, named ${named()})`);
+        refit();
+        assert(!folded() && named(),
+          `widened again, the controls come back to the row (folded ${folded()}, named ${named()})`);
       } finally {
         teardown();
         header.remove();

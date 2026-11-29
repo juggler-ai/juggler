@@ -199,6 +199,8 @@
 .icon-git-branch,
 .icon-pushpin,
 .icon-open-in-new,
+.icon-dock-beside,
+.icon-dock-over,
 .icon-chevron-left,
 .icon-chevron-right,
 .icon-more-horiz {
@@ -242,6 +244,16 @@
 /* Open in new - pop the board out into a window of its own */
 .icon-open-in-new {
     mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h280v80H200v560h560v-280h80v280q0 33-23.5 56.5T760-120H200Zm188-212-56-56 372-372H560v-80h280v280h-80v-144L388-332Z'/%3E%3C/svg%3E") center/contain no-repeat;
+}
+
+/* Two panes side by side - keep the board beside the conversation */
+.icon-dock-beside {
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath fill-rule='evenodd' d='M120-840h400v720H120Zm80 80v560h240v-560ZM600-840h240v720H600Zm80 80v560h80v-560Z'/%3E%3C/svg%3E") center/contain no-repeat;
+}
+
+/* A card lying over a window - let the board float over the conversation */
+.icon-dock-over {
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath fill-rule='evenodd' d='M120-840h720v720H120Zm80 80v560h560v-560ZM480-680h200v400H480Z'/%3E%3C/svg%3E") center/contain no-repeat;
 }
 
 .icon-chevron-left {

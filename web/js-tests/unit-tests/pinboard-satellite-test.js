@@ -2155,8 +2155,10 @@ export async function runTests() {
           check('hide', [attr(hide, 'title'), attr(hide, 'aria-label'), hide?.textContent || ''], 3);
           const add = rail.querySelector('.pinboard-rail__add');
           check('add', [attr(add, 'title'), attr(add, 'aria-label')], 2);
-          const keep = rail.querySelector('.pinboard-rail__pin');
+          const keep = rail.querySelector('.pinboard-rail__keep');
           check('keep open', [attr(keep, 'title'), attr(keep, 'aria-label')], 2);
+          const dock = rail.querySelector('.pinboard-rail__dock');
+          check('dock', [attr(dock, 'title'), attr(dock, 'aria-label')], 2);
 
           pinboardItemRegistry.getType = /** @type {any} */ (() => ({
             configure: async () => { throw new Error('42'); },

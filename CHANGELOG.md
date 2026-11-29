@@ -18,6 +18,7 @@ the current release). The project follows semantic versioning.
 - Quit, update-restart and relaunch prompts name the background tasks they would stop
 - Downloads are less than half their former size; the Linux tarball is now `.tar.xz`
 - Pinboard redesigned: colour-coded side rail, card picker, tabs in a popped-out board's title bar
+- Pinboard can be docked beside the conversation and stay open across launches
 
 ## [0.8.3] - 2026-11-26
 

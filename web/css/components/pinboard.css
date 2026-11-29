@@ -8,15 +8,18 @@
 /* ============================================================================
    PINBOARD (web/js/components/pinboard-*.js)
 
-   The board overlays the right of the working area rather than taking width
-   from it: the conversation columns are wide, horizontally scrolling, and full
-   of held scroll positions, and narrowing them to show something beside them
-   would move the thing being read.
+   By default the board overlays the right of the working area rather than
+   taking width from it: the conversation columns are wide, horizontally
+   scrolling, and full of held scroll positions, and narrowing them to show
+   something beside them would move the thing being read. Docked
+   (pinboard-shell.is-docked, the user's choice and only where the window has
+   room), it is a column at the end of .app-main's row instead, and the
+   conversation has the rest.
 
-   <pinboard-shell> spans .app-main but is inert to the pointer, so only the
-   scrim and the panel catch anything. Closed, the panel is `visibility: hidden`
-   and translated off the right edge — out of the tab order and out of the
-   accessibility tree, with no attribute to keep in step.
+   Floating, <pinboard-shell> spans .app-main but is inert to the pointer, so
+   only the scrim and the panel catch anything. Closed, the panel is
+   `visibility: hidden` and translated off the right edge — out of the tab order
+   and out of the accessibility tree, with no attribute to keep in step.
 
    The control that opens it is .pinboard-header-button, in the header bar with
    the window's other controls, at every width.
@@ -101,6 +104,31 @@ pinboard-shell.is-open .pinboard-panel {
     transform: translateX(0);
     visibility: visible;
     transition: transform var(--pinboard-slide) ease, visibility 0s;
+}
+
+/* Docked: a column of the row, the board's width, beside the conversation.
+   Nothing slides and nothing is dimmed — the board is part of the workspace,
+   not in front of it — and it opens and closes at once, since easing its width
+   would reflow the conversation on every frame of the way. */
+pinboard-shell.is-docked {
+    position: relative;
+    inset: auto;
+    flex: none;
+    width: var(--pinboard-width, 34rem);
+    max-width: 100%;
+    pointer-events: auto;
+}
+
+pinboard-shell.is-docked:not(.is-open),
+pinboard-shell.is-docked .pinboard-scrim {
+    display: none;
+}
+
+pinboard-shell.is-docked .pinboard-panel {
+    width: 100%;
+    box-shadow: none;
+    transform: none;
+    transition: none;
 }
 
 /* Drag the panel's left edge. Pointer-only, so it is hidden from assistive
@@ -279,7 +307,9 @@ pinboard-rail.is-expanded .pinboard-rail__foot {
     height: 1.95rem;
 }
 
-.pinboard-rail__pin {
+/* The foot's toggles — dock beside the conversation, keep the names showing.
+   One kind of control: a glyph alone, showing what a click would do. */
+.pinboard-rail__toggle {
     display: flex;
     align-items: center;
     justify-content: center;
@@ -292,12 +322,12 @@ pinboard-rail.is-expanded .pinboard-rail__foot {
     color: var(--text-secondary);
 }
 
-.pinboard-rail__pin:hover {
+.pinboard-rail__toggle:hover {
     background: var(--bg-raised);
     color: var(--text-primary);
 }
 
-.pinboard-rail__pin > [class^="icon-"] {
+.pinboard-rail__toggle > [class^="icon-"] {
     width: 1rem;
     height: 1rem;
 }

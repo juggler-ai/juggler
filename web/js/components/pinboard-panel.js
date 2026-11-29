@@ -738,6 +738,17 @@ class PinboardPanel extends JugglerElement {
   }
 
   /**
+   * Show the rail's dock toggle in the state the shell has the board in. The
+   * shell decides; the toggle only reports a click (`pinboard-dock`).
+   * @param {{offered: boolean, docked: boolean}} docking - Whether docking is
+   *   possible here, and whether the board is docked.
+   * @returns {void}
+   */
+  setDocking(docking) {
+    this._rail?.setDocking(docking);
+  }
+
+  /**
    * Open this board again in a window of its own, on the pin being read and the
    * conversation being shown, and put the overlay away behind it.
    *

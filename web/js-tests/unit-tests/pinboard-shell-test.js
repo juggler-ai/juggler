@@ -36,6 +36,7 @@ import { CONVERSATION_TAB_SHOWN } from '../../js/components/conversation-tab.js'
 import { budgetFor } from '../utilities/test-deadline.js';
 import { underPseudoLocale, shownStrings } from '../utilities/pseudo-locale.js';
 import { t, isPseudoLocalized } from '../../sdk/lib/i18n.js';
+import { setWindowPref } from '../../js/services/prefs.js';
 
 /**
  * @typedef {object} TestResult
@@ -509,10 +510,15 @@ const fakeSession = {
  *
  * The toggle is the header bar's, not the shell's, so the fixture supplies the
  * one the shell adopts — the same id and markup index.html carries.
+ *
+ * Whether the board can dock is the room its row has, and a lane's width is the
+ * platform's to choose; `rowPx` puts the shell in a row of that width, as
+ * .app-main is, so the answer is the test's.
  * @param {any[]} pins - The board the fake server holds.
+ * @param {{rowPx?: number}} [options] - The width of the row to put it in.
  * @returns {Promise<{shell: any, toggle: any, server: any, teardown: () => void}>} The mounted shell.
  */
-async function mountShell(pins) {
+async function mountShell(pins, { rowPx } = {}) {
   pinboardStore.reset();
   pinboardView.reset();
   const server = stubServer(pins);
@@ -526,7 +532,15 @@ async function mountShell(pins) {
   toggle.hidden = true;
   document.body.appendChild(toggle);
   const shell = /** @type {any} */ (document.createElement('pinboard-shell'));
-  document.body.appendChild(shell);
+  let row = null;
+  if (rowPx) {
+    row = document.createElement('div');
+    row.style.cssText = `display: flex; position: relative; width: ${rowPx}px; height: 30rem;`;
+    row.appendChild(shell);
+    document.body.appendChild(row);
+  } else {
+    document.body.appendChild(shell);
+  }
   shell.setSession(fakeSession);
   await nextTask();
   return {
@@ -535,6 +549,7 @@ async function mountShell(pins) {
     server,
     teardown: () => {
       shell.remove();
+      row?.remove();
       toggle.remove();
       server.restore();
       pinboardStore.reset();
@@ -1102,10 +1117,10 @@ export async function runTests(_ctx) {
         pinboardView.open();
         const rail = first.shell.querySelector('pinboard-rail');
         assert(!rail.classList.contains('is-pinned'), 'the rail starts as glyphs');
-        rail.querySelector('.pinboard-rail__pin').click();
+        rail.querySelector('.pinboard-rail__keep').click();
         assert(rail.classList.contains('is-pinned') && rail.classList.contains('is-expanded'),
           'the chevron keeps the rail open');
-        assert(rail.querySelector('.pinboard-rail__pin').getAttribute('aria-pressed') === 'true',
+        assert(rail.querySelector('.pinboard-rail__keep').getAttribute('aria-pressed') === 'true',
           'and says so to anything that cannot see the width');
       } finally {
         first.teardown();
@@ -1115,7 +1130,7 @@ export async function runTests(_ctx) {
         await nextTask();
         const rail = again.shell.querySelector('pinboard-rail');
         assert(rail.classList.contains('is-pinned'), 'a board mounted afresh opens with the rail kept open');
-        rail.querySelector('.pinboard-rail__pin').click();
+        rail.querySelector('.pinboard-rail__keep').click();
         assert(!rail.classList.contains('is-pinned'), 'and the chevron lets it go again');
       } finally {
         again.teardown();
@@ -1127,6 +1142,82 @@ export async function runTests(_ctx) {
           'letting it go is remembered too');
       } finally {
         last.teardown();
+      }
+    });
+
+    // A docked board sits beside the conversation rather than in front of it.
+    // The popup token an overlay holds makes the shortcut manager stand every
+    // command down, so a docked board that took one would switch the app's keys
+    // off for as long as it was kept open — with nothing on screen to say so.
+    await run('a docked board is beside the conversation: no popup token, and no focus it was not asked for', async () => {
+      const pins = [{ id: 'pin_a', type: 'probe', config: { label: 'alpha' } }];
+      const mounted = await mountShell(pins, { rowPx: 1600 });
+      const composer = document.createElement('textarea');
+      document.body.appendChild(composer);
+      try {
+        const dock = mounted.shell.querySelector('.pinboard-rail__dock');
+        assert(!!dock && !dock.hidden, 'a row with room for the board offers to dock it');
+        assert(dock.getAttribute('aria-pressed') === 'false', 'and the board starts floating');
+        dock.click();
+        assert(mounted.shell.isDocked(), 'the toggle docks the board');
+        assert(dock.getAttribute('aria-pressed') === 'true', 'and says so to anything that cannot see the layout');
+
+        composer.focus();
+        pinboardView.open();
+        assert(mounted.shell.classList.contains('is-open'), 'the docked board opens');
+        assert(!isAnyPopupOpen(), 'a docked board holds no popup token, so no command stands down behind it');
+        assert(document.activeElement === composer,
+          'opened by anything but its toggle, it leaves focus in the message box');
+
+        dock.click();
+        assert(!mounted.shell.isDocked(), 'the toggle floats the board again');
+        assert(isAnyPopupOpen(), 'and the open board, now in front, holds the token Escape and Back dismiss through');
+        dock.click();
+        assert(!isAnyPopupOpen(), 'docked again while open, it gives the token back');
+        pinboardView.close();
+      } finally {
+        composer.remove();
+        mounted.teardown();
+        void setWindowPref('juggler-pinboard-docked', false);
+      }
+    });
+
+    // Docking is how the board is laid out, kept like the width and the rail's
+    // chevron; and a board kept beside the conversation is one meant to be
+    // there, so it comes back open if it was left open.
+    await run('a docked board stays docked, and comes back open where there is room for it', async () => {
+      const pins = [{ id: 'pin_a', type: 'probe', config: { label: 'alpha' } }];
+      try {
+        const first = await mountShell(pins, { rowPx: 1600 });
+        try {
+          first.shell.querySelector('.pinboard-rail__dock').click();
+          pinboardView.open();
+        } finally {
+          first.teardown();
+        }
+
+        const again = await mountShell(pins, { rowPx: 1600 });
+        try {
+          await waitFor(() => pinboardView.isOpen(), 'the docked board to come back open');
+          assert(again.shell.isDocked(), 'a board mounted afresh is still docked');
+          assert(!isAnyPopupOpen(), 'and holds no token for having come back open');
+        } finally {
+          again.teardown();
+        }
+
+        const narrow = await mountShell(pins, { rowPx: 600 });
+        try {
+          await nextTask();
+          await nextTask();
+          assert(!narrow.shell.isDocked(), 'a row without room floats the board, docked or not');
+          assert(narrow.shell.querySelector('.pinboard-rail__dock').hidden,
+            'and offers no toggle that would change nothing');
+          assert(!pinboardView.isOpen(), 'a floating board never comes back open over the conversation');
+        } finally {
+          narrow.teardown();
+        }
+      } finally {
+        void setWindowPref('juggler-pinboard-docked', false);
       }
     });
 

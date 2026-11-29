@@ -6,7 +6,11 @@
  * <pinboard-rail> — the docked board's left edge: the controls that put the
  * board away, the list of pins (components/pinboard-tabbar.js) with the `+`
  * straight after the last of them, where the next pin would go, and at its
- * foot the control that keeps it open.
+ * foot the two toggles that say how the board is laid out: whether it lies over
+ * the conversation or beside it, and whether the rail keeps its names showing.
+ * The two are one kind of control, drawn and labelled alike — a glyph alone,
+ * showing what a click would do, named for that in its tooltip, its state in
+ * `aria-pressed`.
  *
  * Collapsed, it is a column of glyphs a little wider than one, and each names
  * itself under the pointer. It opens to show every name and a close button on
@@ -18,8 +22,11 @@
  *   That one is a choice, so it is kept ({@link PINNED_PREF}), as the board's
  *   width is. On a touch screen, which has no hover, it is the way to open it.
  *
- * Like the list it holds, it renders and reports: Hide, Pop out and `+` are
- * events for the panel to act on.
+ * Like the list it holds, it renders and reports: Hide, Pop out, `+` and the
+ * dock toggle are events for the panel or the shell to act on. Keeping the
+ * names showing is the rail's own business, so that one it keeps itself; where
+ * the board lies is the shell's (components/pinboard-shell.js), which tells it
+ * through {@link PinboardRail#setDocking}.
  * @module components/pinboard-rail
  */
 
@@ -56,6 +63,24 @@ function railButton(className, iconHtml, label) {
   return button;
 }
 
+/**
+ * Draw one of the foot's toggles: the glyph of what a click would do, the name
+ * of that, and the state it is in.
+ * @param {HTMLButtonElement} button - The toggle.
+ * @param {boolean} pressed - Whether its setting is on.
+ * @param {{icon: string, label: string}} next - What a click would do.
+ * @returns {void}
+ */
+function setToggle(button, pressed, next) {
+  button.title = next.label;
+  button.setAttribute('aria-label', next.label);
+  button.setAttribute('aria-pressed', String(pressed));
+  const glyph = document.createElement('span');
+  glyph.className = next.icon;
+  glyph.setAttribute('aria-hidden', 'true');
+  button.replaceChildren(glyph);
+}
+
 class PinboardRail extends JugglerElement {
   constructor() {
     super();
@@ -63,10 +88,14 @@ class PinboardRail extends JugglerElement {
     this._tabbar = null;
     /** @type {HTMLButtonElement|null} @private */
     this._addButton = null;
-    /** @type {HTMLButtonElement|null} @private */
-    this._pinButton = null;
+    /** @type {HTMLButtonElement|null} @private The chevron that keeps the names showing. */
+    this._keepButton = null;
+    /** @type {HTMLButtonElement|null} @private The toggle that docks the board beside the conversation. */
+    this._dockButton = null;
     /** @type {HTMLButtonElement|null} @private */
     this._popOutButton = null;
+    /** @type {{offered: boolean, docked: boolean}} @private What the shell last said about docking. */
+    this._docking = { offered: false, docked: false };
     /** @type {boolean} @private Kept open by the chevron. */
     this._pinned = false;
     /** @type {boolean} @private Opened for now, by the pointer or the keyboard. */
@@ -115,6 +144,19 @@ class PinboardRail extends JugglerElement {
     if (this._popOutButton) this._popOutButton.hidden = !offered;
   }
 
+  /**
+   * Show the dock toggle in the state the shell has the board in. It is offered
+   * only where docking can happen — a window with room for the board beside a
+   * conversation — since a toggle that changes nothing on screen is a broken one.
+   * @param {{offered: boolean, docked: boolean}} docking - Whether to show the
+   *   toggle, and whether the board is docked.
+   * @returns {void}
+   */
+  setDocking(docking) {
+    this._docking = { offered: !!docking.offered, docked: !!docking.docked };
+    this._syncDock();
+  }
+
   /** @returns {boolean} Whether the rail is kept open. */
   get pinned() {
     return this._pinned;
@@ -155,13 +197,20 @@ class PinboardRail extends JugglerElement {
     add.setAttribute('aria-expanded', 'false');
     add.innerHTML = '<span class="icon-plus" aria-hidden="true"></span>';
     this.on(add, 'click', () => this._emit('pinboard-add'));
-    const pin = document.createElement('button');
-    pin.type = 'button';
-    pin.className = 'pinboard-rail__pin';
-    this.on(pin, 'click', () => this._setPinned(!this._pinned, true));
-    foot.append(pin);
+    const dock = document.createElement('button');
+    dock.type = 'button';
+    dock.className = 'pinboard-rail__toggle pinboard-rail__dock';
+    this.on(dock, 'click', () => this._emit('pinboard-dock', { docked: !this._docking.docked }));
+    const keep = document.createElement('button');
+    keep.type = 'button';
+    keep.className = 'pinboard-rail__toggle pinboard-rail__keep';
+    this.on(keep, 'click', () => this._setPinned(!this._pinned, true));
+    // The chevron last, so it stays at the very foot whether or not the dock
+    // toggle is offered.
+    foot.append(dock, keep);
     this._addButton = add;
-    this._pinButton = pin;
+    this._dockButton = dock;
+    this._keepButton = keep;
 
     // Room between the last tab and the `+`, given up first when the rail runs
     // short (.pinboard-rail__gap).
@@ -202,6 +251,7 @@ class PinboardRail extends JugglerElement {
     });
 
     this._sync();
+    this._syncDock();
   }
 
   /**
@@ -251,24 +301,31 @@ class PinboardRail extends JugglerElement {
     this.classList.toggle('is-open', this._peeking && !this._pinned);
     this.classList.toggle('is-expanded', expanded);
     this._tabbar?.setLabelsShown?.(expanded);
-    const pin = this._pinButton;
-    if (pin) {
-      const label = this._pinned ? t('Collapse to icons') : t('Keep names showing');
-      pin.title = label;
-      pin.setAttribute('aria-label', label);
-      pin.setAttribute('aria-pressed', String(this._pinned));
-      pin.innerHTML = this._pinned
-        ? '<span class="icon-chevron-left" aria-hidden="true"></span>'
-        : '<span class="icon-chevron-right" aria-hidden="true"></span>';
+    if (this._keepButton) {
+      setToggle(this._keepButton, this._pinned, this._pinned
+        ? { icon: 'icon-chevron-left', label: t('Collapse to icons') }
+        : { icon: 'icon-chevron-right', label: t('Keep names showing') });
     }
+  }
+
+  /** @private */
+  _syncDock() {
+    const dock = this._dockButton;
+    if (!dock) return;
+    const { offered, docked } = this._docking;
+    dock.hidden = !offered;
+    setToggle(dock, docked, docked
+      ? { icon: 'icon-dock-over', label: t('Float over the conversation') }
+      : { icon: 'icon-dock-beside', label: t('Keep beside the conversation') });
   }
 
   /**
    * @param {string} type - Event name.
+   * @param {object} [detail] - What goes with it.
    * @private
    */
-  _emit(type) {
-    this.dispatchEvent(new CustomEvent(type, { bubbles: true }));
+  _emit(type, detail) {
+    this.dispatchEvent(new CustomEvent(type, { bubbles: true, detail }));
   }
 }
 

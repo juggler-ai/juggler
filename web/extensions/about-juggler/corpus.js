@@ -88,7 +88,11 @@ cannot list or read the board.
 The pins are a rail down the board's left edge: icons, built-in pins first and
 then file pins below a rule, each named in a tooltip. Resting the pointer on the
 rail (or tabbing into it) opens it to show names and a close ✕ on each pin; the
-chevron at its foot keeps it open. Each built-in type has a colour (Git orange,
+chevron at its foot keeps it open. The toggle above the chevron docks the board
+beside the conversation instead of over it, in a window wide enough: docked, it
+takes width from the conversation, isn't dimmed or closed by Escape, leaves ⌘F
+and Ctrl+Tab to the conversation unless you are in the board, and reopens at
+launch if it was left open. Each built-in type has a colour (Git orange,
 Plan blue, Todos teal, Running tasks green, Memory pink, Environment yellow,
 Project files purple): its icon is drawn in it and the selected pin is a wash of
 it. The + after the last tab opens a card per pin type, each saying what it is;

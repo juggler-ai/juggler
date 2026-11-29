@@ -9,10 +9,22 @@
  * one of the window's surfaces, so its toggle stands with the window's controls
  * at every width.
  *
- * The board OVERLAYS the workspace rather than taking width from it. The
- * conversation columns are wide, horizontally scrolling and full of held scroll
- * positions; narrowing them every time the board opens would reflow and jump the
- * thing the user was reading, to show them something beside it.
+ * By default the board OVERLAYS the workspace rather than taking width from it.
+ * The conversation columns are wide, horizontally scrolling and full of held
+ * scroll positions; narrowing them every time the board opens would reflow and
+ * jump the thing the user was reading, to show them something beside it.
+ *
+ * DOCKED, it takes the width instead: a column at the end of the row, beside the
+ * conversation, for a window wide enough to keep it there. That is the user's
+ * choice ({@link DOCKED_PREF}, the rail's dock toggle), so the reflow happens
+ * once, when they make it, not on every opening. A docked board is part of the
+ * workspace rather than in front of it, and everything that follows from being
+ * in front stands down: no scrim, no slide, no swipe away, no popup token (so
+ * Escape leaves it alone and every shortcut keeps working), and ⌘F and Ctrl+Tab
+ * are the conversation's unless focus is in the board. It also comes back open
+ * at launch if it was open when the window was left ({@link OPEN_PREF}). A
+ * window too narrow for it floats the board as before, the choice kept for when
+ * the window is wide again.
  *
  * Opening is latched — a click, or the shortcut. Clicking inside the board never
  * closes it, and neither does the pointer leaving: file previews, text selection
@@ -66,6 +78,24 @@ const MIN_WIDTH_REM = 20;
 const MAX_WIDTH_FRACTION = 0.85;
 const DEFAULT_WIDTH_REM = 34;
 
+/** The window preference saying the board is docked beside the conversation. */
+const DOCKED_PREF = 'juggler-pinboard-docked';
+
+/**
+ * The window preference saying the board was last left open, so a docked board
+ * comes back as it was left. A floating board always starts closed: it would
+ * cover the conversation the window was opened to show.
+ */
+const OPEN_PREF = 'juggler-pinboard-open';
+
+/**
+ * What a docked board leaves the rest of the row: the conversation bar and a
+ * conversation column worth reading. A window that cannot give the board its
+ * floor as well floats it, and a docked board is never dragged wider than this
+ * leaves room for.
+ */
+const DOCKED_WORKSPACE_REM = 40;
+
 class PinboardShell extends JugglerElement {
   constructor() {
     super();
@@ -91,6 +121,18 @@ class PinboardShell extends JugglerElement {
     this._pruneStarted = false;
     /** @type {number} @private The panel's width in rem, after clamping. */
     this._widthRem = DEFAULT_WIDTH_REM;
+    /** @type {number} @private The width asked for, before this window's room clamps it. */
+    this._preferredRem = DEFAULT_WIDTH_REM;
+    /** @type {boolean} @private The user's choice to dock the board. */
+    this._docked = false;
+    /** @type {boolean} @private Whether the user has used the dock toggle in this window. */
+    this._dockChosen = false;
+    /** @type {boolean} @private Whether the next opening came from the toggle, and takes focus. */
+    this._openedByToggle = false;
+    /** @type {boolean|null} @private Whether the board was left open, once the session has said. */
+    this._leftOpen = null;
+    /** @type {boolean} @private Whether a docked board has had its chance to come back open. */
+    this._reopenSpent = false;
     /** @type {RecentTabSwitcher|null} @private A board window's Ctrl+Tab switcher. */
     this._recentTabs = null;
   }
@@ -106,7 +148,11 @@ class PinboardShell extends JugglerElement {
     // item type, or takes its last one away.
     this.onDocument(REGISTRIES_RELOADED, () => this._syncVisibility());
     this.onDocument('keydown', (e) => this._onKeyDown(/** @type {KeyboardEvent} */ (e)));
+    // The room for a docked board is the window's, so it is measured again
+    // whenever the window changes size.
+    this.onWindow('resize', () => this._syncDock());
     this._setupRecentTabs();
+    this._syncDock();
     this._syncVisibility();
     this._syncOpen();
   }
@@ -143,7 +189,9 @@ class PinboardShell extends JugglerElement {
     });
     this._recentTabs.init();
     this.onWindow('juggler:recent-tab', (e) => {
-      if (this.hidden || !pinboardView.isOpen()) return;
+      // A docked board holds no popup token, so the conversation bar is not
+      // standing down for it: the key is the bar's, as it is with the board shut.
+      if (this.hidden || !pinboardView.isOpen() || this.isDocked()) return;
       this._recentTabs?.press(/** @type {CustomEvent} */ (e).detail?.direction === 'prev' ? -1 : 1);
     });
   }
@@ -225,7 +273,7 @@ class PinboardShell extends JugglerElement {
     this.addCleanup(attachSwipeDismiss(panel, {
       direction: 'right',
       thresholdPx: 60,
-      isActive: () => pinboardView.isOpen() && !holdLifted(),
+      isActive: () => pinboardView.isOpen() && !this.isDocked() && !holdLifted(),
       exclude: '.pinboard-resize-handle',
       yieldToScroll: true,
       onDismiss: () => pinboardView.close(),
@@ -237,7 +285,23 @@ class PinboardShell extends JugglerElement {
     // than being handed another window's.
     void getWindowPref(WIDTH_PREF, null).then((stored) => {
       const rem = parseFloat(stored);
-      if (Number.isFinite(rem) && rem > 0 && rem !== this._widthRem) this._applyWidth(rem);
+      if (Number.isFinite(rem) && rem > 0 && rem !== this._preferredRem) this._applyWidth(rem);
+    });
+
+    // Docked or not, on the same terms as the width: the cache at once, so the
+    // board never lays out the wrong way first, then the session's copy. Whether
+    // it was left open waits for the session alone — opening on a stale cache
+    // and shutting again a moment later would be worse than waiting.
+    this._docked = cachedWindowPref(DOCKED_PREF, null) === true;
+    void Promise.all([getWindowPref(DOCKED_PREF, null), getWindowPref(OPEN_PREF, null)]).then(([docked, open]) => {
+      if (!this.isConnected) return;
+      // A click on the toggle before the session answered is newer than its answer.
+      if (!this._dockChosen) this._setDocked(docked === true, false);
+      this._leftOpen = open === true;
+      this._reopen();
+    });
+    this.on(panel, 'pinboard-dock', (e) => {
+      this._setDocked(!!(/** @type {CustomEvent} */ (e).detail?.docked), true);
     });
 
     // The toggle belongs to the header bar, beside the window's other controls,
@@ -281,6 +345,7 @@ class PinboardShell extends JugglerElement {
     }
     const focused = document.activeElement;
     this._focusReturn = focused instanceof HTMLElement && focused !== document.body ? focused : null;
+    this._openedByToggle = true;
     pinboardView.open();
   }
 
@@ -292,6 +357,8 @@ class PinboardShell extends JugglerElement {
   _syncOpen() {
     const open = pinboardView.isOpen();
     if (open === this.classList.contains('is-open')) return;
+    const byToggle = this._openedByToggle;
+    this._openedByToggle = false;
     this.classList.toggle('is-open', open);
     this._toggleButton?.setAttribute('aria-expanded', String(open));
 
@@ -300,27 +367,113 @@ class PinboardShell extends JugglerElement {
     // the window has — and there is nowhere to return focus to on close.
     if (isPinboardView()) return;
 
+    // Kept for a docked board's next launch. Not when the board is put away
+    // because it has nothing to show: that is no choice of the user's.
+    if (!this.hidden) void setWindowPref(OPEN_PREF, open);
+    this._syncPopup();
+
     if (open) {
-      // Escape and the browser/mobile Back button dismiss via popup-manager. The
-      // token is held with markPopupOpen rather than registerOpenPopup, so the
-      // board is not closed by the add picker (or any other menu) opening over
-      // it; its id only lets the board's own Ctrl+Tab tell it from those.
-      this._releasePopup = markPopupOpen(() => pinboardView.close(), PINBOARD_POPUP_ID);
-      this._panel?.focusInto();
+      // A docked board opened by anything but its own toggle — the agent
+      // revealing a pin, the window coming back at launch — opens beside the
+      // conversation, where taking focus would take it from the message box.
+      if (!this.isDocked() || byToggle) this._panel?.focusInto();
       return;
     }
 
-    this._releasePopup?.();
-    this._releasePopup = null;
     // Before focus is handed back, so the bar's own restore doesn't take it
     // again on the way out.
     findBar.closeFor(this);
     const back = this._focusReturn?.isConnected ? this._focusReturn : this._toggleButton;
     this._focusReturn = null;
+    // A docked board was not in front of anything, so focus elsewhere stays
+    // where it is; only focus the board is taking away with it needs a home.
+    const focused = document.activeElement;
+    if (this.isDocked() && !(focused && this.contains(focused))) return;
     // Scrolling is the workspace's business, not focus's: the element focus goes
     // back to may have been scrolled away while the board was up, and hauling
     // the columns to it would move what the reader was reading.
     back?.focus({ preventScroll: true });
+  }
+
+  /**
+   * Hold the popup token while the board is in front of the workspace, and only
+   * then. Escape and the browser/mobile Back button dismiss via popup-manager.
+   * The token is held with markPopupOpen rather than registerOpenPopup, so the
+   * board is not closed by the add picker (or any other menu) opening over it;
+   * its id only lets the board's own Ctrl+Tab tell it from those. A docked board
+   * holds none: the shortcut manager stands every command down behind a token,
+   * and a board kept open beside the conversation would switch them all off.
+   * @private
+   */
+  _syncPopup() {
+    const wanted = pinboardView.isOpen() && !isPinboardView() && !this.isDocked();
+    if (wanted && !this._releasePopup) {
+      this._releasePopup = markPopupOpen(() => pinboardView.close(), PINBOARD_POPUP_ID);
+    } else if (!wanted && this._releasePopup) {
+      this._releasePopup();
+      this._releasePopup = null;
+    }
+  }
+
+  /**
+   * @returns {boolean} Whether the board is laid out beside the conversation:
+   *   docked by the user, in a window with room for it.
+   */
+  isDocked() {
+    return this.classList.contains('is-docked');
+  }
+
+  /**
+   * Dock the board beside the conversation, or float it over again.
+   * @param {boolean} docked - Whether to dock it.
+   * @param {boolean} save - Whether this is the user's choice, to be kept.
+   * @private
+   */
+  _setDocked(docked, save) {
+    if (save) {
+      this._dockChosen = true;
+      void setWindowPref(DOCKED_PREF, docked);
+    }
+    if (this._docked === docked) return;
+    this._docked = docked;
+    this._syncDock();
+  }
+
+  /**
+   * Lay the board out as the choice and the window's room allow, and everything
+   * that follows from where it lies: the toggle's state, the width it may have,
+   * and the popup token.
+   * @private
+   */
+  _syncDock() {
+    if (!this._panel || isPinboardView()) return;
+    const room = this._hasDockRoom();
+    this.classList.toggle('is-docked', this._docked && room);
+    this._panel.setDocking?.({ offered: room, docked: this._docked });
+    this._layoutWidth();
+    this._syncPopup();
+  }
+
+  /**
+   * @returns {boolean} Whether the row the board is in can give it its floor
+   *   and still leave {@link DOCKED_WORKSPACE_REM} for the rest.
+   * @private
+   */
+  _hasDockRoom() {
+    const row = this.parentElement;
+    if (!row) return false;
+    return row.clientWidth / remPx() >= MIN_WIDTH_REM + DOCKED_WORKSPACE_REM;
+  }
+
+  /**
+   * Bring a docked board back open if it was left open, once: when the session
+   * has said how it was left, and the board has something to show.
+   * @private
+   */
+  _reopen() {
+    if (this._reopenSpent || this._leftOpen === null || this.hidden) return;
+    this._reopenSpent = true;
+    if (this._leftOpen && this.isDocked() && !pinboardView.isOpen()) pinboardView.open();
   }
 
   /**
@@ -373,7 +526,11 @@ class PinboardShell extends JugglerElement {
     // Open is the detached board's only state, and this is the moment it can
     // first be in it: the shell is built before the session arrives, so at build
     // time there is no project yet and nothing to show.
-    if (isPinboardView()) pinboardView.open();
+    if (isPinboardView()) {
+      pinboardView.open();
+      return;
+    }
+    this._reopen();
   }
 
   /**
@@ -443,6 +600,10 @@ class PinboardShell extends JugglerElement {
    */
   _openFind(e) {
     if (!pinboardView.isOpen()) return false;
+    // Beside the conversation, the board is not what is in front: ⌘F is the
+    // conversation's unless the reader is in the board.
+    const focused = document.activeElement;
+    if (this.isDocked() && !(focused && this.contains(focused))) return false;
     const bindings = keyShortcutManager.getBindings('find-in-conversation');
     if (!bindings.some((binding) => eventMatchesBinding(binding, e))) return false;
     const content = /** @type {any} */ (this.querySelector('pinboard-content'));
@@ -476,6 +637,9 @@ class PinboardShell extends JugglerElement {
       handle.removeEventListener('pointermove', /** @type {any} */ (onMove));
       handle.removeEventListener('pointerup', onUp);
       handle.removeEventListener('pointercancel', onUp);
+      // What the drag ended on is the width chosen, not however far past the
+      // limit the pointer went.
+      this._preferredRem = this._widthRem;
       saveWidth(this._widthRem);
     };
     handle.addEventListener('pointermove', /** @type {any} */ (onMove));
@@ -484,16 +648,31 @@ class PinboardShell extends JugglerElement {
   }
 
   /**
-   * Set the panel width, clamped to its bounds. On a window too narrow for the
-   * floor the floor wins, and the stylesheet's `max-width: 100%` keeps the
-   * panel inside the working area.
+   * Ask for a panel width, which is laid out clamped to its bounds.
    * @param {number} rem - The requested width in rem.
    * @private
    */
   _applyWidth(rem) {
+    this._preferredRem = rem;
+    this._layoutWidth();
+  }
+
+  /**
+   * Lay the width asked for out within this window's bounds. Floating, the
+   * ceiling is a share of the window; docked, it is whatever leaves the rest of
+   * the row its {@link DOCKED_WORKSPACE_REM}. On a window too narrow for the
+   * floor the floor wins, and the stylesheet's `max-width: 100%` keeps the
+   * panel inside the working area. The width asked for is kept as it was, so a
+   * window made narrow and then wide again gives the board its width back.
+   * @private
+   */
+  _layoutWidth() {
     const viewportRem = window.innerWidth / remPx();
-    const max = Math.max(MIN_WIDTH_REM, viewportRem * MAX_WIDTH_FRACTION);
-    this._widthRem = Math.max(MIN_WIDTH_REM, Math.min(max, rem));
+    const ceiling = this.isDocked()
+      ? (/** @type {HTMLElement} */ (this.parentElement).clientWidth / remPx()) - DOCKED_WORKSPACE_REM
+      : viewportRem * MAX_WIDTH_FRACTION;
+    const max = Math.max(MIN_WIDTH_REM, ceiling);
+    this._widthRem = Math.max(MIN_WIDTH_REM, Math.min(max, this._preferredRem));
     this.style.setProperty('--pinboard-width', `${this._widthRem}rem`);
   }
 }

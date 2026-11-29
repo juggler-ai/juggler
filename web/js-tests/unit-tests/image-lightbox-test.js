@@ -28,17 +28,20 @@ import { underPseudoLocale, shownStrings } from '../utilities/pseudo-locale.js';
 import { isPseudoLocalized } from '../../sdk/lib/i18n.js';
 
 /**
- * A 400×300 PNG data URL.
- * @returns {string} The URL.
+ * A 400×300 solid #3366cc PNG, as a literal rather than drawn on a canvas:
+ * `canvas.toDataURL` depends on the machine's graphics, and a GPU-less hosted
+ * VM can hand back a URL that never decodes.
  */
-function testImageURL() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 400;
-  canvas.height = 300;
-  const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
-  ctx.fillStyle = '#3366cc';
-  ctx.fillRect(0, 0, 400, 300);
-  return canvas.toDataURL('image/png');
+const TEST_IMAGE_URL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAZAAAAEsCAIAAABi1XKVAAAC90lEQVR42u3UQQ0AAAjEsPOEJ9QiCh2QJlWwx1I9ACdEAsCwAAwLMCwAwwIwLMCwAAwLwLAAwwIwLADDAgwLwLAADAswLADDAjAswLAADAvAsADDAjAsAMMCDAvAsAAMCzAsAMMCDEsFwLAADAswLADDAjAswLAADAvAsADDAjAsAMMCDAvAsAAMCzAsAMMCMCzAsAAMC8CwAMMCMCwAwwIMC8CwAAwLMCwAwwIMSwXAsAAMCzAsAMMCMCzAsAAMC8CwAMMCMCwAwwIMC8CwAAwLMCwAwwIwLMCwAAwLwLAAwwIwLADDAgwLwLAADAswLADDAgwLwLAADAswLADDAjAswLAADAvAsADDAjAsAMMCDAvAsAAMCzAsAMMCMCzAsAAMC8CwAMMCMCwAwwIMC8CwAAwLMCwAwwIMC8CwAAwLMCwAwwIwLMCwAAwLwLAAwwIwLADDAgwLwLAADAswLADDAjAswLAADAvAsADDAjAsAMMCDAvAsAAMCzAsAMMCDAvAsAAMCzAsAMMCMCzAsAAMC8CwAMMCMCwAwwIMC8CwAAwLMCwAwwIwLMCwAAwLwLAAwwIwLADDAgwLwLAADAswLADDAgwLwLAADAswLADDAjAswLAADAvAsADDAjAsAMMCDAvAsAAMCzAsAMMCMCzAsAAMC8CwAMMCMCwAwwIMC8CwAAwLMCwAwwIMC8CwAAwLMCwAwwIwLMCwAAwLwLAAwwIwLADDAgwLwLAADAswLADDAjAswLAADAvAsADDAjAsAMMCDAvAsAAMCzAsAMMCDAvAsAAMCzAsAMMCMCzAsAAMC8CwAMMCMCwAwwIMC8CwAAwLMCwAwwIwLMCwAAwLwLAAwwIwLADDAgwLwLAAw5IAMCwAwwIMC8CwAAwLMCwAwwIwLMCwAAwLwLAAwwIwLADDAgwLwLAADAswLADDAjAswLAADAvAsADDAjAsAMMCDAvAsADDUgEwLADDAgwLwLAADAswLADDAjAswLAADAvAsIDPFiYU1gS2Kf/UAAAAAElFTkSuQmCC';
+
+/**
+ * What a lightbox image that has not loaded looks like, for a timeout message.
+ * @param {HTMLImageElement} img - The lightbox image.
+ * @returns {string} The description.
+ */
+function imageLoadState(img) {
+  const src = (img.currentSrc || img.src).slice(0, 40) || '(empty)';
+  return `lightbox image to load (complete=${img.complete}, naturalWidth=${img.naturalWidth}, src=${src})`;
 }
 
 /**
@@ -77,7 +80,7 @@ export async function runTests() {
   let failed = 0;
   /** @type {string[]} */
   const errors = [];
-  const src = testImageURL();
+  const src = TEST_IMAGE_URL;
 
   /**
    * Run one case against a freshly opened lightbox.
@@ -89,7 +92,7 @@ export async function runTests() {
     try {
       const root = /** @type {HTMLElement} */ (document.querySelector('.image-lightbox'));
       const img = /** @type {HTMLImageElement} */ (root.querySelector('.image-lightbox-img'));
-      await waitFor(() => img.complete && img.naturalWidth > 0, { description: 'lightbox image to load' });
+      await waitFor(() => img.complete && img.naturalWidth > 0, { description: () => imageLoadState(img) });
       await fn(root, img);
       passed++;
     } catch (e) {
@@ -228,7 +231,7 @@ export async function runTests() {
       try {
         const root = /** @type {HTMLElement} */ (document.querySelector('.image-lightbox'));
         const img = /** @type {HTMLImageElement} */ (root.querySelector('.image-lightbox-img'));
-        await waitFor(() => img.complete && img.naturalWidth > 0, { description: 'lightbox image to load' });
+        await waitFor(() => img.complete && img.naturalWidth > 0, { description: () => imageLoadState(img) });
         img.dispatchEvent(new Event('load'));
         const name = root.getAttribute('aria-label') || '';
         if (!isPseudoLocalized(name)) raw.push(`no alt: dialog aria-label ${name}`);

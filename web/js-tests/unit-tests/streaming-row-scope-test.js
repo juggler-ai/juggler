@@ -220,6 +220,27 @@ export async function runTests(_ctx) {
       } finally { el.remove(); }
     });
 
+    await run('the height glide leaves no height behind however it ends', () => {
+      // The glide's end is not guaranteed: WebKit cancels a running transition
+      // when its row is moved or its window hidden, and no transitionend comes.
+      // So nothing the glide relies on cleaning up may be written to the row —
+      // a pinned height left there clips the rest of the reply until a rebuild.
+      const el = document.createElement('div');
+      const body = document.createElement('div');
+      body.style.height = '100px';
+      el.appendChild(body);
+      document.body.appendChild(el);
+      try {
+        const host = { _clearStreamingResize: ConversationArea.prototype._clearStreamingResize };
+        ConversationArea.prototype._animateStreamingResize.call(host, el, 40);
+        assert(el.style.height === '' && el.style.overflow === '',
+          `the glide wrote height "${el.style.height}" / overflow "${el.style.overflow}" onto the row`);
+        el.getAnimations().forEach((a) => a.cancel());
+        assert(el.offsetHeight === 100,
+          `a cancelled glide must leave the row at its natural 100px, got ${el.offsetHeight}px`);
+      } finally { el.remove(); }
+    });
+
     await run('an event below the item level falls back to refreshing every row', () => {
       const area = makeArea();
       try {

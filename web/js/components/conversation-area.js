@@ -705,47 +705,43 @@ class ConversationArea extends JugglerElement {
    * Interruptible: a token arriving mid-glide re-baselines from the current
    * in-flight height (captured by the caller) to the fresh natural height, so
    * rapid streaming reads as one continuous resize rather than a stutter.
+   *
+   * A script animation without `fill`, never inline styles: its effect vanishes
+   * however it ends — finished, cancelled, or never reached because WebKit
+   * cancelled it when the row moved or the window hid. A pinned height written
+   * onto the row would rely on an end event that may never come, and would clip
+   * the rest of the reply until the transcript is rebuilt.
    * @param {HTMLElement} el - The streamable element that may have grown.
    * @param {number} fromHeight - Its visual height captured before the update.
    * @private
    */
   _animateStreamingResize(el, fromHeight) {
-    // Drop any in-flight glide and its forced styles so the element reports its
-    // true natural height for this token (otherwise the pinned height clips it).
+    // Drop any in-flight glide so the element reports its true natural height
+    // for this token.
     this._clearStreamingResize(el);
     const toHeight = el.offsetHeight;
     if (Math.abs(toHeight - fromHeight) < 0.5) return;
 
-    el.style.height = `${fromHeight}px`;
-    el.style.overflow = 'hidden';
-    // Commit the from-height before transitioning to the target.
-    void el.offsetHeight;
-    el.style.transition = `height ${STREAM_RESIZE_MS}ms ease-out`;
-    el.style.height = `${toHeight}px`;
-
-    const done = (/** @type {TransitionEvent} */ e) => {
-      if (e.target !== el || e.propertyName !== 'height') return;
-      this._clearStreamingResize(el);
-    };
-    /** @type {any} */ (el)._streamResizeDone = done;
-    el.addEventListener('transitionend', done);
+    /** @type {any} */ (el)._streamResize = el.animate(
+      [
+        { height: `${fromHeight}px`, overflow: 'hidden' },
+        { height: `${toHeight}px`, overflow: 'hidden' },
+      ],
+      { duration: STREAM_RESIZE_MS, easing: 'ease-out' });
   }
 
   /**
-   * Tear down a streaming-resize glide: detach its listener and clear the forced
-   * height/overflow/transition so the element returns to natural sizing.
+   * Cancel a streaming-resize glide in flight, returning the element to its
+   * natural sizing.
    * @param {HTMLElement} el
    * @private
    */
   _clearStreamingResize(el) {
-    const done = /** @type {any} */ (el)._streamResizeDone;
-    if (done) {
-      el.removeEventListener('transitionend', done);
-      /** @type {any} */ (el)._streamResizeDone = null;
+    const glide = /** @type {any} */ (el)._streamResize;
+    if (glide) {
+      glide.cancel();
+      /** @type {any} */ (el)._streamResize = null;
     }
-    el.style.transition = '';
-    el.style.height = '';
-    el.style.overflow = '';
   }
 
   /**

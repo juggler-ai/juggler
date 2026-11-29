@@ -12,7 +12,9 @@ import { showConversationLimitAlert } from '../services/app-notices.js';
 import { displayConversationName } from '../model/conversation-naming.js';
 import { BIN_LARGE_BYTES, MAX_WORKSPACE_LABEL_LENGTH } from '../utils/constants.js';
 import { setupColumnResize, applyColumnWidthPx } from '../utils/column-resize.js';
-import { startReorderDrag, settledRect, holdGestureLive } from '../utils/reorder-drag.js';
+import {
+  startReorderDrag, settledRect, holdGestureLive, TOUCH_HOLD_MS, TOUCH_HOLD_TOLERANCE_PX,
+} from '../utils/reorder-drag.js';
 import { openInlineRename } from '../utils/inline-rename.js';
 import { workspaceTint } from '../utils/workspace-colour.js';
 import { formatBytes } from '../utils/format.js';
@@ -131,16 +133,6 @@ const BIN_UNDO_TIMEOUT_MS = 5000;
  * Fixed-left, resizable column of stacked tab buttons. Allows switching,
  * creating, deleting, and drag-reordering conversations along the Y axis.
  */
-/**
- * How long a finger holds a tab or a box still before it lifts to be dragged.
- * Short of the platform's own long-press (about 400–500ms), so the lift comes
- * first and that menu is the one suppressed rather than the drag.
- */
-const TOUCH_HOLD_MS = 300;
-
-/** How far a held finger may stray before the press is taken for a scroll. */
-const TOUCH_HOLD_TOLERANCE_PX = 8;
-
 /**
  * The currently-connected ConversationBar instance. Tracked at module scope so
  * the single context-menu provider (registered once below) can reach the live

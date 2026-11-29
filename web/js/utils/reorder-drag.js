@@ -64,6 +64,17 @@ const DEFAULT_THRESHOLD_PX = 5;
 /** How much larger the floating clone is laid out than the item it lifts. */
 const GHOST_LIFT = 1.02;
 
+/**
+ * How long a finger holds a row still before it lifts to be dragged, for every
+ * strip that lifts on a hold. Short of the platform's own long-press (about
+ * 400–500ms), so the lift comes first and that menu is the one suppressed rather
+ * than the drag.
+ */
+export const TOUCH_HOLD_MS = 300;
+
+/** How far a held finger may stray before the press is taken for a scroll. */
+export const TOUCH_HOLD_TOLERANCE_PX = 8;
+
 /** Held presses still waiting or lifted. While any is, the strip's own menu is not a right-click's. */
 let liveHolds = 0;
 

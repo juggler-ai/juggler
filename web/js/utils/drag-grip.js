@@ -13,10 +13,11 @@
  * without a hover — which is this element, styled by `css/patterns/drag-grip.css`.
  * The two files are halves of one thing; change neither alone.
  *
- * For a strip that reorders through {@link module:utils/reorder-drag} from a
- * handle: the pinboard's tab strip. The other way to give a finger a reorder is
- * to make it hold still first — reorder-drag's `hold` option — which is what
- * the conversation sidebar does, and why it carries no grip.
+ * For a list that reorders through {@link module:utils/reorder-drag} from a
+ * handle: Settings → Web search's backends. The other way to give a finger a
+ * reorder is to make it hold still first — reorder-drag's `hold` option — which
+ * is what the tab strips (the conversation sidebar, the pinboard) do, and why
+ * they carry no grip.
  * @module utils/drag-grip
  */
 

@@ -873,11 +873,14 @@ export async function runTests(_ctx) {
     await run('the board can be swiped back off the edge it came in from', async () => {
       // The gesture itself is pinned by swipe-dismiss-test; what this pins is
       // the board's wiring of it — which way it goes, and what it concedes.
-      const { shell, teardown } = await mountShell([{ id: 'pin_s', type: 'probe', config: { label: 'A' } }]);
+      // Two tabs, because a lone tab has nowhere to be reordered to and never lifts.
+      const { shell, teardown } = await mountShell([
+        { id: 'pin_s', type: 'probe', config: { label: 'A' } },
+        { id: 'pin_t', type: 'probe', config: { label: 'B' } },
+      ]);
       try {
         const panel = /** @type {HTMLElement} */ (shell.querySelector('.pinboard-panel'));
-        const grip = /** @type {HTMLElement} */ (shell.querySelector('.drag-grip'));
-        assert(!!grip, 'the fixture needs a tab, to have a reorder grip to concede to');
+        const tab = /** @type {HTMLElement} */ (shell.querySelector('.pinboard-tab__button'));
 
         pinboardView.open();
         swipe(panel, 20);
@@ -890,8 +893,18 @@ export async function runTests(_ctx) {
         swipe(panel, -120);
         assert(pinboardView.isOpen(), 'dragging the other way is dragging it further onto the screen');
 
-        swipe(grip, 120);
-        assert(pinboardView.isOpen(), 'a drag from a tab grip is that tab being reordered');
+        pinboardView.open();
+        swipe(tab, 120);
+        assert(!pinboardView.isOpen(),
+          'a finger that moves off a tab at once never held it, so the swipe is the board\'s');
+
+        // A hold of nothing lifts the tab at the press.
+        for (const bar of Array.from(shell.querySelectorAll('pinboard-tabbar'))) {
+          /** @type {any} */ (bar)._touchHoldMs = 0;
+        }
+        pinboardView.open();
+        swipe(tab, 120);
+        assert(pinboardView.isOpen(), 'a tab a finger has lifted is being reordered, not swiping the board away');
       } finally {
         teardown();
       }
@@ -1186,31 +1199,10 @@ export async function runTests(_ctx) {
       }
     });
 
-    // The grip is part of the tab, and looks like part of the tab. A click that
-    // lands on it is aimed at the tab, so it has to select the tab — which it
-    // does not if the only listener is on the button beside it.
-    await run('clicking the grip selects the tab, as clicking anywhere else on it does', async () => {
-      const { shell, teardown } = await mountShell([
-        { id: 'pin_a', type: 'probe', config: { label: 'alpha' } },
-        { id: 'pin_b', type: 'probe', config: { label: 'beta' } },
-      ]);
-      try {
-        pinboardView.open();
-        assert(bodyText(shell) === 'probe:alpha', 'the board starts on the first pin');
-        const second = shell.querySelectorAll('.pinboard-tab')[1];
-        second.querySelector('.drag-grip').click();
-        assert(bodyText(shell) === 'probe:beta',
-          `a click on the grip must select its tab, still showing "${bodyText(shell)}"`);
-      } finally {
-        teardown();
-      }
-    });
-
-    // Nothing else claims a touch on the strip, so a tab that made no claim of
-    // its own had its gesture taken by the browser and cancelled. The grip is
-    // where the claim is made (`touch-action: none`), and gating touch on it is
-    // also what stops a tap that drifted five pixels from reordering the board.
-    await run('a finger drags a tab from its grip, and from nowhere else', async () => {
+    // A finger arrives already meaning "scroll", so a tab lifts for it only
+    // once it has been held still, as a conversation tab does — which is also
+    // what stops a tap that drifted five pixels from reordering the board.
+    await run('a finger lifts a tab by holding it, and a long-press selects it', async () => {
       const { shell, teardown } = await mountShell([
         { id: 'pin_a', type: 'probe', config: { label: 'alpha' } },
         { id: 'pin_b', type: 'probe', config: { label: 'beta' } },
@@ -1240,11 +1232,26 @@ export async function runTests(_ctx) {
           return lifted;
         };
 
-        const first = shell.querySelector('.pinboard-tab');
-        assert(!swipe(first.querySelector('.pinboard-tab__button')),
-          'a finger on the tab is a tap or a scroll; taking it for a reorder would move the board on every drifting tap');
-        assert(swipe(first.querySelector('.drag-grip')),
-          'and on the grip it is a reorder — the one element that claims the gesture, and so the only one the browser does not cancel');
+        const tabbars = /** @type {any[]} */ (Array.from(shell.querySelectorAll('pinboard-tabbar')));
+        const tabs = shell.querySelectorAll('.pinboard-tab__button');
+        assert(!swipe(tabs[0]),
+          'a finger that moves at once is a tap or a scroll; taking it for a reorder would move the board on every drifting tap');
+
+        // A hold of nothing lifts at the press: what is left to see is that it does.
+        for (const bar of tabbars) bar._touchHoldMs = 0;
+        assert(swipe(tabs[0]), 'a finger that held the tab has lifted it for a reorder');
+
+        // Let go where it was lifted: a long-press, after which the browser
+        // sends no click, so the tab is selected by the gesture itself.
+        assert(bodyText(shell) === 'probe:alpha', 'the board starts on the first pin');
+        const rest = tabs[1].getBoundingClientRect();
+        const at = { clientX: rest.left + rest.width / 2, clientY: rest.top + rest.height / 2 };
+        tabs[1].dispatchEvent(new PointerEvent('pointerdown', {
+          pointerId: 1, pointerType: 'touch', button: 0, buttons: 1, ...at, bubbles: true,
+        }));
+        document.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1, ...at, bubbles: true }));
+        assert(bodyText(shell) === 'probe:beta',
+          `a long-press on a tab must select it, still showing "${bodyText(shell)}"`);
       } finally {
         teardown();
       }

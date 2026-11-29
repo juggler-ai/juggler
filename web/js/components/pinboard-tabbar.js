@@ -35,8 +35,10 @@
  */
 
 import JugglerElement from './juggler-element.js';
-import { startReorderDrag } from '../utils/reorder-drag.js';
-import { createDragGrip, pointerMayGrab } from '../utils/drag-grip.js';
+import {
+  startReorderDrag, holdGestureLive, TOUCH_HOLD_MS, TOUCH_HOLD_TOLERANCE_PX,
+} from '../utils/reorder-drag.js';
+import { registerContextMenuSuppressor } from '../services/context-menu-service.js';
 import { foldTabs } from '../utils/fold-tabs.js';
 import { sectionMoveIndex } from '../services/pin-look.js';
 import { presentPopup } from '../utils/popup-surface.js';
@@ -90,6 +92,8 @@ class PinboardTabbar extends JugglerElement {
     this._folded = [];
     /** @type {boolean} @private Whether a row's unselected tools are glyphs alone. */
     this._compact = false;
+    /** @type {number} @private How long a finger holds a tab still to lift it (TOUCH_HOLD_MS; a test takes it to 0). */
+    this._touchHoldMs = TOUCH_HOLD_MS;
   }
 
   /** @returns {'vertical'|'horizontal'} How the list is laid out. */
@@ -430,18 +434,12 @@ class PinboardTabbar extends JugglerElement {
     wrapper.setAttribute('role', 'presentation');
     wrapper.dataset.pinId = pinId;
     wrapper.addEventListener('pointerdown', (e) => this._beginDrag(e, wrapper));
-    // Selection is the whole tab's, not the button's. A tab is a button with a
-    // grip beside it, and both of them look like the tab to whoever clicked:
-    // landing on the grip and getting nothing is the tab refusing a click aimed
-    // squarely at it. The close button is the one part that means something
-    // else, and it stops its own click below.
+    // Selection is the whole tab's, not the button's: the margin around the
+    // close button looks like the tab to whoever clicked, and landing there and
+    // getting nothing is the tab refusing a click aimed squarely at it. The
+    // close button is the one part that means something else, and it stops its
+    // own click below.
     wrapper.addEventListener('click', () => this._emit('pinboard-select', { pinId }));
-
-    // The grip a finger drags by — the shared one (utils/drag-grip.js). A touch
-    // has no hover to reveal an affordance and no way to say "this is a drag and
-    // not a scroll"; the grip's `touch-action: none` is what says it, and is why
-    // a touch may only start a reorder from here.
-    const grip = createDragGrip();
 
     const button = document.createElement('button');
     button.type = 'button';
@@ -466,7 +464,7 @@ class PinboardTabbar extends JugglerElement {
       this._emit('pinboard-remove', { pinId });
     });
 
-    wrapper.append(grip, button, close);
+    wrapper.append(button, close);
     return wrapper;
   }
 
@@ -600,11 +598,11 @@ class PinboardTabbar extends JugglerElement {
   /**
    * Drag a tab to reorder it within its section, on the list's own gesture.
    *
-   * A mouse grabs anywhere on the tab; a finger or a pen must grab the grip.
-   * Nothing else claims a touch here, so without that gate the browser keeps the
-   * gesture for its own (pan, zoom, a long-press menu) and cancels the drag
-   * before it crosses its threshold — and were it not cancelled, every tap that
-   * drifted five pixels would reorder the board.
+   * A mouse grabs anywhere on the tab. A finger or a pen holds it still first,
+   * as on the conversation strip, and only then does it lift (the `hold` of
+   * utils/reorder-drag.js): a finger that moves at once is scrolling or
+   * swiping the board away, and a tap that drifted five pixels must not
+   * reorder it.
    *
    * The tabs rearrange into the order the drop would produce rather than showing
    * a marker predicting it. The move is emitted once, on release, and the click
@@ -624,7 +622,6 @@ class PinboardTabbar extends JugglerElement {
     // The close button takes the pin off the board; grabbing the tab out from
     // under that press would take the click with it.
     if (target?.closest?.('.pinboard-tab__close')) return;
-    if (!pointerMayGrab(start)) return;
     const pinId = /** @type {string} */ (wrapper.dataset.pinId);
     const group = /** @type {HTMLElement|null} */ (wrapper.parentElement);
     if (!group || group.childElementCount < 2) return;
@@ -655,6 +652,13 @@ class PinboardTabbar extends JugglerElement {
           el.removeAttribute('aria-selected');
         }
       },
+      // A long-press let go where it was is still a press on the tab, and the
+      // browser sends no click after one.
+      hold: {
+        ms: this._touchHoldMs,
+        tolerancePx: TOUCH_HOLD_TOLERANCE_PX,
+        onHeldRelease: () => this._emit('pinboard-select', { pinId }),
+      },
       onDragStart: () => { this._dragging = true; },
       onDragEnd: () => {
         this._dragging = false;
@@ -678,5 +682,10 @@ class PinboardTabbar extends JugglerElement {
     this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true }));
   }
 }
+
+// A long-press is also Android's context-menu gesture, and it would open one
+// over a tab the finger is lifting. A board window has no conversation strip
+// to have registered this, so the list registers it for itself.
+registerContextMenuSuppressor(holdGestureLive);
 
 customElements.define('pinboard-tabbar', PinboardTabbar);

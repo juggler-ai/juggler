@@ -5,10 +5,10 @@
  */
 
 @layer patterns {
-/* The grip a reorderable row is dragged by, for a strip that lets a finger
-   reorder from a handle: the pinboard's tab strip. (The conversation sidebar
-   lifts its rows on a long-press instead — utils/reorder-drag.js `hold` — and
-   carries no grip.)
+/* The grip a reorderable row is dragged by, for a list that lets a finger
+   reorder from a handle: Settings → Web search's backends. (Tab strips — the
+   conversation sidebar and the pinboard — lift their tabs on a long-press
+   instead, utils/reorder-drag.js `hold`, and carry no grip.)
 
    The element and the gate that goes with it are js/utils/drag-grip.js. What
    stays with each component is geometry alone: how wide its grip is, and how big

@@ -36,6 +36,7 @@ import { REGISTRIES_RELOADED } from '../registries/reload-registries.js';
 import keyShortcutManager, { eventMatchesBinding } from '../services/key-shortcut-manager.js';
 import { markPopupOpen, isAnyPopupOpen } from '../utils/popup-manager.js';
 import { attachSwipeDismiss } from '../utils/swipe-dismiss.js';
+import { holdLifted } from '../utils/reorder-drag.js';
 import { errorText } from '../../sdk/lib/error-utils.js';
 import { isPinboardView } from '../utils/view-mode.js';
 import { t } from '../../sdk/lib/i18n.js';
@@ -213,17 +214,19 @@ class PinboardShell extends JugglerElement {
     this._panel = panel;
 
     // Push it back off the right edge it came in from — the mirror of the
-    // sidebar drawer's leftward swipe, and the same gesture. Two of the panel's
-    // own drags are conceded by name: the resize grip on its left edge, and a
-    // tab's reorder grip. The rest is conceded by scroll position, because the
+    // sidebar drawer's leftward swipe, and the same gesture. The panel's own
+    // drags are conceded: the resize grip on its left edge by name, and a tab a
+    // finger has lifted to reorder by asking whether one has — a press on a tab
+    // that has not lifted yet is still a swipe. The rest is conceded by scroll
+    // position, because the
     // board's content is a scroll box and its commonest occupant is a code block
     // wider than a phone — a rightward drag there is the reader coming back to
     // the left margin until there is no margin left to come back to.
     this.addCleanup(attachSwipeDismiss(panel, {
       direction: 'right',
       thresholdPx: 60,
-      isActive: () => pinboardView.isOpen(),
-      exclude: '.pinboard-resize-handle, .drag-grip',
+      isActive: () => pinboardView.isOpen() && !holdLifted(),
+      exclude: '.pinboard-resize-handle',
       yieldToScroll: true,
       onDismiss: () => pinboardView.close(),
     }));

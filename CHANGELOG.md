@@ -6,6 +6,8 @@ the current release). The project follows semantic versioning.
 
 ## [Unreleased]
 
+## [0.8.4] - 2026-11-30
+
 - LAN servers can be listed and opened from https://juggler.studio/sessions in any browser on your network
 - Pinboard redesigned: colour-coded side rail, card picker, tabs in a popped-out board's title bar
 - Pinboard can be docked beside the conversation and stay open across launches

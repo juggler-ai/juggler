@@ -491,18 +491,22 @@ func pollResultWhileProgressing(srv testServerEntry, name string, out any) error
 }
 
 // stillMoving reports whether a test with no result yet is still on its way,
-// so the harness keeps waiting: its lane reported progress within window, or,
-// while no lane has taken it, some lane of its server booted or polled within
-// window. A queued test has no progress of its own to report, and a lane
-// starved by a sibling's long suite in the content process they share can take
-// minutes to reach its poll loop while pinging that it is booting; bounding
-// that wait by the clock alone gave up on a pool that was being served slowly.
+// so the harness keeps waiting: its lane reported progress within window, or
+// took it within window, or, while no lane has taken it, some lane of its
+// server booted or polled within window. A queued test has no progress of its
+// own to report, and a lane starved by a sibling's long suite in the content
+// process they share can take minutes to reach its poll loop while pinging that
+// it is booting; bounding that wait by the clock alone gave up on a pool that
+// was being served slowly. The taking is the lane's first word on the test: a
+// lane on a starved content process can take a while to send its first report,
+// and a test taken late in one of the harness's waits is owed a whole window
+// from then, not what was left of that wait.
 func stillMoving(a testAudit, lanes laneTrace, window time.Duration) bool {
 	if youngerThan(a.ProgressAgeMs, window) {
 		return true
 	}
 	if a.Dispatched > 0 {
-		return false
+		return youngerThan(a.DispatchedAgeMs, window)
 	}
 	for _, l := range lanes.Lanes {
 		if youngerThan(l.Booting.AgoMs, window) || youngerThan(l.Polled.AgoMs, window) {

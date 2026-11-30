@@ -353,6 +353,12 @@ func runTestPoolWindowApp(srv *server.Server, devMode bool, headless bool, testI
 	// window visibility can't throttle the lanes. Energy savings are irrelevant
 	// for a test process; the assertion is released when it exits. No-op off macOS.
 	osactivity.Begin()
+	// And keep the process out of the utility band an idle Mac clamps it to,
+	// which the assertion above does not (keepTestServerForeground) — except
+	// in the efficiency-core stress mode, which wants the background pool.
+	if !testPoolBackgroundRequested() {
+		keepTestServerForeground()
+	}
 
 	saved := loadWindowState(srv)
 	place := windowgeom.Place(saved)

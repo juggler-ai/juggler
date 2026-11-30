@@ -182,12 +182,63 @@ export async function runTests(_ctx) {
     const shown = m.body.querySelector('.git-refs__row[data-key="rp:"]');
     assert(shown?.getAttribute('aria-current') === 'true', 'the one shown is marked');
     const lib2 = m.body.querySelector('.git-refs__row[data-key="rp:lib2"]')?.textContent || '';
-    assert(lib2.includes('b2') && lib2.includes('●2'), `a row carries its branch and changed files: ${lib2}`);
+    assert(lib2.includes('b2') && lib2.includes('±2'), `a row carries its branch and changed files: ${lib2}`);
+    assert(!m.body.querySelector('.git-refs__row[data-key="rp:lib2"] .git-refs__more'), 'a repository has no ⋯ menu');
     pick(m, 'rp:lib2');
-    action(m, 'Show this repository').click();
     await waitFor(() => m.reads().some((/** @type {any} */ r) => r.kind === 'refs' && r.options.repo === 'lib2'), 'Refs to read lib2');
     assert(m.configWrites().at(-1)?.config.repo === 'lib2', 'the pin shows lib2 now');
     m.teardown();
+  });
+
+  await test('Repositories nest under the one they lie inside, and folding one hides all inside it', async () => {
+    const status = {
+      root: '/tmp/proj',
+      repos: [repo({}), repo({ path: 'app', branch: 'a' }), repo({ path: 'site', branch: 's' }),
+        repo({ path: 'app/vendor/x', branch: 'x' })],
+    };
+    const m = await mounted({ status });
+    await waitFor(() => repoRows(m).length === 4, 'the repositories to be listed');
+    assert(JSON.stringify(repoRows(m)) === '["rp:","rp:app","rp:app/vendor/x","rp:site"]',
+      `each under the one it lies inside: ${JSON.stringify(repoRows(m))}`);
+    const row = (/** @type {string} */ key) => /** @type {HTMLElement} */ (m.body.querySelector(`.git-refs__row[data-key="${key}"]`));
+    const depth = (/** @type {string} */ key) => row(key).querySelectorAll('.git-refs__indent').length;
+    assert(depth('rp:') === 0 && depth('rp:app') === 1 && depth('rp:app/vendor/x') === 2 && depth('rp:site') === 1,
+      `a step in per level: ${[depth('rp:'), depth('rp:app'), depth('rp:app/vendor/x'), depth('rp:site')]}`);
+    const inner = row('rp:app/vendor/x').querySelector('.git-refs__label')?.textContent;
+    assert(inner === 'vendor/x', `named by its path inside its parent: ${inner}`);
+    assert(!row('rp:site').querySelector('button.git-refs__twist'), 'one with nothing inside has nothing to fold');
+
+    /** @type {HTMLElement} */ (row('rp:app').querySelector('button.git-refs__twist')).click();
+    assert(JSON.stringify(repoRows(m)) === '["rp:","rp:app","rp:site"]', `app folds away what lies inside it: ${JSON.stringify(repoRows(m))}`);
+    assert(m.configWrites().at(-1)?.config.sections?.['rp:app'] === 'folded', 'and the fold is written down');
+    /** @type {HTMLElement} */ (row('rp:').querySelector('button.git-refs__twist')).click();
+    assert(JSON.stringify(repoRows(m)) === '["rp:"]', `the root folds away everything: ${JSON.stringify(repoRows(m))}`);
+    /** @type {HTMLElement} */ (row('rp:').querySelector('button.git-refs__twist')).click();
+    assert(JSON.stringify(repoRows(m)) === '["rp:","rp:app","rp:site"]',
+      `opening the root leaves app as it was left: ${JSON.stringify(repoRows(m))}`);
+    m.teardown();
+  });
+
+  await test('a repository with more than eight inside it starts folded, and opening it sticks', async () => {
+    const status = {
+      root: '/tmp/proj',
+      repos: [repo({}), repo({ path: 'app', branch: 'a' }),
+        ...Array.from({ length: 9 }, (_, i) => repo({ path: `app/m${i}`, branch: 'm' })),
+        repo({ path: 'site', branch: 's' })],
+    };
+    const m = await mounted({ status, config: { place: 'refs', sections: { repos: 'open' } } });
+    await waitFor(() => repoRows(m).length > 0, 'the repositories to be listed');
+    assert(JSON.stringify(repoRows(m)) === '["rp:","rp:app","rp:site"]',
+      `app holds nine, so starts folded; the root holds two, so starts open: ${JSON.stringify(repoRows(m))}`);
+    /** @type {HTMLElement} */ (m.body.querySelector('.git-refs__row[data-key="rp:app"] button.git-refs__twist')).click();
+    assert(repoRows(m).length === 12, `a click opens it: ${JSON.stringify(repoRows(m))}`);
+    const saved = m.configWrites().at(-1)?.config;
+    assert(saved?.sections?.['rp:app'] === 'open', `and the open is written down: ${JSON.stringify(saved)}`);
+    m.teardown();
+
+    const again = await mounted({ status, config: saved });
+    await waitFor(() => repoRows(again).length === 12, 'opened, it stays open when mounted again');
+    again.teardown();
   });
 
   await test('Repositories start folded past four, and a fold the user chose sticks whatever the count', async () => {

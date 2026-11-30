@@ -49,12 +49,80 @@ const t = translator('@juggler/core');
 const REPOS_OPEN_UP_TO = 4;
 
 /**
+ * The most repositories inside one that it starts open for; with more, it
+ * starts folded, and the filter or a click opens it.
+ */
+const INSIDE_OPEN_UP_TO = 8;
+
+/**
  * A repository of the tree, as the list shows it.
  * @typedef {object} RepoView
  * @property {TreeRepo} repo - Its status, as the tree's last status read gave it.
  * @property {string} label - Its name: its path in the tree, or the tree's folder for the root.
  * @property {boolean} current - Whether it is the one the pin shows.
+ * @property {string|null} parent - The path of the repository it lies inside, null at the top.
+ * @property {number} depth - How many repositories it lies inside.
+ * @property {string} name - Its path inside its parent, or its label at the top.
+ * @property {boolean} hasChildren - Whether other repositories of the tree lie inside it.
+ * @property {boolean} startsFolded - Whether those inside it start folded away:
+ *   when there are more than {@link INSIDE_OPEN_UP_TO} directly inside it.
  */
+
+/**
+ * The tree's repositories as a tree: each under the repository it lies inside
+ * — the root holds every other, a submodule's own submodules lie inside it —
+ * listed depth first, each repository's children in the tree's order.
+ * @param {TreeRepo[]} repos - The repositories, in the tree's order.
+ * @param {string} root - The tree's root.
+ * @param {string} shown - The path of the one the pin shows.
+ * @returns {RepoView[]} Their views.
+ */
+function nestRepos(repos, root, shown) {
+  const paths = new Set(repos.map((r) => r.path));
+  /**
+   * @param {string} path - A repository's path in the tree; '' is the root.
+   * @returns {string|null} The innermost other repository it lies inside.
+   */
+  const parentOf = (path) => {
+    if (!path) return null;
+    for (let at = path.length - 1; at > 0; at--) {
+      if ((path[at] === '/' || path[at] === '\\') && paths.has(path.slice(0, at))) return path.slice(0, at);
+    }
+    return paths.has('') ? '' : null;
+  };
+  /** @type {Map<string|null, TreeRepo[]>} */
+  const children = new Map();
+  for (const r of repos) {
+    const parent = parentOf(r.path);
+    const siblings = children.get(parent);
+    if (siblings) siblings.push(r);
+    else children.set(parent, [r]);
+  }
+  /** @type {RepoView[]} */
+  const out = [];
+  /**
+   * @param {string|null} parent - Whose children to list.
+   * @param {number} depth - How deep they lie.
+   */
+  const walk = (parent, depth) => {
+    for (const r of children.get(parent) || []) {
+      const label = repoLabel(root, r.path);
+      out.push({
+        repo: r,
+        label,
+        current: r.path === shown,
+        parent,
+        depth,
+        name: parent ? r.path.slice(parent.length + 1) : label,
+        hasChildren: children.has(r.path),
+        startsFolded: (children.get(r.path)?.length || 0) > INSIDE_OPEN_UP_TO,
+      });
+      walk(r.path, depth + 1);
+    }
+  };
+  walk(null, 0);
+  return out;
+}
 
 /**
  * A worktree as the place shows it: git's description and what Juggler knows of it.
@@ -74,7 +142,7 @@ const REPOS_OPEN_UP_TO = 4;
 
 /**
  * @typedef {object} RefsState
- * @property {RepoView[]} repos - The tree's repositories, in the tree's order.
+ * @property {RepoView[]} repos - The tree's repositories, nested ({@link nestRepos}).
  * @property {GitRefs|null} refs - The last refs read.
  * @property {TreeView[]} trees - The last worktree read, annotated; the main tree first.
  * @property {Submodule[]} submodules - The last submodules read.
@@ -156,7 +224,7 @@ export function refsState({ repos = [], repo = '', root = '', refs, trees, submo
   const views = trees.map((tree) => annotateTree(tree, workspaces));
   const viewed = views.find((v) => v.tree.current);
   return {
-    repos: repos.map((r) => ({ repo: r, label: repoLabel(root, r.path), current: r.path === repo })),
+    repos: nestRepos(repos, root, repo),
     refs,
     trees: views,
     submodules,

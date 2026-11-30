@@ -53,7 +53,7 @@
  * @module pins/git/refs-place
  */
 
-import { translator } from 'juggler/i18n';
+import { formatList, translator } from 'juggler/i18n';
 import { contextMenuFor, createElement, errorText, openMenuAt } from 'juggler/ui';
 import { createActions, menuRows, updateSubmodule } from './actions.js';
 import { inlineError } from './inline-error.js';
@@ -710,6 +710,39 @@ export function createRefsPlace(host) {
   };
 
   /**
+   * A count of changed files: a ± and the number, in the colour of change. The
+   * ● beside a row is kept for where the pin is.
+   * @param {number} count - Changed files.
+   * @returns {HTMLElement} It.
+   */
+  const dirtyCount = (count) => span('git-refs__dirty', `±${count}`,
+    t('{count, plural, one {# changed file} other {# changed files}}', { count }));
+
+  /**
+   * What a branch has to push and to pull, each in its own colour, so the one
+   * to act on reads at a glance.
+   * @param {number} ahead - Commits only it has.
+   * @param {number} behind - Commits only its upstream has.
+   * @returns {HTMLElement|null} The counts, or null when there are none.
+   */
+  const aheadBehind = (ahead, behind) => {
+    if (!ahead && !behind) return null;
+    const nums = createElement('span', 'git-refs__nums');
+    if (ahead) nums.append(span('git-refs__ahead', `↑${ahead}`));
+    if (behind) nums.append(span('git-refs__behind', `↓${behind}`));
+    return nums;
+  };
+
+  /**
+   * The remote a branch's upstream lies on: the longest remote name it starts with.
+   * @param {RefsState} s - What is known.
+   * @param {string} upstream - Such as `origin/main`.
+   * @returns {string} The remote, '' when none is known.
+   */
+  const remoteOf = (s, upstream) => (s.refs?.remotes || []).map((r) => r.name)
+    .filter((name) => upstream.startsWith(`${name}/`)).sort((a, b) => b.length - a.length)[0] || '';
+
+  /**
    * @param {import('./refs-model.js').RefRow} row - The row.
    * @param {RefsState} s - What is known.
    * @returns {HTMLElement} Its element.
@@ -724,16 +757,40 @@ export function createRefsPlace(host) {
       /** @type {import('./refs-model.js').RepoView} */
       const v = row.entity;
       const r = v.repo;
+      el.classList.add('git-refs__row--repo');
       el.append(span('git-refs__here', v.current ? '●' : '', v.current ? t('Showing') : ''));
       if (v.current) el.setAttribute('aria-current', 'true');
-      name.append(span('git-refs__label', v.label));
-      if (r.branch) name.append(span('git-refs__dir', r.branch));
-      else if (r.head) name.append(span('git-refs__dir', t('{sha} detached', { sha: r.head.slice(0, 7) })));
+      for (let i = 0; i < v.depth; i++) el.append(createElement('span', 'git-refs__indent'));
+      // A repository others lie inside folds them away; one without keeps the
+      // space, so the names a level down line up.
+      if (v.hasChildren) {
+        const twist = /** @type {HTMLButtonElement} */ (createElement('button', 'git-refs__twist'));
+        twist.type = 'button';
+        const open = !repoFolded(v);
+        twist.setAttribute('aria-expanded', String(open));
+        twist.title = open
+          ? t('Hide the repositories inside {name}', { name: v.name })
+          : t('Show the repositories inside {name}', { name: v.name });
+        twist.append(icon('chev'));
+        el.append(twist);
+      } else {
+        el.append(createElement('span', 'git-refs__twist'));
+      }
+      el.append(icon('repo'));
+      // Its whole path and branch, for when the row has no room to show them.
+      name.title = r.branch ? `${v.label} · ${r.branch}` : v.label;
+      name.classList.add('git-refs__name--repo');
+      name.append(span('git-refs__label', v.name));
+      if (r.branch) name.append(span('git-refs__pill', r.branch));
+      else if (r.head) {
+        const pill = span('git-refs__pill git-refs__pill--detached', t('{sha} detached', { sha: r.head.slice(0, 7) }));
+        name.append(pill);
+      }
       el.append(name);
       if (r.unread) el.append(span('git-refs__dirty', '?', t("Couldn't read its changes")));
-      else if (r.total) el.append(span('git-refs__dirty', `●${r.total}`, t('{count, plural, one {# changed file} other {# changed files}}', { count: r.total })));
-      const nums = [r.ahead ? `↑${r.ahead}` : '', r.behind ? `↓${r.behind}` : ''].filter(Boolean).join('');
-      if (nums) el.append(span('git-refs__nums', nums));
+      else if (r.total) el.append(dirtyCount(r.total));
+      const nums = aheadBehind(r.ahead || 0, r.behind || 0);
+      if (nums) el.append(nums);
     } else if (row.ctx === 'wt') {
       /** @type {TreeView} */
       const v = row.entity;
@@ -748,7 +805,7 @@ export function createRefsPlace(host) {
       }
       if (v.tree.prunable) el.append(span('git-refs__chip', t('gone'), v.tree.pruneReason || ''));
       if (v.tree.dirty === null) el.append(span('git-refs__dirty', '?', t("Couldn't read its changes")));
-      else if (v.tree.dirty > 0) el.append(span('git-refs__dirty', `●${v.tree.dirty}`, t('{count, plural, one {# changed file} other {# changed files}}', { count: v.tree.dirty })));
+      else if (v.tree.dirty > 0) el.append(dirtyCount(v.tree.dirty));
       const conversation = v.conversations[0];
       if (conversation) {
         const chip = span('git-refs__chip git-refs__chip--conv text-truncate', '', t('Juggler workspace — conversation'));
@@ -764,8 +821,15 @@ export function createRefsPlace(host) {
       const b = row.entity;
       const viewed = viewedTree(s);
       const here = Boolean(b.head || (b.worktree && viewed && b.worktree === viewed.tree.path));
-      el.append(span('git-refs__here', here ? '●' : '', here ? t('Checked out here') : ''));
+      el.append(span('git-refs__here', here ? '●' : '', here ? t('Checked out here') : ''), icon('branch'));
       name.append(span('git-refs__label git-refs__mono', b.name));
+      // Where it pushes and pulls: only the remote, when the upstream bears
+      // the branch's own name, as it most often does.
+      if (b.upstream && !b.gone) {
+        const remote = remoteOf(s, b.upstream);
+        const shown = remote && b.upstream === `${remote}/${b.name}` ? remote : b.upstream;
+        name.append(span('git-refs__track', `→ ${shown}`, t('Tracks {upstream}', { upstream: b.upstream })));
+      }
       el.append(name);
       if (b.worktree && !here) {
         const where = treeAt(s, b.worktree)?.name || baseName(b.worktree);
@@ -774,11 +838,14 @@ export function createRefsPlace(host) {
         el.append(chip);
       }
       if (b.gone) el.append(span('git-refs__chip', t('upstream gone')));
-      const nums = [b.ahead ? `↑${b.ahead}` : '', b.behind ? `↓${b.behind}` : ''].filter(Boolean).join('');
-      if (nums) el.append(span('git-refs__nums', nums));
+      const nums = aheadBehind(b.ahead, b.behind);
+      if (nums) el.append(nums);
     } else if (row.ctx === 'remote') {
       el.append(icon('cloud'));
       name.append(span('git-refs__label git-refs__mono', row.entity.branch.name));
+      const rev = `${row.entity.remote}/${row.entity.branch.name}`;
+      const tracking = (s.refs?.branches || []).filter((b) => b.upstream === rev).map((b) => b.name);
+      if (tracking.length) name.append(span('git-refs__tracked', t('tracked'), t('Upstream of {name}', { name: formatList(tracking) })));
       el.append(name);
     } else if (row.ctx === 'tag') {
       el.append(icon('tag'));
@@ -793,6 +860,8 @@ export function createRefsPlace(host) {
       name.append(span('git-refs__label', row.entity.message));
       el.append(name);
     }
+    // A repository's one action is what a click on it does, so it has no menu.
+    if (row.ctx === 'repository') return el;
     const more = /** @type {HTMLButtonElement} */ (createElement('button', 'git-refs__more btn btn-icon btn-xs', '⋯'));
     more.type = 'button';
     more.title = t('More');
@@ -813,7 +882,12 @@ export function createRefsPlace(host) {
     }
     if (row.ctx === 'branch') {
       const b = row.entity;
-      return JSON.stringify([b, viewedTree(s)?.tree.path ?? '', b.worktree ? (treeAt(s, b.worktree)?.name ?? '') : '']);
+      return JSON.stringify([b, viewedTree(s)?.tree.path ?? '', b.worktree ? (treeAt(s, b.worktree)?.name ?? '') : '',
+        b.upstream ? remoteOf(s, b.upstream) : '']);
+    }
+    if (row.ctx === 'remote') {
+      const rev = `${row.entity.remote}/${row.entity.branch.name}`;
+      return JSON.stringify([row.entity, (s.refs?.branches || []).filter((b) => b.upstream === rev).map((b) => b.name)]);
     }
     return JSON.stringify(row.entity);
   };
@@ -825,6 +899,17 @@ export function createRefsPlace(host) {
   const isFolded = (section) => {
     const choice = host.sections()[section.id];
     return choice ? choice === 'folded' : Boolean(section.defaultFolded);
+  };
+
+  /**
+   * @param {import('./refs-model.js').RepoView} v - A repository.
+   * @returns {boolean} Whether the repositories inside it are folded away: as
+   *   the user left them, kept beside the sections' folds as `rp:<path>`, else
+   *   by its default (`startsFolded`).
+   */
+  const repoFolded = (v) => {
+    const choice = host.sections()[`rp:${v.repo.path}`];
+    return choice ? choice === 'folded' : v.startsFolded;
   };
 
   /**
@@ -908,7 +993,20 @@ export function createRefsPlace(host) {
       group.setAttribute('role', 'group');
       group.setAttribute('aria-label', section.title);
       group.append(buildSect(section));
+      // A folded repository hides those inside it, all the way down — unless
+      // the filter is looking for something.
+      /** @type {Set<string>} */
+      const hidden = new Set();
+      const byPath = new Map(s.repos.map((v) => [v.repo.path, v]));
       for (const row of rows) {
+        /** @type {import('./refs-model.js').RepoView} */
+        const v = row.entity;
+        const parent = v.parent === null ? undefined : byPath.get(v.parent);
+        if (!filter.active() && parent
+          && (hidden.has(parent.repo.path) || repoFolded(parent))) {
+          hidden.add(v.repo.path);
+          continue;
+        }
         keys.push(row.key);
         group.append(buildRow(row, s));
       }
@@ -1027,7 +1125,8 @@ export function createRefsPlace(host) {
       if (r.unread) st.push(t("couldn't read its changes"));
       else if (r.total !== undefined) st.push(r.total ? t('{count, plural, one {# changed file} other {# changed files}}', { count: r.total }) : t('clean'));
       if (r.upstream) st.push(t('↑{ahead} ↓{behind} {upstream}', { ahead: r.ahead || 0, behind: r.behind || 0, upstream: r.upstream }));
-      meta.append(facts([
+      // One past the few the tree's status reads is known by its path alone.
+      meta.append(facts(r.notRead ? [[t('Path'), r.path || t('the tree’s root')]] : [
         [t('Path'), r.path || t('the tree’s root')],
         [t('HEAD'), r.branch ? r.branch : r.head ? t('{sha} (detached)', { sha: r.head.slice(0, 7) }) : t('none')],
         ...(st.length ? [/** @type {[string, string]} */ ([t('State'), st.join(' · ')])] : []),
@@ -1224,6 +1323,16 @@ export function createRefsPlace(host) {
       openMenu('section', id, rect.left, rect.bottom, sectMore);
       return;
     }
+    const twist = target.closest('.git-refs__twist');
+    if (twist) {
+      const path = twist.closest('.git-refs__row')?.getAttribute('data-key')?.slice('rp:'.length);
+      if (path !== undefined && twist.hasAttribute('aria-expanded') && !filter.active()) {
+        // Kept either way, as a section whose start depends on what it holds
+        // is: one opened stays open however many more come to lie inside it.
+        setFolded(`rp:${path}`, twist.getAttribute('aria-expanded') === 'true', true);
+      }
+      return;
+    }
     const sectAct = target.closest('.git-refs__sect-act');
     if (sectAct instanceof HTMLElement) {
       const id = sectAct.closest('.git-refs__sect')?.getAttribute('data-section') || '';
@@ -1239,7 +1348,9 @@ export function createRefsPlace(host) {
       const rect = more.getBoundingClientRect();
       const hit = rowOf(state(), key);
       if (hit) openMenu(hit.ctx, key, rect.left, rect.bottom, more);
-    } else if (host.sidebar()) {
+    } else if (host.sidebar() || key.startsWith('rp:')) {
+      // A repository is shown on a click wherever the list is: its detail
+      // would only offer that.
       // The row is marked as the one last acted on, as a right-click marks it,
       // so the mark follows the pointer rather than staying where a menu left it.
       select(key);
@@ -1270,7 +1381,7 @@ export function createRefsPlace(host) {
     const key = row.dataset.key || '';
     select(key);
     const hit = rowOf(state(), key);
-    return hit ? menuRows(menuFor(hit.ctx, key, state()), (a) => act(a, row)) : null;
+    return hit && hit.ctx !== 'repository' ? menuRows(menuFor(hit.ctx, key, state()), (a) => act(a, row)) : null;
   });
   detail.addEventListener('click', (event) => {
     const target = /** @type {Element} */ (event.target);
@@ -1344,7 +1455,8 @@ export function createRefsPlace(host) {
         case '/': filter.open(); return true;
         case 'Enter':
           if (!selected) return false;
-          if (measureMode(host.rootElement) === 'stack') setLevel('detail');
+          if (selected.startsWith('rp:')) pick(selected, element);
+          else if (measureMode(host.rootElement) === 'stack') setLevel('detail');
           else /** @type {HTMLElement|null} */ (detail.querySelector('.git-refs__act:not(:disabled)'))?.focus();
           return true;
         case 'Escape':

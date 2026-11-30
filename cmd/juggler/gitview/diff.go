@@ -387,11 +387,11 @@ func resolveRepoDir(ctx context.Context, root, repoRel string) (string, bool) {
 		}
 		historyCache.remove(key)
 	}
-	if !repoIsAmong(dir, discoverRepos(ctx, root)) &&
-		// The cheap search skips the directories that cost the most to walk, and
+	if !repoIsAmong(dir, listRepos(ctx, root)) &&
+		// The card's search skips the directories that cost the most to walk, and
 		// the review's search does not — so a checkout under vendor/ can be listed
 		// for review, and a file in it has to be openable from that list. The
-		// thorough search is only paid for once the cheap one has said no.
+		// thorough search is only paid for once the card's has said no.
 		!repoIsAmong(dir, scanRepos(ctx, root, reviewScanLimits()).Repos) {
 		return "", false
 	}

@@ -644,6 +644,8 @@ export function __scriptGitClients(factory) {
  *   The counts still describe the whole tree, so say "200 of 4000" rather than "200".
  * @property {boolean} [unread] - Found, and its status could not be read (git
  *   failed there, or ran out of time): everything but `path` is unknown, not clean.
+ * @property {boolean} [notRead] - Listed for the user to pick, past the few
+ *   the host reads: everything but `path` is unknown, not clean.
  */
 
 /**

@@ -30,16 +30,18 @@ import (
 	"juggler/cmd/juggler/gitview/internal/clocks"
 )
 
-// The card's bounds. Its walk is deliberately shallow — a git repo lives at the
-// top of its tree, so scanning a few levels catches the root repo and its direct
-// submodules without risking a long recursive crawl of a deep source tree. What
-// that misses is what an explicit review is for; a card polled every twenty
-// seconds settles for the cheap answer.
+// The card's bounds. It lists every repository a pruned, capped walk finds, so
+// the user can pick any of them, but reads only the few near the top — a git
+// repo lives at the top of its tree, so a few levels catch the root repo and
+// its direct submodules — since it reads them on every change. What the walk
+// misses is what an explicit review is for.
 const (
-	gitScanMaxDepth  = 4   // directory levels below the project root to descend
-	gitScanMaxRepos  = 32  // stop discovering after this many repos
-	gitStatusMaxFile = 200 // per repo, the most files listed individually
-	gitStatusReaders = 4   // repositories whose status is read at once
+	gitScanMaxDepth  = 4     // directory levels below the project root whose repos are read
+	gitScanMaxRepos  = 32    // the most repos read
+	gitListMaxRepos  = 256   // the most repos listed, read or not
+	gitListMaxDirs   = 20000 // directories walked to list them
+	gitStatusMaxFile = 200   // per repo, the most files listed individually
+	gitStatusReaders = 4     // repositories whose status is read at once
 )
 
 // gitFileStatus is one file in a repository's working tree. Index and Worktree
@@ -98,15 +100,23 @@ type RepoStatus struct {
 	// git failed there, or the read ran out of time — so everything but Path is
 	// unknown rather than clean.
 	Unread bool `json:"unread,omitempty"`
+	// NotRead says the repository is listed for the user to pick and was not
+	// read: it lies past the few the card reads (discoverRepos). Like Unread,
+	// everything but Path is unknown rather than clean.
+	NotRead bool `json:"notRead,omitempty"`
 }
 
-// Status discovers the repositories under root and reports each one's branch,
-// divergence from its upstream, changed/staged counts and bounded file list —
-// the status card's answer. It is best-effort: a repo whose `git status` fails
-// or runs out of time (git missing, a broken checkout, a busy machine) is
-// listed Unread rather than failing the whole answer, which is why it has no
-// error to return. It is still listed because this is also the list of
-// repositories the user can pick from, and a slow one is not a missing one.
+// Status lists the repositories under root and reports, for the few the card
+// reads (discoverRepos), each one's branch, divergence from its upstream,
+// changed/staged counts and bounded file list — the status card's answer. The
+// rest are listed NotRead: this is also the list of repositories the user can
+// pick from, which a tree of dozens must not cut short, and reading them all on
+// every change would cost more than any card is worth.
+//
+// It is best-effort: a repo whose `git status` fails or runs out of time (git
+// missing, a broken checkout, a busy machine) is listed Unread rather than
+// failing the whole answer, which is why it has no error to return. It is still
+// listed, since a slow one is not a missing one.
 //
 // The repositories are read a few at a time, so one slow read — the root's
 // asks every submodule as well — does not spend the budget the rest wait on.
@@ -114,11 +124,19 @@ func Status(ctx context.Context, root string) []RepoStatus {
 	ctx, cancel := context.WithTimeout(ctx, clocks.Status.Budget)
 	defer cancel()
 
-	dirs := discoverRepos(ctx, root)
+	dirs := listRepos(ctx, root)
+	read := map[string]bool{}
+	for _, dir := range readRepos(root, dirs) {
+		read[dir] = true
+	}
 	repos := make([]RepoStatus, len(dirs))
 	slots := make(chan struct{}, gitStatusReaders)
 	var wg sync.WaitGroup
 	for i, dir := range dirs {
+		if !read[dir] {
+			repos[i] = RepoStatus{Path: repoRelativePath(root, dir), Files: []gitFileStatus{}, NotRead: true}
+			continue
+		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -252,15 +270,46 @@ func scanRepos(ctx context.Context, root string, limits repoScanLimits) repoScan
 	return scan
 }
 
-// discoverRepos is the cheap search: shallow, capped and pruned of the
-// directories that cost the most to walk. It is what the card polls with, and
-// what a diff asks first.
-func discoverRepos(ctx context.Context, root string) []string {
+// listRepos is the search for the repositories the user can pick from: as deep
+// as the tree goes, but pruned of the directories that cost the most to walk,
+// and capped in repositories and in directories walked, since the card runs it
+// on every change.
+func listRepos(ctx context.Context, root string) []string {
 	return scanRepos(ctx, root, repoScanLimits{
-		maxRepos: gitScanMaxRepos,
-		maxDepth: gitScanMaxDepth,
+		maxRepos: gitListMaxRepos,
+		maxDirs:  gitListMaxDirs,
 		prune:    true,
 	}).Repos
+}
+
+// readRepos picks, from what listRepos found, the repositories the card reads
+// and the watcher watches: those near the top of the tree, gitScanMaxDepth
+// levels at most, the first gitScanMaxRepos of them in the order the walk met
+// them — the ones a shallow walk stopping at that many would find.
+func readRepos(root string, listed []string) []string {
+	sep := string(filepath.Separator)
+	out := []string{}
+	for _, dir := range listed {
+		if len(out) >= gitScanMaxRepos {
+			break
+		}
+		rel, err := filepath.Rel(root, dir)
+		if err != nil {
+			continue
+		}
+		// The walk descends into a directory only above the depth limit, so only
+		// a repository there has its `.git` seen.
+		if rel == "." || strings.Count(rel, sep)+1 < gitScanMaxDepth {
+			out = append(out, dir)
+		}
+	}
+	return out
+}
+
+// discoverRepos is the cheap search: the repositories the card reads
+// (readRepos). It is what the watcher watches.
+func discoverRepos(ctx context.Context, root string) []string {
+	return readRepos(root, listRepos(ctx, root))
 }
 
 // repoRelativePath names a repository the way a client asks for it: relative to

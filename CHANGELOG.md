@@ -13,6 +13,7 @@ the current release). The project follows semantic versioning.
 - Downloads and binaries are less than half their former size!
 - Any queued message can be moved back into the message box to edit
 - Git pin's conflict banner can hand the conflicts to a new conversation
+- Git pin's Refs list nests repositories, colour-codes refs, and shows tracking
 - Large or binary dropped files are saved to the project for the agent to read
 - Video uploads and conversation imports over 32 MB are now allowed
 - Fixed the switcher's new-window button in windows connected to another computer

@@ -472,8 +472,9 @@ function render(contentEl, git) {
     return;
   }
   // A repository whose status could not be read has nothing to count, and
-  // the next read is likely to reach it: the card says what it knows of.
-  const repos = (snap.repos || []).filter((r) => !r.unread);
+  // the next read is likely to reach it; one past the few the host reads is
+  // listed only to be picked. The card says what it knows of.
+  const repos = (snap.repos || []).filter((r) => !r.unread && !r.notRead);
   if (repos.length === 0 && (snap.repos || []).length > 0) {
     contentEl.replaceChildren(...withLauncher(inTree(snap.workspace ?? '', [note(t('Checking…'))])));
     return;

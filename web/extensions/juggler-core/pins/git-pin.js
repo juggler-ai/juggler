@@ -5,7 +5,7 @@
 
 import PinboardItemType from 'juggler/pinboard-item-type';
 import { translator, formatNumber, markForTranslation, markUntranslated, serverText } from 'juggler/i18n';
-import { createElement, createReviewPanel, errorText, injectStylesOnce, shortcutMatches } from 'juggler/ui';
+import { createElement, createReviewPanel, errorText, injectStylesOnce, remPx, shortcutMatches } from 'juggler/ui';
 import { pinEmpty } from '../lib/pin-empty.js';
 import {
   branchPhrase,
@@ -130,6 +130,13 @@ const PLACES = /** @type {const} */ ([
 
 /** @type {ReadonlySet<string>} The places a full-width pin shows the Refs list beside, as a sidebar. */
 const BESIDE_SIDEBAR = new Set(['changes', 'history']);
+
+/**
+ * The narrowest gap in the head line, in rem, that the toast sits in: room for
+ * its glyph, a few words, Undo and an action. In a narrower one it hangs under
+ * the head instead, as a warning does.
+ */
+const TOAST_GAP_REM = 16;
 
 /**
  * What the pin asks of each place.
@@ -1628,8 +1635,11 @@ class GitPin extends PinboardItemType {
       // The toast's home is always the empty end of a row of controls, so it
       // covers no button anyone wants next: the switcher's row when it has one,
       // over the head line in a chip, and the line's gap between the switcher
-      // and the commands when the switcher is in the line.
-      const toastHome = mode === 'chip' ? root : inLine ? head.spacer : switcher;
+      // and the commands when the switcher is in the line — or, when that gap
+      // is too narrow to hold it, under the head at the commands' end. The
+      // gap's width is the toast's to read: it floats, so it never widens it.
+      const gapFits = inLine && head.spacer.getBoundingClientRect().width >= TOAST_GAP_REM * remPx();
+      const toastHome = mode === 'chip' ? root : inLine ? (gapFits ? head.spacer : head.element) : switcher;
       if (toast.element.parentElement !== toastHome) toastHome.append(toast.element);
       // The sidebar is read as the place is, the first time it comes on
       // screen; after that the place's watch keeps it current.

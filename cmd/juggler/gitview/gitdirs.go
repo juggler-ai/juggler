@@ -81,9 +81,9 @@ func resolveGitDir(dir, printed string) (string, error) {
 	return filepath.EvalSymlinks(printed)
 }
 
-// Repos is every repository under root that the status card reports: the same
-// shallow, pruned search, so a caller naming a repository by RepoPath names it
-// as the card does.
+// Repos is every repository under root whose status the card reads — not the
+// longer list it names the rest in, unread — so a caller watching them watches
+// what the card counts, and names each by RepoPath as the card does.
 func Repos(ctx context.Context, root string) []string {
 	return discoverRepos(ctx, root)
 }

@@ -477,6 +477,21 @@ export function injectGitClientStyles() {
   transform: none;
 }
 
+/* A gap too narrow for any toast (git-pin's TOAST_GAP_REM) puts every kind
+   under the head, where a warning hangs from a wider one. */
+.git-pin__head:has(> .git-pin__toast) {
+  position: relative;
+}
+
+.git-pin__head > .git-pin__toast {
+  top: calc(100% + var(--space-2));
+  right: var(--pane-inset);
+  left: auto;
+  width: max-content;
+  max-width: min(32rem, calc(100% - 2 * var(--pane-inset)));
+  transform: none;
+}
+
 /* A segmented control, not a row of pills: the pinboard's own tabs above it
    are pills, and the pin's places must not read as more of them. */
 .git-pin__tabs {
@@ -1293,22 +1308,18 @@ export function injectGitClientStyles() {
   color: var(--warning);
 }
 
-/* The checkbox on one line, the buttons on the next, flush right — unless
-   the box is wide enough for both on one line, the buttons still at its end. */
+/* The checkboxes and the buttons on one line, the buttons at its end — and
+   when they do not both fit at their full width, the buttons wrap to the next
+   line, flush right. Neither half shrinks under the other: the options keep
+   their content's width (so a label never runs beneath the hint), and fold
+   onto two lines only once they are alone on theirs and still too wide. */
 .git-commit__row {
   display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: var(--stack-gap);
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--stack-gap) var(--toolbar-gap);
   min-width: 0;
-}
-
-@container git-commit (width >= 24rem) {
-  .git-commit__row {
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-  }
 }
 
 .git-commit__options {
@@ -1316,14 +1327,15 @@ export function injectGitClientStyles() {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--stack-gap-tight) var(--toolbar-gap);
-  min-width: 0;
 }
 
 .git-commit__actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: var(--toolbar-gap);
+  margin-inline-start: auto;
 }
 
 .git-commit__option {
@@ -1531,10 +1543,21 @@ export function injectGitClientStyles() {
   user-select: none;
 }
 
-/* The tree's repositories stand apart from the shown repository's sections by
-   a gap, not a rule; they lie in normal flow, outside the windowed list. */
+/* The tree's repositories are where the pin is, and the sections below are
+   about the one it shows, so they sit apart in a box of their own. They lie
+   in normal flow, outside the windowed list. */
 .git-refs__repos {
-  margin-bottom: var(--space-12);
+  margin: var(--space-4) var(--space-8) var(--space-12);
+  padding-bottom: var(--space-4);
+  background: var(--wash-1);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.git-refs__repos .git-refs__sect,
+.git-refs__repos .git-refs__row {
+  padding-left: var(--space-8);
 }
 
 /* A section with nothing in it says so by its count alone. */
@@ -1623,12 +1646,136 @@ export function injectGitClientStyles() {
   background: var(--wash-1);
 }
 
+/* The selection is a tint, not a block: the list's rows carry colour of their
+   own, which a solid fill would drown. */
 .git-refs__row[aria-selected="true"] {
-  background: var(--selection-bg);
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--accent-blue) 16%, transparent);
 }
 
 .git-refs__row[aria-selected="true"]:hover {
-  background: linear-gradient(var(--wash-2), var(--wash-2)), var(--selection-bg);
+  background: color-mix(in srgb, var(--accent-blue) 22%, transparent);
+}
+
+/* What a row is, by the colour of its icon, as History colours its chips;
+   the name beside it keeps the text's colour. */
+.git-refs__row > .git-pin__icon {
+  color: var(--text-tertiary);
+}
+
+.git-refs__row > .git-pin__icon--branch {
+  color: var(--ci-preset-blue);
+}
+
+.git-refs__row > .git-pin__icon--tag {
+  color: var(--ci-preset-orange);
+}
+
+.git-refs__row[aria-current="true"] > .git-pin__icon--repo {
+  color: var(--accent-blue);
+}
+
+/* The repositories nest: a step in per level, and a chevron on each that
+   others lie inside, as the section headers fold. */
+.git-refs__indent {
+  flex: none;
+  width: var(--space-8);
+}
+
+.git-refs__twist {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 0.875rem;
+  height: 0.875rem;
+  margin-right: calc(var(--space-2) * -1);
+  padding: 0;
+  font: inherit;
+  color: var(--text-tertiary);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.git-refs__twist:hover {
+  color: var(--text-secondary);
+}
+
+.git-refs__twist .git-pin__icon--chev {
+  color: inherit;
+  transition: transform var(--transition-base);
+}
+
+.git-refs__twist[aria-expanded="false"] .git-pin__icon--chev {
+  transform: rotate(-90deg);
+}
+
+/* A repository's name never gives way to its branch: the name takes the line
+   first, and the branch shows only whole, or cut at its own cap — where it
+   does not fit beside the name, it wraps onto a second line that is clipped
+   away. The row's tooltip still says it. */
+.git-refs__name--repo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: flex-start;
+  column-gap: var(--space-6);
+  height: 1.5rem;
+  overflow: hidden;
+}
+
+/* A strut the row's height, taking no width, makes the first line the row, so
+   the name and the branch beside it are centred in it and a branch wrapped
+   past it is clipped. */
+.git-refs__name--repo::before {
+  content: "";
+  flex: none;
+  width: 0;
+  height: 1.5rem;
+  margin-right: calc(var(--space-6) * -1);
+}
+
+.git-refs__name--repo .git-refs__label {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: var(--font-weight-medium);
+}
+
+.git-refs__pill {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 7rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  line-height: var(--leading-normal);
+  padding: 0 var(--space-6);
+  border-radius: var(--radius-pill);
+  color: var(--ci-preset-blue);
+  background: color-mix(in srgb, var(--ci-preset-blue) 14%, transparent);
+}
+
+.git-refs__pill--detached {
+  color: var(--ci-preset-purple);
+  background: color-mix(in srgb, var(--ci-preset-purple) 14%, transparent);
+}
+
+/* Where a branch pushes and pulls, and which remote branch is one's upstream:
+   said quietly after the name. */
+.git-refs__track,
+.git-refs__tracked {
+  margin-left: var(--space-6);
+  font-size: var(--font-size-xs);
+  color: var(--text-tertiary);
+}
+
+.git-refs__track {
+  font-family: var(--font-mono);
 }
 
 .git-refs__more {
@@ -1645,8 +1792,19 @@ export function injectGitClientStyles() {
   min-width: 0;
 }
 
+/* A ref's name: monospace a step down, so the refs read lighter than the
+   repositories above them. */
 .git-refs__mono {
   font-family: var(--font-mono);
+}
+
+.git-refs__row .git-refs__mono {
+  font-size: var(--font-size-sm);
+}
+
+.git-refs__row[aria-selected="true"] .git-refs__mono,
+.git-refs__row:has(.git-refs__here:not(:empty)) .git-refs__mono {
+  font-weight: var(--font-weight-semibold);
 }
 
 .git-refs__dir {
@@ -1671,16 +1829,32 @@ export function injectGitClientStyles() {
   color: var(--accent-blue);
 }
 
-.git-refs__dirty {
+/* The counts at a row's end, in figures of one width so they line up down
+   the list: changed files in the colour of change, and what to push and to
+   pull in the colours the pin's header gives them. */
+.git-refs__dirty,
+.git-refs__nums {
+  flex: none;
   font-family: var(--font-mono);
   font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.git-refs__dirty {
   color: var(--accent-yellow);
 }
 
 .git-refs__nums {
-  font-family: var(--font-mono);
-  font-size: var(--font-size-xs);
-  color: var(--text-secondary);
+  display: inline-flex;
+  gap: var(--space-4);
+}
+
+.git-refs__ahead {
+  color: var(--accent-blue);
+}
+
+.git-refs__behind {
+  color: var(--accent-orange);
 }
 
 .git-refs__chip {

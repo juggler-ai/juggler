@@ -5,8 +5,10 @@
 package gitview
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -122,6 +124,58 @@ func TestReposNamesWhatTheCardNames(t *testing.T) {
 			t.Errorf("Repos named %v, the card %v", fromRepos, fromCard)
 			break
 		}
+	}
+}
+
+// A tree of more repositories than the card reads, some deeper than it reads,
+// lists every one of them for the user to pick, reads the few near the top, and
+// says which it did not read — and those it read are what a watcher watches.
+func TestStatusListsEveryRepositoryAndReadsTheFirstFew(t *testing.T) {
+	t.Parallel()
+	p := newGitProject(t)
+	p.write("a.txt", "x\n")
+	p.commit("init")
+	// Stand-ins: a `.git` file is what the search finds a submodule by. Git
+	// cannot read them, which makes them Unread when read — not NotRead.
+	stand := func(rel string) {
+		dir := filepath.Join(p.root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, ".git"), []byte("gitdir: nowhere\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stand("a/b/c/d/deep")
+	extra := gitScanMaxRepos + 8
+	for i := range extra {
+		stand(fmt.Sprintf("pkgs/p%02d", i))
+	}
+
+	card := p.card()
+	if len(card) != extra+2 {
+		t.Fatalf("listed %d repositories, want every one of %d", len(card), extra+2)
+	}
+	var read, notRead []string
+	for _, repo := range card {
+		if repo.NotRead {
+			notRead = append(notRead, repo.Path)
+		} else {
+			read = append(read, repo.Path)
+		}
+	}
+	if len(read) != gitScanMaxRepos || read[0] != "" {
+		t.Errorf("read %d starting %q, want the root and the first %d after it", len(read), read[0], gitScanMaxRepos-1)
+	}
+	if !slices.Contains(notRead, "a/b/c/d/deep") {
+		t.Errorf("a repository deeper than the card reads was read: not read %v", notRead)
+	}
+	var watched []string
+	for _, dir := range Repos(t.Context(), p.root) {
+		watched = append(watched, RepoPath(p.root, dir))
+	}
+	if !slices.Equal(watched, read) {
+		t.Errorf("Repos names %v, the card read %v", watched, read)
 	}
 }
 

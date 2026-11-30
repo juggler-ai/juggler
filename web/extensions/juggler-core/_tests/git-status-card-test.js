@@ -24,6 +24,7 @@ import pinboardItemRegistry from '../../../js/registries/pinboard-item-registry.
 import pinboardStore from '../../../js/services/pinboard-store.js';
 import pinboardView from '../../../js/services/pinboard-view.js';
 import { assert, nextTask, waitFor } from '../../../js-tests/utilities/test-helpers.js';
+import { holdBroadcasts } from '../../../js-tests/utilities/hold-broadcasts.js';
 import { underPseudoLocale, shownStrings } from '../../../js-tests/utilities/pseudo-locale.js';
 import { isPseudoLocalized } from '../../../sdk/lib/i18n.js';
 
@@ -188,6 +189,10 @@ export async function runTests(_ctx) {
     pinboardStore.reset();
     pinboardView.reset();
     gitStatusCache.reset();
+    // The board this case reads is the stub's, but the socket is the real one:
+    // a sibling lane editing the real board broadcasts it to every lane, and the
+    // store would adopt it mid-case and take the selection off the new pin.
+    const broadcasts = holdBroadcasts(['pinboard-changed', 'pinboard-reveal']);
     const server = stubServer(status);
     if (status) await gitStatusCache.refresh();
 
@@ -207,12 +212,14 @@ export async function runTests(_ctx) {
       pinboardStore.reset();
       pinboardView.reset();
       gitStatusCache.reset();
+      broadcasts.release();
     };
     owed.push(teardown);
 
     return {
       contentEl,
       server,
+      broadcasts,
       text: () => contentEl.textContent || '',
       // What the card says, its tooltips and accessible names included: the
       // counts' breakdown is said only there.
@@ -489,6 +496,9 @@ export async function runTests(_ctx) {
     enableGitPin();
     const m = await mount({ root: '/tmp/proj', repos: [repo({ changed: 1, total: 1 })] });
     /** @type {any} */ (m.launcher()).click();
+    await nextTask();
+    // A sibling lane editing the real board, whose broadcast reaches every lane.
+    m.broadcasts.simulate('pinboard-changed', { board: pinboardStore.boardId(), pins: [] });
     await nextTask();
 
     assert(m.server.board.length === 1, `expected one pin, got ${JSON.stringify(m.server.board)}`);

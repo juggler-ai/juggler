@@ -260,9 +260,8 @@ func TestGitStatusPathsWithSpacesSurvive(t *testing.T) {
 
 // With -z git writes every path as its bytes: a quote, a tab, a newline and a
 // byte that is not UTF-8 all arrive as they are on disk, never quoted, and a
-// rename's original path is a record of its own. Read without -z, git quoted
-// such a path, and a Latin-1 name that also needed quoting came back with its
-// high bytes turned into U+FFFD by the unquoting.
+// rename's original path is a record of its own. Quoted, a Latin-1 name would
+// come back with its high bytes turned into U+FFFD by the unquoting.
 func TestGitStatusReadsRawPaths(t *testing.T) {
 	names := []string{
 		`docs/say "hello".md`,

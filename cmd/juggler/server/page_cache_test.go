@@ -14,6 +14,17 @@ import (
 	"juggler/cmd/juggler/core"
 )
 
+// loadIndexTemplate gives a Server built without New the index template New
+// would have parsed for it.
+func (s *Server) loadIndexTemplate() error {
+	tmpl, err := parseIndexTemplate(s.assets)
+	if err != nil {
+		return err
+	}
+	s.indexTemplate = tmpl
+	return nil
+}
+
 // The pages that carry the API token are never stored. A browser restoring a
 // tab or going back takes a stored page without revalidating it even under
 // "no-cache", and a stored page holds the token of whichever server process

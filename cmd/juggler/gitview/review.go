@@ -317,12 +317,12 @@ func scopedFilesFrom(ctx context.Context, dir string, scope resolvedScope, statu
 				}
 				committed = map[string]gitFileMeta{}
 				if ok {
-					between, err := gitRead(ctx, dir, gitclocks.Review.PerCmd, gitDiffMaxMeta,
+					raw, err := gitRead(ctx, dir, gitclocks.Review.PerCmd, gitDiffMaxMeta,
 						between(scope.base, head).diffArgs("--find-renames", "--raw", "-z")...)
 					if err != nil {
 						return nil, err
 					}
-					committed = parseGitRawDiff(between.Kept)
+					committed = parseGitRawDiff(raw.Kept)
 				}
 			}
 			if _, changed := committed[path]; !changed {

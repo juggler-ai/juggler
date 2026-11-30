@@ -18,7 +18,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"juggler/cmd/juggler/gitaskpass"
-	"juggler/cmd/juggler/gitview/gitviewtest"
+	"juggler/cmd/juggler/internal/gitclocks/gitclockstest"
 	"juggler/cmd/juggler/jobs"
 	"juggler/cmd/juggler/workspace"
 )
@@ -47,7 +47,7 @@ func httpRemote(t *testing.T) (string, string) {
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Cleanup(gitviewtest.LendClocks(time.Minute, 5*time.Minute))
+	t.Cleanup(gitclockstest.Lend(time.Minute, 5*time.Minute))
 
 	src := t.TempDir()
 	gitIn(t, src, "init", "-q")

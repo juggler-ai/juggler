@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"juggler/cmd/juggler/gitview/gitviewtest"
+	"juggler/cmd/juggler/internal/gitclocks/gitclockstest"
 	"juggler/cmd/juggler/ops"
 	"juggler/cmd/juggler/server/handlers"
 	"juggler/cmd/juggler/workspace"
@@ -32,7 +32,7 @@ func TestGitToolIsTheClientsAlone(t *testing.T) {
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Cleanup(gitviewtest.LendClocks(time.Minute, 5*time.Minute))
+	t.Cleanup(gitclockstest.Lend(time.Minute, 5*time.Minute))
 
 	s := newTestServerStateWithProject(t)
 	project := s.ProjectPath()

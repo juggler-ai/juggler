@@ -5,7 +5,6 @@
 package handlers
 
 import (
-	"fmt"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -81,25 +80,19 @@ type ConfigAPI struct {
 	AutoNameDefaultPrompt string
 }
 
-// NewConfigAPI creates a new ConfigAPI. pathProvider must return the current
-// project path on each call (for an empty one, config reads/writes return
-// errors). onCredsChanged is called
-// after every credential mutation; may be nil for handlers that don't need
-// to refresh the provider list (e.g. one-shot CLI tools).
-func NewConfigAPI(pathProvider func() string, onCredsChanged func(), onPluginsChanged func()) (*ConfigAPI, error) {
-	if pathProvider == nil {
-		return nil, fmt.Errorf("pathProvider is required")
-	}
-	credStore, err := core.NewCredentialsStore()
-	if err != nil {
-		return nil, fmt.Errorf("failed to create credentials store: %w", err)
-	}
+// NewConfigAPI creates a ConfigAPI over a credentials store the caller has
+// already opened, so building it cannot fail. pathProvider must be non-nil and
+// return the current project path on each call (for an empty one, config
+// reads/writes return errors). onCredsChanged is called after every credential
+// mutation; may be nil for handlers that don't need to refresh the provider
+// list (e.g. one-shot CLI tools).
+func NewConfigAPI(credStore *core.CredentialsStore, pathProvider func() string, onCredsChanged func(), onPluginsChanged func()) *ConfigAPI {
 	return &ConfigAPI{
 		pathProvider:     pathProvider,
 		credStore:        credStore,
 		onCredsChanged:   onCredsChanged,
 		onPluginsChanged: onPluginsChanged,
-	}, nil
+	}
 }
 
 func (c *ConfigAPI) fireCredsChanged() {

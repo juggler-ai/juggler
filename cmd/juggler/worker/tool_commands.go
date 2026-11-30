@@ -67,8 +67,9 @@ const defaultRedriveInterval = 5 * time.Second
 // engineReconnectGrace (20s for the engine to come back before it is reloaded),
 // and this hold has to outlast the pair or the tool is failed while its engine
 // is still being fetched back. Raising either of those without raising this
-// re-breaks the sleep/wake case. They live in server/engine_liveness.go, which
-// this package must not import — the coupling is by comment, so check it here.
+// re-breaks the sleep/wake case. They live in server/engine_liveness.go and
+// server/engine_supervisor.go, which this package must not import — the
+// coupling is by comment, so check it here.
 const engineUnprovenHold = 60 * time.Second
 
 // engineUnreachableHold bounds how long a tool is held while the engine is

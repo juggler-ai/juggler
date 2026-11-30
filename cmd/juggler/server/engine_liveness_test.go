@@ -231,9 +231,9 @@ func TestEngineSocket_SilentEngineIsEvicted(t *testing.T) {
 
 	// Let the liveness window lapse, then run one supervision tick.
 	time.Sleep(400 * time.Millisecond)
-	s.superviseEngine()
+	s.engine.supervise()
 
-	if !waitUntil(muteDetectionBudget, func() bool { return s.engineClient.Load() == nil }) {
+	if !waitUntil(muteDetectionBudget, func() bool { return s.engine.client() == nil }) {
 		t.Fatal("a silent engine kept its socket: the worker would still see an " +
 			"engine attached and keep dispatching tool-commands into it")
 	}
@@ -361,8 +361,8 @@ func TestEngineSupervisor_EscalatesToRecovery(t *testing.T) {
 	s.SetEngineRecovery(func() { recovered <- struct{}{} })
 
 	// An engine we evicted, whose reconnect grace has long since lapsed.
-	s.engineEvictedAt.Store(time.Now().Add(-2 * engineReconnectGrace).UnixNano())
-	s.superviseEngine()
+	s.engine.evictedAt.Store(time.Now().Add(-2 * engineReconnectGrace).UnixNano())
+	s.engine.supervise()
 
 	select {
 	case <-recovered:
@@ -372,8 +372,8 @@ func TestEngineSupervisor_EscalatesToRecovery(t *testing.T) {
 
 	// And it gives up rather than reloading forever.
 	for i := 0; i < maxEngineRecoveries+2; i++ {
-		s.engineEvictedAt.Store(time.Now().Add(-2 * engineReconnectGrace).UnixNano())
-		s.superviseEngine()
+		s.engine.evictedAt.Store(time.Now().Add(-2 * engineReconnectGrace).UnixNano())
+		s.engine.supervise()
 	}
 	if got := len(recovered); got > maxEngineRecoveries {
 		t.Fatalf("recovery must stop after %d attempts, fired %d more times",
@@ -392,10 +392,10 @@ func TestEngineSupervisor_RetriesARecoveryThatBringsNothingBack(t *testing.T) {
 	s.SetEngineRecovery(func() { recovered <- struct{}{} })
 
 	at := time.Now()
-	s.engineEvictedAt.Store(at.UnixNano())
+	s.engine.evictedAt.Store(at.UnixNano())
 	for i := 1; i <= maxEngineRecoveries+2; i++ {
 		// Nothing ever reconnects: each step is one more grace with no engine.
-		s.superviseEngineAt(at.Add(time.Duration(i) * (engineReconnectGrace + time.Second)))
+		s.engine.superviseAt(at.Add(time.Duration(i) * (engineReconnectGrace + time.Second)))
 	}
 
 	if got := len(recovered); got != maxEngineRecoveries {
@@ -419,16 +419,16 @@ func TestEngineSupervisor_WaitsOutAReloadThatIsGettingSomewhere(t *testing.T) {
 	now := time.Now()
 	// Reloaded longer than a grace ago, and the reloaded page is still booting:
 	// a first fetch, then one more step just now.
-	s.engineEvictedAt.Store(now.Add(-engineReconnectGrace - 5*time.Second).UnixNano())
-	s.noteEnginePage()
-	s.noteEngineFetch("/worker-module/a.js")
-	s.superviseEngineAt(now)
+	s.engine.evictedAt.Store(now.Add(-engineReconnectGrace - 5*time.Second).UnixNano())
+	s.engine.notePage()
+	s.engine.noteFetch("/worker-module/a.js")
+	s.engine.superviseAt(now)
 	if got := len(recovered); got != 0 {
 		t.Fatalf("reloaded a booting engine %d time(s); a reload that is still getting further must be waited out", got)
 	}
 
 	// A boot that stops getting anywhere is reloaded after a grace.
-	s.superviseEngineAt(time.Now().Add(engineReconnectGrace + time.Second))
+	s.engine.superviseAt(time.Now().Add(engineReconnectGrace + time.Second))
 	if got := len(recovered); got != 1 {
 		t.Fatalf("a boot stalled for a whole grace was reloaded %d time(s); want 1", got)
 	}
@@ -454,7 +454,7 @@ func TestEngineSupervisor_StarvedEngineIsNotEvicted(t *testing.T) {
 	s, ts := newEngineSocketServer(t)
 	s.setEngineLivenessWindow(engineLivenessWindow)
 	tier := &fakeTier{}
-	s.setEngineTier(tier.read)
+	s.engine.setTier(tier.read)
 	conn := dialEngine(t, ts)
 	if !waitUntil(muteDetectionBudget, s.IsEngineConnected) {
 		t.Fatal("engine never registered")
@@ -466,22 +466,22 @@ func TestEngineSupervisor_StarvedEngineIsNotEvicted(t *testing.T) {
 	step := func(served time.Duration) {
 		tick++
 		tier.advance(served)
-		s.superviseEngineAt(start.Add(time.Duration(tick) * engineHeartbeatInterval))
+		s.engine.superviseAt(start.Add(time.Duration(tick) * engineHeartbeatInterval))
 	}
 	for tick < 12 {
 		step(100 * time.Millisecond)
 	}
-	if s.engineEvictedAt.Load() != 0 {
+	if s.engine.evictedAt.Load() != 0 {
 		t.Fatalf("evicted an engine after %v in which its scheduling tier was run for %v: "+
 			"it had no chance to speak, so its silence is not evidence that it is dead",
 			time.Duration(tick)*engineHeartbeatInterval, tier.read())
 	}
 
 	// The tier is run again and the realm still says nothing: that is silence.
-	for tick < 24 && s.engineEvictedAt.Load() == 0 {
+	for tick < 24 && s.engine.evictedAt.Load() == 0 {
 		step(engineHeartbeatInterval)
 	}
-	if s.engineEvictedAt.Load() == 0 {
+	if s.engine.evictedAt.Load() == 0 {
 		t.Fatalf("an engine silent for %v of its tier being run was never evicted",
 			tier.read())
 	}
@@ -494,17 +494,17 @@ func TestEngineSupervisor_StarvedEngineIsNotEvicted(t *testing.T) {
 func TestEngineSupervisor_WaitsForAStarvedEngineToReconnect(t *testing.T) {
 	s := newTestServerState(t)
 	tier := &fakeTier{}
-	s.setEngineTier(tier.read)
+	s.engine.setTier(tier.read)
 	recovered := make(chan struct{}, maxEngineRecoveries+1)
 	s.SetEngineRecovery(func() { recovered <- struct{}{} })
 
 	at := time.Now()
-	s.engineEvictedAt.Store(at.UnixNano())
+	s.engine.evictedAt.Store(at.UnixNano())
 	tick := 0
 	step := func(served time.Duration) {
 		tick++
 		tier.advance(served)
-		s.superviseEngineAt(at.Add(time.Duration(tick) * engineHeartbeatInterval))
+		s.engine.superviseAt(at.Add(time.Duration(tick) * engineHeartbeatInterval))
 	}
 	for tick < 12 {
 		step(100 * time.Millisecond)
@@ -535,7 +535,7 @@ func TestEngineSupervisor_IgnoresAnEngineItNeverEvicted(t *testing.T) {
 	fired := make(chan struct{}, 1)
 	s.SetEngineRecovery(func() { fired <- struct{}{} })
 
-	s.superviseEngine() // no engine, no eviction on record
+	s.engine.supervise() // no engine, no eviction on record
 
 	select {
 	case <-fired:
@@ -571,7 +571,7 @@ func TestEngineSocket_LiveEngineStaysConnected(t *testing.T) {
 }
 
 // A reconnect loop is the failure the escalation ladder above cannot see. The
-// ladder advances only through evictSilentEngine — an engine whose socket
+// ladder advances only through evictSilent — an engine whose socket
 // stayed open while its realm went quiet — so an engine that dies loudly and
 // comes straight back never touches it. That is precisely the shape a message
 // the client refuses produces: the connection dies, the client reconnects, the
@@ -587,18 +587,18 @@ func TestAReconnectLoopIsReportedOnce(t *testing.T) {
 
 	// Reconnects a second apart, as the client's settled backoff produces.
 	for i := 0; i < maxEngineAttachesPerWindow; i++ {
-		if s.noteEngineAttachedAt(at.Add(time.Duration(i) * time.Second)) {
+		if s.engine.noteAttachedAt(at.Add(time.Duration(i) * time.Second)) {
 			t.Fatalf("connection %d was called a loop; that many is still ordinary recovery", i+1)
 		}
 	}
 
 	tripped := at.Add(time.Duration(maxEngineAttachesPerWindow) * time.Second)
-	if !s.noteEngineAttachedAt(tripped) {
+	if !s.engine.noteAttachedAt(tripped) {
 		t.Fatalf("connection %d was not reported; %d in %v is a loop",
 			maxEngineAttachesPerWindow+1, maxEngineAttachesPerWindow+1, engineFlapWindow)
 	}
 	for i := 1; i <= 5; i++ {
-		if s.noteEngineAttachedAt(tripped.Add(time.Duration(i) * time.Second)) {
+		if s.engine.noteAttachedAt(tripped.Add(time.Duration(i) * time.Second)) {
 			t.Fatalf("the loop was reported again %ds later; one line per episode, or the report joins the noise", i)
 		}
 	}
@@ -614,7 +614,7 @@ func TestAnEngineThatKeepsItsConnectionIsNotALoop(t *testing.T) {
 
 	for i := 0; i < 20; i++ {
 		when := at.Add(time.Duration(i) * (engineFlapWindow / 2))
-		if s.noteEngineAttachedAt(when) {
+		if s.engine.noteAttachedAt(when) {
 			t.Fatalf("a reconnect every %v was reported as a loop at connection %d",
 				engineFlapWindow/2, i+1)
 		}
@@ -631,7 +631,7 @@ func TestTheLoopReportRearmsOnceItSettles(t *testing.T) {
 	trip := func(from time.Time) bool {
 		reported := false
 		for i := 0; i <= maxEngineAttachesPerWindow; i++ {
-			if s.noteEngineAttachedAt(from.Add(time.Duration(i) * time.Second)) {
+			if s.engine.noteAttachedAt(from.Add(time.Duration(i) * time.Second)) {
 				reported = true
 			}
 		}
@@ -643,7 +643,7 @@ func TestTheLoopReportRearmsOnceItSettles(t *testing.T) {
 	}
 	// Nothing for a full window: the history ages out and the latch re-arms.
 	settled := at.Add(engineFlapWindow * 2)
-	if s.noteEngineAttachedAt(settled) {
+	if s.engine.noteAttachedAt(settled) {
 		t.Fatal("a lone reconnect after a quiet window was reported as a loop")
 	}
 	if !trip(settled.Add(time.Second)) {
@@ -654,5 +654,5 @@ func TestTheLoopReportRearmsOnceItSettles(t *testing.T) {
 // setEngineLivenessWindow shortens the staleness window so tests need not wait
 // out the production one. Test-only seam.
 func (s *Server) setEngineLivenessWindow(d time.Duration) {
-	s.engineLivenessWindowNs.Store(int64(d))
+	s.engine.livenessWindowNs.Store(int64(d))
 }

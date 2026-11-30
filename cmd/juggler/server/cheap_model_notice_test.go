@@ -158,7 +158,7 @@ func TestReadingTheSettingDoesNotNudge(t *testing.T) {
 	s, viewer := newCheapNoticeServer(t, unresolvableProviders())
 
 	rec := httptest.NewRecorder()
-	s.handleCheapModel(rec, httptest.NewRequest(http.MethodGet, "/api/cheap-model", nil))
+	modelPrefsFor(s).HandleGetCheapModel(rec, httptest.NewRequest(http.MethodGet, "/api/cheap-model", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /api/cheap-model = %d, want 200", rec.Code)
 	}

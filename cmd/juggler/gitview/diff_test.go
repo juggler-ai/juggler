@@ -17,8 +17,8 @@ import (
 
 	"juggler/cmd/juggler/gitcmd"
 	"juggler/cmd/juggler/gitrepo"
-	"juggler/cmd/juggler/gitview/gitviewtest"
 	"juggler/cmd/juggler/internal/gitclocks"
+	"juggler/cmd/juggler/internal/gitclocks/gitclockstest"
 )
 
 // These are Diff's tests rather than its parser's: each one builds a real
@@ -70,7 +70,7 @@ func TestMain(m *testing.M) {
 	}
 	shipped = shippedClocks{status: gitclocks.Status, review: gitclocks.Review, diff: gitclocks.Diff}
 	gitcmd.Observe = observeGit
-	restore := gitviewtest.LendClocks(time.Minute, 5*time.Minute)
+	restore := gitclockstest.Lend(time.Minute, 5*time.Minute)
 	code := m.Run()
 	restore()
 	_ = os.RemoveAll(home)

@@ -193,6 +193,23 @@ func TestReadRefs(t *testing.T) {
 	}
 }
 
+// A worktree list value git quoted is read back as the path it names; one it
+// never quoted, or quoted in a way that does not read back, is kept as git
+// wrote it.
+func TestUnquoteWorktreeValue(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		`"docs/say \"hello\""`: `docs/say "hello"`,
+		`"new\nline"`:          "new\nline",
+		`plain/path`:           "plain/path",
+		`"unfinished`:          `"unfinished`,
+	} {
+		if got := unquoteWorktreeValue(in); got != want {
+			t.Errorf("unquoteWorktreeValue(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 // The worktree read lists every tree of the repository, wherever it is, with
 // what git says of it, and asks each live tree for its state. A tree git cannot
 // read leaves its state unknown rather than failing the list; a tree that is

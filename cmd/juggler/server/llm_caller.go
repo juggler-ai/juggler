@@ -209,7 +209,7 @@ func (s *Server) createLLMCaller() worker.LLMCallFunc {
 		// the turn with a clear error rather than letting tool requests be
 		// silently dropped to a missing engine. No-op (returns true) in tests and
 		// the test-pool, where the engine is an always-on iframe.
-		if !s.ensureEngineReady() {
+		if !s.engine.ensureReady() {
 			return nil, fmt.Errorf("engine is not available — tools cannot execute (the engine WebView did not connect in time)")
 		}
 

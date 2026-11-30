@@ -69,29 +69,29 @@ func (b *engineBootProgress) note(url string, newBoot bool) {
 	}
 }
 
-// noteEnginePage records a load of the engine page: the start of a boot, and
+// notePage records a load of the engine page: the start of a boot, and
 // its first fetch.
-func (s *Server) noteEnginePage() { s.engineBoot.note("/engine", true) }
+func (e *engineSupervisor) notePage() { e.boot.note("/engine", true) }
 
-// noteEngineFetch records one of the engine's boot fetches.
-func (s *Server) noteEngineFetch(url string) { s.engineBoot.note(url, false) }
+// noteFetch records one of the engine's boot fetches.
+func (e *engineSupervisor) noteFetch(url string) { e.boot.note(url, false) }
 
-// EngineBootProgressAt is when the engine last got further towards connecting
-// than it ever had; zero if it has fetched nothing yet.
-func (s *Server) EngineBootProgressAt() time.Time {
-	if st := s.engineBoot.state.Load(); st != nil {
+// bootProgressAt is when the engine last got further towards connecting than
+// it ever had; zero if it has fetched nothing yet.
+func (e *engineSupervisor) bootProgressAt() time.Time {
+	if st := e.boot.state.Load(); st != nil {
 		return st.at
 	}
 	return time.Time{}
 }
 
-// engineBootStepAt is when the current boot last made a fetch it had not made
+// bootStepAt is when the current boot last made a fetch it had not made
 // before; zero if the engine has fetched nothing yet. Unlike
-// EngineBootProgressAt, a reload counts from its own start: it re-fetches what
+// bootProgressAt, a reload counts from its own start: it re-fetches what
 // the boot before it did, which is no progress towards a first connection but
 // is the reloaded engine getting somewhere.
-func (s *Server) engineBootStepAt() time.Time {
-	if st := s.engineBoot.state.Load(); st != nil {
+func (e *engineSupervisor) bootStepAt() time.Time {
+	if st := e.boot.state.Load(); st != nil {
 		return st.stepAt
 	}
 	return time.Time{}

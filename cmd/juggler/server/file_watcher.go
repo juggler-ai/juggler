@@ -45,7 +45,7 @@ func (s *Server) StartBackgroundServices() {
 	s.startConfigWatcher()
 	s.RefreshProviders()
 	s.startUpdateChecker()
-	s.startEngineSupervisor()
+	s.engine.start(s.shutdownChan)
 	// Here rather than when the worker manager is wired: the conversations it
 	// loads may fire a send at once, and its turn asks the engine for context.
 	go s.loadHeldConversations()

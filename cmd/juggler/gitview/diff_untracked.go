@@ -14,6 +14,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"juggler/cmd/juggler/internal/gitclocks"
 )
 
 // gitIsUntracked reports whether git has never been told about this path. A
@@ -26,12 +28,9 @@ func gitIsUntracked(ctx context.Context, dir, fileRel string) (bool, error) {
 	if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(fileRel))); err != nil {
 		return false, nil
 	}
-	err := gitCommand(ctx, dir, "ls-files", "--error-unmatch", "--", fileRel).Run()
+	_, err := gitRead(ctx, dir, gitclocks.Diff.PerCmd, 64*1024, "ls-files", "--error-unmatch", "--", fileRel)
 	if err == nil {
 		return false, nil
-	}
-	if ctx.Err() != nil {
-		return false, ctx.Err()
 	}
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {

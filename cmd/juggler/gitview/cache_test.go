@@ -301,10 +301,6 @@ func TestGitCacheBounds(t *testing.T) {
 	if _, ok := c.get(key(7)); ok {
 		t.Error("a value past an eighth of the cache was kept")
 	}
-	c.remove(key(5))
-	if _, ok := c.get(key(5)); ok || c.recent.Len() != len(c.entries) {
-		t.Errorf("removed entry still held: %d listed, %d indexed", c.recent.Len(), len(c.entries))
-	}
 }
 
 // The merged diff-tree is the two passes it replaces: what each file is, and

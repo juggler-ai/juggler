@@ -27,11 +27,11 @@ import (
 
 // createExtensionsAPI constructs the unified manifest-driven ExtensionsAPI, the
 // single owner of extension discovery and the on-disk locations they live in.
-func createExtensionsAPI(assetsFromDisk bool) *handlers.ExtensionsAPI {
+func createExtensionsAPI(assets assetSource) *handlers.ExtensionsAPI {
 	var builtinFS fs.FS
 	builtinDir := "" // disk path of web/ when serving assets from disk, so builtin extensions expose revealable files
-	if assetsFromDisk {
-		if webDir := findWebDir(); webDir != "" {
+	if assets.fromDisk {
+		if webDir := assets.dir; webDir != "" {
 			builtinFS = os.DirFS(webDir)
 			builtinDir = webDir
 			jlog.Info("📂 Assets-from-disk: Loading builtin assets from disk: %s", webDir)
@@ -47,14 +47,19 @@ func createExtensionsAPI(assetsFromDisk bool) *handlers.ExtensionsAPI {
 	return handlers.NewExtensionsAPI(builtinFS, builtinDir, userExtensionDir)
 }
 
+// initialProjectPath is the project a server is booted on: its session
+// manager's, or failing that the configured one.
+func initialProjectPath(cfg Config) string {
+	if smPath := cfg.SessionManager.GetProjectPath(); smPath != "" {
+		return smPath
+	}
+	return cfg.ProjectPath
+}
+
 // seedProjectState initialises the atomic projectState from the boot configuration.
 func (s *Server) seedProjectState(cfg Config) {
-	initialProjectPath := cfg.ProjectPath
-	if smPath := cfg.SessionManager.GetProjectPath(); smPath != "" {
-		initialProjectPath = smPath
-	}
 	s.projectState.Store(&projectState{
-		projectPath:    initialProjectPath,
+		projectPath:    initialProjectPath(cfg),
 		sessionManager: cfg.SessionManager,
 		lock:           cfg.BootLock,
 		gitQueue:       gitops.NewQueue(),
@@ -94,7 +99,7 @@ func (s *Server) wireWorkerManager() {
 	// for the hidden engine to be connected before dispatching onActivate at
 	// turn-start. Same gate the LLM caller uses; nil in tests / the test-pool,
 	// where the engine is always-on.
-	s.workerManager.SetEngineReadyFunc(s.ensureEngineReady)
+	s.workerManager.SetEngineReadyFunc(s.engine.ensureReady)
 
 	// Outbound-sync coalescing window: the default (SyncThrottleMs) unless a
 	// test build was asked to widen it (testSyncThrottle). Read here at wiring
@@ -307,14 +312,14 @@ func (s *Server) setupConfigRoutes(configAPI *handlers.ConfigAPI) {
 	// generateText). GET returns the pinned value or, when unset, the
 	// auto-derived cheap sibling of the current default; PUT persists the user's
 	// choice (empty clears back to Auto).
-	api.HandleFunc("/cheap-model", s.handleCheapModel).Methods("GET")
+	api.HandleFunc("/cheap-model", s.modelPrefsAPI.HandleGetCheapModel).Methods("GET")
 	api.HandleFunc("/cheap-model", s.modelPrefsAPI.HandleSetCheapModel).Methods("PUT")
 
 	// Decision model used where a decision model is wanted in place of the cheap
 	// LLM (Auto-approve's review of a parked tool call). GET reports the chosen
 	// model and whether it can serve now; PUT persists the choice (empty clears
 	// it, and the cheap model is used again).
-	api.HandleFunc("/decision-model", s.handleDecisionModel).Methods("GET")
+	api.HandleFunc("/decision-model", s.decisionModelAPI.HandleGet).Methods("GET")
 	api.HandleFunc("/decision-model", s.decisionModelAPI.HandleSet).Methods("PUT")
 
 	// Out-of-band single-turn completion (no tools, no persistence, bounded
@@ -474,11 +479,11 @@ func (s *Server) setupRoutes() {
 			s.router.PathPrefix(vPrefix + prefix).Handler(http.StripPrefix(vPrefix, s.gzipCachedAssets(web.Files, staticFileServer)))
 		}
 	}
-	if s.assetsFromDisk {
+	if s.assets.fromDisk {
 		// Assets-from-disk: serve files directly from disk for live reload
-		staticDir, err := s.findStaticDir()
-		if err != nil {
-			jlog.Error("Failed to find static directory: %v", err)
+		staticDir := s.assets.dir
+		if staticDir == "" {
+			jlog.Error("Failed to find static directory: %v", s.assets.dirErr)
 			jlog.Error("Falling back to embedded files")
 			staticFS, _ := fs.Sub(web.Files, ".")
 			staticFileServer = webui.AssetHandler(http.FileServer(http.FS(staticFS)))

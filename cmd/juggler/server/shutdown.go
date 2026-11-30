@@ -89,61 +89,11 @@ func (s *Server) GetStaticVersion() string {
 	return s.staticVersion
 }
 
-// IsEngineConnected returns true if the engine browser is connected AND its JS
-// realm has proved itself within the liveness window. Callers all mean "is there
-// an engine that can execute a tool", and an open socket does not answer that —
-// see engine_liveness.go for why the transport can outlive the realm.
-func (s *Server) IsEngineConnected() bool {
-	if s.engineClient.Load() == nil {
-		return false
-	}
-	if !s.engineLive() {
-		s.reportEngineSilence()
-		return false
-	}
-	return true
-}
-
 // ActiveConversationIDs returns conversation IDs that are actively running a
 // turn (excludes turns parked solely on a pending tool approval — those are
 // interrupting nothing and survive a restart intact).
 func (s *Server) ActiveConversationIDs() []string {
 	return s.workerManager.ActiveConversationIDs()
-}
-
-// SetEngineReadyGate installs the engine-readiness gate called at the start of
-// every LLM turn. Production wires this to a wait-for-connected check on the
-// always-alive engine (see startEngine); tests/test-pool leave it nil (engine
-// always present, gate returns true).
-func (s *Server) SetEngineReadyGate(gate EngineReadyGate) {
-	if gate == nil {
-		s.engineReadyGate.Store(nil)
-		return
-	}
-	s.engineReadyGate.Store(&gate)
-}
-
-// ensureEngineReady runs the engine-readiness gate if one is installed, blocking
-// until the engine is connected. Returns true when the engine is ready (or no
-// gate is set, e.g. in tests).
-func (s *Server) ensureEngineReady() bool {
-	if g := s.engineReadyGate.Load(); g != nil {
-		return (*g)()
-	}
-	return true
-}
-
-// WaitForEngineConnected blocks until an engine client connects or the timeout
-// expires. Returns true if the engine connected within the timeout.
-func (s *Server) WaitForEngineConnected(timeout time.Duration) bool {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		if s.IsEngineConnected() {
-			return true
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	return false
 }
 
 // teardownStep is one stage of the shutdown sequence, named so that a stage

@@ -8,7 +8,7 @@
 // reads serve the same surfaces.
 //
 // They are vars rather than consts, and live here rather than in either
-// package, so that gitview/gitviewtest can lend a test more of them. A test
+// package, so that gitclockstest can lend a test more of them. A test
 // that means to check what git reports over a fixture of a handful of files is
 // not asking how fast this machine's git is, and on a loaded runner those are
 // different questions with the same answer. Being internal to the server,

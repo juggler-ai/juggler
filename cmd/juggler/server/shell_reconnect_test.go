@@ -87,19 +87,19 @@ func TestEngineShell_OutlivesTheConnectionThatStartedIt(t *testing.T) {
 		t.Fatal("the shell never started on the first connection")
 	}
 
-	// Exactly what evictSilentEngine does to the connection.
-	evicted := s.engineClient.Load()
+	// Exactly what evictSilent does to the connection.
+	evicted := s.engine.client()
 	if evicted == nil {
 		t.Fatal("no engine registered")
 	}
 	evicted.Close()
-	if !waitUntil(shellReconnectBudget, func() bool { return s.engineClient.Load() == nil }) {
+	if !waitUntil(shellReconnectBudget, func() bool { return s.engine.client() == nil }) {
 		t.Fatal("the evicted engine was never cleared")
 	}
 
 	second := dialEngine(t, ts)
 	secondFrames := shellFrames(second, shellID)
-	if !waitUntil(shellReconnectBudget, func() bool { return s.engineClient.Load() != nil }) {
+	if !waitUntil(shellReconnectBudget, func() bool { return s.engine.client() != nil }) {
 		t.Fatal("the reconnected engine never registered")
 	}
 	if err := os.WriteFile(release, nil, 0o644); err != nil {
@@ -144,8 +144,8 @@ func TestEngineShell_EndingWithNoEngineIsHeldForTheNextOne(t *testing.T) {
 		t.Fatal("the shell never started on the first connection")
 	}
 
-	s.engineClient.Load().Close()
-	if !waitUntil(shellReconnectBudget, func() bool { return s.engineClient.Load() == nil }) {
+	s.engine.client().Close()
+	if !waitUntil(shellReconnectBudget, func() bool { return s.engine.client() == nil }) {
 		t.Fatal("the evicted engine was never cleared")
 	}
 	// Let the command finish with nobody to tell.

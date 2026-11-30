@@ -174,7 +174,7 @@ func (r *oneShotRoundTrip) deliver(res OneShotResult) {
 // liveness window: an open socket is answered by the network process and says
 // nothing about whether anything is left to receive the request.
 func (s *Server) startOneShot(req OneShotRequest) (<-chan OneShotResult, error) {
-	client := s.engineClient.Load()
+	client := s.engine.client()
 	if client == nil || !s.IsEngineConnected() {
 		return nil, fmt.Errorf("no engine is connected, so there is nothing to run the prompt")
 	}

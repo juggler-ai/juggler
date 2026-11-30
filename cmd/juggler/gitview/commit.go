@@ -138,7 +138,7 @@ func readCommit(ctx context.Context, dir, rev, sha string) (Commit, error) {
 		resolved.base = c.Parents[0]
 	} else if empty, ok := emptyTreeFor(sha); ok {
 		resolved.base = empty
-	} else if resolved.base, err = gitEmptyTree(ctx, dir, gitclocks.Review.PerCmd); err != nil {
+	} else if resolved.base, err = emptyTree(ctx, dir, gitclocks.Review.PerCmd); err != nil {
 		return Commit{}, err
 	}
 	rememberParent(dir, sha, resolved.base)

@@ -197,7 +197,7 @@ Key invariants:
   `tryReconcile` (`thread_reducer.go`); test both.
 - A `ReadinessCheck` must fail open on an unanswerable probe — otherwise a
   disabled provider can never run the turn that would re-enable it. (How that
-  lands on `Available` vs `Credentialed`: `ProviderStatus`, `providers_api.go`.)
+  lands on `Available` vs `Credentialed`: `ProviderStatus`, `provider_status.go`.)
 
 ## Web UI
 

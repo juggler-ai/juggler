@@ -18,6 +18,13 @@
 // TestServerHandlersReadServerState, in package server, enforces this from the
 // other side.
 //
+// Every method of one route is served from the same place. A route whose GET
+// needs a server-held answer — the default or cheap model derived from the live
+// providers, whether the decision model can serve — still lives here beside its
+// PUT, with that answer handed in as a resolver (ModelPreferencesAPI's
+// resolveDefault and resolveCheap, DecisionModelAPI's resolve).
+// TestRouteMethodsShareAHome enforces it.
+//
 // What Juggler keeps on disk is not decided here. Where each file lives (under
 // a project's .juggler/, the user config directory or the cache), its format,
 // and how it is written are core's: conversation folders (convdir.go), user

@@ -506,7 +506,7 @@ func resolveWithParent(ctx context.Context, dir, rev string, budget time.Duratio
 		// against the tree of nothing.
 		base = empty
 	default:
-		if base, err = gitEmptyTree(ctx, dir, budget); err != nil {
+		if base, err = emptyTree(ctx, dir, budget); err != nil {
 			return "", "", err
 		}
 	}
@@ -541,20 +541,6 @@ func defaultBranch(ctx context.Context, dir string, budget time.Duration) (strin
 	return "", gitrepo.Refuse(msg.NewError("No default branch: none of {branches} exists", "branches", strings.Join(defaultBranchCandidates, ", ")))
 }
 
-// gitEmptyTree is the id of the tree with nothing in it, asked of git because it
-// depends on the repository's hash algorithm.
-func gitEmptyTree(ctx context.Context, dir string, budget time.Duration) (string, error) {
-	out, err := gitRead(ctx, dir, budget, 1024, "hash-object", "-t", "tree", "--stdin")
-	if err != nil {
-		return "", err
-	}
-	empty := strings.TrimSpace(string(out.Kept))
-	if empty == "" {
-		return "", errors.New("git named no empty tree")
-	}
-	return empty, nil
-}
-
 // gitResolve runs a git command that prints one id. A command that ran and said
 // no — exit status non-zero, nothing on the clock — is ok=false; the clock, the
 // caller going away and git failing to start are errors.
@@ -564,7 +550,8 @@ func gitResolve(ctx context.Context, dir string, budget time.Duration, args ...s
 }
 
 // gitResolveOutput is gitResolve for a command that prints any number of
-// lines: what it printed, trimmed, and ok=false when it said no.
+// lines: what it printed, trimmed, and ok=false when it said no. An answer past
+// resolveReadMax is an error, never the part of it that fitted.
 func gitResolveOutput(ctx context.Context, dir string, budget time.Duration, args ...string) (string, bool, error) {
 	out, err := gitRead(ctx, dir, budget, resolveReadMax, args...)
 	if err != nil {
@@ -575,6 +562,9 @@ func gitResolveOutput(ctx context.Context, dir string, budget time.Duration, arg
 			return "", false, nil
 		}
 		return "", false, err
+	}
+	if out.Truncated {
+		return "", false, errResolveTooLong
 	}
 	return strings.TrimSpace(string(out.Kept)), true, nil
 }

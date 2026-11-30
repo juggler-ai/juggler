@@ -187,7 +187,7 @@ func TestResolveDecisionModel(t *testing.T) {
 func getDecisionModel(t *testing.T, s *Server) map[string]any {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	s.handleDecisionModel(rec, httptest.NewRequest(http.MethodGet, "/api/decision-model", nil))
+	decisionAPIFor(s).HandleGet(rec, httptest.NewRequest(http.MethodGet, "/api/decision-model", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET status = %d, body = %s", rec.Code, rec.Body.String())
 	}
@@ -198,9 +198,15 @@ func getDecisionModel(t *testing.T, s *Server) map[string]any {
 	return body
 }
 
+// decisionAPIFor builds the decision-model API over s's store the way New does,
+// with the server's own resolver.
+func decisionAPIFor(s *Server) *handlers.DecisionModelAPI {
+	return handlers.NewDecisionModelAPI(s.decisionModelStore, s.resolveDecisionModel)
+}
+
 func putDecisionModel(s *Server, body string) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
-	handlers.NewDecisionModelAPI(s.decisionModelStore).HandleSet(rec, httptest.NewRequest(http.MethodPut, "/api/decision-model", strings.NewReader(body)))
+	decisionAPIFor(s).HandleSet(rec, httptest.NewRequest(http.MethodPut, "/api/decision-model", strings.NewReader(body)))
 	return rec
 }
 
@@ -281,7 +287,7 @@ func TestChatModelRoutesRefuseADecisionOnlyProvider(t *testing.T) {
 	s := newDecisionServer(t, yesWith(1), decisionStatus(true, ModelWithContext{ID: "jev-test"}), chat)
 	defaults, _ := core.NewDefaultModelStore()
 	cheap, _ := core.NewCheapModelStore()
-	api := handlers.NewModelPreferencesAPI(defaults, cheap, nil, nil)
+	api := handlers.NewModelPreferencesAPI(defaults, cheap, nil, nil, nil)
 
 	put := func(handle http.HandlerFunc, body string) int {
 		rec := httptest.NewRecorder()

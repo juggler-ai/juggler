@@ -363,7 +363,7 @@ func Run(ctx context.Context, q *Queue, root string, op Op, hooks Hooks) (Result
 	return do(r, op)
 }
 
-// refusal turns gitview's refusal of a request into this package's.
+// refusal turns gitrepo's refusal of a request into this package's.
 func refusal(err error) error {
 	var request *gitrepo.RequestError
 	var m *msg.Error

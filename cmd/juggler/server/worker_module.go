@@ -63,7 +63,7 @@ func (s *Server) serveWorkerModule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Only an engine realm imports through this route (web/js/utils/asset-url.js).
-	s.noteEngineFetch(rawURL)
+	s.engine.noteFetch(rawURL)
 
 	source := s.rewriteWorkerModuleImports(rawURL, string(content))
 	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
@@ -105,14 +105,7 @@ func (s *Server) readWorkerModule(moduleURL string) ([]byte, error) {
 		return os.ReadFile(filepath.Join(userDir, filepath.FromSlash(rel)))
 	}
 
-	if s.assetsFromDisk {
-		if staticDir, err := s.findStaticDir(); err == nil {
-			if content, err := os.ReadFile(filepath.Join(staticDir, filepath.FromSlash(path))); err == nil {
-				return content, nil
-			}
-		}
-	}
-	return web.Files.ReadFile(path)
+	return s.assets.read(path, web.Files)
 }
 
 // userExtEpochRe matches the leading reload-epoch segment ("e12/") of a

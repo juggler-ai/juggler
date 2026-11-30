@@ -125,17 +125,6 @@ func (c *gitCache) put(k cacheKey, value any, size int) {
 	}
 }
 
-// remove forgets k.
-func (c *gitCache) remove(k cacheKey) {
-	c.lock <- struct{}{}
-	defer func() { <-c.lock }()
-	if e, ok := c.entries[k]; ok {
-		c.recent.Remove(e)
-		delete(c.entries, k)
-		c.bytes -= e.Value.(*cacheEntry).size
-	}
-}
-
 // knownCommit reports whether id is a commit a read of this repository has
 // already resolved, so that resolving it again can be skipped.
 func knownCommit(dir, id string) bool {

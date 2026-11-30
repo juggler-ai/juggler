@@ -5,6 +5,7 @@
 package handlers
 
 import (
+	"context"
 	"net/http"
 
 	"juggler/cmd/juggler/core"
@@ -12,20 +13,51 @@ import (
 	"juggler/cmd/juggler/providers/provider"
 )
 
-// DecisionModelAPI serves writes to the decision model the user chose for tasks
-// that want one in place of the cheap model, such as Auto-approve's review of a
-// parked tool call.
+// DecisionModelAPI serves the decision model the user chose for tasks that want
+// one in place of the cheap model, such as Auto-approve's review of a parked
+// tool call.
 //
-// Reading it is not here. Whether the choice can serve right now depends on the
-// live provider list the server holds, so that handler stays in package server.
+// Whether the choice can serve right now depends on the live provider list the
+// server holds, so the server hands that in as resolve.
 type DecisionModelAPI struct {
 	store *core.DecisionModelStore
+	// resolve answers the decision model to use now, or ok=false when the
+	// choice is missing or cannot serve.
+	resolve func(ctx context.Context) (core.ModelRef, bool)
 }
 
-// NewDecisionModelAPI creates a DecisionModelAPI. A nil store makes the route
-// report the feature unavailable rather than fail.
-func NewDecisionModelAPI(store *core.DecisionModelStore) *DecisionModelAPI {
-	return &DecisionModelAPI{store: store}
+// NewDecisionModelAPI creates a DecisionModelAPI. A nil store makes the PUT
+// route report the feature unavailable rather than fail, and the GET route
+// report nothing chosen.
+func NewDecisionModelAPI(store *core.DecisionModelStore, resolve func(ctx context.Context) (core.ModelRef, bool)) *DecisionModelAPI {
+	return &DecisionModelAPI{store: store, resolve: resolve}
+}
+
+// HandleGet returns the decision model chosen for tasks that want one.
+//
+// `explicit` is whether the user has chosen one, and `provider`/`model` say
+// which. `available` is whether that choice can serve right now, which is what a
+// caller deciding between this model and the cheap one needs: a choice that is
+// stored but cannot serve reports explicit:true, available:false, so the
+// settings row can say so instead of silently showing a model that is not used.
+// With nothing chosen the body is just {explicit:false}, which the UI shows as
+// the cheap model being used.
+func (api *DecisionModelAPI) HandleGet(w http.ResponseWriter, r *http.Request) {
+	var stored core.ModelRef
+	if api.store != nil {
+		stored, _ = api.store.Load()
+	}
+	if stored.Provider == "" || stored.Model == "" {
+		WriteJSON(w, r, 0, map[string]any{"explicit": false, "available": false})
+		return
+	}
+	_, available := api.resolve(r.Context())
+	WriteJSON(w, r, 0, map[string]any{
+		"explicit":  true,
+		"provider":  stored.Provider,
+		"model":     stored.Model,
+		"available": available,
+	})
 }
 
 // ChatOnlyError reports why providerName cannot be chosen where a model has to

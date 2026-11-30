@@ -31,9 +31,9 @@ func newDefaultModelServer(t *testing.T) *Server {
 }
 
 // modelPrefsFor builds the model-preferences API over s's stores the way New
-// does, with the server's own default-model resolver.
+// does, with the server's own default- and cheap-model resolvers.
 func modelPrefsFor(s *Server) *handlers.ModelPreferencesAPI {
-	return handlers.NewModelPreferencesAPI(s.defaultModelStore, s.cheapModelStore, s.recentModelsStore, s.resolveDefaultModel)
+	return handlers.NewModelPreferencesAPI(s.defaultModelStore, s.cheapModelStore, s.recentModelsStore, s.resolveDefaultModel, s.resolveCheapModel)
 }
 
 // putDefaultModel drives the PUT handler with a raw body.

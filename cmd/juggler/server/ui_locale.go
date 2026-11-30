@@ -5,9 +5,7 @@
 package server
 
 import (
-	"io/fs"
 	"net/http"
-	"os"
 
 	"juggler/cmd/juggler/core"
 	"juggler/cmd/juggler/msg"
@@ -40,7 +38,7 @@ func (s *Server) uiLocale() string {
 // uiCatalog is the catalogue for locale from the served asset tree (the disk
 // tree under --assets-from-disk, so an edited catalogue shows on reload).
 func (s *Server) uiCatalog(locale string) map[string]string {
-	return webui.LoadCatalog(func(p string) ([]byte, error) { return s.readWebAsset(p, web.Files) }, locale)
+	return webui.LoadCatalog(func(p string) ([]byte, error) { return s.assets.read(p, web.Files) }, locale)
 }
 
 // uiCatalogResponse is GET /api/i18n/catalog's body.
@@ -80,13 +78,7 @@ func (s *Server) handleUICatalog(w http.ResponseWriter, r *http.Request) {
 // (webui.AvailableLocales): the embedded tree's, and under --assets-from-disk
 // the on-disk tree's too, so a catalogue just added shows on reload.
 func (s *Server) uiLocales() []string {
-	trees := []fs.FS{web.Files}
-	if s.assetsFromDisk {
-		if staticDir, err := s.findStaticDir(); err == nil {
-			trees = append(trees, os.DirFS(staticDir))
-		}
-	}
-	return webui.AvailableLocales(trees...)
+	return webui.AvailableLocales(s.assets.trees()...)
 }
 
 // uiLocalesResponse is GET /api/i18n/locales's body.

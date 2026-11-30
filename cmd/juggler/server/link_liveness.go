@@ -133,7 +133,7 @@ func (l *linkSupervisor) tick() {
 //
 // Viewers only. A silent ENGINE is the engine supervisor's business, because
 // there the escalation continues past eviction into reloading the WebView that
-// hosts it (engine_liveness.go) — a viewer that stops answering has no such
+// hosts it (engine_supervisor.go) — a viewer that stops answering has no such
 // second act and needs none.
 func (l *linkSupervisor) evictSilentViewer() bool {
 	if l.role != ClientRoleViewer || l.evicted {

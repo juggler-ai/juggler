@@ -54,7 +54,7 @@ func TestRecentModelsHandlerRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewRecentModelsStore: %v", err)
 	}
-	api := NewModelPreferencesAPI(nil, nil, store, nil)
+	api := NewModelPreferencesAPI(nil, nil, store, nil, nil)
 
 	if got := getRecentModels(t, api); len(got) != 0 {
 		t.Fatalf("expected empty list initially, got %v", got)
@@ -94,7 +94,7 @@ func TestRecentModelsHandlerThinkingTriple(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewRecentModelsStore: %v", err)
 	}
-	api := NewModelPreferencesAPI(nil, nil, store, nil)
+	api := NewModelPreferencesAPI(nil, nil, store, nil, nil)
 
 	post := func(body string) {
 		t.Helper()
@@ -140,7 +140,7 @@ func TestRecentModelsHandlerServiceTierRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewRecentModelsStore: %v", err)
 	}
-	api := NewModelPreferencesAPI(nil, nil, store, nil)
+	api := NewModelPreferencesAPI(nil, nil, store, nil, nil)
 
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/recent-models",
@@ -160,7 +160,7 @@ func TestRecentModelsHandlerServiceTierRoundTrip(t *testing.T) {
 // TestRecentModelsHandlerNilStore tolerates an API with no store wired,
 // returning an empty list rather than erroring.
 func TestRecentModelsHandlerNilStore(t *testing.T) {
-	api := NewModelPreferencesAPI(nil, nil, nil, nil)
+	api := NewModelPreferencesAPI(nil, nil, nil, nil, nil)
 	if got := getRecentModels(t, api); len(got) != 0 {
 		t.Fatalf("expected empty list from nil store, got %v", got)
 	}

@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"juggler/cmd/juggler/gitview/gitviewtest"
+	"juggler/cmd/juggler/internal/gitclocks/gitclockstest"
 )
 
 // TestMain runs git with no settings but the ones the tests set themselves,
@@ -31,7 +31,7 @@ func TestMain(m *testing.M) {
 			os.Exit(1)
 		}
 	}
-	restore := gitviewtest.LendClocks(time.Minute, 5*time.Minute)
+	restore := gitclockstest.Lend(time.Minute, 5*time.Minute)
 	code := m.Run()
 	restore()
 	_ = os.RemoveAll(home)

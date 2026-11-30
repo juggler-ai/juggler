@@ -2,9 +2,10 @@
 //     ██ ██ ██ ██ ▄▄ ██ ▄▄ ██    ██▄▄  ██▄█▄   Copyright (c) 2026 Julian Storer
 //   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   AGPL-3.0-or-later - see LICENSE
 
-// Package gitcmd is the one way the server runs git: the reads behind the git
-// views (gitview) and the writes the git client makes (gitops) build their
-// commands here, and differ only in whether git may take its optional locks.
+// Package gitcmd is the one way the server runs git: the reads that locate a
+// repository (gitrepo), the reads behind the git views (gitview) and the writes
+// the git client makes (gitops) build their commands here, and differ only in
+// whether git may take its optional locks.
 package gitcmd
 
 import (
@@ -41,9 +42,9 @@ var Observe func(ctx context.Context, args []string)
 // on a machine without git it is one that fails to start with ErrMissing.
 // core.quotePath=false stops git escaping non-ASCII paths into \303\251.
 // diff.external is emptied for the same reason every diff is built by DiffArgs:
-// working in a project is not consent to run commands its configuration names. --literal-pathspecs makes a
-// path a path: without it a file the user named `*` or `:(glob)x` would be read
-// as a pattern over the whole repository.
+// working in a project is not consent to run commands its configuration names.
+// --literal-pathspecs makes a path a path: without it a file the user named `*`
+// or `:(glob)x` would be read as a pattern over the whole repository.
 //
 // A Read adds --no-optional-locks, which keeps it from taking index.lock and
 // contending with the user's own git client mid-operation. It is not on its own
@@ -123,11 +124,13 @@ type Output struct {
 // ReadBounded reads r to the end, keeping at most limit bytes of it and hashing
 // all of it.
 //
-// What is kept ends at a line boundary whenever anything was dropped. Half a
-// line parses as a real line holding half its text — a quieter wrong answer than
-// a missing one — and cutting at a newline is also what keeps a multi-byte
-// character whole, since no byte of one can be a newline.
-func ReadBounded(ctx context.Context, r io.Reader, limit int) (Output, error) {
+// What is kept ends at a record boundary whenever anything was dropped: just
+// after the last end byte kept, which is '\n' for lines and NUL for git's -z
+// output (see RecordEnd). Half a record parses as a real record holding half its
+// text — a quieter wrong answer than a missing one — and cutting after an ASCII
+// byte is also what keeps a multi-byte character whole, since no byte of one
+// can be ASCII.
+func ReadBounded(ctx context.Context, r io.Reader, limit int, end byte) (Output, error) {
 	var (
 		out    Output
 		kept   bytes.Buffer
@@ -169,13 +172,29 @@ func ReadBounded(ctx context.Context, r io.Reader, limit int) (Output, error) {
 	out.Kept = kept.Bytes()
 	if total > int64(len(out.Kept)) {
 		out.Truncated = true
-		if i := bytes.LastIndexByte(out.Kept, '\n'); i >= 0 {
+		if i := bytes.LastIndexByte(out.Kept, end); i >= 0 {
 			out.Kept = out.Kept[:i+1]
 		} else {
 			out.Kept = nil
 		}
 	}
 	return out, nil
+}
+
+// RecordEnd is the byte that ends each record of what git prints for args: NUL
+// when they ask for -z, whose records may hold newlines inside a path, and
+// otherwise a newline. Only the options before a "--" are git's; past it every
+// argument is a path.
+func RecordEnd(args []string) byte {
+	for _, a := range args {
+		switch a {
+		case "--":
+			return '\n'
+		case "-z":
+			return 0
+		}
+	}
+	return '\n'
 }
 
 // Capture runs one read and streams its output under a ceiling, so that nothing
@@ -210,7 +229,7 @@ func CaptureStdin(ctx context.Context, dir string, stdin io.Reader, budget time.
 		return Output{}, err
 	}
 
-	out, readErr := ReadBounded(cctx, stdout, limit)
+	out, readErr := ReadBounded(cctx, stdout, limit, RecordEnd(args))
 	// The output is read to the end even when it is past the ceiling, so git is
 	// never left blocked on a pipe nobody is draining.
 	_, _ = io.Copy(io.Discard, stdout)

@@ -110,9 +110,8 @@ type serverAPIs struct {
 // serverStores are the JSON-backed preference stores under ~/.juggler, all
 // user-global rather than per-project. Embedded in Server.
 //
-// The global settings document is deliberately NOT here: it is written later in
-// New than these four, and keeping it out is what lets this group be assigned as
-// one literal without a later write being at risk of being wiped.
+// The global settings document is not one of them: Server.settings owns it, an
+// actor that runs its own goroutine (settings.go).
 type serverStores struct {
 	defaultModelStore  *core.DefaultModelStore
 	cheapModelStore    *core.CheapModelStore
@@ -120,108 +119,16 @@ type serverStores struct {
 	recentModelsStore  *core.RecentModelsStore
 }
 
-// providerRefresh is the provider/model snapshot and the actor that recomputes
-// it. Embedded in Server.
-//
-// New assigns this group field-by-field rather than as a literal, because only
-// some of it is set there: providersList and providersReadyOnce start zero and
-// computeProvidersFunc is a test seam. A literal covering part of a group is
-// the wipe hazard documented in New.
-type providerRefresh struct {
-	// providersList holds the most recent push-only provider/model snapshot.
-	// Populated by RefreshProviders at startup and after each credential
-	// mutation; consumed by handleProviders / handleGetContextWindow and
-	// broadcast to all clients via the providers-update WS event.
-	providersList atomic.Pointer[[]ProviderStatus]
-	// refreshRequests is the provider-refresh actor's size-1 dirty latch. A burst
-	// coalesces while idle or computing; a request accepted during a computation
-	// remains queued and therefore guarantees one subsequent computation.
-	refreshRequests chan struct{}
-	// computeProvidersFunc is an immutable test seam for deterministic refresh
-	// coordination. Production leaves it nil and uses computeProviders.
-	computeProvidersFunc func(context.Context) []ProviderStatus
-	// passesStarted and passesFinished count the actor's recomputations: the
-	// number of the last one begun, and of the last one published.
-	// passFinished is closed, and replaced, as each one is published, waking
-	// whoever waits on a fresh list (RefreshProvidersAndWait). All three start
-	// zero; passFinished is made on first use.
-	passesStarted  atomic.Int64
-	passesFinished atomic.Int64
-	passFinished   atomic.Pointer[chan struct{}]
-	// providersReady is closed once the first provider refresh completes.
-	// Lookups that derive their answer from the live provider list (the
-	// implicit default-model selection) wait on it so a conversation created
-	// during the startup discovery window is seeded from the real provider set
-	// rather than the still-empty cache. providersReadyOnce guards the close.
-	providersReady     chan struct{}
-	providersReadyOnce sync.Once
-	// lastListedModels holds, per provider name, the []provider.ModelInfo of
-	// its last model listing that succeeded. A listing that fails says nothing
-	// new about a model's limits, so computeProviders republishes these rather
-	// than replace reported windows with the provider's static stand-ins — one
-	// timed-out catalog request must not shrink a window to a third and compact
-	// conversations against it. Starts empty; written from the per-provider
-	// goroutines of one computation.
-	lastListedModels sync.Map
-}
-
 // wsFleet is the WebSocket side of the server: how a connection is upgraded,
 // who is connected, and what is accounted. Embedded in Server.
 //
-// New assigns this group field-by-field: hub and stats are created after the
-// upgrader, and engineClient is only ever set on an engine-role upgrade.
+// The upgrader is part of the Server literal New builds. hub and stats each
+// start a goroutine, so New makes them in its last phase, which cannot fail.
 type wsFleet struct {
 	upgrader websocket.Upgrader
 	// hub owns the set of all connected WebSocket clients — used for full-fleet
 	// broadcasts (providers-update, shutdown notices).
 	hub *clientHub
-	// engineClient is the headless engine WS connection, or nil. Set on
-	// engine-role upgrade and cleared on disconnect.
-	engineClient atomic.Pointer[WSClient]
-	// engineHeartbeatAt is when the engine's JS realm last proved it is running,
-	// as unix nanoseconds. An open socket is not proof (see engine_liveness.go),
-	// so this — not engineClient alone — is what IsEngineConnected answers from.
-	engineHeartbeatAt atomic.Int64
-	// engineLastBeat is the last engine-heartbeat heard and when, or nil before
-	// the first (see noteEngineBeat).
-	engineLastBeat atomic.Pointer[engineBeat]
-	// engineLivenessWindowNs overrides engineLivenessWindow when non-zero.
-	// Test-only seam, so a test need not wait out the production window.
-	engineLivenessWindowNs atomic.Int64
-	// engineTier reads how long the engine's scheduling tier has been run in
-	// all (osactivity.BackgroundTierClock), or is nil where nothing measures it.
-	// See engine_liveness.go for why silence is counted in it.
-	engineTier atomic.Pointer[func() time.Duration]
-	// engineQuiet counts the engine's silence, and an evicted engine's
-	// reconnect grace, in that tier's served time.
-	engineQuiet engineQuietClock
-	// engineBoot records how far the engine has got towards connecting, so its
-	// startup is given up on for a lack of progress rather than of time.
-	engineBoot engineBootProgress
-	// engineSilenceReported latches the log line for a live→silent transition, so
-	// a wedged engine costs one line rather than one per poll. Reset on connect.
-	engineSilenceReported atomic.Bool
-	// engineEvictedAt is when the supervisor last closed a silent engine's socket,
-	// as unix nanoseconds, or 0 when no eviction is outstanding. It is what
-	// distinguishes an engine we killed and are waiting on from one that simply
-	// never connected.
-	engineEvictedAt atomic.Int64
-	// engineRecoveries counts recovery-hook calls since the last healthy engine,
-	// capped by maxEngineRecoveries.
-	engineRecoveries atomic.Int32
-	// engineFlapWindowStart is when the current run of engine connections began,
-	// as unix nanoseconds, and engineAttachCount is how many have landed since.
-	// An engine that dies and comes straight back leaves no other trace — it is
-	// neither silent nor evicted — so this pair is the only place a reconnect
-	// loop is visible. See noteEngineAttached.
-	engineFlapWindowStart atomic.Int64
-	engineAttachCount     atomic.Int32
-	// engineFlapReported latches the reconnect-loop line, so a loop costs one
-	// line rather than adding its own noise to the flood it is reporting.
-	engineFlapReported atomic.Bool
-	// engineRecovery reloads the engine host when eviction alone did not bring it
-	// back. Installed by the app layer, which owns the window; nil elsewhere.
-	engineRecovery atomic.Pointer[EngineRecovery]
 	// testPool is what a test pool installs on this server (see
 	// test_process_pids.go); empty in a production build.
 	testPool testPoolHooks
@@ -244,15 +151,14 @@ type Server struct {
 	providerRefresh
 	wsFleet
 
-	router          *mux.Router
-	addr            string
-	listener        net.Listener     // Bound listener (set after BindPort())
-	devMode         bool             // Inspector / right-click menu + front-end JUGGLER_DEV_MODE (no source checkout needed)
-	assetsFromDisk  bool             // Serve web assets from the on-disk web/ tree with live reload (requires a source checkout)
-	test            testCapabilities // What a test server does differently; all off unless RegisterTestRoutes completed
-	bootProjectPath string
+	router   *mux.Router
+	addr     string
+	listener net.Listener     // Bound listener (set after BindPort())
+	devMode  bool             // Inspector / right-click menu + front-end JUGGLER_DEV_MODE (no source checkout needed)
+	assets   assetSource      // Where the web/ tree is read from: the embed, or under --assets-from-disk a source checkout's
+	test     testCapabilities // What a test server does differently; all off unless RegisterTestRoutes completed
 
-	indexTemplate *pagetmpl.Template // Template for index.html with cache busting
+	indexTemplate *pagetmpl.Template // Template for index.html with cache busting, parsed once in New; from disk, serveIndex parses its own per request
 	staticVersion string             // Cache-busting segment of static paths, /v<staticVersion>/ (see mintStaticVersion)
 	apiToken      string             // Per-instance token gating the sensitive /api surface + viewer WS (see api_auth.go)
 	// bootID names this server instance to its clients, in the session message
@@ -291,6 +197,10 @@ type Server struct {
 	// than persisted: the message is about configuration, so a restart is a fair
 	// moment to mention it again, and nothing has to be written down.
 	cheapModelNoticeOnce sync.Once
+
+	// engine supervises the hidden engine's connection: whether its realm is
+	// alive, and evicting and reviving it when it is not (engine_supervisor.go).
+	engine engineSupervisor
 
 	// The project's state (see projectState).
 	projectState atomic.Pointer[projectState]
@@ -335,18 +245,12 @@ type Server struct {
 	// place of gitops's when set (see gitWrite, gitWatch). Test-only seams.
 	gitWriteScript func(ctx context.Context, root string, op gitops.Op, hooks gitops.Hooks) (gitops.Result, error)
 	gitWatchScript func(ctx context.Context, root string) (<-chan []gitops.Change, error)
-
-	// engineReadyGate, when set, is called at the start of every LLM turn (and
-	// before a worker-driven strategy hook) to guarantee the hidden engine
-	// WebView is connected before the turn can emit any tool request. Returns
-	// false if the engine did not connect in time. Nil in test mode and the
-	// test-pool, where the engine is an always-connected iframe.
-	engineReadyGate atomic.Pointer[EngineReadyGate]
 }
 
 // EngineReadyGate blocks until the always-alive hidden engine WebView is
 // connected and ready to execute tools, returning true on success. Wired from
-// the production headless path via SetEngineReadyGate (see startEngine); it only
+// the production headless path via SetEngineReadyGate (see startEngineHost in
+// app/engine_lifecycle.go); it only
 // ever blocks during the startup connect window or a watchdog re-exec restart.
 type EngineReadyGate func() bool
 
@@ -386,147 +290,81 @@ type Config struct {
 	Supervisor Supervisor
 }
 
-// New creates a new server
+// New creates a new server.
+//
+// It runs in three phases, so no half-built Server is ever reachable, no
+// field is written twice, and nothing that starts a goroutine or subscribes to
+// anything process-wide runs before the last error return:
+//
+//  1. Everything that can fail, none of which needs a Server: the preference
+//     and credentials stores, the asset source and the index template. Then
+//     the worker manager, the first thing that starts a goroutine.
+//  2. The Server itself, as one literal holding every field that needs no
+//     reference to it.
+//  3. What closes over the Server, each field assigned once while still zero:
+//     the project state, the conversation cache, the handler APIs, the client
+//     hub, the settings actor, the update checker and the WebSocket stats, the
+//     routes, and last the process-global subscriptions. Nothing here fails.
 func New(cfg Config) (*Server, error) {
 	if cfg.SessionManager == nil {
 		return nil, fmt.Errorf("session manager is required")
 	}
 
-	router := mux.NewRouter()
-	upgrader := newWSUpgrader()
-
+	// Phase 1.
+	stores, systemPromptPresetStore, err := newServerStores()
+	if err != nil {
+		return nil, err
+	}
+	assets := resolveAssetSource(cfg.AssetsFromDisk, initialProjectPath(cfg))
+	indexTemplate, err := parseIndexTemplate(assets)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load index template: %w", err)
+	}
+	credStore, err := core.NewCredentialsStore()
+	if err != nil {
+		return nil, fmt.Errorf("failed to create config API: failed to create credentials store: %w", err)
+	}
+	apiToken := cfg.APIToken
+	if apiToken == "" {
+		apiToken = mintAPIToken()
+	}
 	wm := worker.NewManager()
 
-	// Server skeleton created up-front so handler providers can close over its accessors.
-	s := &Server{}
-
-	accounts.SetConversationCounter(func(providerID string) (int, error) {
-		return countConversationsUsing(wm, s.ProjectPath(), providerID)
-	})
-
-	sessionAPI := handlers.NewSessionAPI(s.SessionManager, wm, serverBroadcaster{srv: s}, func(convID string) {
-		// Closure captures the (yet-to-be-set) cache pointer on s so
-		// SessionAPI can release conversation-scoped provider resources
-		// on delete without depending on this package's types.
-		if cc := s.conversationCache; cc != nil {
-			cc.CloseConversation(convID)
-		}
-	}, s.resolveDefaultModel)
-	sessionAPI.SetAgentRunBinder(s.bindAgentRun)
-	sessionAPI.SetWorkspaceResolver(func(id string) (workspace.Workspace, error) { return s.Workspaces().Resolve(id) })
-	sessionAPI.SetBoardLiveness(func() core.BoardLiveness {
-		if s.hub == nil {
-			return core.BoardLiveness{}
-		}
-		return boardLiveness(s.hub.viewerClients())
-	})
-
-	configAPI, err := handlers.NewConfigAPI(s.ProjectPath, s.RefreshProviders, func() {
-		s.broadcastToAll(pluginChangedFrame{Type: framePluginChanged, Path: "config/plugins"})
-	})
-	if err != nil {
-		return nil, fmt.Errorf("failed to create config API: %w", err)
-	}
-	// Hand the config API the customisable half of the built-in auto-name prompt
-	// so the settings UI shows it verbatim as the custom-instruction placeholder.
-	// The fixed data guard is appended server-side and never surfaced.
-	configAPI.AutoNameDefaultPrompt = autoNameTitleInstruction
-
-	defaultModelStore, err := core.NewDefaultModelStore()
-	if err != nil {
-		return nil, fmt.Errorf("failed to create default model store: %w", err)
+	// Phase 2.
+	s := &Server{
+		serverStores: stores,
+		providerRefresh: providerRefresh{
+			refreshRequests: make(chan struct{}, 1),
+			providersReady:  make(chan struct{}),
+		},
+		wsFleet:          wsFleet{upgrader: newWSUpgrader()},
+		router:           mux.NewRouter(),
+		addr:             fmt.Sprintf("%s:%d", cfg.Host, cfg.Port),
+		devMode:          cfg.DevMode,
+		assets:           assets,
+		indexTemplate:    indexTemplate,
+		staticVersion:    mintStaticVersion(assets.fromDisk),
+		apiToken:         apiToken,
+		bootID:           generateClientID(),
+		startTime:        time.Now(),
+		shutdownChan:     make(chan struct{}),
+		workerManager:    wm,
+		extraRoutes:      cfg.ExtraRoutes,
+		ingressSecret:    cfg.IngressSecret,
+		supervisor:       cfg.Supervisor,
+		quickCompleteSem: make(chan struct{}, quickCompleteConcurrency),
 	}
 
-	cheapModelStore, err := core.NewCheapModelStore()
-	if err != nil {
-		return nil, fmt.Errorf("failed to create cheap model store: %w", err)
-	}
-
-	decisionModelStore, err := core.NewDecisionModelStore()
-	if err != nil {
-		return nil, fmt.Errorf("failed to create decision model store: %w", err)
-	}
-
-	systemPromptPresetStore, err := core.NewSystemPromptPresetStore()
-	if err != nil {
-		return nil, fmt.Errorf("failed to create system prompt preset store: %w", err)
-	}
-
-	extensionsAPI := createExtensionsAPI(cfg.AssetsFromDisk)
-
-	staticVersion := mintStaticVersion(cfg.AssetsFromDisk)
-	recentModels, _ := core.NewRecentModelsStore()
-
-	// Field-by-field initialization of the up-front skeleton — NEVER replace
-	// this with a wholesale `*s = Server{...}` literal: the skeleton pointer
-	// has already been captured by closures and constructors above, and a
-	// struct-literal reassignment silently zeroes every field assigned to `s`
-	// before it (this exact bug shipped once: a handler API set on the
-	// skeleton was wiped by the literal, and the test-mode guard wired from it
-	// ran unwired through a full green suite).
-	//
-	// The same hazard applies to the embedded groups, which is why only the two
-	// lock-free ones are assigned as literals below, each exactly once and
-	// covering every field it declares. A group written in more than one place
-	// must be assigned field-by-field, or the second write wipes the first.
-	skillsAPI := handlers.NewSkillsAPI(s.ProjectPath)
-	s.serverAPIs = serverAPIs{
-		// Every handler that acts on a conversation's tree resolves it through
-		// the server's one resolver (Server.Workspaces), which reads the live
-		// project and session on each request.
-		opsAPI:            s.newOpsAPI(),
-		completionsAPI:    handlers.NewCompletionsAPI(s.Workspaces().Resolve),
-		extensionsAPI:     extensionsAPI,
-		userCommandsAPI:   handlers.NewUserCommandsAPI(s.ProjectPath),
-		skillsAPI:         skillsAPI,
-		skillsRegistryAPI: handlers.NewSkillsRegistryAPI(s.ProjectPath, skillsAPI),
-		configAPI:         configAPI,
-		modelPrefsAPI:     handlers.NewModelPreferencesAPI(defaultModelStore, cheapModelStore, recentModels, s.resolveDefaultModel),
-		decisionModelAPI:  handlers.NewDecisionModelAPI(decisionModelStore),
-
-		systemPromptPresetsAPI: handlers.NewSystemPromptPresetsAPI(systemPromptPresetStore),
-	}
-	s.serverStores = serverStores{
-		defaultModelStore:  defaultModelStore,
-		cheapModelStore:    cheapModelStore,
-		decisionModelStore: decisionModelStore,
-		recentModelsStore:  recentModels,
-	}
-
-	s.router = router
-	s.upgrader = upgrader
-	s.addr = fmt.Sprintf("%s:%d", cfg.Host, cfg.Port)
-	s.devMode = cfg.DevMode
-	s.assetsFromDisk = cfg.AssetsFromDisk
-	s.bootProjectPath = cfg.ProjectPath
-	s.extraRoutes = cfg.ExtraRoutes
-	s.ingressSecret = cfg.IngressSecret
-	s.supervisor = cfg.Supervisor
-	s.staticVersion = staticVersion
-	s.apiToken = cfg.APIToken
-	if s.apiToken == "" {
-		s.apiToken = mintAPIToken()
-	}
-	s.bootID = generateClientID()
-	s.startTime = time.Now()
-	s.shutdownChan = make(chan struct{})
-	s.workerManager = wm
-	s.conversationCache = newConversationCache(s.ProjectPath)
-	s.refreshRequests = make(chan struct{}, 1)
-	s.providersReady = make(chan struct{})
-	s.quickCompleteSem = make(chan struct{}, quickCompleteConcurrency)
-
-	s.stats = newWSStats()
-
+	// Phase 3.
 	s.seedProjectState(cfg)
+	s.conversationCache = newConversationCache(s.ProjectPath)
+	sessionAPI := s.newSessionAPI()
+	s.serverAPIs = s.newServerAPIs(credStore, systemPromptPresetStore)
 
 	s.hub = newClientHub()
 	s.settings = newSettingsStore()
 	s.updateChecker = s.newUpdateChecker()
-
-	if err := s.loadIndexTemplate(); err != nil {
-		return nil, fmt.Errorf("failed to load index template: %w", err)
-	}
+	s.stats = newWSStats()
 
 	// First, so the API auth and every handler after it see a caller the
 	// supervisor vouched for as remote ingress.
@@ -535,10 +373,16 @@ func New(cfg Config) (*Server, error) {
 	s.router.Use(s.apiAuthMiddleware)
 
 	s.setupSessionRoutes(sessionAPI)
-	s.setupConfigRoutes(configAPI)
+	s.setupConfigRoutes(s.configAPI)
 	s.setupConnectivityRoutes()
 	s.setupLogsRoutes()
 	s.setupRoutes()
+
+	// The provider-usage counter is process-global, so it is installed below
+	// every error return, beside the other process-wide subscriptions.
+	accounts.SetConversationCounter(func(providerID string) (int, error) {
+		return countConversationsUsing(wm, s.ProjectPath(), providerID)
+	})
 
 	s.wireWorkerManager()
 	go s.runProviderRefreshActor()
@@ -556,4 +400,85 @@ func New(cfg Config) (*Server, error) {
 	s.stopWake = syswake.OnWake(wm.SystemDidWake)
 
 	return s, nil
+}
+
+// newServerStores opens the user-global preference stores, and the
+// system-prompt preset store the presets API is built on. A recent-models store
+// that cannot be opened is left nil, which its routes answer as unavailable.
+func newServerStores() (serverStores, *core.SystemPromptPresetStore, error) {
+	defaultModelStore, err := core.NewDefaultModelStore()
+	if err != nil {
+		return serverStores{}, nil, fmt.Errorf("failed to create default model store: %w", err)
+	}
+	cheapModelStore, err := core.NewCheapModelStore()
+	if err != nil {
+		return serverStores{}, nil, fmt.Errorf("failed to create cheap model store: %w", err)
+	}
+	decisionModelStore, err := core.NewDecisionModelStore()
+	if err != nil {
+		return serverStores{}, nil, fmt.Errorf("failed to create decision model store: %w", err)
+	}
+	systemPromptPresetStore, err := core.NewSystemPromptPresetStore()
+	if err != nil {
+		return serverStores{}, nil, fmt.Errorf("failed to create system prompt preset store: %w", err)
+	}
+	recentModels, _ := core.NewRecentModelsStore()
+	return serverStores{
+		defaultModelStore:  defaultModelStore,
+		cheapModelStore:    cheapModelStore,
+		decisionModelStore: decisionModelStore,
+		recentModelsStore:  recentModels,
+	}, systemPromptPresetStore, nil
+}
+
+// newSessionAPI builds the /api/session handlers over this server's session,
+// worker manager and broadcasts.
+func (s *Server) newSessionAPI() *handlers.SessionAPI {
+	sessionAPI := handlers.NewSessionAPI(s.SessionManager, s.workerManager, serverBroadcaster{srv: s}, func(convID string) {
+		// Releases conversation-scoped provider resources on delete without
+		// SessionAPI depending on this package's types.
+		if cc := s.conversationCache; cc != nil {
+			cc.CloseConversation(convID)
+		}
+	}, s.resolveDefaultModel)
+	sessionAPI.SetAgentRunBinder(s.bindAgentRun)
+	sessionAPI.SetWorkspaceResolver(func(id string) (workspace.Workspace, error) { return s.Workspaces().Resolve(id) })
+	sessionAPI.SetBoardLiveness(func() core.BoardLiveness {
+		// nil only on a Server built without New.
+		if s.hub == nil {
+			return core.BoardLiveness{}
+		}
+		return boardLiveness(s.hub.viewerClients())
+	})
+	return sessionAPI
+}
+
+// newServerAPIs builds the handler groups the /api surface is split across,
+// over this server's stores and accessors and the stores New opened for them.
+func (s *Server) newServerAPIs(credStore *core.CredentialsStore, systemPromptPresetStore *core.SystemPromptPresetStore) serverAPIs {
+	configAPI := handlers.NewConfigAPI(credStore, s.ProjectPath, s.RefreshProviders, func() {
+		s.broadcastToAll(pluginChangedFrame{Type: framePluginChanged, Path: "config/plugins"})
+	})
+	// Hand the config API the customisable half of the built-in auto-name prompt
+	// so the settings UI shows it verbatim as the custom-instruction placeholder.
+	// The fixed data guard is appended server-side and never surfaced.
+	configAPI.AutoNameDefaultPrompt = autoNameTitleInstruction
+
+	skillsAPI := handlers.NewSkillsAPI(s.ProjectPath)
+	return serverAPIs{
+		// Every handler that acts on a conversation's tree resolves it through
+		// the server's one resolver (Server.Workspaces), which reads the live
+		// project and session on each request.
+		opsAPI:            s.newOpsAPI(),
+		completionsAPI:    handlers.NewCompletionsAPI(s.Workspaces().Resolve),
+		extensionsAPI:     createExtensionsAPI(s.assets),
+		userCommandsAPI:   handlers.NewUserCommandsAPI(s.ProjectPath),
+		skillsAPI:         skillsAPI,
+		skillsRegistryAPI: handlers.NewSkillsRegistryAPI(s.ProjectPath, skillsAPI),
+		configAPI:         configAPI,
+		modelPrefsAPI:     handlers.NewModelPreferencesAPI(s.defaultModelStore, s.cheapModelStore, s.recentModelsStore, s.resolveDefaultModel, s.resolveCheapModel),
+		decisionModelAPI:  handlers.NewDecisionModelAPI(s.decisionModelStore, s.resolveDecisionModel),
+
+		systemPromptPresetsAPI: handlers.NewSystemPromptPresetsAPI(systemPromptPresetStore),
+	}
 }

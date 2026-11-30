@@ -368,7 +368,7 @@ func (c *compressWriter) finish() {
 // each of its files, typically a quarter of its size — however many distinct
 // paths are requested.
 func (s *Server) gzipCachedAssets(fsys fs.FS, next http.Handler) http.Handler {
-	if s.assetsFromDisk {
+	if s.assets.fromDisk {
 		return next
 	}
 	var cache sync.Map // file name → *gzippedAsset

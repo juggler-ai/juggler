@@ -170,19 +170,6 @@ func ReadCommitContext(ctx context.Context, root, repo string, q CommitContextQu
 	return c, nil
 }
 
-// revExists says whether rev names a commit in the repository at dir.
-func revExists(ctx context.Context, dir string, budget time.Duration, rev string) (bool, error) {
-	cctx, cancel := context.WithTimeout(ctx, budget)
-	defer cancel()
-	if err := gitCommand(cctx, dir, "rev-parse", "--verify", "-q", rev+"^{commit}").Run(); err != nil {
-		if cctx.Err() != nil {
-			return false, gitDeadlineError(ctx, cctx, budget)
-		}
-		return false, nil
-	}
-	return true, nil
-}
-
 // commitFiles lists the files the index changes against base.
 func commitFiles(ctx context.Context, dir string, budget time.Duration, base string) ([]CommitContextFile, error) {
 	out, err := gitRead(ctx, dir, budget, stagedReadMax,

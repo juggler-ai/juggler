@@ -200,10 +200,10 @@ const testEngineRestartTimeout = 60 * time.Second
 func (s *Server) handleEngineStatus(w http.ResponseWriter, r *http.Request) {
 	body := map[string]any{
 		"connected": s.IsEngineConnected(),
-		"socket":    s.engineClient.Load() != nil,
+		"socket":    s.engine.client() != nil,
 	}
-	if c := s.engineClient.Load(); c != nil {
-		body["silentFor"] = s.engineSilence().Round(time.Second).String()
+	if c := s.engine.client(); c != nil {
+		body["silentFor"] = s.engine.silence().Round(time.Second).String()
 		body["queuedWrites"] = c.QueuedWrites()
 	}
 	handlers.WriteJSON(w, r, 0, body)
@@ -215,16 +215,16 @@ func (s *Server) handleEngineStatus(w http.ResponseWriter, r *http.Request) {
 // engine connects as a new client. It answers once that new engine is attached
 // and live, so the worker has already been told of the change.
 func (s *Server) handleTestRestartEngine(w http.ResponseWriter, r *http.Request) {
-	reload := s.engineRecovery.Load()
+	reload := s.engine.recovery.Load()
 	if reload == nil {
 		http.Error(w, "no engine recovery hook is installed", http.StatusNotImplemented)
 		return
 	}
-	previous := s.engineClient.Load()
+	previous := s.engine.client()
 	(*reload)()
 	deadline := time.Now().Add(testEngineRestartTimeout)
 	for time.Now().Before(deadline) {
-		if c := s.engineClient.Load(); c != nil && c != previous && s.IsEngineConnected() {
+		if c := s.engine.client(); c != nil && c != previous && s.IsEngineConnected() {
 			handlers.WriteJSON(w, r, 0, map[string]any{"clientId": c.ClientID()})
 			return
 		}
@@ -243,7 +243,7 @@ func (s *Server) serveHeadlessTest(w http.ResponseWriter, r *http.Request) {
 	// With assets-from-disk, read from disk so edits take effect without
 	// rebuilding. juggler-test runs with --assets-from-disk, so tests never use
 	// baked-in files.
-	content, err := s.readWebAsset("js-tests/headless-test.html", web.TestFiles)
+	content, err := s.assets.read("js-tests/headless-test.html", web.TestFiles)
 	if err != nil {
 		http.Error(w, "Headless test runner not found", http.StatusNotFound)
 		return

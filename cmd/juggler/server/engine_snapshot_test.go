@@ -45,7 +45,7 @@ func TestSnapshotDeclaresModuleScope(t *testing.T) {
 // juggler/* specifier or /worker-module loader URL survives (Node can resolve
 // neither).
 func TestSnapshotEngineGraph(t *testing.T) {
-	s := &Server{} // zero value: assetsFromDisk=false, staticVersion="" → reads embed
+	s := &Server{} // zero value: assets from the embed, staticVersion=""
 	dir := t.TempDir()
 
 	entry, err := s.snapshotEngineGraph(dir)

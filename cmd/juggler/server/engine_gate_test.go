@@ -16,8 +16,8 @@ import (
 // where the engine is an always-on iframe), readiness is implicitly true.
 func TestEngineReadyGate_NilAllowsTurn(t *testing.T) {
 	s := newTestServerState(t)
-	if !s.ensureEngineReady() {
-		t.Fatal("no gate installed: expected ensureEngineReady=true")
+	if !s.engine.ensureReady() {
+		t.Fatal("no gate installed: expected ensureReady=true")
 	}
 }
 
@@ -27,18 +27,18 @@ func TestEngineReadyGate_SetControlsReadiness(t *testing.T) {
 	s := newTestServerState(t)
 
 	s.SetEngineReadyGate(func() bool { return false })
-	if s.ensureEngineReady() {
-		t.Fatal("failing gate: expected ensureEngineReady=false")
+	if s.engine.ensureReady() {
+		t.Fatal("failing gate: expected ensureReady=false")
 	}
 
 	s.SetEngineReadyGate(func() bool { return true })
-	if !s.ensureEngineReady() {
-		t.Fatal("passing gate: expected ensureEngineReady=true")
+	if !s.engine.ensureReady() {
+		t.Fatal("passing gate: expected ensureReady=true")
 	}
 
 	s.SetEngineReadyGate(nil)
-	if !s.ensureEngineReady() {
-		t.Fatal("cleared gate: expected ensureEngineReady=true")
+	if !s.engine.ensureReady() {
+		t.Fatal("cleared gate: expected ensureReady=true")
 	}
 }
 

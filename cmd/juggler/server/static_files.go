@@ -9,11 +9,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io/fs"
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -21,7 +19,6 @@ import (
 	"juggler/cmd/juggler/webui"
 	"juggler/internal/jlog"
 	"juggler/internal/pagetmpl"
-	"juggler/internal/srcroot"
 	"juggler/web"
 )
 
@@ -203,51 +200,25 @@ func corsMiddleware(next http.Handler) http.Handler {
 // shell it wears (web/shell/window-shell.html), parsed together.
 var indexTemplateFiles = []string{"index.html", "shell/window-shell.html"}
 
-// loadIndexTemplate loads the index.html template for cache busting
-func (s *Server) loadIndexTemplate() error {
+// parseIndexTemplate parses the index.html template, which carries the
+// cache-busting static version, from assets.
+func parseIndexTemplate(assets assetSource) (*pagetmpl.Template, error) {
+	if err := assets.pagesMissing(); err != nil {
+		return nil, err
+	}
 	tmpl := pagetmpl.New()
 	for _, name := range indexTemplateFiles {
-		var content []byte
-		var err error
-		if s.assetsFromDisk {
-			// Assets-from-disk: load from disk
-			staticDir, derr := s.findStaticDir()
-			if derr != nil {
-				return fmt.Errorf("failed to find static dir: %w", derr)
-			}
-			content, err = os.ReadFile(filepath.Join(staticDir, filepath.FromSlash(name)))
-		} else {
-			// In production, load from embedded files
-			content, err = web.Files.ReadFile(name)
-		}
+		content, err := assets.readPage(name)
 		if err != nil {
-			return fmt.Errorf("failed to read %s: %w", name, err)
+			return nil, fmt.Errorf("failed to read %s: %w", name, err)
 		}
 		// index.html is the page; the shell only defines blocks.
 		if err := tmpl.Parse(name, string(content)); err != nil {
-			return fmt.Errorf("failed to parse %s: %w", name, err)
+			return nil, fmt.Errorf("failed to parse %s: %w", name, err)
 		}
 	}
 
-	s.indexTemplate = tmpl
-	return nil
-}
-
-// readWebAsset reads a static asset by its forward-slash path relative to the
-// web root. When assets-from-disk is active it reads from the on-disk web dir
-// (so live edits take effect) and falls back to the embedded copy on any miss;
-// otherwise it reads straight from fallbackFS. relPath is used verbatim as the
-// embedded FS key and, split on '/', as the on-disk path segments.
-func (s *Server) readWebAsset(relPath string, fallbackFS fs.FS) ([]byte, error) {
-	if s.assetsFromDisk {
-		if staticDir, derr := s.findStaticDir(); derr == nil {
-			segs := append([]string{staticDir}, strings.Split(relPath, "/")...)
-			if content, rerr := os.ReadFile(filepath.Join(segs...)); rerr == nil {
-				return content, nil
-			}
-		}
-	}
-	return fs.ReadFile(fallbackFS, relPath)
+	return tmpl, nil
 }
 
 // htmlPageCacheControl is the Cache-Control of every page the server fills in
@@ -277,12 +248,12 @@ func serveTemplatedHTML(w http.ResponseWriter, body string, vars map[string]stri
 // External access is harmless — the engine page only exposes a WS upgrade
 // path which is itself loopback-gated in handleWebSocket.
 func (s *Server) serveEngine(w http.ResponseWriter, r *http.Request) {
-	content, err := s.readWebAsset("engine.html", web.Files)
+	content, err := s.assets.read("engine.html", web.Files)
 	if err != nil {
 		http.Error(w, "Engine page not found", http.StatusNotFound)
 		return
 	}
-	s.noteEnginePage()
+	s.engine.notePage()
 
 	nonce := generateCSPNonce()
 	serveTemplatedHTML(w, string(content), map[string]string{
@@ -299,7 +270,7 @@ func (s *Server) serveEngine(w http.ResponseWriter, r *http.Request) {
 // untrusted code inside a sandboxed iframe with its own CSP, isolating it from
 // the host page. See setSandboxSecurityHeaders for the served CSP.
 func (s *Server) serveSandbox(w http.ResponseWriter, r *http.Request) {
-	content, err := s.readWebAsset("sandbox.html", web.Files)
+	content, err := s.assets.read("sandbox.html", web.Files)
 	if err != nil {
 		http.Error(w, "Sandbox page not found", http.StatusNotFound)
 		return
@@ -330,7 +301,7 @@ func (s *Server) serveSandbox(w http.ResponseWriter, r *http.Request) {
 // cross-path redirect — a request a rendezvous page tunnels over a data
 // channel — still gets the icon.
 func (s *Server) serveFavicon(w http.ResponseWriter, r *http.Request) {
-	content, err := s.readWebAsset("resources/juggler-logo.svg", web.Files)
+	content, err := s.assets.read("resources/juggler-logo.svg", web.Files)
 	if err != nil {
 		http.Error(w, "favicon not found", http.StatusNotFound)
 		return
@@ -415,13 +386,17 @@ func (s *Server) windowAppearance(role string) (themeMode string, zoom int) {
 
 // serveIndex serves the index.html template
 func (s *Server) serveIndex(w http.ResponseWriter, r *http.Request) {
-	// Reload template from disk on each request when serving assets from disk
-	if s.assetsFromDisk {
-		if err := s.loadIndexTemplate(); err != nil {
+	// From disk, each request parses its own template, so an edit shows on
+	// reload; the one New parsed is never replaced.
+	tmpl := s.indexTemplate
+	if s.assets.fromDisk {
+		parsed, err := parseIndexTemplate(s.assets)
+		if err != nil {
 			jlog.Error("Error reloading template: %v", err)
 			http.Error(w, "Internal server error", http.StatusInternalServerError)
 			return
 		}
+		tmpl = parsed
 	}
 
 	nonce := generateCSPNonce()
@@ -535,45 +510,10 @@ func (s *Server) serveIndex(w http.ResponseWriter, r *http.Request) {
 		CSPNonce:     nonce,
 	}
 
-	if err := s.indexTemplate.Execute(w, data); err != nil {
+	if err := tmpl.Execute(w, data); err != nil {
 		jlog.Error("Error executing template: %v", err)
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 	}
-}
-
-// findWebDir finds the web directory for dev mode (package-level, used during server creation)
-func findWebDir() string {
-	projectRoot, err := srcroot.Find("")
-	if err != nil {
-		return ""
-	}
-
-	webPath := filepath.Join(projectRoot, "web")
-	if _, err := os.Stat(webPath); err == nil {
-		return webPath
-	}
-
-	return ""
-}
-
-// findStaticDir finds the static directory by looking for the juggler project root.
-// Falls back to bootProjectPath when ProjectPath is empty.
-func (s *Server) findStaticDir() (string, error) {
-	root := s.ProjectPath()
-	if root == "" {
-		root = s.bootProjectPath
-	}
-	projectRoot, err := srcroot.Find(root)
-	if err != nil {
-		return "", err
-	}
-
-	webPath := filepath.Join(projectRoot, "web")
-	if _, err := os.Stat(webPath); err == nil {
-		return webPath, nil
-	}
-
-	return "", fmt.Errorf("project root found at %s but web dir missing", projectRoot)
 }
 
 // cacheControlMiddleware adds appropriate cache headers based on file type
@@ -589,7 +529,7 @@ func (s *Server) cacheControlMiddleware(next http.Handler) http.Handler {
 
 		// Versioned paths get immutable caching (the version is a hash of what they serve)
 		if strings.HasPrefix(path, "/v"+s.staticVersion+"/") {
-			if !s.assetsFromDisk {
+			if !s.assets.fromDisk {
 				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 			}
 			next.ServeHTTP(w, r)
@@ -597,7 +537,7 @@ func (s *Server) cacheControlMiddleware(next http.Handler) http.Handler {
 		}
 
 		// Non-versioned paths: live-reload (assets-from-disk) vs production
-		if s.assetsFromDisk {
+		if s.assets.fromDisk {
 			if strings.HasSuffix(path, ".js") || strings.HasSuffix(path, ".css") {
 				w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
 				w.Header().Set("Pragma", "no-cache")

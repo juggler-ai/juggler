@@ -21,7 +21,7 @@ import (
 	"time"
 
 	"juggler/cmd/juggler/gitview"
-	"juggler/cmd/juggler/gitview/gitviewtest"
+	"juggler/cmd/juggler/internal/gitclocks/gitclockstest"
 	"juggler/cmd/juggler/ops"
 	"juggler/cmd/juggler/server/handlers"
 	"juggler/cmd/juggler/workspace"
@@ -39,7 +39,7 @@ type gitProject struct {
 
 // newGitProject creates a project whose root is itself a repository, with git
 // reading no configuration but its own and every git clock lent enough time
-// that none of them is what a test measures (see gitviewtest.LendClocks).
+// that none of them is what a test measures (see gitclockstest.Lend).
 func newGitProject(t *testing.T) *gitProject {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
@@ -48,7 +48,7 @@ func newGitProject(t *testing.T) *gitProject {
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Cleanup(gitviewtest.LendClocks(time.Minute, 5*time.Minute))
+	t.Cleanup(gitclockstest.Lend(time.Minute, 5*time.Minute))
 
 	p := &gitProject{t: t, root: t.TempDir()}
 	p.git("init", "-q")

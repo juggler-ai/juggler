@@ -46,7 +46,7 @@ func putCheapModel(t *testing.T, s *Server, body string) {
 func getCheapModel(t *testing.T, s *Server) map[string]any {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	s.handleCheapModel(rec, httptest.NewRequest(http.MethodGet, "/api/cheap-model", nil))
+	modelPrefsFor(s).HandleGetCheapModel(rec, httptest.NewRequest(http.MethodGet, "/api/cheap-model", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET status = %d, body = %s", rec.Code, rec.Body.String())
 	}

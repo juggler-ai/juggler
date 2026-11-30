@@ -143,7 +143,7 @@ func TestLinkSupervisor_KeepsAViewerThatIsMerelyIdle(t *testing.T) {
 
 // TestLinkSupervisor_NeverEvictsTheEngine: a silent engine belongs to the engine
 // supervisor, where eviction is the FIRST step of an escalation that ends in
-// reloading the WebView hosting it (engine_liveness.go). Closing it from here
+// reloading the WebView hosting it (engine_supervisor.go). Closing it from here
 // would start that escalation from the wrong place, and a viewer's silence has no
 // such second act to trigger.
 func TestLinkSupervisor_NeverEvictsTheEngine(t *testing.T) {

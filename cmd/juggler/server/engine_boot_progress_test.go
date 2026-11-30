@@ -64,13 +64,13 @@ func TestAnEngineBootFetchingNewModulesIsProgress(t *testing.T) {
 		t.Fatal("progress recorded before the engine asked for anything")
 	}
 	bootFetch(t, s, "")
-	if s.EngineBootProgressAt().IsZero() || s.engineBoot.best() != 1 {
-		t.Fatalf("loading the engine page was not progress (best %d)", s.engineBoot.best())
+	if s.EngineBootProgressAt().IsZero() || s.engine.boot.best() != 1 {
+		t.Fatalf("loading the engine page was not progress (best %d)", s.engine.boot.best())
 	}
 	bootFetch(t, s, "a")
 	bootFetch(t, s, "b")
-	if s.engineBoot.best() != 3 {
-		t.Fatalf("a page and two modules reached %d, want 3", s.engineBoot.best())
+	if s.engine.boot.best() != 3 {
+		t.Fatalf("a page and two modules reached %d, want 3", s.engine.boot.best())
 	}
 }
 
@@ -89,12 +89,12 @@ func TestAnEngineBootThatOnlyGetsAsFarAsBeforeIsNotProgress(t *testing.T) {
 			bootFetch(t, s, m)
 		}
 	}
-	if got := s.EngineBootProgressAt(); !got.Equal(at) || s.engineBoot.best() != 3 {
-		t.Fatalf("reloading to the same point moved progress (best %d)", s.engineBoot.best())
+	if got := s.EngineBootProgressAt(); !got.Equal(at) || s.engine.boot.best() != 3 {
+		t.Fatalf("reloading to the same point moved progress (best %d)", s.engine.boot.best())
 	}
 
 	bootFetch(t, s, "c")
-	if s.engineBoot.best() != 4 {
-		t.Fatalf("getting one module further reached %d, want 4", s.engineBoot.best())
+	if s.engine.boot.best() != 4 {
+		t.Fatalf("getting one module further reached %d, want 4", s.engine.boot.best())
 	}
 }

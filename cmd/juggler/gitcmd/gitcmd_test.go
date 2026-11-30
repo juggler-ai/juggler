@@ -206,3 +206,51 @@ func TestExecCancelLeavesNoIndexLock(t *testing.T) {
 		t.Errorf("HEAD is %q; the cancelled commit landed", head)
 	}
 }
+
+// A -z read cut short at its ceiling keeps every record it read whole, ending
+// at a NUL: there is no newline in it to cut at but the ones inside a path, so
+// cutting at a newline keeps nothing, or keeps half a path as if it were one.
+func TestCaptureKeepsWholeRecordsOfAZRead(t *testing.T) {
+	dir := newRepo(t)
+	var names []string
+	for i := range 40 {
+		name := fmt.Sprintf("file-%02d.txt", i)
+		if i == 20 {
+			name = "new\nline.txt"
+			if runtime.GOOS == "windows" {
+				name = "plain-20.txt"
+			}
+		}
+		writeFile(t, filepath.Join(dir, name), "x\n")
+		names = append(names, name)
+	}
+	run(t, dir, "add", "-A")
+
+	whole, err := Capture(t.Context(), dir, time.Minute, 1<<20, "ls-files", "-z")
+	if err != nil {
+		t.Fatal(err)
+	}
+	limit := len(whole.Kept) / 2
+	cut, err := Capture(t.Context(), dir, time.Minute, limit, "ls-files", "-z")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cut.Truncated {
+		t.Fatalf("a read of %d bytes under a ceiling of %d was not cut", len(whole.Kept), limit)
+	}
+	if len(cut.Kept) == 0 || cut.Kept[len(cut.Kept)-1] != 0 {
+		t.Fatalf("cut read kept %q; want whole records ending in a NUL", cut.Kept)
+	}
+	if !strings.HasPrefix(string(whole.Kept), string(cut.Kept)) {
+		t.Fatalf("cut read kept %q, which is not where the whole read starts", cut.Kept)
+	}
+	known := map[string]bool{"a.txt": true}
+	for _, n := range names {
+		known[n] = true
+	}
+	for _, rec := range strings.Split(strings.TrimSuffix(string(cut.Kept), "\x00"), "\x00") {
+		if !known[rec] {
+			t.Errorf("cut read kept %q, which is no path in the repository", rec)
+		}
+	}
+}

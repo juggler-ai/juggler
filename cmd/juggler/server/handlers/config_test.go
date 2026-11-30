@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"juggler/cmd/juggler/core"
 	"juggler/cmd/juggler/providers/provider"
 )
 
@@ -21,11 +22,11 @@ func newTestConfigAPI(t *testing.T) *ConfigAPI {
 	t.Helper()
 	t.Setenv("JUGGLER_CONFIG_DIR", t.TempDir())
 	project := t.TempDir()
-	api, err := NewConfigAPI(func() string { return project }, nil, nil)
+	credStore, err := core.NewCredentialsStore()
 	if err != nil {
-		t.Fatalf("NewConfigAPI: %v", err)
+		t.Fatalf("NewCredentialsStore: %v", err)
 	}
-	return api
+	return NewConfigAPI(credStore, func() string { return project }, nil, nil)
 }
 
 // TestSetProviderEnabledAcceptsOAuthProviders: an OAuth provider gets the same

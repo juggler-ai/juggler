@@ -15,7 +15,7 @@ import (
 
 	"juggler/cmd/juggler/gitops"
 	"juggler/cmd/juggler/gitview"
-	"juggler/cmd/juggler/gitview/gitviewtest"
+	"juggler/cmd/juggler/internal/gitclocks/gitclockstest"
 	"juggler/cmd/juggler/jobs"
 	"juggler/cmd/juggler/workspace"
 )
@@ -43,7 +43,7 @@ func TestGitJob_EndToEndInALinkedWorktree(t *testing.T) {
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Cleanup(gitviewtest.LendClocks(time.Minute, 5*time.Minute))
+	t.Cleanup(gitclockstest.Lend(time.Minute, 5*time.Minute))
 
 	main := t.TempDir()
 	gitIn(t, main, "init", "-q")

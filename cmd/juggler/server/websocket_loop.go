@@ -165,21 +165,21 @@ func (s *Server) processShellRequest(
 // engineRecipient is where a shell the engine started sends its output:
 // whichever engine is attached at the moment of each send, rather than the
 // connection that asked. The engine's socket can close under a realm that is
-// still running — an eviction (engine_liveness.go), a write that timed out, a
+// still running — an eviction (evictSilent, engine_supervisor.go), a write that timed out, a
 // stalled link — and that realm reconnects and goes on awaiting the command.
 // Send reports false while no engine is attached, and streamShell holds what
 // it could not deliver until one is.
 type engineRecipient struct{ s *Server }
 
 func (e engineRecipient) Send(msg any) bool {
-	if c := e.s.engineClient.Load(); c != nil {
+	if c := e.s.engine.client(); c != nil {
 		return c.Send(msg)
 	}
 	return false
 }
 
 func (e engineRecipient) SendRaw(data []byte) bool {
-	if c := e.s.engineClient.Load(); c != nil {
+	if c := e.s.engine.client(); c != nil {
 		return c.SendRaw(data)
 	}
 	return false

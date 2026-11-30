@@ -52,17 +52,8 @@ func (s *Server) runRealtimeClientLoop(ctx context.Context, client RealtimeClien
 
 	// Track engine client and register on worker manager.
 	if role == ClientRoleEngine {
-		if wsClient, ok := client.(*WSClient); ok {
-			s.engineClient.Store(wsClient)
-		}
-		// A connection that has just been opened is proof the realm was running a
-		// moment ago: seed the liveness stamp so the first heartbeat has a window
-		// to arrive in, and re-arm the silence report for this incarnation.
-		s.noteEngineAlive()
-		s.engineSilenceReported.Store(false)
-		// Counted separately from the liveness stamp above: that one says the
-		// engine is here, this one notices how often it has had to say so.
-		s.noteEngineAttached()
+		wsClient, isWS := client.(*WSClient)
+		s.engine.attach(wsClient, isWS)
 		s.workerManager.SetEngineClient(client.ClientID(), func(convID string, msg []byte) {
 			sendWorkerMessage(client, convID, msg)
 		})
@@ -70,7 +61,7 @@ func (s *Server) runRealtimeClientLoop(ctx context.Context, client RealtimeClien
 		defer func() {
 			s.workerManager.ClearEngineClient(client.ClientID())
 			s.dropAgentRunsOf(client.ClientID(), true)
-			if wsClient, ok := client.(*WSClient); ok && s.engineClient.CompareAndSwap(wsClient, nil) {
+			if s.engine.detach(wsClient, isWS) {
 				jlog.Debug("Internal browser disconnected")
 			}
 		}()
@@ -197,7 +188,7 @@ func (s *Server) runRealtimeClientLoop(ctx context.Context, client RealtimeClien
 			// composed is proof that the realm which composes messages is running.
 			// See engineTrafficProvesLiveness for the one message that is exempt.
 			if role == ClientRoleEngine && engineTrafficProvesLiveness(generic) {
-				s.noteEngineAlive()
+				s.engine.noteAlive()
 			}
 
 			switch frameType(generic.Type) {
@@ -208,7 +199,7 @@ func (s *Server) runRealtimeClientLoop(ctx context.Context, client RealtimeClien
 				// stopped (see engine_liveness.go). Its number is recorded so a gap
 				// in the beats can be explained.
 				if beat, ok := unmarshalWS[EngineHeartbeat](msgBytes, "engine-heartbeat"); ok {
-					s.noteEngineBeat(beat, time.Now())
+					s.engine.noteBeat(beat, time.Now())
 				}
 
 			case frameViewerHeartbeat:

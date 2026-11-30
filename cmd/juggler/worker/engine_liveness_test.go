@@ -489,6 +489,40 @@ func TestEngineInFlight_ToolIsNotEscalated(t *testing.T) {
 	}
 }
 
+// TestEngineStartsWorkAfterTheCap_ToolIsNotEscalated: a starved engine stays
+// silent past the attempts cap (the unproven hold keeps the tool), then reaches
+// the tool and starts on it. That start is the engine's word that it has the
+// tool, like an in-flight answer; failing the tool at the next re-drive throws
+// away the result it is about to write.
+func TestEngineStartsWorkAfterTheCap_ToolIsNotEscalated(t *testing.T) {
+	for _, tc := range []struct{ name, state, event string }{
+		{"evaluate", StateUnevaluated, "evaluate-start"},
+		{"execute", StateApproved, "execute-start"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newReattachHarness(t, "conv-engine-starts-late-"+tc.name)
+			h.w.doc.InsertMessage(0, ConversationItem{
+				Type: ItemTypeToolAction, ItemID: "ta-1", ToolUseID: "tu-1",
+				ToolName: "bash", State: tc.state,
+			})
+			h.w.tools.redriveAfter = 0
+
+			for i := 0; i <= maxToolCommandAttempts+1; i++ {
+				h.w.driveToolActions()
+			}
+			h.w.tools.recordTrace("tu-1", tc.event, "", time.Now())
+			h.w.driveToolActions()
+			h.w.driveToolActions()
+			h.flush(t)
+
+			if it, ok := findToolItem(h.w.currentRun().getTargetItems(), "tu-1"); !ok || it.State != tc.state {
+				t.Fatalf("a tool the engine had just started on (%s) was failed at the next re-drive: "+
+					"state=%q (ok=%v)", tc.event, it.State, ok)
+			}
+		})
+	}
+}
+
 // TestEngineInFlightThenSilent_StillEscalates: an in-flight answer buys time
 // only while it keeps coming. An engine that said it had the tool and then went
 // silent is mute, and once the phase has outlasted the mute hold the tool is

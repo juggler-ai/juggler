@@ -18,6 +18,7 @@ the current release). The project follows semantic versioning.
 - Video uploads and conversation imports over 32 MB are now allowed
 - Fixed the switcher's new-window button in windows connected to another computer
 - Fixed sessions stopping under app windows left in the background or asleep
+- Fixed tools on a busy machine failing just as they started running
 - Quit, update-restart and relaunch prompts name the background tasks they would stop
 - The agent pinning a file it already pinned reveals that pin instead of adding a copy
 

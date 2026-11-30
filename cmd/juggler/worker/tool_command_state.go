@@ -288,6 +288,18 @@ var engineLivenessOnlyEvents = map[string]bool{
 	"preamble-slow": true,
 }
 
+// engineStartEvents are the acting traces that mean the engine has begun the
+// work on this tool: its evaluation or its run is under way. They carry no
+// reason, but say what the in-flight no-acts (engineInFlightReasons) say — the
+// engine has the tool and is working on it — so they are progress in the same
+// way: they reset the attempts count. Without that, a tool that a starved engine
+// reaches only after the attempts cap (the unproven hold having kept it) is
+// failed at the very next re-drive, while the engine is working on it.
+var engineStartEvents = map[string]bool{
+	"evaluate-start": true,
+	"execute-start":  true,
+}
+
 // recordTrace stamps the arrival of an engine-trace naming id, classifying it by
 // the trace's event and `reason` field ("" for the acting traces, which carry
 // none). Only ids already under command are stamped: a trace for anything else is
@@ -308,6 +320,9 @@ func (t *toolCommandTracker) recordTrace(id, event, reason string, now time.Time
 	}
 	if engineInFlightReasons[reason] {
 		s.inFlightAtDispatch, s.lastInFlightReason = s.dispatches, reason
+		s.attempts = 0
+	}
+	if engineStartEvents[event] {
 		s.attempts = 0
 	}
 	s.engagedAtDispatch = s.dispatches

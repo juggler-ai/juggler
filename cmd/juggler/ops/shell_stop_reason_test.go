@@ -55,7 +55,7 @@ func TestUserStopKeepsItsReasonThroughTheSpawnersUpdate(t *testing.T) {
 
 	// What startBackground's goroutine reports once cmd.Wait returns on the
 	// context the kill above cancelled.
-	updateShellStatus(id, "failed", "", -1, "command cancelled", "/spill/full.log", 4096, true)
+	updateShellStatus(id, taskEnd{status: TaskFailed, exitCode: -1, errMsg: "command cancelled", spill: spillInfo{file: "/spill/full.log", bytes: 4096, truncated: true}})
 
 	state := TaskState(id)
 	if state.Error != "Killed by user" {
@@ -83,7 +83,7 @@ func TestProjectStopKeepsItsReasonThroughTheSpawnersUpdate(t *testing.T) {
 		t.Fatalf("expected to stop 1 task, stopped %d", stopped)
 	}
 
-	updateShellStatus(id, "failed", "", -1, "command cancelled", "", 0, false)
+	updateShellStatus(id, taskEnd{status: TaskFailed, exitCode: -1, errMsg: "command cancelled"})
 
 	if state := TaskState(id); state.Error != reason {
 		t.Errorf("a task stopped by name ended saying %q, want %q", state.Error, reason)
@@ -115,8 +115,8 @@ func TestTaskStateTimesTheTaskItself(t *testing.T) {
 		t.Fatalf("KillTask did not stop a running task")
 	}
 	endedAt := TaskState(stoppedID).EndedAt
-	updateShellStatus(stoppedID, "failed", "", -1, "command cancelled", "", 0, false)
-	updateShellStatus(exitedID, "completed", "", 0, "", "", 0, false)
+	updateShellStatus(stoppedID, taskEnd{status: TaskFailed, exitCode: -1, errMsg: "command cancelled"})
+	updateShellStatus(exitedID, taskEnd{status: TaskCompleted})
 
 	for _, c := range []struct {
 		id      string
@@ -142,7 +142,7 @@ func TestSpawnersVerdictStandsForATaskNobodyStopped(t *testing.T) {
 	const id = "bg-unstopped-verdict"
 	registerStoppableShell(t, id, t.TempDir())
 
-	updateShellStatus(id, "failed", "", 3, "exit code 3", "", 0, false)
+	updateShellStatus(id, taskEnd{status: TaskFailed, exitCode: 3, errMsg: "exit code 3"})
 
 	state := TaskState(id)
 	if state.Status != "failed" || state.ExitCode != 3 || state.Error != "exit code 3" {

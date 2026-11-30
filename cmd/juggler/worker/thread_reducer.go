@@ -660,7 +660,7 @@ func (r *run) tryReconcile() {
 			// Resting writes conversation-wide state, so the pass ends here rather
 			// than carrying on with a queue built before it. The reconcile bit brings
 			// the next pass, which sees what resting left behind.
-			if r.promotePendingItems(target.threadItemID, restDrain(r.clock.Now())) > 0 {
+			if r.promoteAtRest(target.threadItemID) > 0 {
 				r.dispatchCallLLMOnThread(target.threadItemID)
 				return
 			}
@@ -678,7 +678,7 @@ func (r *run) tryReconcile() {
 // reaches via finalizeCancellation's tail, so queued messages simply become
 // normal user bubbles sitting at idle with no polite-specific handling.
 func (r *run) restPromotingQueue(threadItemID string) {
-	r.promotePendingItems(threadItemID, restDrain(r.clock.Now()))
+	r.promoteAtRest(threadItemID)
 	// Release the NAMED thread's claim. An idle frame drops only the claim its
 	// own run holds, and the reducer rests threads it is not itself running —
 	// so leaving this to the frame would keep the entry standing, keep the

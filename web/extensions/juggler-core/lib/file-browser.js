@@ -39,9 +39,10 @@
 // eslint-disable-next-line no-restricted-imports
 import { expandDirectory, glob, openPath } from 'juggler/ops';
 import { translator, formatDate, formatNumber, formatRelativeTime } from 'juggler/i18n';
-import { formatFileSizeForDisplay } from 'juggler/item-utils';
+import { basename, formatFileSizeForDisplay } from 'juggler/item-utils';
 import { attachSplitDrag, canPinSource, createElement, createFileActions, errorText, injectStylesOnce, pinSource } from 'juggler/ui';
 import { debounce } from 'juggler/utils/debounce';
+import { REFRESH_DEBOUNCE_MS, REFRESH_MAX_WAIT_MS } from './pin-refresh.js';
 import { reconcileRows, setText } from './reconcile.js';
 import { fetchLiveFile, renderLiveFileBody } from './live-file.js';
 import { KIND_LABELS, fileIconSvg, fileKind } from './file-kinds.js';
@@ -560,12 +561,6 @@ injectStylesOnce('file-browser-styles', `
   }
 }
 `);
-
-/** How long a burst of file changes may take to finish before re-reading. */
-const REFRESH_DEBOUNCE_MS = 150;
-
-/** The longest a burst may hold the re-reads off, so a build is followed a second behind. */
-const REFRESH_MAX_WAIT_MS = 1000;
 
 /**
  * How long a folder may take to open before the tree admits it is reading. A
@@ -1677,7 +1672,7 @@ export function createFileBrowser(options) {
       const files = /** @type {string[]} */ (result?.files || []);
       const items = files.slice(0, FILTER_LIMIT).map((file) => {
         const path = sep === '/' ? file : file.replace(/\//g, sep);
-        const name = path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
+        const name = basename(path);
         const inRoot = path.startsWith(prefix) ? path.slice(prefix.length) : path;
         const where = parentDir(inRoot).replace(/\\/g, '/');
         /** @type {Entry} */

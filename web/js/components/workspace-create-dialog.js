@@ -22,7 +22,7 @@
  * @module components/workspace-create-dialog
  */
 
-import { presentModal } from '../utils/modal-surface.js';
+import { presentModal, buildModalChrome } from '../utils/modal-surface.js';
 import {
   NEW_ROW_PREFIX,
   setupRows,
@@ -85,7 +85,7 @@ export function workspaceCreatePlaces(session) {
 export function openWorkspaceCreate(session, prefill = {}) {
   return new Promise((resolve) => {
     const modal = presentModal({
-      className: 'workspace-create-overlay',
+      className: 'modal-overlay workspace-create-overlay',
       dismissSelectors: ['.workspace-create-backdrop', '.workspace-create-close', '.workspace-create-cancel'],
       onClose: (/** @type {{created: boolean, workspaceId?: string}|undefined} */ result) => {
         probes.abort();
@@ -267,36 +267,23 @@ export function openWorkspaceCreate(session, prefill = {}) {
     // Built once, outside `render`: both animate in when they are inserted, so
     // a redraw that rebuilt them would play the entrance again on every choice
     // in the rail. A redraw replaces what is inside the panel, never the panel.
-    const backdrop = document.createElement('modal-backdrop');
-    backdrop.className = 'workspace-create-backdrop';
-    root.appendChild(backdrop);
-
-    const dialog = document.createElement('modal-panel');
-    dialog.className = 'workspace-create-dialog';
-    dialog.setAttribute('role', 'dialog');
-    dialog.setAttribute('aria-modal', 'true');
-    dialog.setAttribute('aria-label', t('New workspace'));
-    root.appendChild(dialog);
+    // The header is built once with them: its title never changes, so a redraw
+    // puts the same one back.
+    const { panel: dialog, header } = buildModalChrome({
+      root,
+      backdropClass: 'workspace-create-backdrop',
+      panelClass: 'workspace-create-dialog',
+      headerClass: 'workspace-create-header',
+      titleClass: 'workspace-create-title',
+      closeClass: 'workspace-create-close',
+      title: t('New workspace'),
+      onClose: () => modal.close(undefined)
+    });
 
     /** Draw the dialog as it stands. */
     const render = () => {
       if (modal.closed) return;
-      dialog.replaceChildren();
-
-      const header = document.createElement('div');
-      header.className = 'workspace-create-header';
-      const title = document.createElement('h2');
-      title.className = 'workspace-create-title';
-      title.textContent = t('New workspace');
-      header.appendChild(title);
-      const close = setupButton('btn btn-icon btn-icon-lg btn-ghost workspace-create-close', '', () => modal.close(undefined));
-      close.setAttribute('aria-label', t('Close'));
-      close.title = t('Close');
-      const cross = document.createElement('span');
-      cross.className = 'icon-close';
-      close.appendChild(cross);
-      header.appendChild(close);
-      dialog.appendChild(header);
+      dialog.replaceChildren(header);
 
       // One sentence saying what the thing being made is. It is here because
       // this dialog is where the word is met: the strip shows workspaces as

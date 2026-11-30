@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import ContextItem from 'juggler/context-item';
-import { markUntranslated } from 'juggler/i18n';
+import { markForTranslation, markUntranslated } from 'juggler/i18n';
 
 /**
  * ThreadContextItem - UI rendering for the create_thread tool.
@@ -22,7 +22,7 @@ class ThreadContextItem extends ContextItem {
 
   /** @returns {string} Short type label shown on the item badge and panel header */
   static getTypeName() {
-    return 'Thread';
+    return markForTranslation('Thread');
   }
 
   static MANIFEST = {

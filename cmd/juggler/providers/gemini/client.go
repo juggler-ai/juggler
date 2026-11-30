@@ -117,7 +117,7 @@ func (c *Client) prepareRequest(req provider.MessageRequest) (*genai.GenerateCon
 	if req.RaiseMaxOutputTokens > int64(config.MaxOutputTokens) && req.RaiseMaxOutputTokens <= math.MaxInt32 {
 		config.MaxOutputTokens = int32(req.RaiseMaxOutputTokens)
 	}
-	// A per-request wire output cap (F1: hidden compaction map calls) may only
+	// A per-request wire output cap (hidden compaction map calls) may only
 	// lower the effective max output — apply it as a min() against the client
 	// value (0 = unset means "no client cap", so the request cap wins there).
 	if req.MaxOutputTokens > 0 && req.MaxOutputTokens <= math.MaxInt32 {
@@ -512,8 +512,8 @@ func (c *Client) streamOnce(ctx context.Context, model string, contents []*genai
 				lastEmittedInput = inputTokens
 				cached := int(result.UsageMetadata.CachedContentTokenCount)
 				if _, err := callback(provider.StreamChunk{
-					Type:     provider.ContentBlockTypeUsage,
-					Metadata: map[string]any{"inputTokens": inputTokens, "cachedTokens": cached},
+					Type:  provider.ContentBlockTypeUsage,
+					Usage: &provider.Usage{InputTokens: inputTokens, CachedTokens: cached},
 				}); err != nil {
 					return nil, err
 				}

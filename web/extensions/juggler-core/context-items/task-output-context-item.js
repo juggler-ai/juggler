@@ -5,7 +5,7 @@
 
 import ContextItem from 'juggler/context-item';
 import { shellOutputDelta } from 'juggler/ops';
-import { translator, markUntranslated } from 'juggler/i18n';
+import { translator, markUntranslated, markForTranslation } from 'juggler/i18n';
 
 const t = translator('@juggler/core');
 
@@ -32,7 +32,7 @@ class TaskOutputContextItem extends ContextItem {
 
   /** @returns {string} Short type label */
   static getTypeName() {
-    return t('TaskOutput');
+    return markForTranslation('TaskOutput');
   }
 
   /**
@@ -116,7 +116,6 @@ class TaskOutputContextItem extends ContextItem {
   getStatusUI(actionStatus, toolInput) {
     const taskId = String(toolInput?.task_id || '');
     return this.buildStatusUI(actionStatus, {
-      typeName: TaskOutputContextItem.getTypeName(),
       pending: t('Reading output of {taskId}...', { taskId }),
       success: t('Read output of {taskId}', { taskId }),
       failurePrefix: t('Failed to read task output')

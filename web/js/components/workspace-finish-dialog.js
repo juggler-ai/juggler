@@ -42,7 +42,7 @@
  * @module components/workspace-finish-dialog
  */
 
-import { presentModal } from '../utils/modal-surface.js';
+import { presentModal, buildModalChrome } from '../utils/modal-surface.js';
 import { setupButton } from './workspace-setup-form.js';
 import { t } from '../../sdk/lib/i18n.js';
 import { showConfirm, showNotice } from './modal-dialog.js';
@@ -189,39 +189,24 @@ export function openWorkspaceFinish(option, context = {}) {
 
   return new Promise((resolve) => {
     const modal = presentModal({
-      className: 'workspace-move-overlay workspace-finish-overlay',
+      className: 'modal-overlay workspace-move-overlay workspace-finish-overlay',
       dismissSelectors: [
         '.workspace-move-backdrop', '.workspace-move-close', '.workspace-finish-cancel'
       ],
       onClose: (/** @type {{message: string}|undefined} */ result) => resolve(result ?? null)
     });
 
-    const backdrop = document.createElement('modal-backdrop');
-    backdrop.className = 'workspace-move-backdrop';
-    modal.root.appendChild(backdrop);
-
-    const dialog = document.createElement('modal-panel');
-    dialog.className = 'workspace-move-dialog';
-    dialog.setAttribute('role', 'dialog');
-    dialog.setAttribute('aria-modal', 'true');
-    dialog.setAttribute('aria-label', text(option?.label) || t('Finish', undefined, { context: 'dialog name' }));
-    modal.root.appendChild(dialog);
-
-    const header = document.createElement('div');
-    header.className = 'workspace-move-header';
-    const title = document.createElement('h2');
-    title.className = 'workspace-move-title';
-    title.textContent = text(option?.label);
-    header.appendChild(title);
-    const dismiss = setupButton('btn btn-icon btn-icon-lg btn-ghost workspace-move-close', '',
-      () => modal.close(undefined));
-    dismiss.setAttribute('aria-label', t('Close'));
-    dismiss.title = t('Close');
-    const cross = document.createElement('span');
-    cross.className = 'icon-close';
-    dismiss.appendChild(cross);
-    header.appendChild(dismiss);
-    dialog.appendChild(header);
+    const { panel: dialog } = buildModalChrome({
+      root: modal.root,
+      backdropClass: 'workspace-move-backdrop',
+      panelClass: 'workspace-move-dialog',
+      headerClass: 'workspace-move-header',
+      titleClass: 'workspace-move-title',
+      closeClass: 'workspace-move-close',
+      title: text(option?.label),
+      ariaLabel: text(option?.label) || t('Finish', undefined, { context: 'dialog name' }),
+      onClose: () => modal.close(undefined)
+    });
 
     const body = document.createElement('div');
     body.className = 'workspace-move-body workspace-finish-body';

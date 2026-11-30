@@ -914,9 +914,9 @@ fmt:
 	@echo "Formatting code..."
 	@$(GOFMT) ./...
 
-# Pin golangci-lint to the same version the CI workflow installs, so local
-# and CI runs see the same rule set and the same false-positive surface.
-GOLANGCI_LINT_VERSION=v2.14.0
+# The pinned golangci-lint and deadcode versions, and DEADCODE_SEAMS
+# (lint-deadcode below).
+include mk/tool-versions.mk
 
 # What each linter covers, said once. The whole-tree targets below build their
 # arguments from these, and scripts/lint-files reads the same values from the
@@ -1040,7 +1040,7 @@ lint-go: app-icon-embed wails-runtime-embed
 	fi
 	@$(GOVET) $(GO_PACKAGES)
 	@$(GOVET) -tags production $(GO_PACKAGES)
-	@scripts/ensure-golangci-lint
+	@scripts/ensure-go-tool golangci-lint "$(GOLANGCI_LINT_VERSION)"
 	@$(subst \,/,$(shell go env GOPATH))/bin/golangci-lint run --timeout=5m $(GO_PACKAGES)
 
 ## lint-deadcode: Find Go functions that no program reaches. Three passes of
@@ -1077,23 +1077,11 @@ lint-go: app-icon-embed wails-runtime-embed
 ## `make lint` natively on linux, windows and macos, so every platform's files
 ## are analysed there.
 ##
-## DEADCODE_SEAMS: exported registration seams of the server whose only callers
-## are mains in another module, which embeds this one and registers into them
-## before app.Run. deadcode sees only this module's mains, so in the mains and
-## release passes they are provably wrong, and they alone are dropped from those
-## passes' output, by file and name. An entry the release pass no longer reports
-## fails the target, so the list cannot outlive the code it names.
-##   - tunnel.RegisterMode: adds a WAN tunnel mode (a build that registers
-##     none has no WAN feature).
-##   - tunnel.RegisterLANAnnouncer: adds a third party that lists this server
-##     to browsers on its network (a build that registers none is never
-##     findable that way, and shows no switch for it).
-##   - webui.RegisterCatalogFS: adds a UI-message catalogue for Go code outside
-##     this module; updateCatalogSources is reached only through it.
-##   - claudecode.ConfigDirs, claudecode.JugglerSessionUUIDs and
-##     openaicodex.CodexHomes: where the CLIs keep the user's own transcripts,
-##     and which of them Juggler wrote, for a reader of those outside this
-##     module.
+## DEADCODE_SEAMS (mk/tool-versions.mk, beside the pinned DEADCODE_VERSION):
+## exported registration seams whose only callers are mains in another module,
+## dropped from the mains and release passes' output; an entry the release pass
+## no longer reports fails the target. The pass-failure check and the report
+## are scripts/deadcode-report's.
 ##
 ## The package patterns are GO_PACKAGES, scoped to our own dirs — ./... would
 ## sweep into tooling/node_modules/, which on a fresh `npm install` ships Go
@@ -1101,18 +1089,9 @@ lint-go: app-icon-embed wails-runtime-embed
 ## module and tank the analysis with bogus "unreachable" hits. It would also
 ## pull in 3rdparty/, the vendored wails fork, whose own suite is not ours to
 ## run: hundreds of platform-specific and live-network tests.
-DEADCODE_VERSION=v0.53.0
 DEADCODE_RELEASE_MAINS := ./cmd/juggler ./cmd/juggler-app
-DEADCODE_SEAMS := \
-	cmd/juggler/tunnel/tunnel.go:RegisterMode \
-	cmd/juggler/tunnel/lan_announcer.go:RegisterLANAnnouncer \
-	cmd/juggler/webui/webui.go:RegisterCatalogFS \
-	cmd/juggler/webui/webui.go:updateCatalogSources \
-	cmd/juggler/providers/claudecode/transcripts.go:ConfigDirs \
-	cmd/juggler/providers/claudecode/transcripts.go:JugglerSessionUUIDs \
-	cmd/juggler/providers/openaicodex/transcripts.go:CodexHomes
 lint-deadcode: app-icon-embed wails-runtime-embed
-	@DEADCODE_VERSION="$(DEADCODE_VERSION)" scripts/ensure-deadcode
+	@scripts/ensure-go-tool deadcode "$(DEADCODE_VERSION)"
 	@dc="$(subst \,/,$(shell go env GOPATH))/bin/deadcode$(BIN_EXT)"; \
 	tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
 	mains=$$($(GOCMD) list -f '{{if eq .Name "main"}}{{.ImportPath}}{{end}}' $(GO_PACKAGES)) || exit 1; \
@@ -1120,15 +1099,8 @@ lint-deadcode: app-icon-embed wails-runtime-embed
 	"$$dc" -test $(GO_PACKAGES) >"$$tmp/test" 2>"$$tmp/test.err" || test_rc=$$?; \
 	"$$dc" $$mains >"$$tmp/mains" 2>"$$tmp/mains.err" || mains_rc=$$?; \
 	"$$dc" -tags production $(DEADCODE_RELEASE_MAINS) >"$$tmp/release" 2>"$$tmp/release.err" || release_rc=$$?; \
+	scripts/deadcode-report analysed "$$tmp" test:$$test_rc mains:$$mains_rc release:$$release_rc || exit 1; \
 	fail=0; \
-	for pass in test:$$test_rc mains:$$mains_rc release:$$release_rc; do \
-		if [ "$${pass#*:}" -ne 0 ]; then \
-			echo "deadcode: the $${pass%%:*} pass could not analyse the program:"; \
-			tr '\134' '/' <"$$tmp/$${pass%%:*}.err"; \
-			fail=1; \
-		fi; \
-	done; \
-	[ $$fail -eq 0 ] || exit 1; \
 	for pass in test mains release; do \
 		tr '\134' '/' <"$$tmp/$$pass" | awk -v seams="$(DEADCODE_SEAMS)" -v pass=$$pass ' \
 			BEGIN { n = split(seams, s, " "); for (i = 1; i <= n; i++) seam[s[i]] = 1 } \
@@ -1142,20 +1114,7 @@ lint-deadcode: app-icon-embed wails-runtime-embed
 			fail=1; \
 		fi; \
 	done; \
-	comm -23 "$$tmp/mains.out" "$$tmp/test.out" >"$$tmp/mains.new"; \
-	sort -u "$$tmp/test.out" "$$tmp/mains.out" | comm -13 - "$$tmp/release.out" >"$$tmp/release.new"; \
-	if [ -s "$$tmp/test.out" ]; then \
-		echo "deadcode (test pass): nothing calls these, not even a test — delete them:"; \
-		sed 's/^/  /' "$$tmp/test.out"; fail=1; \
-	fi; \
-	if [ -s "$$tmp/mains.new" ]; then \
-		echo "deadcode (mains pass): only tests reach these — delete them, or move them beside the tests that use them:"; \
-		sed 's/^/  /' "$$tmp/mains.new"; fail=1; \
-	fi; \
-	if [ -s "$$tmp/release.new" ]; then \
-		echo "deadcode (release pass): only test-capable builds reach these, yet release builds compile them — put them behind //go:build !production:"; \
-		sed 's/^/  /' "$$tmp/release.new"; fail=1; \
-	fi; \
+	scripts/deadcode-report findings "$$tmp" || fail=1; \
 	exit $$fail
 
 ## JS/CSS tooling (configs + node_modules) lives under tooling/. Binaries are
@@ -1301,7 +1260,7 @@ fix-fmt:
 ## many findings have none and still need a hand edit). Same package scope as
 ## lint-go; embeds regenerated first so the fixers typecheck against the real build.
 fix-go: app-icon-embed wails-runtime-embed
-	@scripts/ensure-golangci-lint
+	@scripts/ensure-go-tool golangci-lint "$(GOLANGCI_LINT_VERSION)"
 	@$(subst \,/,$(shell go env GOPATH))/bin/golangci-lint run --fix --timeout=5m $(GO_PACKAGES)
 
 ## fix-js: eslint --fix over the same tree and config as lint-js.

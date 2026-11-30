@@ -218,7 +218,8 @@ func TestClassifyConfigEvent(t *testing.T) {
 		{"credentials.json", fsnotify.Create, configEventAction{credentials: true}},
 		{"settings.lock", fsnotify.Write, configEventAction{}},
 		{"credentials.lock", fsnotify.Write, configEventAction{}},
-		{"settings-1234.json.tmp", fsnotify.Create, configEventAction{}},
+		{".settings.json.1234.tmp", fsnotify.Create, configEventAction{}},
+		{".credentials.json.1234.tmp", fsnotify.Create, configEventAction{}},
 		{"settings.json", fsnotify.Chmod, configEventAction{}},
 	} {
 		got := classifyConfigEvent(filepath.Join(dir, c.name), c.op)

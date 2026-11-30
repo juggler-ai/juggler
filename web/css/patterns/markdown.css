@@ -369,7 +369,7 @@
    layer: authored HTML may carry any class.
 
    Accepted: in its own layer it loses to the heavier patterns rules
-   (`modal-dialog .modal-title`, `.markdown .code-block-wrap pre`,
+   (`.markdown .code-block-wrap pre`,
    `.app-tooltip`, `.inline-rename-actions`, `.message-icon-box`, …). That
    matters only if a message's own HTML borrows one of those host classes for
    its first or last block, and then the host class's margin is what it asked

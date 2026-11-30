@@ -8,10 +8,10 @@ import { translator } from 'juggler/i18n';
 import { basename } from 'juggler/item-utils';
 import { buildPickerPanel, createElement, injectStylesOnce } from 'juggler/ui';
 import { stat } from 'juggler/ops';
-import { debounce } from 'juggler/utils/debounce';
 import { fetchLiveFile, renderLiveFileBody } from '../lib/live-file.js';
 import { absoluteFilePinPath, filePinPath, normalizeFilePinParameters } from '../lib/file-pin-config.js';
 import { pathPinController } from '../lib/path-pin.js';
+import { createPinRefresh } from '../lib/pin-refresh.js';
 import { browserFieldsOf, createFileBrowser, withBrowserConfig } from '../lib/file-browser.js';
 
 const t = translator('@juggler/core');
@@ -66,20 +66,6 @@ injectStylesOnce('file-pin-styles', `
   font-size: var(--font-size-sm);
 }
 `);
-
-/**
- * How long to wait for a burst of file changes to finish before re-reading. A
- * save from an editor arrives as several events, and re-reading each of them
- * would be several reads to show one file.
- */
-const REFRESH_DEBOUNCE_MS = 150;
-
-/**
- * The longest a burst may hold the re-read off. A watcher on a busy tree can
- * report changes closer together than the settling time for as long as it is
- * busy, and without a ceiling the pin would show the old file throughout.
- */
-const REFRESH_MAX_WAIT_MS = 1000;
 
 /**
  * How long a pin showing a missing path waits between checks for it to appear,
@@ -271,8 +257,6 @@ class FilePin extends PinboardItemType {
     const body = createElement('div', 'file-pin');
     container.replaceChildren(body);
 
-    // Only the newest read may draw: a refresh can overtake the read it replaced.
-    let generation = 0;
     /** Stops whatever the arrival check is waiting on: its next round's timer, or the watch for the pin being shown. */
     let stopArrival = () => {};
     // Set by teardown and read after every await, so work in flight when the pin
@@ -336,13 +320,13 @@ class FilePin extends PinboardItemType {
      * refused. In that case the check is only kept up once a stat agrees the path
      * is missing, so a file that exists but cannot be read is not re-read
      * forever.
-     * @param {number} mine - The render generation that found the path missing.
+     * @param {number} mine - The token of the read that found the path missing.
      * @param {boolean} knownMissing - Whether that render established the path is missing.
      */
     const awaitArrival = (mine, knownMissing) => {
       let step = 0;
       let missing = knownMissing;
-      const current = () => mine === generation && live();
+      const current = () => refresh.isCurrent(mine) && live();
       const visible = () => container.isConnected && container.checkVisibility();
 
       const round = async () => {
@@ -367,7 +351,7 @@ class FilePin extends PinboardItemType {
           missing = true;
           next();
         } else if (missing) {
-          void render();
+          void refresh.now();
         }
       };
 
@@ -397,9 +381,13 @@ class FilePin extends PinboardItemType {
       next();
     };
 
-    const render = async () => {
+    /**
+     * Read the path and draw it. Only the newest read may draw: a refresh can
+     * overtake the read it replaced.
+     * @param {number} mine - This read's token.
+     */
+    const read = async (mine) => {
       stopArrival();
-      const mine = ++generation;
       const path = absoluteFilePinPath(context.pin.config, context.active);
       // Say which file the body below belongs to, so selecting part of it can be
       // pasted into the prompt as a reference rather than as loose text. A pin
@@ -439,7 +427,7 @@ class FilePin extends PinboardItemType {
         } catch {
           // Whatever refused the stat will refuse the read too, and say why.
         }
-        if (mine !== generation || !live()) return;
+        if (!refresh.isCurrent(mine) || !live()) return;
         if (present) {
           showBrowser(path, userInitiated);
           return;
@@ -451,7 +439,7 @@ class FilePin extends PinboardItemType {
         whole: true,
         userInitiated,
       });
-      if (mine !== generation || !live()) return;
+      if (!refresh.isCurrent(mine) || !live()) return;
       if (result.isDirectory && result.exists) {
         showBrowser(path, userInitiated);
         return;
@@ -477,24 +465,26 @@ class FilePin extends PinboardItemType {
       }
     };
 
-    const refresh = debounce(() => { void render(); }, REFRESH_DEBOUNCE_MS, { maxWait: REFRESH_MAX_WAIT_MS });
+    // A save from an editor arrives as several events, and a watcher on a busy
+    // tree reports changes for as long as it is busy: one read per settled burst.
+    const refresh = createPinRefresh(read);
 
     const stopWatching = context.services.files.onChange((changes) => {
       // A browser watches its own folders.
       if (browser) return;
       const target = absoluteFilePinPath(context.pin.config, context.active);
       if (changes.some((change) => touches(change.path, target, context.pin.config.isDirectory === true))) {
-        refresh();
+        refresh.schedule();
       }
     });
 
-    void render();
+    void refresh.now();
 
     const controller = pathPinController({
       getContext: () => context,
       setContext: (next) => { context = next; },
       targetOf: (c) => absoluteFilePinPath(c.pin.config, c.active),
-      render,
+      render: refresh.now,
       teardown: () => {
         tornDown = true;
         refresh.cancel();

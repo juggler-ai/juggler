@@ -27,11 +27,13 @@
  * @module services/visible-workspace
  */
 
+import { createSubscribers } from '../utils/subscribers.js';
+
 /** @type {string} The workspace the visible conversation works in; '' is the project. */
 let _workspaceId = '';
 
-/** @type {Set<() => void>} Notified after the tree changes. */
-const _listeners = new Set();
+/** @type {import('../utils/subscribers.js').Subscribers<[]>} Notified after the tree changes. */
+const _listeners = createSubscribers('visible-workspace');
 
 /** @type {(() => void)|null} Teardown for the session currently being followed. */
 let _unfollow = null;
@@ -55,13 +57,7 @@ export function setVisibleWorkspace(id) {
   const next = typeof id === 'string' ? id : '';
   if (next === _workspaceId) return;
   _workspaceId = next;
-  for (const fn of _listeners) {
-    try {
-      fn();
-    } catch (err) {
-      console.error('[VisibleWorkspace] Subscriber failed:', err);
-    }
-  }
+  _listeners.notify();
 }
 
 /**
@@ -72,8 +68,7 @@ export function setVisibleWorkspace(id) {
  * @returns {() => void} Unsubscribe.
  */
 export function onVisibleWorkspaceChange(listener) {
-  _listeners.add(listener);
-  return () => { _listeners.delete(listener); };
+  return _listeners.subscribe(listener);
 }
 
 /**

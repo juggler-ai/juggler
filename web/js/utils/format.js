@@ -17,7 +17,7 @@
 import {
   t, formatNumber as formatLocaleNumber, formatDate, formatRelativeTime, formattingLocale,
 } from '../../sdk/lib/i18n.js';
-import { SIZE_UNITS, sizeWithUnit } from '../../sdk/lib/unit-messages.js';
+import { SIZE_UNITS, sizeTier, sizeWithUnit } from '../../sdk/lib/unit-messages.js';
 
 /**
  * Plain digits in the formatting locale, without thousands grouping: for a
@@ -80,12 +80,8 @@ export function formatBytesUntranslated(bytes) {
 function byteSize(bytes) {
   if (!Number.isFinite(bytes) || bytes < 0) return null;
   if (bytes < 1024) return { figure: digits(bytes), unit: 'B' };
-  let val = bytes / 1024;
-  let i = 1;
-  while (val >= 1024 && i < SIZE_UNITS.length - 1) {
-    val /= 1024;
-    i++;
-  }
+  const i = sizeTier(bytes);
+  const val = bytes / 1024 ** i;
   const figure = val < 10
     ? formatLocaleNumber(val, { useGrouping: false, minimumFractionDigits: 1, maximumFractionDigits: 1 })
     : digits(Math.round(val));

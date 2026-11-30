@@ -37,6 +37,7 @@ import {
 } from '../services/workspace-provisioning.js';
 import { errorText } from '../../sdk/lib/error-utils.js';
 import { t } from '../../sdk/lib/i18n.js';
+import { basename } from '../../sdk/lib/path-containment.js';
 import workspaceProviderRegistry from '../registries/workspace-provider-registry.js';
 import { capabilityLabel } from '../utils/capability-label.js';
 import { createFileActions } from '../utils/properties-panel-helpers.js';
@@ -450,7 +451,7 @@ class WorkspacePanel extends JugglerElement {
     const meta = this._workspace?.meta ?? {};
     const base = typeof meta.base === 'string' ? meta.base : '';
     const repoDir = typeof meta.repoDir === 'string' ? meta.repoDir : '';
-    const repo = repoDir.split(/[\\/]/).filter(Boolean).pop() ?? '';
+    const repo = basename(repoDir);
     if (base && repo) {
       const origin = document.createElement('p');
       origin.className = 'workspace-panel-origin';

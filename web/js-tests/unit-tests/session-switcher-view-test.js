@@ -198,7 +198,7 @@ export async function runTests() {
       assert(recent.querySelector('.session-switcher-sub')?.textContent === '/code/old1', 'a recent row shows its path');
       const age = recent.querySelector('.session-switcher-meta')?.textContent;
       assert(age === '2 hours ago', `and its age — got ${age}`);
-      const headings = [...sw.el.querySelectorAll('.session-switcher-heading')].map((h) => h.textContent).join();
+      const headings = [...sw.el.querySelectorAll('.menu-header')].map((h) => h.textContent).join();
       assert(headings === 'Active sessions,Recent', `Active sessions, then Recent — got ${headings}`);
     } finally {
       done();

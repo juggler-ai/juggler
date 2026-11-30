@@ -883,7 +883,7 @@ export async function runTests() {
         const shown = (/** @type {string} */ sel) => !!m.root.querySelector(sel)?.checkVisibility();
         assert(!shown('.ms-welcome') && !shown('.ms-intro'), 'a returning user is welcomed');
         assert(shown('.session-switcher-input'), 'no filter over the recent projects');
-        const headings = [...m.root.querySelectorAll('.session-switcher-heading')].map((h) => h.textContent || '');
+        const headings = [...m.root.querySelectorAll('.menu-header')].map((h) => h.textContent || '');
         assert(JSON.stringify(headings) === '["Recent"]', `the page reads ${JSON.stringify(headings)}`);
         assert(JSON.stringify(keys(m.root)) === '["r:/work/zeta","act:open","act:new"]', `the rows are ${JSON.stringify(keys(m.root))}`);
       } finally {

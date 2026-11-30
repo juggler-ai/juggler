@@ -360,13 +360,7 @@ func (c *Client) apiFailure(err error, apiErr *openai.Error) error {
 		Message:    message,
 		Cause:      err,
 	}
-	switch header.Get("x-should-retry") {
-	case "true":
-		failure.ShouldRetry = new(bool)
-		*failure.ShouldRetry = true
-	case "false":
-		failure.ShouldRetry = new(bool)
-	}
+	failure.ShouldRetry = provider.ShouldRetryHeader(header)
 	return failure
 }
 
@@ -712,7 +706,7 @@ func (c *Client) effectiveMaxOutputTokens(req provider.MessageRequest) int {
 			}
 		}
 	}
-	// A per-request wire output cap (F1: hidden compaction map calls) may only
+	// A per-request wire output cap (hidden compaction map calls) may only
 	// lower the effective max_tokens — apply it as a min() last.
 	if req.MaxOutputTokens > 0 && (maxTokens <= 0 || int(req.MaxOutputTokens) < maxTokens) {
 		maxTokens = int(req.MaxOutputTokens)

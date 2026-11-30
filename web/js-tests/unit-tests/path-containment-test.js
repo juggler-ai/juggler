@@ -19,6 +19,7 @@ import {
   isPathInsideAllowedRoots,
   canonicalRoot,
   isGrantableRoot,
+  basename,
 } from '../../sdk/lib/path-containment.js';
 import { assert } from '../utilities/test-helpers.js';
 
@@ -111,6 +112,18 @@ export async function runTests(_ctx) {
   eq('two segments deep is grantable', isGrantableRoot('/srv/app', home), true);
   eq('an ancestor of home is not', isGrantableRoot('/home', '/home/u/'), false);
   eq('a relative root is not', isGrantableRoot('srv/app', home), false);
+
+  // basename — a display name, so a root still has something to show
+  eq('a POSIX path gives its last segment', basename('/a/b/c.txt'), 'c.txt');
+  eq('a trailing slash is trimmed', basename('a/b/'), 'b');
+  eq('a Windows path splits on backslashes', basename('C:\\x\\y\\'), 'y');
+  eq('mixed separators split on both', basename('C:\\x/y\\z'), 'z');
+  eq('a bare name is itself', basename('file'), 'file');
+  eq('/ is its own name', basename('/'), '/');
+  eq('a drive root is its drive', basename('C:\\'), 'C:');
+  eq('empty is empty', basename(''), '');
+  eq('null is empty', basename(/** @type {any} */ (null)), '');
+  eq('undefined is empty', basename(/** @type {any} */ (undefined)), '');
 
   return { passed, failed, errors };
 }

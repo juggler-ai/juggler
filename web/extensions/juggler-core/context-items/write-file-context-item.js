@@ -9,7 +9,7 @@ import { createFileView, labeledSubsection } from 'juggler/ui';
 import { fileSourceFromText } from 'juggler/file-source';
 import { recordWrittenHash, restageBaseline, acquirePathLock } from './read-history.js';
 import { absolutePathKey } from './path-approval.js';
-import { translator, markUntranslated } from 'juggler/i18n';
+import { translator, markUntranslated, markForTranslation } from 'juggler/i18n';
 import { inputText, toolActionResult } from '../lib/tool-action-result.js';
 import { cardFile } from '../lib/card-links.js';
 
@@ -53,6 +53,11 @@ class WriteFileContextItem extends EditBase {
     author: 'Juggler Team',
     requiresApproval: true
   };
+
+  /** @returns {string} Short type label shown on the item card and its details popup */
+  static getTypeName() {
+    return markForTranslation('Write');
+  }
 
   /** @returns {{color: string, icon?: string}} Badge options */
   static getBadgeOptions() {
@@ -378,7 +383,6 @@ class WriteFileContextItem extends EditBase {
     const { name: filename, link: file, slot } = cardFile(this, given, { fallback: t('unknown') });
 
     return this.buildStatusUI(actionStatus, {
-      typeName: t('Write'),
       // Pending/approval state - use title from display data
       pending: () => file(displayData?.title || filename),
       success: () => {

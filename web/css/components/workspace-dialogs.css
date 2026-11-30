@@ -19,17 +19,10 @@
    modal-backdrop, the shared card on modal-panel — so it is the same object as
    the bin, the about box and the settings panel rather than a second kind of
    dialog. Only the measure and the rhythm are set here. The reconnect dialog
-   wears this chrome too, so nothing below is the move dialog's alone. */
-
-.workspace-move-overlay {
-    position: fixed;
-    inset: 0;
-    z-index: var(--z-modal);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: var(--space-24);
-}
+   wears this chrome too, so nothing below is the move dialog's alone. The
+   overlay root, the header, its title and close button are the shared
+   .modal-overlay, .modal-header, .modal-title and .modal-close
+   (patterns/overlay-chrome.css). */
 
 /* Wider than a message-and-two-buttons dialog, because what is in it is two
    places to compare, each a name over a full address. Cut to the narrower
@@ -44,29 +37,6 @@
 /* The modal-dialog rhythm, in a dialog that is not one: hairline under the
    header, hairline over the buttons, and the body scrolling between them so a
    long list never carries the title or the buttons off the screen. */
-
-.workspace-move-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-8);
-    flex-shrink: 0;
-    padding: var(--space-20) var(--space-24);
-    border-bottom: 0.0625rem solid var(--border-divider);
-}
-
-.workspace-move-title {
-    margin: 0;
-    font-size: var(--font-size-xl);
-    color: var(--text-primary);
-}
-
-/* Pulled into the padding so the button's box hangs off the corner while its
-   icon stays optically aligned with the title. */
-
-.workspace-move-close {
-    margin: calc(-1 * var(--space-8)) calc(-1 * var(--space-8)) calc(-1 * var(--space-8)) 0;
-}
 
 .workspace-move-body {
     display: flex;
@@ -158,16 +128,6 @@
    is inside: this one is read across rather than down, because the choice and
    what the choice needs are on screen together. */
 
-.workspace-create-overlay {
-    position: fixed;
-    inset: 0;
-    z-index: var(--z-modal);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: var(--space-24);
-}
-
 /* Wider than the move dialog, and for the opposite reason: not a long list to
    compare, but two columns that have to sit side by side without either being
    cut to a column of single words.
@@ -201,26 +161,6 @@
 .workspace-create-dialog .setup-progress-detail {
     -webkit-user-select: text;
     user-select: text;
-}
-
-.workspace-create-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-8);
-    flex-shrink: 0;
-    padding: var(--space-20) var(--space-24);
-    border-bottom: 0.0625rem solid var(--border-divider);
-}
-
-.workspace-create-title {
-    margin: 0;
-    font-size: var(--font-size-xl);
-    color: var(--text-primary);
-}
-
-.workspace-create-close {
-    margin: calc(-1 * var(--space-8)) calc(-1 * var(--space-8)) calc(-1 * var(--space-8)) 0;
 }
 
 /* The one sentence saying what is being made. Above the split rather than

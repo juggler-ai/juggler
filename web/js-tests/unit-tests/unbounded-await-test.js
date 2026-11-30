@@ -29,7 +29,7 @@
 
 import { assert, waitFor, withTimeout } from '../utilities/test-helpers.js';
 import { __setOpCallTimeoutForTest } from '../../js/services/ops-api.js';
-import { readFile } from '../../js/services/ops-api.js';
+import { readFile, fetchAssetText, OpsError } from '../../js/services/ops-api.js';
 import { runInSandbox } from '../../sdk/lib/sandbox-runner.js';
 import { createSandboxBridge } from '../../js/engine-worker-sandbox.js';
 import { serverPath } from '../../js/utils/api-url.js';
@@ -42,12 +42,13 @@ const OP_ENDPOINT = '/api/ops/call';
  * answer — the shape the deadline exists for. It honours its abort signal the
  * way the real `fetch` does, so the only thing that can end the wait is somebody
  * aborting: the caller, or the deadline. Everything else goes through untouched.
+ * @param {string} [endpoint] - The URL that never answers; the op boundary by default
  * @returns {() => void} Puts the real fetch back
  */
-function stubDeadOpFetch() {
+function stubDeadOpFetch(endpoint = OP_ENDPOINT) {
   const realFetch = window.fetch;
   window.fetch = (/** @type {any} */ url, /** @type {any} */ opts = {}) => {
-    if (String(url) !== OP_ENDPOINT) return realFetch.call(window, url, opts);
+    if (String(url) !== endpoint) return realFetch.call(window, url, opts);
     return new Promise((_resolve, reject) => {
       const signal = opts.signal;
       const onAbort = () => reject(new DOMException('The operation was aborted.', 'AbortError'));
@@ -108,6 +109,40 @@ export async function runTests(_ctx) {
     } catch (e) {
       failed++;
       errors.push(`op call deadline: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      __setOpCallTimeoutForTest();
+      restoreFetch();
+    }
+  }
+
+  // Test 1b: the requests ops-api makes outside /api/ops/call (assets, program
+  // snapshots, generateText, decide) ride the same backstop. A stored diff side
+  // whose read never answers would otherwise hold its tool at running too.
+  {
+    const restoreFetch = stubDeadOpFetch('/api/session/conversations/c1/assets/abc');
+    try {
+      __setOpCallTimeoutForTest(200);
+
+      let threw = null;
+      try {
+        await withTimeout(
+          fetchAssetText('c1', 'abc'),
+          4000,
+          'a dead asset read never settled — the request has no deadline'
+        );
+      } catch (e) {
+        threw = e;
+      }
+
+      assert(threw instanceof OpsError, `a backend that never answers must surface as an OpsError, got ${threw}`);
+      const message = /** @type {Error} */ (threw).message;
+      assert(/never answered/.test(message) && /stored text/.test(message),
+        `the failure must say what never answered, got: ${message}`);
+
+      passed++;
+    } catch (e) {
+      failed++;
+      errors.push(`asset read deadline: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
       __setOpCallTimeoutForTest();
       restoreFetch();

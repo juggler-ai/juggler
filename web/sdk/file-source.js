@@ -12,6 +12,7 @@
  */
 
 import { apiUrl } from '../js/utils/api-url.js';
+import { basename } from './lib/path-containment.js';
 
 /**
  * @typedef {object} FileSource
@@ -68,7 +69,7 @@ const MIME_BY_EXT = /** @type {Record<string, string>} */ ({
  * @returns {string} Lower-cased extension without the leading dot ('' when none)
  */
 export function extensionOf(path) {
-  const base = String(path || '').split(/[\\/]/).pop() || '';
+  const base = basename(String(path || ''));
   const dot = base.lastIndexOf('.');
   return dot <= 0 ? '' : base.slice(dot + 1).toLowerCase();
 }

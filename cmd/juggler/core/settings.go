@@ -19,6 +19,7 @@ import (
 	"github.com/gofrs/flock"
 
 	"juggler/cmd/juggler/extmanifest"
+	"juggler/internal/atomicio"
 	"juggler/internal/jlog"
 	"juggler/internal/projectpaths"
 	"juggler/internal/userpaths"
@@ -576,9 +577,9 @@ func withFileLock(lockPath, what string, fn func() error) error {
 }
 
 // writeSettings normalises and writes gs. It must be called with the settings
-// lock held. The write goes to a temp file in the same directory and is renamed
-// into place, so an interrupted write leaves the previous document intact
-// rather than a truncated one that would reset every preference to its default.
+// lock held. The write is atomic, so an interrupted write leaves the previous
+// document intact rather than a truncated one that would reset every preference
+// to its default.
 func writeSettings(gs *GlobalSettings) error {
 	gs.Updates.Mode = NormalizeUpdateMode(gs.Updates.Mode)
 	gs.Network.Proxy.Mode = NormalizeProxyMode(gs.Network.Proxy.Mode)
@@ -591,26 +592,7 @@ func writeSettings(gs *GlobalSettings) error {
 		return fmt.Errorf("failed to marshal settings: %w", err)
 	}
 
-	dir := userpaths.ConfigDir()
-	tmp, err := os.CreateTemp(dir, "settings-*.json.tmp")
-	if err != nil {
-		return fmt.Errorf("failed to write settings: %w", err)
-	}
-	tmpPath := tmp.Name()
-	defer func() { _ = os.Remove(tmpPath) }() // no-op once the rename succeeds
-
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("failed to write settings: %w", err)
-	}
-	if err := tmp.Chmod(0o644); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("failed to write settings: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("failed to write settings: %w", err)
-	}
-	if err := os.Rename(tmpPath, globalSettingsPath()); err != nil {
+	if err := atomicio.WriteFile(globalSettingsPath(), data, 0o644); err != nil {
 		return fmt.Errorf("failed to write settings: %w", err)
 	}
 	return nil

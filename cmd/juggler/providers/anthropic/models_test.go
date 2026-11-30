@@ -765,7 +765,7 @@ func TestBuildMessageParamsHonorsARaise(t *testing.T) {
 	}
 }
 
-// TestBuildMessageParamsHonorsRequestOutputCap pins F1a: a per-request
+// TestBuildMessageParamsHonorsRequestOutputCap pins that a per-request
 // MaxOutputTokens only ever lowers the wire max_tokens (min against the client/
 // catalog value), and the thinking budget follows the tightened value.
 func TestBuildMessageParamsHonorsRequestOutputCap(t *testing.T) {

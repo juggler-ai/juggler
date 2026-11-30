@@ -5,12 +5,8 @@
 package core
 
 import (
-	"encoding/json"
-	"fmt"
-	"os"
 	"path/filepath"
 
-	"juggler/internal/atomicio"
 	"juggler/internal/userpaths"
 )
 
@@ -42,20 +38,9 @@ func NewDecisionModelStore() (*DecisionModelStore, error) {
 // Load reads the stored decision model. Returns the zero ModelRef when the file
 // does not exist or is empty, i.e. nothing chosen.
 func (s *DecisionModelStore) Load() (ModelRef, error) {
-	data, err := os.ReadFile(s.filePath)
-	if os.IsNotExist(err) {
-		return ModelRef{}, nil
-	}
+	ref, err := s.file().load()
 	if err != nil {
-		return ModelRef{}, fmt.Errorf("failed to read decision model file: %w", err)
-	}
-	if len(data) == 0 {
-		return ModelRef{}, nil
-	}
-
-	var ref ModelRef
-	if err := json.Unmarshal(data, &ref); err != nil {
-		return ModelRef{}, fmt.Errorf("failed to parse decision model file: %w", err)
+		return ModelRef{}, err
 	}
 	return ModelRef{Provider: ref.Provider, Model: ref.Model}, nil
 }
@@ -65,22 +50,11 @@ func (s *DecisionModelStore) Load() (ModelRef, error) {
 // spelled.
 func (s *DecisionModelStore) Save(ref ModelRef) error {
 	if ref.Provider == "" || ref.Model == "" {
-		if err := os.Remove(s.filePath); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("failed to clear decision model file: %w", err)
-		}
-		return nil
+		return s.file().clear()
 	}
+	return s.file().save(ModelRef{Provider: ref.Provider, Model: ref.Model})
+}
 
-	if err := os.MkdirAll(filepath.Dir(s.filePath), 0700); err != nil {
-		return fmt.Errorf("failed to create decision model directory: %w", err)
-	}
-
-	data, err := json.MarshalIndent(ModelRef{Provider: ref.Provider, Model: ref.Model}, "", "  ")
-	if err != nil {
-		return fmt.Errorf("failed to marshal decision model: %w", err)
-	}
-	if err := atomicio.WriteFile(s.filePath, data, 0600); err != nil {
-		return fmt.Errorf("failed to write decision model file: %w", err)
-	}
-	return nil
+func (s *DecisionModelStore) file() jsonFile[ModelRef] {
+	return jsonFile[ModelRef]{path: s.filePath, what: "decision model"}
 }

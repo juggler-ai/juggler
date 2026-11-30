@@ -23,7 +23,7 @@
  * @module components/workspace-move-dialog
  */
 
-import { presentModal } from '../utils/modal-surface.js';
+import { presentModal, buildModalChrome } from '../utils/modal-surface.js';
 import { rebindConversation } from '../services/workspace-rebinding.js';
 import { errorText } from '../../sdk/lib/error-utils.js';
 import { createFileActions } from '../utils/properties-panel-helpers.js';
@@ -45,7 +45,7 @@ export function openWorkspaceMove(conversation, workspaceId) {
 
   return new Promise((resolve) => {
     const modal = presentModal({
-      className: 'workspace-move-overlay',
+      className: 'modal-overlay workspace-move-overlay',
       dismissSelectors: ['.workspace-move-backdrop', '.workspace-move-close', '.workspace-move-cancel'],
       onClose: (/** @type {{moved: boolean, workspaceId?: string}|undefined} */ result) => resolve(result ?? { moved: false })
     });
@@ -156,31 +156,16 @@ export function openWorkspaceMove(conversation, workspaceId) {
       // panel whose surface, corner and shadow come from the one popup-surface
       // rule. A modal that paints its own card is a modal that drifts from the
       // rest of them one token at a time.
-      const backdrop = document.createElement('modal-backdrop');
-      backdrop.className = 'workspace-move-backdrop';
-      root.appendChild(backdrop);
-
-      const dialog = document.createElement('modal-panel');
-      dialog.className = 'workspace-move-dialog';
-      dialog.setAttribute('role', 'dialog');
-      dialog.setAttribute('aria-modal', 'true');
-      dialog.setAttribute('aria-label', t('Move this conversation'));
-      root.appendChild(dialog);
-
-      const header = document.createElement('div');
-      header.className = 'workspace-move-header';
-      const title = document.createElement('h2');
-      title.className = 'workspace-move-title';
-      title.textContent = t('Move this conversation');
-      header.appendChild(title);
-      const close = setupButton('btn btn-icon btn-icon-lg btn-ghost workspace-move-close', '', () => modal.close(undefined));
-      close.setAttribute('aria-label', t('Close'));
-      close.title = t('Close');
-      const cross = document.createElement('span');
-      cross.className = 'icon-close';
-      close.appendChild(cross);
-      header.appendChild(close);
-      dialog.appendChild(header);
+      const { panel: dialog } = buildModalChrome({
+        root,
+        backdropClass: 'workspace-move-backdrop',
+        panelClass: 'workspace-move-dialog',
+        headerClass: 'workspace-move-header',
+        titleClass: 'workspace-move-title',
+        closeClass: 'workspace-move-close',
+        title: t('Move this conversation'),
+        onClose: () => modal.close(undefined)
+      });
 
       const body = document.createElement('div');
       body.className = 'workspace-move-body';

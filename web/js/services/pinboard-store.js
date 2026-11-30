@@ -39,6 +39,7 @@ import { fetchJson } from './http.js';
 import { applyPinboardOperations } from './pinboard-operations-api.js';
 import { boardId } from '../utils/view-mode.js';
 import { apiUrl } from '../utils/api-url.js';
+import { createSubscribers } from '../utils/subscribers.js';
 
 /**
  * One pin: a configured instance of a pinboard item type.
@@ -73,8 +74,8 @@ let _loaded = false;
  */
 let _seeded = false;
 
-/** @type {Set<(pins: Pin[]) => void>} */
-const _subscribers = new Set();
+/** @type {import('../utils/subscribers.js').Subscribers<[Pin[]]>} */
+const _subscribers = createSubscribers('pinboard-store');
 
 /**
  * Coerce a server payload into pins, dropping anything malformed. The board is
@@ -117,13 +118,7 @@ function adopt(pins) {
   _pins = pins;
   _loaded = true;
   if (!changed) return;
-  for (const fn of _subscribers) {
-    try {
-      fn(_pins);
-    } catch (err) {
-      console.error('[Pinboard] Subscriber failed:', err);
-    }
-  }
+  _subscribers.notify(_pins);
 }
 
 // Page-lifetime subscriptions, never released by design: the store is the
@@ -201,8 +196,7 @@ const pinboardStore = {
    * @returns {() => void} Unsubscribe function.
    */
   subscribe(fn) {
-    _subscribers.add(fn);
-    return () => _subscribers.delete(fn);
+    return _subscribers.subscribe(fn);
   },
 
   /**

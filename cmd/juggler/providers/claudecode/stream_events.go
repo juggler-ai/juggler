@@ -345,11 +345,8 @@ func recordMessageDeltaUsage(usage *UsageInfo, result *turnResult, callback prov
 	cacheWrite := usage.CacheCreationInputTokens
 	if total := uncachedInput + cacheRead + cacheWrite; total > 0 {
 		if _, err := callback(provider.StreamChunk{
-			Type: provider.ContentBlockTypeUsage,
-			Metadata: map[string]any{
-				"inputTokens":  total,
-				"cachedTokens": cacheRead,
-			},
+			Type:  provider.ContentBlockTypeUsage,
+			Usage: &provider.Usage{InputTokens: total, CachedTokens: cacheRead},
 		}); err != nil {
 			return err
 		}

@@ -253,7 +253,7 @@ const (
 	ContentBlockTypeCodeResult       ContentBlockType = "code_result"
 	ContentBlockTypeStatus           ContentBlockType = "status"   // Transient status (e.g. rate-limit retries), not stored as content
 	ContentBlockTypeProgress         ContentBlockType = "progress" // Transient mid-stream progress (running output-token estimate); never stored
-	ContentBlockTypeUsage            ContentBlockType = "usage"    // Transient mid-stream usage anchor (input/cached tokens, cache TTL); never stored
+	ContentBlockTypeUsage            ContentBlockType = "usage"    // Transient mid-stream usage anchor (input/cached tokens); never stored
 )
 
 // ContentBlock represents a structured piece of content in a response
@@ -265,6 +265,10 @@ type ContentBlock struct {
 	ToolUseID string         `json:"toolUseId,omitempty"` // Required for tool_use blocks
 	ToolName  string         `json:"toolName,omitempty"`  // Required for tool_use blocks
 	ToolInput map[string]any `json:"toolInput,omitempty"` // Required for tool_use blocks (parsed object)
+
+	// Usage mirrors StreamChunk.Usage so the two types stay convertible. Usage
+	// chunks are transient and never stored, so it is nil on every stored block.
+	Usage *Usage `json:"usage,omitempty"`
 
 	// Provider-specific extensions (citations, signatures, mime types, etc.)
 	Metadata map[string]any `json:"metadata,omitempty"`
@@ -567,8 +571,20 @@ type StreamChunk struct {
 	ToolName  string         `json:"toolName,omitempty"`  // Required for tool_use chunks
 	ToolInput map[string]any `json:"toolInput,omitempty"` // Required for tool_use chunks (parsed object)
 
+	// Usage is the mid-stream usage anchor (only populated when
+	// Type == ContentBlockTypeUsage).
+	Usage *Usage `json:"usage,omitempty"`
+
 	// Provider-specific extensions (citations, signatures, mime types, etc.)
 	Metadata map[string]any `json:"metadata,omitempty"`
+}
+
+// Usage is the per-call prompt usage a provider reports mid-stream on a
+// ContentBlockTypeUsage chunk. InputTokens is the whole prompt, cached tokens
+// included; CachedTokens is the cache-read subset (0 when not reported).
+type Usage struct {
+	InputTokens  int `json:"inputTokens"`
+	CachedTokens int `json:"cachedTokens"`
 }
 
 // ResultStatus indicates the outcome of a tool execution.

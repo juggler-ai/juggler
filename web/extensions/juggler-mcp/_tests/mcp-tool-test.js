@@ -24,6 +24,7 @@ import {
 import McpToolContextItem from '../context-items/mcp-tool-context-item.js';
 import McpCommandType from '../commands/mcp-command-type.js';
 import { underPseudoLocale } from '../../../js-tests/utilities/pseudo-locale.js';
+import { capabilityLabel } from '../../../js/utils/capability-label.js';
 import {
   isPseudoLocalized, registerCatalog, messageKey, pseudoLocalize, PSEUDO_LOCALE,
 } from '../../../sdk/lib/i18n.js';
@@ -360,7 +361,7 @@ export async function runTests(_ctx) {
         row('failed', item.getStatusUI({ success: false, error: '9' }, {}));
         row('cancelled', item.getStatusUI({ cancelled: true }, {}));
         row('pending, no tool name', make('').getStatusUI({ pending: true }, {}));
-        shown['getTypeName'] = Cls.getTypeName();
+        shown['getTypeName'] = capabilityLabel(Cls.getTypeName(), Cls.MANIFEST.id);
         shown['result section'] = Cls.getResultSectionLabel('mcp__1__2');
 
         /** @type {string[]} */

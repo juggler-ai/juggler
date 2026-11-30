@@ -5,12 +5,8 @@
 package core
 
 import (
-	"encoding/json"
-	"fmt"
-	"os"
 	"path/filepath"
 
-	"juggler/internal/atomicio"
 	"juggler/internal/userpaths"
 )
 
@@ -32,45 +28,18 @@ func NewDefaultModelStore() (*DefaultModelStore, error) {
 // Load reads the stored default model. Returns an empty ModelRef (Provider and
 // Model both "") when the file does not exist or is empty — i.e. automatic.
 func (s *DefaultModelStore) Load() (ModelRef, error) {
-	data, err := os.ReadFile(s.filePath)
-	if os.IsNotExist(err) {
-		return ModelRef{}, nil
-	}
-	if err != nil {
-		return ModelRef{}, fmt.Errorf("failed to read default model file: %w", err)
-	}
-	if len(data) == 0 {
-		return ModelRef{}, nil
-	}
-
-	var ref ModelRef
-	if err := json.Unmarshal(data, &ref); err != nil {
-		return ModelRef{}, fmt.Errorf("failed to parse default model file: %w", err)
-	}
-	return ref, nil
+	return s.file().load()
 }
 
 // Save persists the default model. An empty ref (either field blank) clears the
 // stored value, reverting to automatic selection by deleting the file.
 func (s *DefaultModelStore) Save(ref ModelRef) error {
 	if ref.Provider == "" || ref.Model == "" {
-		if err := os.Remove(s.filePath); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("failed to clear default model file: %w", err)
-		}
-		return nil
+		return s.file().clear()
 	}
+	return s.file().save(ref)
+}
 
-	dir := filepath.Dir(s.filePath)
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return fmt.Errorf("failed to create default model directory: %w", err)
-	}
-
-	data, err := json.MarshalIndent(ref, "", "  ")
-	if err != nil {
-		return fmt.Errorf("failed to marshal default model: %w", err)
-	}
-	if err := atomicio.WriteFile(s.filePath, data, 0600); err != nil {
-		return fmt.Errorf("failed to write default model file: %w", err)
-	}
-	return nil
+func (s *DefaultModelStore) file() jsonFile[ModelRef] {
+	return jsonFile[ModelRef]{path: s.filePath, what: "default model"}
 }

@@ -96,7 +96,7 @@ export function presentWizard({ steps, start, dismissLabel = t('Close') }) {
       // createElement that made it, and it cannot follow one through a wrapper's
       // parameter. A second caller wanting its own class should pass a literal
       // here too, not reintroduce the option.
-      className: 'onboarding-wizard',
+      className: 'modal-overlay onboarding-wizard',
       dismissSelectors: ['.onboarding-wizard-backdrop', '.onboarding-wizard-close'],
       onClose: () => resolve(finished ? outcome : undefined),
     });

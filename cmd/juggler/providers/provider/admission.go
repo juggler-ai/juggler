@@ -718,7 +718,7 @@ func (cv *admissionConversation) Submit(ctx context.Context, req MessageRequest,
 	if req.RaiseMaxOutputTokens > reserve {
 		reserve = req.RaiseMaxOutputTokens
 	}
-	// A per-request output cap (F1: hidden compaction map calls) only ever lowers
+	// A per-request output cap (hidden compaction map calls) only ever lowers
 	// the wire max_tokens, so charge the smaller reserve to match — the reserve
 	// admission charges must never exceed what the wire actually reserves. The
 	// invalid-reserve check below runs against this effective reserve.

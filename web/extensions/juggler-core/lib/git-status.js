@@ -13,6 +13,7 @@
  */
 
 import { translator } from 'juggler/i18n';
+import { basename } from 'juggler/utils/path-containment';
 
 const t = translator('@juggler/core');
 
@@ -30,8 +31,7 @@ const t = translator('@juggler/core');
  */
 export function repoLabel(root, repoPath) {
   if (repoPath) return repoPath;
-  const base = (root || '').replace(/[/\\]+$/, '').split(/[/\\]/).pop();
-  return base || t('repo');
+  return basename(root) || t('repo');
 }
 
 /**

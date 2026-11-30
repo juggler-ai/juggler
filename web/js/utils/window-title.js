@@ -18,6 +18,7 @@
 
 import { isDesktopWindow, postWindowControl } from '../../sdk/lib/window-control.js';
 import { t } from '../../sdk/lib/i18n.js';
+import { basename } from '../../sdk/lib/path-containment.js';
 import { externalServerHost } from './project-open-mode.js';
 
 /**
@@ -34,24 +35,13 @@ import { externalServerHost } from './project-open-mode.js';
  * @returns {string} The window title.
  */
 export function windowTitleForProject(projectPath, serverHost = '') {
-  const dirName = projectLeaf(projectPath);
+  const dirName = basename(projectPath);
   if (serverHost) {
     return dirName
       ? t('Juggler - {name} — on {host}', { name: dirName, host: serverHost })
       : t('Juggler - New Window — on {host}', { host: serverHost });
   }
   return dirName ? t('Juggler - {name}', { name: dirName }) : t('Juggler - New Window');
-}
-
-/**
- * The last component of a project path, whichever separator it uses: the
- * desktop app reports native paths, so Windows projects arrive
- * backslash-separated.
- * @param {string} projectPath - Absolute project path, or ''.
- * @returns {string} The project's own directory name, or ''.
- */
-function projectLeaf(projectPath) {
-  return (projectPath || '').replace(/[/\\]+$/, '').split(/[/\\]/).pop() || '';
 }
 
 /**
@@ -69,7 +59,7 @@ function projectLeaf(projectPath) {
  */
 export function windowTitleForBoard(pinTitle, projectPath, serverHost = '') {
   const name = pinTitle || t('Pinboard');
-  const project = projectLeaf(projectPath);
+  const project = basename(projectPath);
   if (project && serverHost) return t('{name} — {project} — on {host}', { name, project, host: serverHost });
   if (project) return t('{name} — {project}', { name, project });
   if (serverHost) return t('{name} — on {host}', { name, host: serverHost });

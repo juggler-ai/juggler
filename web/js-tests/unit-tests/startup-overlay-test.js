@@ -203,6 +203,20 @@ export async function runTests(_ctx) {
       overlay = null;
     });
 
+    await test('a subscriber that throws costs nobody else the phase', () => {
+      appPhase.__resetForTests();
+      /** @type {string[]} */
+      const seen = [];
+      appPhase.subscribe(() => { throw new Error('a broken subscriber'); });
+      appPhase.subscribe((phase) => seen.push(phase));
+      // The bootstrap is the caller here: a throw reaching it would stop startup
+      // at whichever phase the broken subscriber first heard.
+      setAppPhase('connecting');
+      assert(appPhase.get() === 'connecting', 'the phase moves regardless');
+      assert(seen.join() === 'connecting', `the next subscriber still hears it, got [${seen.join()}]`);
+      appPhase.__resetForTests();
+    });
+
     await test('the overlay painted before the scripts ran is the one that is used', () => {
       appPhase.__resetForTests();
       setAppPhase('extensions');

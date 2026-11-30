@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"juggler/internal/atomicio"
 	"juggler/internal/userpaths"
 )
 
@@ -269,8 +270,8 @@ func readJSONFile(path string, v any) (found bool, err error) {
 	return true, nil
 }
 
-// writeJSONFile marshals v and writes it atomically (temp file + rename in the
-// same directory), so a crash mid-write never leaves a truncated config/cache.
+// writeJSONFile marshals v and writes it atomically (mode 0600), so a crash
+// mid-write never leaves a truncated config/cache.
 func writeJSONFile(path string, v any) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
@@ -279,19 +280,5 @@ func writeJSONFile(path string, v any) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		os.Remove(tmpName)
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		os.Remove(tmpName)
-		return err
-	}
-	return os.Rename(tmpName, path)
+	return atomicio.WriteFile(path, data, 0600)
 }

@@ -185,8 +185,7 @@ func (r *run) runOneTurn(st *strategyRunState, explicitContinuation bool) turnVe
 	// handles the between-turn (async-tool) case; this handles the case where the
 	// run never returned to the reducer at all.
 	if r.politeStopCovers(r.t.thread.itemID) {
-		r.promotePendingItems(r.t.thread.itemID, restDrain(r.clock.Now()))
-		r.t.politelyStopped = true
+		r.restPolitely()
 		return turnDone
 	}
 
@@ -335,8 +334,7 @@ func (r *run) runOneTurn(st *strategyRunState, explicitContinuation bool) turnVe
 	// above this leaves no transaction to save — the attempt that failed already
 	// saved its own — so the turn simply ends and finishStrategyRun settles it.
 	if errors.Is(err, ErrPolitelyStopped) {
-		r.promotePendingItems(r.t.thread.itemID, restDrain(r.clock.Now()))
-		r.t.politelyStopped = true
+		r.restPolitely()
 		return turnDone
 	}
 
@@ -505,7 +503,7 @@ func (r *run) settleTurn(st *strategyRunState, response *LLMResponse, shouldCont
 	// run's end is promoted at this drain and at no mid-run one. A send whose
 	// hold has not lifted promotes nothing, so the run rests.
 	if !shouldContinue || (response.StopReason == provider.StopReasonEndTurn && hasAssistantText(response)) {
-		if r.promotePendingItems(r.t.thread.itemID, restDrain(r.clock.Now())) > 0 {
+		if r.promoteAtRest(r.t.thread.itemID) > 0 {
 			return turnContinue
 		}
 		return turnDone
@@ -708,7 +706,7 @@ func (r *run) finishStrategyRun() {
 		// completedThreadID != "" so it fires ONLY for a sub-thread
 		// completion — a root turn drains its own queue inside the loop (the
 		// end-of-run turnContinue), never here.
-		if completedThreadID != "" && r.promotePendingItems("", restDrain(r.clock.Now())) > 0 {
+		if completedThreadID != "" && r.promoteAtRest("") > 0 {
 			r.requestLLM("")
 			r.requestReconcile(reconcileTurnEnded)
 			return
@@ -966,7 +964,7 @@ func (r *run) finalizeCancellation(completedThreadID string) {
 	// them into the thread as user items (the user reviews/edits, then sends to
 	// run) rather than dropping them. Only those whose hold has lifted: a send
 	// scheduled for later stays queued for its time.
-	r.promotePendingItems(completedThreadID, restDrain(r.clock.Now()))
+	r.promoteAtRest(completedThreadID)
 	// For document-driven threads, needsStrategyRun is a one-shot trigger.
 	// If cancellation leaves it set while result is empty, checkForNewThreads
 	// would immediately re-run the same thread on the next observer tick.

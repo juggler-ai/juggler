@@ -317,6 +317,23 @@ func classifyTyped(err error) (Failure, bool) {
 	return Failure{}, false
 }
 
+// ShouldRetryHeader reads a provider's x-should-retry response header: its
+// explicit verdict on whether the failed request is worth retrying, which
+// overrides what the status alone would say. It returns a pointer to true for
+// "true", to false for "false", and nil when the header is absent or holds
+// anything else.
+func ShouldRetryHeader(h http.Header) *bool {
+	switch h.Get("x-should-retry") {
+	case "true":
+		v := true
+		return &v
+	case "false":
+		v := false
+		return &v
+	}
+	return nil
+}
+
 func classifyAPIError(e *APIError) Failure {
 	f := Failure{Kind: apiErrorKind(e), Status: e.Status, RetryAfter: e.RetryAfter}
 	if e.ShouldRetry != nil {

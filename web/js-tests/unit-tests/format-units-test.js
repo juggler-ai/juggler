@@ -76,11 +76,17 @@ export async function runTests() {
         same(formatBytes(12 * 1024 * 1024), '12 MB', 'megabytes past ten round');
         same(formatBytes(3.2 * 1024 ** 3), '3.2 GB', 'gigabytes');
         same(formatBytes(-1), '', 'an invalid size');
+        same(formatBytes(1024), '1.0 KB', 'exactly a kilobyte');
+        same(formatBytes(1048576), '1.0 MB', 'exactly a megabyte');
+        same(formatBytes(1024 ** 3), '1.0 GB', 'exactly a gigabyte');
         for (const fmt of [formatFileSize, formatFileSizeForDisplay]) {
           same(fmt(0), '0 B', `${fmt.name}(0)`);
           same(fmt(1023), '1023 B', `${fmt.name}(1023)`);
           same(fmt(1536), '1.5 KB', `${fmt.name}(1536)`);
           same(fmt(20 * 1024 * 1024), '20.0 MB', `${fmt.name}(20 MB)`);
+          same(fmt(1024), '1.0 KB', `${fmt.name}(1024)`);
+          same(fmt(1048576), '1.0 MB', `${fmt.name}(1048576)`);
+          same(fmt(1024 ** 3), '1.0 GB', `${fmt.name}(1024 ** 3)`);
           same(fmt(/** @type {any} */ (null)), '—', `${fmt.name}(null)`);
         }
         same(formatList(['a', 'b', 'c']), 'a, b, c', 'a plain list is a comma join');

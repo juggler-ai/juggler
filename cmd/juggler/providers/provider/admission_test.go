@@ -469,7 +469,7 @@ func TestAdmissionPathologicalOverestimateAdvisesThenBypassDispatches(t *testing
 }
 
 func TestAdmissionAdmitsTinyDimensionImageIgnoringByteLength(t *testing.T) {
-	// F1: a resolved image is charged by its pixel estimate, never its raw byte
+	// A resolved image is charged by its pixel estimate, never its raw byte
 	// length. A 1×1 image carrying a large Data blob charges the flat floor and
 	// comfortably fits, so admission must dispatch it rather than hard-fail an
 	// image-bearing turn on an otherwise empty context.
@@ -563,7 +563,7 @@ func TestAdmissionUsesCapabilityOutputReserve(t *testing.T) {
 	}
 }
 
-// TestAdmissionChargesRequestOutputCapAsReserve pins F1a: a per-request
+// TestAdmissionChargesRequestOutputCapAsReserve pins that a per-request
 // MaxOutputTokens lowers the charged reserve to that cap, so a call the full
 // capability reserve would reject is admitted, and the reported reserve on a
 // genuine overflow is the effective (smaller) value.
@@ -776,7 +776,7 @@ func TestEstimateImageTokensChargesPixelsAndCapsDimensionlessBytes(t *testing.T)
 			want: int(flatImageTokenEstimate),
 		},
 		{
-			name: "known dimensions ignore byte length (F1)",
+			name: "known dimensions ignore byte length",
 			part: MediaPart{Type: "image", Width: 1, Height: 1, Data: make([]byte, 8_000)},
 			want: int(flatImageTokenEstimate),
 		},
@@ -806,7 +806,7 @@ func TestEstimateImageTokensChargesPixelsAndCapsDimensionlessBytes(t *testing.T)
 }
 
 func TestEstimateMessageRequestTokensChargesImagePixelsNotBytes(t *testing.T) {
-	// F1: even a large Data blob must not be charged as tokens when the image's
+	// Even a large Data blob must not be charged as tokens when the image's
 	// dimensions are known — the pixel estimate (here the flat floor) governs.
 	req := MessageRequest{Messages: []Message{{
 		Type:  "user",

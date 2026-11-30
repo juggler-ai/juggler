@@ -148,6 +148,7 @@ const (
 	evToolsChanged
 	evSetTools
 	evSettleTimeout
+	evRestart
 )
 
 type mcpReq struct {
@@ -286,6 +287,7 @@ func (m *Manager) run() {
 		case reqReconcile:
 			activeProject = req.project
 			m.reconcile(servers, req.project)
+			req.resp <- mcpResp{}
 
 		case reqListServers:
 			req.resp <- mcpResp{servers: listStatuses(servers)}
@@ -372,6 +374,13 @@ func (m *Manager) run() {
 				s.rawTools = req.tools
 				s.tools = applyServerConfig(s.cfg, req.tools)
 				m.notifyChange()
+			}
+
+		case evRestart:
+			// A crashed server's backoff ended (handleCrashed). It restarts only
+			// if nothing since has stopped, restarted or replaced it.
+			if s := servers[req.server]; s != nil && s.status == statusStarting && s.session == nil {
+				m.startServer(s)
 			}
 
 		case evSettleTimeout:
@@ -757,7 +766,7 @@ func (m *Manager) handleCrashed(servers map[string]*serverState, req mcpReq) {
 		name := s.name
 		jlog.Info("[mcp] server %q crashed (attempt %d/%d): %s", name, s.attempts, maxRestartAttempts, errMsg)
 		time.AfterFunc(restartBackoff, func() {
-			m.reqCh <- mcpReq{kind: reqControl, server: name, action: "start-internal", resp: make(chan mcpResp, 1)}
+			m.reqCh <- mcpReq{kind: evRestart, server: name}
 		})
 		m.notifyChange()
 		return
@@ -798,14 +807,8 @@ func (m *Manager) handleEnsure(servers map[string]*serverState, req mcpReq) {
 	}
 }
 
-// handleControl implements mcpServerControl actions plus the internal restart.
+// handleControl implements mcpServerControl actions.
 func (m *Manager) handleControl(servers map[string]*serverState, name, action, project string) error {
-	if action == "start-internal" {
-		if s := servers[name]; s != nil && s.status == statusStarting && s.session == nil {
-			m.startServer(s)
-		}
-		return nil
-	}
 	s := servers[name]
 	if s == nil && action != "reload" {
 		return fmt.Errorf("unknown mcp server %q", name)

@@ -330,16 +330,11 @@
 }
 
 /* Preview — a standard centered modal (same chrome as bin-modal / about-modal:
-   a fixed full-viewport overlay with a <modal-backdrop> + <modal-panel>, both of
-   which inherit the shared popup surface/backdrop rules). */
+   the shared .modal-overlay root with a <modal-backdrop> + <modal-panel>, all
+   of which take the shared overlay, popup surface and backdrop rules). */
 .skills-drawer {
-    position: fixed;
-    inset: 0;
-    z-index: var(--z-modal);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: var(--space-32);
+    --modal-overlay-padding: var(--space-32);
+
     font-weight: var(--font-weight-normal);
 }
 
@@ -566,13 +561,8 @@
    clear set of three action buttons (one per destination). Replaces the old
    inline radio scope-picker + separate install button. */
 .skills-scope-dialog {
-    position: fixed;
-    inset: 0;
-    z-index: var(--z-modal);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: var(--space-32);
+    --modal-overlay-padding: var(--space-32);
+
     font-weight: var(--font-weight-normal);
 }
 
@@ -661,7 +651,7 @@
     /* Trim modal chrome so 2rem of frame padding doesn't squeeze the panel. */
     .skills-drawer,
     .skills-scope-dialog {
-        padding: var(--space-12);
+        --modal-overlay-padding: var(--space-12);
     }
 
     .skills-scope-panel {

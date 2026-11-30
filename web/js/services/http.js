@@ -129,18 +129,9 @@ async function decodeErrorBody(response) {
 }
 
 /**
- * Read the most useful error message a non-OK response offers.
- * @param {Response} response - The non-OK response
- * @returns {Promise<string>} The server's error string, the raw body, statusText, or the bare status
- */
-export async function extractHttpErrorDetail(response) {
-  const { detail } = await decodeErrorBody(response);
-  return detail || `HTTP ${response.status}`;
-}
-
-/**
- * {@link extractHttpErrorDetail}, with the message the server sent for the UI
- * to translate it by, when it sent one.
+ * Read the most useful error message a non-OK response offers — the server's
+ * error string, the raw body, statusText, or the bare status — with the message
+ * the server sent for the UI to translate it by, when it sent one.
  * @param {Response} response - The non-OK response
  * @returns {Promise<{detail: string, serverMessage: ServerMessage|undefined}>} The detail and its message
  */

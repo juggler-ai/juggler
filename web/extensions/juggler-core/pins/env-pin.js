@@ -9,8 +9,8 @@ import PinboardItemType from 'juggler/pinboard-item-type';
 import { projectEnvGet, projectEnvApprove, projectEnvSet } from 'juggler/ops';
 import { translator, markForTranslation } from 'juggler/i18n';
 import { createElement, errorText, injectStylesOnce } from 'juggler/ui';
-import { debounce } from 'juggler/utils/debounce';
 import { pinEmpty } from '../lib/pin-empty.js';
+import { createPinRefresh } from '../lib/pin-refresh.js';
 import { STATE_REL, statePath, samePath } from '../lib/project-state.js';
 
 const t = translator('@juggler/core');
@@ -172,15 +172,6 @@ function watchedPaths(active) {
   return [`${root}/${STATE_REL}/env.json`, local.startsWith(`${STATE_REL}/`) ? `${root}/${local}` : local];
 }
 
-/** Coalesces a burst of watcher events into one read. */
-const REFRESH_DEBOUNCE_MS = 150;
-
-/**
- * The longest a burst may hold the read off, so a stream of rewrites (a script
- * setting variables in a loop) still shows its progress rather than nothing.
- */
-const REFRESH_MAX_WAIT_MS = 1000;
-
 /**
  * EnvPin — the environment variables shell commands get in this project.
  *
@@ -237,7 +228,6 @@ class EnvPin extends PinboardItemType {
     let state = null;
     /** `scope:NAME` of the values shown in full, kept across redraws. */
     const revealed = new Set();
-    let generation = 0;
 
     /**
      * Show a failure above everything, replacing the previous one.
@@ -276,15 +266,18 @@ class EnvPin extends PinboardItemType {
       return projectEnvSet({ scope, env }, context.signal);
     });
 
-    const render = async () => {
-      const mine = ++generation;
+    /**
+     * Read the files and draw them, unless a newer read has begun since.
+     * @param {number} mine - This read's token.
+     */
+    const read = async (mine) => {
       try {
         const next = await projectEnvGet(context.signal);
-        if (mine !== generation || context.signal.aborted) return;
+        if (!refresh.isCurrent(mine) || context.signal.aborted) return;
         state = next;
         draw();
       } catch (error) {
-        if (mine !== generation || context.signal.aborted) return;
+        if (!refresh.isCurrent(mine) || context.signal.aborted) return;
         body.replaceChildren(createElement('div', 'env-pin__error',
           t("Couldn't read the environment files. {error}", { error: errorText(error) })));
       }
@@ -400,27 +393,29 @@ class EnvPin extends PinboardItemType {
       return section;
     };
 
-    const refresh = debounce(() => { void render(); }, REFRESH_DEBOUNCE_MS, { maxWait: REFRESH_MAX_WAIT_MS });
+    // A stream of rewrites (a script setting variables in a loop) still shows
+    // its progress, a second behind at most, rather than nothing until it stops.
+    const refresh = createPinRefresh(read);
 
     const stopWatching = context.services.files.onChange((changes) => {
       const targets = watchedPaths(context.active);
-      if (changes.some((change) => targets.some((target) => samePath(target, change.path)))) refresh();
+      if (changes.some((change) => targets.some((target) => samePath(target, change.path)))) refresh.schedule();
     });
 
-    void render();
+    void refresh.now();
 
     return {
       update: (next) => {
         const moved = next.active?.project?.path !== context.active?.project?.path;
         context = next;
-        if (moved) void render();
+        if (moved) void refresh.now();
       },
       teardown: () => {
         refresh.cancel();
         stopWatching();
       },
       getActions: () => [
-        { id: 'refresh', label: t('Refresh'), icon: 'refresh', primary: true, run: () => render() },
+        { id: 'refresh', label: t('Refresh'), icon: 'refresh', primary: true, run: () => refresh.now() },
       ],
     };
   }

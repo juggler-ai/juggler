@@ -186,8 +186,12 @@
 				"image-lightbox-level",
 				"image-lightbox-toolbar",
 				"modal-backdrop",
+				"modal-close",
+				"modal-header",
+				"modal-overlay",
 				"modal-panel",
 				"modal-shell",
+				"modal-title",
 				"token-display"
 			]
 		},

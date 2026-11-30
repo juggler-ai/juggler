@@ -24,6 +24,27 @@ import { withNodes } from './lib/html.js';
 export const DEFAULT_TRUNCATION_BUDGET = 30000;
 
 /**
+ * Translates a capability's English type label — its `getTypeName()` — in the
+ * catalogue of the extension that ships it. Only the host knows which extension
+ * that is, so the host installs the translator that asks it
+ * ({@link setTypeLabelTranslator}); until it has, core's catalogue and every
+ * extension's are searched.
+ * @type {(label: string, pluginId: string|undefined) => string}
+ */
+let typeLabelTranslator = (label) => t(label);
+
+/**
+ * Install the translator {@link ContextItem#getTypeLabel} uses. The host's, not
+ * an extension's: it is how a type label reaches the catalogue of the
+ * extension that ships it.
+ * @internal
+ * @param {(label: string, pluginId: string|undefined) => string} translate - English label and the capability's id → the label in the active locale
+ */
+export function setTypeLabelTranslator(translate) {
+  typeLabelTranslator = translate;
+}
+
+/**
  * How a tool that parks for the human suspends — the two are resolved the same
  * way (`resolveApproval`) but mean opposite things:
  *
@@ -945,14 +966,29 @@ class ContextItem {
 
   /**
    * Short label for this plugin used wherever the framework needs to name the
-   * item type — most prominently as the `typeName` on the item card and as
-   * the heading of this plugin's section in the permissions popup. Override
-   * to return a shorter or more colloquial label than `MANIFEST.name`
-   * (e.g. "Bash" instead of "Execute Command").
-   * @returns {string} Short type label
+   * item type — the `typeName` on the item card (the `buildStatusUI`
+   * default) and the label of its details popup. Override to return a shorter
+   * or more colloquial label than `MANIFEST.name` (e.g. "Bash" instead of
+   * "Execute Command"); `MANIFEST.name` stays the name in the catalogue.
+   *
+   * It is the English source, marked with `markForTranslation()`, never `t()`:
+   * the host translates it where it is drawn, in the catalogue of the extension
+   * that ships it. A status UI built by hand takes it translated from
+   * {@link ContextItem#getTypeLabel}.
+   * @returns {string} Short type label, in English
    */
   static getTypeName() {
     return this.MANIFEST?.name || markForTranslation('Item');
+  }
+
+  /**
+   * This item's type label, {@link ContextItem.getTypeName}, in the user's
+   * language — what a status UI's `typeName` holds.
+   * @returns {string} The translated type label
+   */
+  getTypeLabel() {
+    const Ctor = /** @type {typeof ContextItem} */ (this.constructor);
+    return typeLabelTranslator(Ctor.getTypeName(), Ctor.MANIFEST?.id);
   }
 
   /**
@@ -1248,7 +1284,7 @@ class ContextItem {
    * freely. Return a ResultStatusMessage from a branch to override its status
    * (e.g. a call that "succeeded" but reports a tool-side error).
    * @param {import('../js/services/action-executor.js').ActionStatus|null|undefined} actionStatus - Action status
-   * @param {StatusUIConfig} config - Type label and per-branch content
+   * @param {StatusUIConfig} config - Per-branch content, and a type label when not {@link ContextItem#getTypeLabel}
    * @returns {ResultStatusMessage|null} Status config, or null when there is no status
    */
   buildStatusUI(actionStatus, config) {
@@ -1263,7 +1299,7 @@ class ContextItem {
       branch = this.resolveTerminalStatus(actionStatus, config.failurePrefix, config.cancelledMessage);
     }
 
-    return { typeName: config.typeName, ...branch };
+    return { typeName: config.typeName ?? this.getTypeLabel(), ...branch };
   }
 
   /**

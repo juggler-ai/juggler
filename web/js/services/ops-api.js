@@ -16,8 +16,9 @@
  * - Single source of truth for API contracts
  */
 
-import { extractHttpErrorDetail, extractHttpErrorParts, withApiToken, withDeadline } from './http.js';
+import { extractHttpErrorParts, withApiToken, withDeadline } from './http.js';
 import { apiUrl } from '../utils/api-url.js';
+import { base64ToBytes } from '../utils/base64.js';
 
 // ============================================================================
 // OpsError - Backend Operation Errors (not bugs)
@@ -586,6 +587,56 @@ async function callOp(toolId, operation, params, signal, allowedPaths, workspace
 // Direct fetch() calls to /api/ops/call are forbidden by ESLint's
 // no-restricted-syntax rule (see web/eslint.config.js).
 
+/**
+ * Make one of this module's requests that is not an op call (assets, program
+ * snapshots, the out-of-band LLM calls) under the same rules {@link callOp}
+ * keeps: the API token on, the {@link OP_CALL_TIMEOUT_MS} backstop over the
+ * whole exchange — `read` included, since a body that stalls hangs the caller
+ * as surely as headers that never come — and a failure thrown as an OpsError
+ * carrying the HTTP status.
+ *
+ * A non-OK response's message is `"<failMessage> (HTTP <status>): <detail>"`,
+ * or with `detailOnly` the server's detail alone, which then also carries the
+ * server's message for the UI to translate it by.
+ * @template T
+ * @param {string} url - The request URL
+ * @param {{method?: string, headers?: Record<string, string>, body?: BodyInit}} init - The request, less its signal
+ * @param {object} how - What the call is and how to read it
+ * @param {string} how.failMessage - What failed, in English: "Failed to upload image"
+ * @param {(response: Response) => Promise<T>} how.read - Reads an OK response
+ * @param {AbortSignal} [how.signal] - The caller's abort, which reaches it as an AbortError
+ * @param {boolean} [how.detailOnly] - A non-OK response's message is the server's detail alone
+ * @param {boolean} [how.nullIfMissing] - A 404 answers null rather than failing
+ *   (so `T` admits null)
+ * @param {number} [how.timeoutMs] - The backstop, overriding {@link OP_CALL_TIMEOUT_MS}
+ * @returns {Promise<T>} What `read` gave, or null for a 404 with `nullIfMissing`
+ * @throws {OpsError} On a non-OK response or the backstop expiring
+ */
+async function opsFetch(url, init, { failMessage, read, signal, detailOnly = false, nullIfMissing = false, timeoutMs = _opCallTimeoutMs }) {
+  const deadline = withDeadline(signal, timeoutMs);
+  try {
+    const response = await fetch(url, {
+      ...init,
+      headers: withApiToken({ ...init.headers }),
+      signal: deadline.signal
+    });
+    if (nullIfMissing && response.status === 404) return /** @type {T} */ (/** @type {unknown} */ (null));
+    if (!response.ok) {
+      const { detail, serverMessage } = await extractHttpErrorParts(response);
+      if (detailOnly) throw new OpsError(detail, response.status, { serverMessage });
+      throw new OpsError(`${failMessage} (HTTP ${response.status}): ${detail}`, response.status);
+    }
+    return await read(response);
+  } catch (err) {
+    if (deadline.expired()) {
+      throw new OpsError(`${failMessage}: the backend never answered, so it was given up on after ${Math.round(timeoutMs / 1000)}s.`);
+    }
+    throw err;
+  } finally {
+    deadline.dispose();
+  }
+}
+
 // ============================================================================
 // read-file Operations
 // ============================================================================
@@ -659,21 +710,11 @@ export async function uploadAssetBase64(convId, base64, mime, signal) {
   if (!convId) {
     throw new TypeError('convId is required');
   }
-  const bin = atob(base64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) {
-    bytes[i] = bin.charCodeAt(i);
-  }
-  const headers = withApiToken({ 'Content-Type': mime || 'application/octet-stream' });
-  const response = await fetch(
-    apiUrl(`/session/conversations/${encodeURIComponent(convId)}/assets`),
-    { method: 'POST', headers, body: bytes, signal }
-  );
-  if (!response.ok) {
-    const detail = await extractHttpErrorDetail(response);
-    throw new OpsError(`Failed to upload image (HTTP ${response.status}): ${detail}`);
-  }
-  return /** @type {Promise<AssetRef>} */ (response.json());
+  return opsFetch(apiUrl(`/session/conversations/${encodeURIComponent(convId)}/assets`), {
+    method: 'POST',
+    headers: { 'Content-Type': mime || 'application/octet-stream' },
+    body: /** @type {BodyInit} */ (base64ToBytes(base64))
+  }, { failMessage: 'Failed to upload image', signal, read: (/** @type {Response} */ res) => /** @type {Promise<AssetRef>} */ (res.json()) });
 }
 
 /**
@@ -690,16 +731,11 @@ export async function uploadAssetText(convId, text, signal) {
   if (!convId) {
     throw new TypeError('convId is required');
   }
-  const headers = withApiToken({ 'Content-Type': 'text/plain; charset=utf-8' });
-  const response = await fetch(
-    apiUrl(`/session/conversations/${encodeURIComponent(convId)}/assets`),
-    { method: 'POST', headers, body: new TextEncoder().encode(text), signal }
-  );
-  if (!response.ok) {
-    const detail = await extractHttpErrorDetail(response);
-    throw new OpsError(`Failed to store text (HTTP ${response.status}): ${detail}`);
-  }
-  return /** @type {Promise<AssetRef>} */ (response.json());
+  return opsFetch(apiUrl(`/session/conversations/${encodeURIComponent(convId)}/assets`), {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+    body: new TextEncoder().encode(text)
+  }, { failMessage: 'Failed to store text', signal, read: (/** @type {Response} */ res) => /** @type {Promise<AssetRef>} */ (res.json()) });
 }
 
 /**
@@ -715,15 +751,8 @@ export async function fetchAssetText(convId, sha, signal) {
   if (!convId || !sha) {
     throw new TypeError('convId and sha are required');
   }
-  const response = await fetch(
-    apiUrl(`/session/conversations/${encodeURIComponent(convId)}/assets/${encodeURIComponent(sha)}`),
-    { headers: withApiToken({}), signal }
-  );
-  if (!response.ok) {
-    const detail = await extractHttpErrorDetail(response);
-    throw new OpsError(`Failed to load stored text (HTTP ${response.status}): ${detail}`);
-  }
-  return response.text();
+  return opsFetch(apiUrl(`/session/conversations/${encodeURIComponent(convId)}/assets/${encodeURIComponent(sha)}`), {},
+    { failMessage: 'Failed to load stored text', signal, read: (/** @type {Response} */ res) => res.text() });
 }
 
 /**
@@ -752,16 +781,11 @@ function programSnapshotUrl(convId, toolUseId) {
  *   conversation is not this project's
  */
 export async function saveProgramSnapshot(convId, toolUseId, snapshot, signal) {
-  const response = await fetch(programSnapshotUrl(convId, toolUseId), {
+  await opsFetch(programSnapshotUrl(convId, toolUseId), {
     method: 'PUT',
-    headers: withApiToken({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify(snapshot),
-    signal
-  });
-  if (!response.ok) {
-    const detail = await extractHttpErrorDetail(response);
-    throw new OpsError(`Failed to keep the program's snapshot (HTTP ${response.status}): ${detail}`);
-  }
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(snapshot)
+  }, { failMessage: "Failed to keep the program's snapshot", signal, read: async () => undefined });
 }
 
 /**
@@ -772,16 +796,10 @@ export async function saveProgramSnapshot(convId, toolUseId, snapshot, signal) {
  * @returns {Promise<unknown|null>} The snapshot, or null when there is none
  */
 export async function loadProgramSnapshot(convId, toolUseId, signal) {
-  const response = await fetch(programSnapshotUrl(convId, toolUseId), {
-    headers: withApiToken({}),
-    signal
+  return opsFetch(programSnapshotUrl(convId, toolUseId), {}, {
+    failMessage: "Failed to read the program's snapshot", signal, nullIfMissing: true,
+    read: (/** @type {Response} */ res) => /** @type {Promise<unknown|null>} */ (res.json())
   });
-  if (response.status === 404) return null;
-  if (!response.ok) {
-    const detail = await extractHttpErrorDetail(response);
-    throw new OpsError(`Failed to read the program's snapshot (HTTP ${response.status}): ${detail}`);
-  }
-  return response.json();
 }
 
 /**
@@ -791,14 +809,8 @@ export async function loadProgramSnapshot(convId, toolUseId, signal) {
  * @returns {Promise<void>}
  */
 export async function deleteProgramSnapshot(convId, toolUseId) {
-  const response = await fetch(programSnapshotUrl(convId, toolUseId), {
-    method: 'DELETE',
-    headers: withApiToken({})
-  });
-  if (!response.ok) {
-    const detail = await extractHttpErrorDetail(response);
-    throw new OpsError(`Failed to drop the program's snapshot (HTTP ${response.status}): ${detail}`);
-  }
+  await opsFetch(programSnapshotUrl(convId, toolUseId), { method: 'DELETE' },
+    { failMessage: "Failed to drop the program's snapshot", read: async () => undefined });
 }
 
 /**
@@ -1170,7 +1182,7 @@ export async function shell(params, signal, workspaceId) {
   }
   // This op carries its own server-side budget, and at the ceiling that budget
   // equals the request backstop. Derive the deadline from it plus headroom so
-  // the server's "command execution timeout" — which names the command and its
+  // the server's "python timeout (exceeded …)" — which names the code and its
   // budget — always wins, and the backstop only ever catches a request that
   // never came back at all.
   const budget = params.timeout ?? DEFAULT_EXEC_TIMEOUT_MS;
@@ -1541,8 +1553,6 @@ export async function generateText(params, signal) {
     throw new TypeError('prompt is required');
   }
 
-  const headers = withApiToken({ 'Content-Type': 'application/json' });
-
   const body = {
     prompt: params.prompt,
     system: params.system,
@@ -1552,19 +1562,11 @@ export async function generateText(params, signal) {
     timeoutMs: params.timeoutMs
   };
 
-  const response = await fetch(apiUrl('/llm/complete'), {
+  return opsFetch(apiUrl('/llm/complete'), {
     method: 'POST',
-    headers,
-    body: JSON.stringify(body),
-    signal
-  });
-
-  if (!response.ok) {
-    const { detail, serverMessage } = await extractHttpErrorParts(response);
-    throw new OpsError(detail, response.status, { serverMessage });
-  }
-
-  return response.json();
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  }, { failMessage: 'Failed to generate text', detailOnly: true, signal, read: (/** @type {Response} */ res) => /** @type {Promise<GenerateTextResult>} */ (res.json()) });
 }
 
 /**
@@ -1640,8 +1642,6 @@ export async function decide(params, signal) {
     throw new TypeError('questions is required');
   }
 
-  const headers = withApiToken({ 'Content-Type': 'application/json' });
-
   const body = {
     state: params.state,
     questions: params.questions,
@@ -1650,19 +1650,11 @@ export async function decide(params, signal) {
     timeoutMs: params.timeoutMs
   };
 
-  const response = await fetch(apiUrl('/llm/decide'), {
+  return opsFetch(apiUrl('/llm/decide'), {
     method: 'POST',
-    headers,
-    body: JSON.stringify(body),
-    signal
-  });
-
-  if (!response.ok) {
-    const { detail, serverMessage } = await extractHttpErrorParts(response);
-    throw new OpsError(detail, response.status, { serverMessage });
-  }
-
-  return response.json();
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  }, { failMessage: 'Failed to get a decision', detailOnly: true, signal, read: (/** @type {Response} */ res) => /** @type {Promise<DecideResult>} */ (res.json()) });
 }
 
 // ============================================================================

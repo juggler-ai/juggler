@@ -16,16 +16,7 @@ import { highlightCode } from './syntax-highlight.js';
 import { renderLineNumberedCode } from './code-lines.js';
 import { injectStylesOnce } from './inject-styles.js';
 import { formatNumber } from './i18n.js';
-import { SIZE_UNITS, sizeWithUnit } from './unit-messages.js';
-
-/**
- * A byte count's 1024-step tier: 0 for bytes, 1 for KB, and so on.
- * @param {number} bytes - A positive byte count.
- * @returns {number} The tier, an index into {@link SIZE_UNITS}.
- */
-function sizeTier(bytes) {
-  return Math.min(SIZE_UNITS.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
-}
+import { SIZE_UNITS, sizeTier, sizeWithUnit } from './unit-messages.js';
 
 /**
  * Format a file size for text the model reads (tool results, summaries): always
@@ -110,20 +101,8 @@ export function formatPathForStatus(path, projectPath, maxLen = 40) {
   return p;
 }
 
-/**
- * Return the final segment (filename or folder name) of a path for display.
- * Handles both POSIX (`/`) and Windows (`\`) separators — the backend reports
- * native OS paths, so titles must strip either — and trims trailing separators
- * so a directory path yields its own name rather than an empty string.
- * @param {string} path - File or directory path
- * @returns {string} Last path segment, or '' if the path is empty
- */
-export function basename(path) {
-  if (!path) return '';
-  const trimmed = path.replace(/[/\\]+$/, '');
-  const idx = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'));
-  return idx === -1 ? trimmed : trimmed.slice(idx + 1);
-}
+// A path's last segment, for display — shared with juggler/utils/path-containment.
+export { basename } from './path-containment.js';
 
 /**
  * How many lines a quote carries before the rest is elided. A quote is a

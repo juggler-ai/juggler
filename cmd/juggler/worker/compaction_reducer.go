@@ -619,7 +619,7 @@ func (b *boundedCompactionBudget) estimate(req hiddenLLMRequest) int64 {
 // min(reserve, cap). Uncapped requests (the final call) charge the full model
 // reserve. This makes spend reflect reality — a map call costs ~(chunk + 4k) on
 // a Sonnet-class 64k reserve — while never diverging from what admission charges
-// (F1a: reserve = min(derived reserve, req.MaxOutputTokens)).
+// (reserve = min(derived reserve, req.MaxOutputTokens)).
 func (b *boundedCompactionBudget) outputCapFor(req hiddenLLMRequest) int64 {
 	if req.MaxOutputTokens > 0 && req.MaxOutputTokens < b.reserve {
 		return req.MaxOutputTokens

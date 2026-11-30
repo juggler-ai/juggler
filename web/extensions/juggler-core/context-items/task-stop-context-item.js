@@ -5,7 +5,7 @@
 
 import ContextItem from 'juggler/context-item';
 import { shellKill } from 'juggler/ops';
-import { translator, markUntranslated } from 'juggler/i18n';
+import { translator, markUntranslated, markForTranslation } from 'juggler/i18n';
 
 const t = translator('@juggler/core');
 
@@ -37,7 +37,7 @@ class TaskStopContextItem extends ContextItem {
 
   /** @returns {string} Short type label */
   static getTypeName() {
-    return t('TaskStop');
+    return markForTranslation('TaskStop');
   }
 
   /**
@@ -137,7 +137,6 @@ class TaskStopContextItem extends ContextItem {
   getStatusUI(actionStatus, toolInput) {
     const taskId = String(toolInput?.task_id || toolInput?.shell_id || '');
     return this.buildStatusUI(actionStatus, {
-      typeName: TaskStopContextItem.getTypeName(),
       pending: t('Stopping {taskId}...', { taskId }),
       success: t('Stopped {taskId}', { taskId }),
       failurePrefix: t('Failed to stop task')

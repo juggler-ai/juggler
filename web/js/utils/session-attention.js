@@ -20,14 +20,8 @@ import { t, formatRelativeTime } from '../../sdk/lib/i18n.js';
  *   A conversation that needs the user, with the session it is in.
  */
 
-/**
- * The last segment of a path, for a project's display name.
- * @param {string} p - A folder path, POSIX or Windows.
- * @returns {string} Its last segment (the path itself if it has none).
- */
-export function baseName(p) {
-  return p.split(/[\\/]+/).filter(Boolean).at(-1) ?? p;
-}
+// The last segment of a path, for a project's display name.
+export { basename as baseName } from '../../sdk/lib/path-containment.js';
 
 /**
  * A distance in time, in the largest unit that keeps it whole enough to read.

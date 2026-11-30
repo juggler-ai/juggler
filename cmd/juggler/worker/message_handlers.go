@@ -420,7 +420,7 @@ func (r *run) handleSendMessage(payload json.RawMessage) {
 		// message instead of stranding them for the next boundary to promote out
 		// of order. Harmless when the queue is empty. The thread is idle, so it
 		// is a rest drain; a send scheduled for later stays queued behind this one.
-		r.promotePendingItems(msg.ThreadItemID, restDrain(r.clock.Now()))
+		r.promoteAtRest(msg.ThreadItemID)
 		r.addUserMessageTo(dest, input)
 		// Explicit skill preloads land immediately AFTER the user message, so the
 		// transcript reads user → assistant(skill) → tool_result → reply and the
@@ -445,7 +445,7 @@ func (r *run) handleSendMessage(payload json.RawMessage) {
 		// handleItemsChange) evaluates, approves, and executes them; because we
 		// never requestLLM, activity stays idle and the reducer rests on the
 		// completed tool-action rather than dispatching an empty turn.
-		r.promotePendingItems(msg.ThreadItemID, restDrain(r.clock.Now()))
+		r.promoteAtRest(msg.ThreadItemID)
 		r.injectPreloadsInto(dest, preloads)
 		r.batcher.Flush()
 		r.handleItemsChange()
@@ -848,7 +848,7 @@ func (r *run) handleCancelOn(processingID string, reason cancelReason) {
 		// the thread, then rest — don't silently re-drive the interrupted work.
 		// Only those whose hold has lifted; a send scheduled for later stays
 		// queued for its time.
-		r.promotePendingItems(threadID, restDrain(r.clock.Now()))
+		r.promoteAtRest(threadID)
 		// Release the target claim explicitly. The ambient actor run does not carry
 		// the parked descendant's thread context, so its idle status alone would
 		// otherwise clear the root entry and leave this thread awaiting forever.

@@ -5,7 +5,7 @@
 
 import ContextItem from 'juggler/context-item';
 import { mcpListServers, mcpServerControl, mcpGetLog } from 'juggler/ops';
-import { translator, markUntranslated } from 'juggler/i18n';
+import { translator, markUntranslated, markForTranslation } from 'juggler/i18n';
 import { onMcpChange } from './mcp-tool-context-item.js';
 
 const t = translator('@juggler/mcp');
@@ -206,7 +206,7 @@ class McpServerRestartContextItem extends ContextItem {
 
   /** @returns {string} Short type label */
   static getTypeName() {
-    return t('MCP');
+    return markForTranslation('MCP');
   }
 
   /**
@@ -326,7 +326,6 @@ class McpServerRestartContextItem extends ContextItem {
   getStatusUI(actionStatus, toolInput) {
     const server = String(toolInput?.server || '');
     return this.buildStatusUI(actionStatus, {
-      typeName: t('MCP'),
       pending: t('Restarting {server}…', { server }),
       success: () => {
         const r = /** @type {RestartResult} */ (actionStatus?.result || {});

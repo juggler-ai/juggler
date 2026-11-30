@@ -152,7 +152,8 @@
  * for the branch that applies, so a success branch can read `actionStatus.result`
  * without guarding for the pending case.
  * @typedef {object} StatusUIConfig
- * @property {string} typeName - Type label rendered as the lozenge badge
+ * @property {string} [typeName] - Type label rendered as the lozenge badge, already
+ *   translated. Defaults to the item's own, `getTypeLabel()`.
  * @property {StatusBranch|(() => StatusBranch)} [pending] - Shown while the action is running
  * @property {StatusBranch|(() => StatusBranch)} [success] - Shown when the action succeeded
  * @property {string|HTMLElement} [failurePrefix] - Prefix for the error message on the failure branch

@@ -310,6 +310,5 @@ func (r *run) restOnRateLimit(rateLimit *RateLimitError, err error, errorData ma
 		errorData[keyResetAt] = rateLimit.ResetAt.UnixMilli()
 		r.sendErrorWithData(report.English(), &report, "", errorData)
 	}
-	r.promotePendingItems(r.t.thread.itemID, restDrain(r.clock.Now()))
-	r.t.politelyStopped = true
+	r.restPolitely()
 }

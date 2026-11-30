@@ -101,7 +101,7 @@ func (w *ConversationWorker) runDeliveryPump(p *taskDeliveryPump) {
 
 	end := func() {
 		payload, _ := json.Marshal(deliveryEndedMsg{EntryID: p.entryID, OwnerThreadID: p.ownerThreadID})
-		w.Send("delivery-ended", payload)
+		w.Send(msgDeliveryEnded, payload)
 	}
 	inject := func(text string) {
 		if len(text) > deliveryMaxInjectChars {
@@ -113,7 +113,7 @@ func (w *ConversationWorker) runDeliveryPump(p *taskDeliveryPump) {
 			TaskID:       p.taskID,
 			Label:        p.label,
 		})
-		w.Send("inject-thread-message", payload)
+		w.Send(msgInjectThreadMessage, payload)
 	}
 
 	for {

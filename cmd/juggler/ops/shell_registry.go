@@ -46,7 +46,7 @@ type BackgroundShell struct {
 	ProjectRoot string
 
 	// Mutable fields (owned by registry goroutine only)
-	status   string
+	status   TaskStatus
 	output   strings.Builder
 	exitCode int
 	errMsg   string
@@ -58,11 +58,9 @@ type BackgroundShell struct {
 
 	// Spill accounting for the full-output file, written after
 	// registerBackgroundShell via the terminal updateStatus op — so, like the
-	// other mutable fields, they are owned by the registry goroutine and must NOT
+	// other mutable fields, it is owned by the registry goroutine and must NOT
 	// be written directly from the spawner goroutine.
-	outputFile      string
-	outputBytes     int64
-	outputTruncated bool
+	spill spillInfo
 
 	// readOffset is how many bytes of output the TaskOutput tool has already
 	// been handed. Advanced by the "getDelta" op so a polling reader receives
@@ -79,9 +77,9 @@ func (shell *BackgroundShell) snapshot() TaskOutputState {
 		Output:          shell.output.String(),
 		ExitCode:        shell.exitCode,
 		Error:           shell.errMsg,
-		OutputFile:      shell.outputFile,
-		OutputBytes:     shell.outputBytes,
-		OutputTruncated: shell.outputTruncated,
+		OutputFile:      shell.spill.file,
+		OutputBytes:     shell.spill.bytes,
+		OutputTruncated: shell.spill.truncated,
 		Stopped:         shell.stopped,
 	}
 	if !shell.StartTime.IsZero() {
@@ -94,9 +92,9 @@ func (shell *BackgroundShell) snapshot() TaskOutputState {
 }
 
 // endShell moves a running shell to its terminal status, stamping when. Every
-// transition out of "running" goes through here, so EndedAt is never missing
+// transition out of TaskRunning goes through here, so EndedAt is never missing
 // from a finished task. Only call from the registry goroutine.
-func (shell *BackgroundShell) endShell(status string, exitCode int, errMsg string, stopped bool) {
+func (shell *BackgroundShell) endShell(status TaskStatus, exitCode int, errMsg string, stopped bool) {
 	shell.status = status
 	shell.exitCode = exitCode
 	shell.errMsg = errMsg
@@ -138,16 +136,10 @@ type registryOp struct {
 	// task rooted anywhere under it.
 	within   bool
 	observer BackgroundTaskObserver
-	// updateCmd/updateStatus fields
-	cmd      *exec.Cmd
-	status   string
-	output   string
-	exitCode int
-	errMsg   string
-	// terminal updateStatus spill accounting
-	outputFile      string
-	outputBytes     int64
-	outputTruncated bool
+	cmd      *exec.Cmd // regUpdateCmd
+	output   string    // regAppendOutput
+	errMsg   string    // regKillMatching: the reason each stopped task records
+	end      taskEnd   // regUpdateStatus
 	// response
 	resp chan registryResp
 }
@@ -244,7 +236,7 @@ func runShellRegistry() {
 					"task_id":     shell.ID,
 					"tool_use_id": shell.ToolUseID,
 					"command":     shell.Command,
-					"status":      shell.status,
+					"status":      string(shell.status),
 					"exit_code":   shell.exitCode,
 					"error":       shell.errMsg,
 				})
@@ -260,7 +252,7 @@ func runShellRegistry() {
 			var stopping []stoppingTask
 			stopped := 0
 			for _, shell := range shells {
-				if shell.status != "running" {
+				if shell.status != TaskRunning {
 					continue
 				}
 				switch {
@@ -280,7 +272,7 @@ func runShellRegistry() {
 				if task := signalShellStop(shell); task != nil {
 					stopping = append(stopping, *task)
 				}
-				shell.endShell("failed", -1, op.errMsg, true)
+				shell.endShell(TaskFailed, -1, op.errMsg, true)
 				stopped++
 			}
 			// Escalation is the caller's: it happens off the actor so a slow
@@ -322,7 +314,7 @@ func runShellRegistry() {
 			stoppedFirst := false
 			if shell := shells[op.id]; shell != nil {
 				shell.cmd = op.cmd
-				stoppedFirst = shell.status != "running"
+				stoppedFirst = shell.status != TaskRunning
 			}
 			op.resp <- registryResp{stoppedFirst: stoppedFirst}
 
@@ -340,22 +332,20 @@ func runShellRegistry() {
 				// the mechanism rather than the cause. Whoever stopped it is what
 				// the user reads on the tool action, and which of the two writes
 				// the machine ran last is not something to decide it.
-				if shell.status == "running" {
-					shell.endShell(op.status, op.exitCode, op.errMsg, false)
+				if shell.status == TaskRunning {
+					shell.endShell(op.end.status, op.end.exitCode, op.end.errMsg, false)
 				}
 				// Output and spill accounting stay the spawner's to report
 				// either way: a task that was stopped still wrote what it wrote,
 				// and the spill file is complete by the time this lands.
-				shell.output.WriteString(op.output)
-				shell.outputFile = op.outputFile
-				shell.outputBytes = op.outputBytes
-				shell.outputTruncated = op.outputTruncated
+				shell.output.WriteString(op.end.output)
+				shell.spill = op.end.spill
 			}
 
 		case regKill:
 			shell := shells[op.id]
-			if shell == nil || shell.status != "running" {
-				status := ""
+			if shell == nil || shell.status != TaskRunning {
+				var status TaskStatus
 				if shell != nil {
 					status = shell.status
 				}
@@ -371,7 +361,7 @@ func runShellRegistry() {
 				time.AfterFunc(killEscalationGrace, task.forceKillGroup)
 			}
 
-			shell.endShell("failed", -1, "Killed by user", true)
+			shell.endShell(TaskFailed, -1, killedByUser, true)
 
 			op.resp <- registryResp{snapshot: shell.snapshot()}
 
@@ -484,7 +474,7 @@ func publishBackgroundTaskSnapshots(shellID string) {
 			})
 			last = state
 		}
-		if state.Status != "running" {
+		if state.Status != TaskRunning {
 			return
 		}
 		<-ticker.C
@@ -528,17 +518,21 @@ func appendShellOutput(id, delta string) {
 	registryCh() <- registryOp{kind: regAppendOutput, id: id, output: delta}
 }
 
-// updateShellStatus updates status fields via the registry goroutine. Pass an
-// empty output to set only status/exitCode/errMsg without appending — used when
-// output has already been published incrementally (see startBackground). The
-// trailing outputFile/outputBytes/outputTruncated carry the full-output spill
-// accounting, set here (on the registry goroutine) rather than written directly
-// from the spawner goroutine so a concurrent getOutput can't race the write.
-func updateShellStatus(id string, status, output string, exitCode int, errMsg string, outputFile string, outputBytes int64, outputTruncated bool) {
-	registryCh() <- registryOp{
-		kind: regUpdateStatus, id: id, status: status, output: output, exitCode: exitCode, errMsg: errMsg,
-		outputFile: outputFile, outputBytes: outputBytes, outputTruncated: outputTruncated,
-	}
+// taskEnd is a background task's terminal verdict, as its spawner reports it.
+type taskEnd struct {
+	status   TaskStatus
+	output   string // appended to what was published while it ran; empty when it all was
+	exitCode int
+	errMsg   string
+	spill    spillInfo
+}
+
+// updateShellStatus records a task's end via the registry goroutine. The spill
+// accounting rides here, set on the registry goroutine rather than written
+// directly from the spawner goroutine, so a concurrent getOutput can't race the
+// write. A verdict reaching a task a stop has already ended keeps the stop's.
+func updateShellStatus(id string, end taskEnd) {
+	registryCh() <- registryOp{kind: regUpdateStatus, id: id, end: end}
 }
 
 // killShell sends a kill request via the registry goroutine and waits for completion

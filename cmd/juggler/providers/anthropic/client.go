@@ -250,13 +250,7 @@ func apiFailure(err error) error {
 		Message:    err.Error(),
 		Cause:      err,
 	}
-	switch header.Get("x-should-retry") {
-	case "true":
-		failure.ShouldRetry = new(bool)
-		*failure.ShouldRetry = true
-	case "false":
-		failure.ShouldRetry = new(bool)
-	}
+	failure.ShouldRetry = provider.ShouldRetryHeader(header)
 	return failure
 }
 
@@ -399,7 +393,7 @@ func (c *Client) buildMessageParams(req provider.MessageRequest) anthropicsdk.Be
 	} else if maxTokens <= 0 {
 		maxTokens = int64(GetMaxOutputTokens(c.model))
 	}
-	// A per-request wire output cap (F1: hidden compaction map calls) may only
+	// A per-request wire output cap (hidden compaction map calls) may only
 	// lower the effective max_tokens — apply it as a min() after the catalog
 	// clamp above. The thinking budget clamps against this value automatically
 	// (thinkingBudgetForLevel takes maxTokens as a parameter).
@@ -925,11 +919,8 @@ func (c *Client) sendMessageStreaming(ctx context.Context, req provider.MessageR
 				cacheReadTokens = provider.Reported(cacheRead)
 				cacheWriteTokens = provider.Reported(cacheWrite)
 				if _, err := callback(provider.StreamChunk{
-					Type: provider.ContentBlockTypeUsage,
-					Metadata: map[string]any{
-						"inputTokens":  total,
-						"cachedTokens": cacheRead,
-					},
+					Type:  provider.ContentBlockTypeUsage,
+					Usage: &provider.Usage{InputTokens: total, CachedTokens: cacheRead},
 				}); err != nil {
 					return nil, fmt.Errorf("callback error: %w", err)
 				}

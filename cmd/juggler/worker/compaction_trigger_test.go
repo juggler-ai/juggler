@@ -1878,7 +1878,7 @@ func TestContextRecoveryFoldPathToleratesLargeProviderOverhead(t *testing.T) {
 	}
 }
 
-// TestContextRecoveryShrinkChargesMapOutputCap pins F1b on the shrink path: a
+// TestContextRecoveryShrinkChargesMapOutputCap pins the map output cap on the shrink path: a
 // large trailing tool result is shrunk on a 128k window with a 16,384 reserve.
 // Because map calls charge the 4,096 wire output cap rather than the full
 // reserve, a map chunk that would NOT fit under reserve-charging
@@ -1933,7 +1933,7 @@ func TestContextRecoveryShrinkChargesMapOutputCap(t *testing.T) {
 		}
 		if !isCompactionFinalRequest(req) && estimate+reserve > window {
 			// A map chunk that only fit because the cap (not the full reserve)
-			// was charged — exactly the F1b benefit.
+			// was charged — exactly what the map output cap buys.
 			sawCapOnlyFit = true
 		}
 		if isCompactionFinalRequest(req) {

@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import ContextItem from 'juggler/context-item';
-import { translator, markUntranslated } from 'juggler/i18n';
+import { translator, markUntranslated, markForTranslation } from 'juggler/i18n';
 import { shellKill, shellStopProcess, projectRelocate, MAX_EXEC_TIMEOUT_MS, DEFAULT_EXEC_TIMEOUT_MS } from 'juggler/ops';
 import { createSummaryWithSubtitle, renderLiveTaskOutput, pinSource, canPinSource } from 'juggler/ui';
 import { resolveAgainstCwd, posixNormalize, canonicalRoot, isGrantableRoot } from 'juggler/utils/path-containment';
@@ -223,7 +223,7 @@ class ExecuteContextItem extends ContextItem {
 
   /** @returns {string} Short type label shown on item cards and the permissions popup */
   static getTypeName() {
-    return t('Bash');
+    return markForTranslation('Bash');
   }
 
   /** @returns {boolean} Auto-select bash actions to show streaming output */
@@ -1258,7 +1258,7 @@ class ExecuteContextItem extends ContextItem {
       status = 'running';
     }
 
-    return { typeName: ExecuteContextItem.getTypeName(), summary, status };
+    return { typeName: this.getTypeLabel(), summary, status };
   }
 
   /**

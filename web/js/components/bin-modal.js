@@ -112,8 +112,8 @@ class BinModal extends JugglerElement {
         <header class="modal-header">
           <h2 class="modal-title">${escapeHtml(t('Bin'))}</h2>
           <div class="bin-header-actions">
-            <button class="bin-empty-now" type="button" disabled aria-haspopup="menu" aria-expanded="false">${escapeHtml(t('Empty Bin'))}</button>
-            <button class="bin-close" aria-label="${escapeHtml(t('Close'))}" title="${escapeHtml(t('Close'))}">×</button>
+            <button class="btn btn-xs btn-secondary btn-danger-quiet bin-empty-now" type="button" disabled aria-haspopup="menu" aria-expanded="false">${escapeHtml(t('Empty Bin'))}</button>
+            <button class="btn btn-icon btn-icon-lg btn-ghost bin-close modal-close" type="button" aria-label="${escapeHtml(t('Close'))}" title="${escapeHtml(t('Close'))}"><span class="icon-close"></span></button>
           </div>
         </header>
         <div class="modal-body bin-body">
@@ -218,8 +218,8 @@ class BinModal extends JugglerElement {
           <span class="bin-row-date"></span>
         </div>
         <div class="bin-row-actions">
-          <button class="bin-action bin-restore" type="button">${escapeHtml(t('Restore'))}</button>
-          <button class="bin-action bin-delete" type="button">${escapeHtml(t('Delete'))}</button>
+          <button class="btn btn-xs btn-secondary bin-restore" type="button">${escapeHtml(t('Restore'))}</button>
+          <button class="btn btn-xs btn-secondary btn-danger-quiet bin-delete" type="button">${escapeHtml(t('Delete'))}</button>
         </div>
       `;
       const nameEl = li.querySelector('.bin-row-name');

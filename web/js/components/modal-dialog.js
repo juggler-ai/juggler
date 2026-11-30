@@ -268,6 +268,8 @@ class ModalDialog extends JugglerElement {
 
     const isNotice = type === 'notice';
     this.classList.toggle('is-notice', isNotice);
+    // A notice has no heading, so no header bar.
+    this.querySelector('.modal-header')?.toggleAttribute('hidden', isNotice);
     this._announce(isNotice);
 
     // Set title and message

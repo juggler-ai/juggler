@@ -11,7 +11,7 @@ import { beginProgramReads } from './read-history.js';
 import { renderProgramSdk, describeProgramTool, toolOwnName } from './code/render-sdk.js';
 import { journalCapabilities } from './code/program-journal.js';
 import { pointImageReadsAtImage } from './code/program-images.js';
-import { translator, markUntranslated } from 'juggler/i18n';
+import { translator, markUntranslated, markForTranslation } from 'juggler/i18n';
 import { extractErrorMessage } from 'juggler/ui';
 import { toolActionDisplayData } from '../lib/tool-action-result.js';
 
@@ -172,6 +172,11 @@ class RunCodeContextItem extends QueryCodeContextItem {
     // No program calls a program.
     composable: false
   };
+
+  /** @returns {string} Short type label shown on the item card and its details popup */
+  static getTypeName() {
+    return markForTranslation('Program');
+  }
 
   /**
    * A program's time includes its tool calls, so it may run as long as one
@@ -651,10 +656,9 @@ class RunCodeContextItem extends QueryCodeContextItem {
         held.call.input,
         context
       );
-      if (ui) return { ...ui, typeName: `Program · ${ui.typeName || held.call.name}` };
+      if (ui) return { ...ui, typeName: `${this.getTypeLabel()} · ${ui.typeName || held.call.name}` };
     }
-    const ui = super.getStatusUI(actionStatus, toolInput);
-    return ui ? { ...ui, typeName: 'Program' } : ui;
+    return super.getStatusUI(actionStatus, toolInput);
   }
 
   /**

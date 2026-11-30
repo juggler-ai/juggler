@@ -482,4 +482,4 @@ func (s *userStop) requested() bool {
 // errKilledByUser is the same verdict as an error, for the calls that return one.
 const killedByUser = "Killed by user"
 
-var errKilledByUser = errors.New("killed by user")
+var errKilledByUser = errors.New(killedByUser) //nolint:staticcheck // a verdict the user reads whole, not a clause in a wrapped chain

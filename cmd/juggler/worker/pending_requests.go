@@ -283,7 +283,7 @@ func (r *run) dispatchPendingContinue(e pendingEntrySnapshot) {
 		r.writePendingEntryError(e.ownerThreadID, e.id, err.Error())
 		return
 	}
-	r.Send(string(msgSendMessage), payload)
+	r.Send(msgSendMessage, payload)
 }
 
 // continuedItemsLength is the length of the items array a continue entry's

@@ -26,6 +26,7 @@
  */
 
 import { translator } from 'juggler/i18n';
+import { basename as baseName } from 'juggler/utils/path-containment';
 import { repoLabel } from '../../lib/git-status.js';
 
 const t = translator('@juggler/core');
@@ -182,14 +183,7 @@ export function treeAt(state, path) {
   return state.trees.find((v) => v.tree.path === path);
 }
 
-/**
- * @param {string} path - An absolute path.
- * @returns {string} Its last part.
- */
-export function baseName(path) {
-  const parts = path.split(/[/\\]/).filter(Boolean);
-  return parts.at(-1) || path;
-}
+export { baseName };
 
 /**
  * The sections in their order: the tree's repositories when it holds more

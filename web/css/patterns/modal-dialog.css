@@ -15,17 +15,6 @@ modal-dialog .modal-container {
     width: 90%;
 }
 
-modal-dialog .modal-header {
-    padding: var(--space-20) var(--space-24);
-    border-bottom: 0.0625rem solid var(--border-divider);
-}
-
-modal-dialog .modal-title {
-    font-size: var(--font-size-xl);
-    color: var(--text-primary);
-    margin: 0;
-}
-
 modal-dialog .modal-body {
     padding: var(--space-24);
 }
@@ -69,8 +58,8 @@ modal-dialog:where(.is-notice) .modal-backdrop-el {
     background: transparent;
 }
 
-/* No header (the heading is empty here) and no footer (there are no buttons). */
-modal-dialog:where(.is-notice) .modal-header,
+/* No footer: a notice has no buttons. (Its header is [hidden] by
+   modal-dialog.js, as it has no heading either.) */
 modal-dialog:where(.is-notice) .modal-footer {
     display: none;
 }

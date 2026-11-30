@@ -70,15 +70,8 @@ export function parentOf(path) {
   return path.replace(/[/\\]+[^/\\]+[/\\]*$/, '');
 }
 
-/**
- * The last segment of a path — a repository's name, a tree's name.
- * @param {string} path - An absolute path.
- * @returns {string} Its final segment, or '' for a root.
- */
-export function baseName(path) {
-  const parts = segments(path);
-  return parts[parts.length - 1] ?? '';
-}
+// The last segment of a path — a repository's name, a tree's name.
+export { basename as baseName } from 'juggler/utils/path-containment';
 
 /**
  * Join a path onto a root in the root's own separator.

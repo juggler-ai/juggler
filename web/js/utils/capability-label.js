@@ -12,6 +12,7 @@
  */
 
 import contextItemRegistry from '../registries/context-item-registry.js';
+import { setTypeLabelTranslator } from '../../sdk/context-item.js';
 import { t } from '../../sdk/lib/i18n.js';
 
 /**
@@ -28,6 +29,10 @@ export function capabilityLabel(label, pluginId, registry = contextItemRegistry)
   const namespace = (pluginId && registry.getExtensionId(pluginId)) || undefined;
   return t(label, undefined, { namespace });
 }
+
+// A context item's type label on its card (`ContextItem#getTypeLabel`, the
+// `buildStatusUI` default) is translated as every other label it supplies.
+setTypeLabelTranslator((label, pluginId) => capabilityLabel(label, pluginId));
 
 /**
  * A capability instance's `getTitle()`, in the active locale. A title that is

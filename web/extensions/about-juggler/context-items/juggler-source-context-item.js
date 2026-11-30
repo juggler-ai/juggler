@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import ContextItem from 'juggler/context-item';
-import { translator, markUntranslated } from 'juggler/i18n';
+import { translator, markUntranslated, markForTranslation } from 'juggler/i18n';
 import { resolveAssetUrl } from 'juggler/ui';
 
 const t = translator('@juggler/about');
@@ -81,6 +81,11 @@ class JugglerSourceContextItem extends ContextItem {
     author: 'Juggler Team',
     requiresApproval: false
   };
+
+  /** @returns {string} Short type label shown on the item card and its details popup */
+  static getTypeName() {
+    return markForTranslation('Juggler Source');
+  }
 
   /**
    * Get tool definitions for the ReadJugglerSource action.
@@ -191,7 +196,6 @@ class JugglerSourceContextItem extends ContextItem {
     const path = toolInput && typeof toolInput.path === 'string' ? toolInput.path : '';
 
     return this.buildStatusUI(actionStatus, {
-      typeName: t('Juggler Source'),
       pending: t('Reading Juggler source\u2026'),
       success: path || t('Juggler source'),
       failurePrefix: t('Failed')

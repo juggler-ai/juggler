@@ -45,22 +45,13 @@ import { ownerLink, satelliteLink, canLinkBoards, onLinkAvailability, frameHintO
 import { isPinboardView, boardConversationId, ownerViewerId } from '../utils/view-mode.js';
 import { displayConversationName } from '../model/conversation-naming.js';
 import { focusedThreadItemId } from '../services/nearest-context-item.js';
+import { basename } from '../../sdk/lib/path-containment.js';
 import './pinboard-tabbar.js';
 import './pinboard-rail.js';
 import './pinboard-mobile-bar.js';
 import './pinboard-content.js';
 
 /** @typedef {import('juggler/pinboard-item-type').PinActiveContext} PinActiveContext */
-
-/**
- * The last segment of a path, whichever separator the platform uses.
- * @param {string} path - A project path.
- * @returns {string} The name to show.
- */
-function baseName(path) {
-  const parts = path.split(/[/\\]/).filter(Boolean);
-  return parts.length ? /** @type {string} */ (parts[parts.length - 1]) : path;
-}
 
 class PinboardPanel extends JugglerElement {
   constructor() {
@@ -920,7 +911,7 @@ class PinboardPanel extends JugglerElement {
       (conversation.name ? displayConversationName(conversation.name) : '');
     const session = /** @type {any} */ (this._session);
     const path = session?.projectPath || '';
-    const project = { path, displayName: baseName(path), stateDir: session?.stateDir || '' };
+    const project = { path, displayName: basename(path), stateDir: session?.stateDir || '' };
     if (isPinboardView()) {
       const conversation = session?.getConversation?.(boardConversationId()) || null;
       return {

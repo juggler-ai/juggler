@@ -243,7 +243,7 @@ func (ops *ShellOperations) getOutput(params map[string]any) (any, error) {
 
 	result := map[string]any{
 		"task_id": taskID,
-		"status":  state.Status,
+		"status":  string(state.Status),
 		"output":  state.Output,
 	}
 
@@ -287,7 +287,7 @@ func (ops *ShellOperations) getOutputDelta(params map[string]any) (any, error) {
 
 	result := map[string]any{
 		"task_id":     taskID,
-		"status":      state.Status,
+		"status":      string(state.Status),
 		"output":      state.Output,
 		"outputIsNew": true, // output is the delta since the previous read, not the full log
 	}

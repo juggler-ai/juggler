@@ -40,7 +40,7 @@ func TestEffectiveMaxOutputTokensClampsToCatalog(t *testing.T) {
 		{"unknown model keeps snapshot", "other", 40000, true, 0, 40000},
 		{"no catalog keeps snapshot", "known", 40000, false, 0, 40000},
 		{"unset snapshot falls back", "other", 0, true, 0, fallbackMaxOutputTokens},
-		// F1: a per-request cap only ever lowers the effective wire value.
+		// A per-request cap only ever lowers the effective wire value.
 		{"request cap lowers below snapshot", "other", 40000, true, 4096, 4096},
 		{"request cap ignored when above snapshot", "known", 2048, true, 8000, 2048},
 		{"request cap applies with catalog clamp", "known", 40000, true, 1000, 1000},

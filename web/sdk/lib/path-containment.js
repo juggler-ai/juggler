@@ -19,6 +19,23 @@
  */
 
 /**
+ * The final segment (file or folder name) of a path, for display. Splits on
+ * both `/` and `\` — the backend reports native OS paths, so a Windows one
+ * arrives backslash-separated — and trims trailing separators, so a directory
+ * path yields its own name. A root has no segment and is shown as itself: `/`
+ * stays `/`, and `C:\` gives `C:`.
+ * @param {string|null|undefined} path - File or directory path
+ * @returns {string} Its last segment, the path itself for a root, or '' when empty
+ */
+export function basename(path) {
+  if (!path) return '';
+  const trimmed = path.replace(/[/\\]+$/, '');
+  if (!trimmed) return path;
+  const idx = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'));
+  return idx === -1 ? trimmed : trimmed.slice(idx + 1);
+}
+
+/**
  * Minimal POSIX path normaliser (no filesystem calls). Collapses `.` and `..`
  * segments where possible. `..` past the start of a relative path stays as
  * leading `..`.

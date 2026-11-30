@@ -25,12 +25,17 @@
  * visibility rather than creating and destroying a root, and several carry
  * behaviour this has no place for — modal-dialog's focus restore, update-notice
  * opting out of dismissal for a required notice. They stay as they are.
+ *
+ * `buildModalChrome` is the inside of such an overlay for a dialog with a
+ * title bar: the shared scrim, the shared card, and a header holding the title
+ * and the close button.
  * @module utils/modal-surface
  */
 
 import { markPopupOpen } from './popup-manager.js';
 import { durationToken, fadeOutScrims } from './modal-scrim.js';
 import { trapFocus } from './dialog-a11y.js';
+import { t } from '../../sdk/lib/i18n.js';
 
 /**
  * A presented modal overlay.
@@ -112,4 +117,78 @@ export function presentModal({ className, dismissSelectors = [], onClose }) {
     },
     close,
   };
+}
+
+/**
+ * The chrome of a titled dialog.
+ * @typedef {object} ModalChrome
+ * @property {HTMLElement} backdrop - The `<modal-backdrop>` scrim.
+ * @property {HTMLElement} panel - The `<modal-panel>` card, marked as a modal dialog.
+ * @property {HTMLElement} header - The title bar, the panel's first child.
+ * @property {HTMLElement} title - The `<h2>` in it.
+ * @property {HTMLButtonElement} close - The close button at its end.
+ */
+
+/**
+ * Build a dialog's chrome into a modal's root: a `<modal-backdrop>`, then a
+ * `<modal-panel>` with role, `aria-modal` and name, whose first child is a
+ * header of an `<h2>` title and an icon close button. The header, title and
+ * close button wear the shared `.modal-header`, `.modal-title` and
+ * `.modal-close` (patterns/overlay-chrome.css) beside the dialog's own classes,
+ * which stay as hooks for its dismiss selectors and its tests.
+ *
+ * A dialog that redraws its body puts the header back with
+ * `panel.replaceChildren(header)` rather than calling this again: a new scrim
+ * and panel would play their entrance a second time.
+ * @param {object} opts
+ * @param {HTMLElement} opts.root - Where the scrim and panel go: a
+ *   {@link presentModal} root.
+ * @param {string} opts.backdropClass - Class for the scrim.
+ * @param {string} opts.panelClass - Class for the panel.
+ * @param {string} opts.headerClass - The dialog's own class for the header.
+ * @param {string} opts.titleClass - The dialog's own class for the title.
+ * @param {string} opts.closeClass - The dialog's own class for the close button.
+ * @param {string} opts.title - The heading's text.
+ * @param {string} [opts.ariaLabel] - The dialog's accessible name, when it is
+ *   not the title.
+ * @param {() => void} opts.onClose - What the close button does.
+ * @returns {ModalChrome} The parts, already in the root.
+ */
+export function buildModalChrome({
+  root, backdropClass, panelClass, headerClass, titleClass, closeClass, title, ariaLabel, onClose
+}) {
+  const backdrop = document.createElement('modal-backdrop');
+  backdrop.className = backdropClass;
+  root.appendChild(backdrop);
+
+  const panel = document.createElement('modal-panel');
+  panel.className = panelClass;
+  panel.setAttribute('role', 'dialog');
+  panel.setAttribute('aria-modal', 'true');
+  panel.setAttribute('aria-label', ariaLabel ?? title);
+  root.appendChild(panel);
+
+  const header = document.createElement('div');
+  header.className = headerClass;
+  header.classList.add('modal-header');
+  const heading = document.createElement('h2');
+  heading.className = titleClass;
+  heading.classList.add('modal-title');
+  heading.textContent = title;
+  header.appendChild(heading);
+
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'btn btn-icon btn-icon-lg btn-ghost';
+  close.classList.add(closeClass, 'modal-close');
+  close.addEventListener('click', onClose);
+  close.setAttribute('aria-label', t('Close'));
+  close.title = t('Close');
+  const cross = document.createElement('span');
+  cross.className = 'icon-close';
+  close.appendChild(cross);
+  header.appendChild(close);
+  panel.appendChild(header);
+
+  return { backdrop, panel, header, title: heading, close };
 }

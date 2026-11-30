@@ -6,7 +6,9 @@
 
 @layer patterns {
 /* Chrome shared by the overlays and blocks several components host:
-     - Shared modal styles   .modal-shell, modal-backdrop, modal-panel
+     - Shared modal styles   .modal-shell, .modal-overlay, modal-backdrop,
+                             modal-panel, .modal-header, .modal-title,
+                             .modal-close
      - Image lightbox        .image-lightbox
      - Token display         token-display
      - Code block            code-block
@@ -28,6 +30,22 @@
     z-index: var(--z-modal);
     align-items: center;
     justify-content: center;
+}
+
+/* The root of a transient modal (utils/modal-surface.js presentModal): the
+   same fixed, full-viewport, centring box as .modal-shell, shown for as long
+   as it exists, since it is created to open and removed to close. Shared by
+   the workspace dialogs, the export dialog, the setup wizard and the skill
+   dialogs. A root that wants more room round its panel sets
+   --modal-overlay-padding. */
+.modal-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-modal);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--modal-overlay-padding, var(--space-24));
 }
 
 modal-backdrop {
@@ -72,6 +90,32 @@ modal-panel {
     display: flex;
     flex-direction: column;
     overflow: hidden;
+}
+
+/* A dialog's title bar: the title at the start, a close button (if any) at
+   the end, and a hairline under it. Shared by the persistent modal-dialog and
+   bin-modal and by every dialog buildModalChrome (utils/modal-surface.js)
+   makes; flex-shrink keeps it whole when the panel's body scrolls. */
+.modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-8);
+    flex-shrink: 0;
+    padding: var(--space-20) var(--space-24);
+    border-bottom: 0.0625rem solid var(--border-divider);
+}
+
+.modal-title {
+    margin: 0;
+    font-size: var(--font-size-xl);
+    color: var(--text-primary);
+}
+
+/* The header's close button, pulled into the padding so its box hangs off the
+   corner while its icon stays optically aligned with the title. */
+.modal-close {
+    margin: calc(-1 * var(--space-8)) calc(-1 * var(--space-8)) calc(-1 * var(--space-8)) 0;
 }
 
 /* Full-size image lightbox: click an attached image to open it fitted over a

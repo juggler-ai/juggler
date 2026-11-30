@@ -6,7 +6,9 @@ package ops
 
 import (
 	"context"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -178,5 +180,91 @@ func TestExecute_TimeoutReturnsDespiteEscapedChild(t *testing.T) {
 	// returned only once the escaped `sleep 15` had gone.
 	if elapsed > 5*time.Second {
 		t.Fatalf("execute did not return promptly on timeout with an escaped child: took %v", elapsed)
+	}
+}
+
+// firedDeadline is a parent context whose deadline passes when the test fires
+// it, not on a clock. A command's own context derives from it, so the command
+// reads that as its deadline passing — at a moment chosen by the command's
+// progress rather than by a guess at how long the machine takes to get there.
+type firedDeadline struct {
+	context.Context // Background, for Value
+	done            chan struct{}
+}
+
+func newFiredDeadline() *firedDeadline {
+	return &firedDeadline{Context: context.Background(), done: make(chan struct{})}
+}
+
+func (d *firedDeadline) fire()                       { close(d.done) }
+func (d *firedDeadline) Done() <-chan struct{}       { return d.done }
+func (d *firedDeadline) Deadline() (time.Time, bool) { return time.Time{}, false }
+func (d *firedDeadline) Err() error {
+	select {
+	case <-d.done:
+		return context.DeadlineExceeded
+	default:
+		return nil
+	}
+}
+
+// escapedPythonChild is a Python program that starts a child holding its
+// stdout and exits at once. The child writes "up" when it is running, sleeps
+// far longer than any teardown should take, then writes "done". It starts a
+// session of its own, so on Unix the kill aimed at the program's process group
+// misses it; on Windows the program is gone before the deadline, so a kill that
+// walks the tree down from it finds nothing to walk.
+const escapedPythonChild = `import subprocess, sys
+child = "import pathlib, time\npathlib.Path('up').write_text('up')\ntime.sleep(30)\npathlib.Path('done').write_text('done')\n"
+subprocess.Popen([sys.executable, "-c", child], stdout=sys.stdout, stderr=sys.stderr, start_new_session=True)
+`
+
+// TestExecutePython_TimeoutReturnsDespiteEscapedChild is the Python twin of the
+// tests above. Python's output is a cappedBuffer too, so cmd.Wait() waits on
+// every holder of the pipe, and a child still holding it would keep the call
+// waiting past its deadline for as long as the child cared to live. The call
+// must instead end with its timeout, and without waiting on the child.
+func TestExecutePython_TimeoutReturnsDespiteEscapedChild(t *testing.T) {
+	requirePython(t)
+	dir := t.TempDir()
+	shellOps := NewShellOperations(NewPathScope(dir, nil))
+	shellOps.reapGrace = 300 * time.Millisecond // measure boundedness, not the real 7s
+
+	deadline := newFiredDeadline()
+	type result struct {
+		res any
+		err error
+	}
+	returned := make(chan result, 1)
+	go func() {
+		res, err := shellOps.execute(deadline, map[string]any{"code": escapedPythonChild, "timeout": float64(60000)})
+		returned <- result{res, err}
+	}()
+
+	// The deadline falls once the child is up and holding the pipe, never
+	// before: a deadline that took the program before it started the child
+	// would leave nothing to escape, and prove nothing.
+	up := filepath.Join(dir, "up")
+	waitUntil := time.After(stopBudget)
+	for {
+		if _, err := os.Stat(up); err == nil {
+			break
+		}
+		select {
+		case r := <-returned:
+			t.Fatalf("python returned %v, %v before its child was up", r.res, r.err)
+		case <-waitUntil:
+			t.Fatalf("the child never wrote %s", up)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	deadline.fire()
+
+	r := <-returned
+	if _, err := os.Stat(filepath.Join(dir, "done")); err == nil {
+		t.Fatalf("python returned only after its escaped child had finished: it waited on the child, past its deadline (returned %v, %v)", r.res, r.err)
+	}
+	if r.err == nil || !strings.Contains(r.err.Error(), "python timeout") {
+		t.Fatalf("python killed by its deadline returned %v, %v; want a python timeout error", r.res, r.err)
 	}
 }

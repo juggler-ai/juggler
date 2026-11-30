@@ -6,6 +6,7 @@ package ops
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -515,6 +516,26 @@ func TestExecuteStreaming_RefusalIsReportedAsBlocked(t *testing.T) {
 	}
 	if c.Data != "" {
 		t.Errorf("a command that never ran has no output, got Data=%q", c.Data)
+	}
+}
+
+// TestExecute_CallerCancelIsReportedAsCancelled: a foreground command whose
+// caller went away says so in the words the streaming and background paths use,
+// rather than handing back the context's own "context canceled". It still is a
+// cancellation to anything that asks with errors.Is.
+func TestExecute_CallerCancelIsReportedAsCancelled(t *testing.T) {
+	requirePOSIXShell(t)
+	shellOps := NewShellOperations(NewPathScope(t.TempDir(), nil))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	shellOps.afterStart = cancel // mid-run: the command has started, and is far from done
+
+	res, err := shellOps.execute(ctx, map[string]any{"command": "sleep 30", "timeout": float64(60000)})
+	if err == nil || err.Error() != "command cancelled" {
+		t.Fatalf("a command whose caller cancelled returned %v, %v; want the error %q", res, err, "command cancelled")
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("the cancelled command's error %v is not context.Canceled to errors.Is", err)
 	}
 }
 

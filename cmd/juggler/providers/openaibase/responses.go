@@ -508,8 +508,8 @@ func (c *Client) streamMessageResponses(ctx context.Context, req provider.Messag
 			// providers). response.completed fires once per call.
 			if inputTokens > 0 {
 				if _, err := callback(provider.StreamChunk{
-					Type:     provider.ContentBlockTypeUsage,
-					Metadata: map[string]any{"inputTokens": inputTokens, "cachedTokens": provider.TokenCount(cachedTokens)},
+					Type:  provider.ContentBlockTypeUsage,
+					Usage: &provider.Usage{InputTokens: inputTokens, CachedTokens: provider.TokenCount(cachedTokens)},
 				}); err != nil {
 					return nil, err
 				}

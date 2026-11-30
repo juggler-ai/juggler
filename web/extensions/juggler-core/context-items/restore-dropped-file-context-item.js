@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import ContextItem from 'juggler/context-item';
-import { translator, markUntranslated } from 'juggler/i18n';
+import { translator, markUntranslated, markForTranslation } from 'juggler/i18n';
 import { droppedFileText } from './dropped-file-context-item.js';
 
 const t = translator('@juggler/core');
@@ -40,7 +40,7 @@ class RestoreDroppedFileContextItem extends ContextItem {
 
   /** @returns {string} Short type label */
   static getTypeName() {
-    return t('Restore dropped file');
+    return markForTranslation('Restore dropped file');
   }
 
   /**
@@ -116,7 +116,6 @@ class RestoreDroppedFileContextItem extends ContextItem {
   getStatusUI(actionStatus, toolInput) {
     const itemId = String(toolInput?.itemId || '');
     return this.buildStatusUI(actionStatus, {
-      typeName: RestoreDroppedFileContextItem.getTypeName(),
       pending: t('Restoring {itemId}...', { itemId }),
       success: t('Restored {itemId}', { itemId }),
       failurePrefix: t('Failed to restore dropped file')

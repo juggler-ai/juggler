@@ -39,7 +39,7 @@ const CORE_TEXT = [
   'Forgot', 'Remembered', 'Project memory is carried into every new conversation.',
   'Project memory now holds {count, plural, one {# fact} other {# facts}}. New conversations start with all of them.',
   'Durable facts the assistant maintains across conversations. Shown live from {file}; each conversation is given the list as it stood when that conversation began, so changes here reach new conversations. Delete entries here, or edit the file by hand.',
-  'No facts recorded yet.', 'Forget this',
+  'No facts recorded yet.', 'Forget this', 'Delete memory item',
 ];
 
 /**

@@ -190,6 +190,20 @@ func (r *run) promotePendingItems(threadItemID string, pc promoteCtx) int {
 	return turnAskingCount(pending)
 }
 
+// promoteAtRest promotes the thread's pending entries as a drain where its run
+// ends or rests (restDrain), so a run-end hold lifts.
+func (r *run) promoteAtRest(threadItemID string) int {
+	return r.promotePendingItems(threadItemID, restDrain(r.clock.Now()))
+}
+
+// restPolitely ends the current thread's turn without finishing its run — a
+// Pause, or a usage limit that stands: it promotes what was queued, and marks
+// the turn politelyStopped so finishStrategyRun rests it without settling.
+func (r *run) restPolitely() {
+	r.promoteAtRest(r.t.thread.itemID)
+	r.t.politelyStopped = true
+}
+
 // clearPendingItems empties the thread's pending queue without promoting. Used
 // by /clear, the one thread-wide mutator that must remember the staging array.
 func (w *ConversationWorker) clearPendingItems(threadItemID string) {

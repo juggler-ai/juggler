@@ -31,6 +31,7 @@ import { cachedWindowPref, getWindowPref, setWindowPref } from './prefs.js';
 import { displayOrder } from './pin-look.js';
 import { errorText } from '../../sdk/lib/error-utils.js';
 import { t } from '../../sdk/lib/i18n.js';
+import { createSubscribers } from '../utils/subscribers.js';
 
 /** @typedef {import('./pinboard-store.js').Pin} Pin */
 
@@ -111,8 +112,8 @@ let _status = '';
  */
 const RELEASE_TIMEOUT_MS = 2000;
 
-/** @type {Set<() => void>} */
-const _subscribers = new Set();
+/** @type {import('../utils/subscribers.js').Subscribers<[]>} */
+const _subscribers = createSubscribers('pinboard-view');
 
 /**
  * Tell everyone the view changed. Subscribers re-read state rather than being
@@ -126,13 +127,7 @@ function notify() {
   if (_activePinId && _recentPinIds[0] !== _activePinId) {
     _recentPinIds = [_activePinId, ..._recentPinIds.filter((id) => id !== _activePinId)];
   }
-  for (const fn of _subscribers) {
-    try {
-      fn();
-    } catch (err) {
-      console.error('[Pinboard] View subscriber failed:', err);
-    }
-  }
+  _subscribers.notify();
 }
 
 /**
@@ -401,8 +396,7 @@ const pinboardView = {
    * @returns {() => void} Unsubscribe function.
    */
   subscribe(fn) {
-    _subscribers.add(fn);
-    return () => _subscribers.delete(fn);
+    return _subscribers.subscribe(fn);
   },
 
   /** @returns {boolean} True while the board is open in this viewer. */

@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import ContextItem from 'juggler/context-item';
-import { translator, markUntranslated } from 'juggler/i18n';
+import { translator, markUntranslated, markForTranslation } from 'juggler/i18n';
 import { createUserMessage } from 'juggler/model';
 import { decodeHtmlEntities } from 'juggler/utils/html';
 import { toolActionResultData } from '../lib/tool-action-result.js';
@@ -72,7 +72,7 @@ class NewConversationContextItem extends ContextItem {
 
   /** @returns {string} Short type label shown on the item badge and panel header */
   static getTypeName() {
-    return t('New Conversation');
+    return markForTranslation('created conversation');
   }
 
   /**
@@ -225,7 +225,7 @@ class NewConversationContextItem extends ContextItem {
    * @returns {import('juggler/context-item').ResultStatusMessage|null} Status message config
    */
   getStatusUI(actionStatus) {
-    const typeName = t('created conversation');
+    const typeName = this.getTypeLabel();
     if (!actionStatus || actionStatus.pending) {
       const summary = actionStatus ? t('Creating…') : t('New conversation');
       return { typeName, summary, status: actionStatus ? /** @type {const} */ ('running') : undefined };

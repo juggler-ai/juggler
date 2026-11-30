@@ -329,7 +329,7 @@ func (c *Client) deleteSidecar(convID string) {
 // answer in text, and the run settles on that trailing text as the thread's
 // summary. If the CLI ever gains a forced-tool option, translate
 // req.ToolChoice here.
-// req.MaxOutputTokens (F1's per-request wire output cap) is likewise ignored:
+// req.MaxOutputTokens (the per-request wire output cap) is likewise ignored:
 // the CLI transport has no per-request max_tokens knob. Admission still charges
 // the smaller reserve, which is safe here — the CLI cannot overshoot its own
 // configured limits (the Anthropic API behind it enforces the model ceiling).

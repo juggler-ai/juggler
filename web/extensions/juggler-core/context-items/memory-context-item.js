@@ -16,7 +16,8 @@ import ContextItem from 'juggler/context-item';
 import { readFile, writeFile, stat } from 'juggler/ops';
 import { createElement, injectStylesOnce } from 'juggler/ui';
 import { translator, markUntranslated } from 'juggler/i18n';
-import { parseMemory, appendEntry, removeEntry, removeMatching } from '../lib/memory-format.js';
+import { parseMemory, appendEntry, removeMatching } from '../lib/memory-format.js';
+import { renderMemoryList } from '../lib/memory-list.js';
 import { toolActionResult } from '../lib/tool-action-result.js';
 import { sessionStatePath } from '../lib/project-state.js';
 
@@ -631,18 +632,20 @@ class MemoryContextItem extends ContextItem {
   }
 
   /**
-   * Populate (or refresh) the panel from the live file.
+   * Populate (or refresh) the panel from the live file. A deletion that fails
+   * says so above the note, and its control is offered again.
    * @param {HTMLElement} container - Panel container to fill
    * @returns {Promise<void>}
    * @private
    */
   async _renderPanel(container) {
-    const content = await this._read(this._memoryPath());
+    const path = this._memoryPath();
+    const content = await this._read(path);
     const { entries } = parseMemory(content);
     container.textContent = '';
 
     container.appendChild(
-      createElement('div', 'memory-panel-note', t('Durable facts the assistant maintains across conversations. Shown live from {file}; each conversation is given the list as it stood when that conversation began, so changes here reach new conversations. Delete entries here, or edit the file by hand.', { file: this._memoryPath() }))
+      createElement('div', 'memory-panel-note', t('Durable facts the assistant maintains across conversations. Shown live from {file}; each conversation is given the list as it stood when that conversation began, so changes here reach new conversations. Delete entries here, or edit the file by hand.', { file: path }))
     );
 
     if (entries.length === 0) {
@@ -652,30 +655,17 @@ class MemoryContextItem extends ContextItem {
       return;
     }
 
-    const list = createElement('ul', 'memory-list');
-    for (const entry of entries) {
-      const li = createElement('li', 'memory-entry');
-      if (entry.date) {
-        li.appendChild(createElement('span', 'memory-date', entry.date));
-      }
-      li.appendChild(createElement('span', 'memory-text', entry.text));
-
-      const del = document.createElement('button');
-      del.className = 'memory-delete icon-btn';
-      del.title = t('Forget this');
-      del.innerHTML = '<span class="icon-trashcan"></span>';
-      del.addEventListener('click', async (ev) => {
-        ev.stopPropagation();
-        const cur = await this._read(this._memoryPath());
-        const { content: next } = removeEntry(cur, entry);
-        await this._write(this._memoryPath(), next);
-        this._renderPanel(container);
-      });
-      li.appendChild(del);
-
-      list.appendChild(li);
-    }
-    container.appendChild(list);
+    container.appendChild(renderMemoryList(entries, {
+      read: () => this._read(path),
+      write: (next) => this._write(path, next),
+      redraw: () => this._renderPanel(container),
+      showError: (message) => {
+        container.querySelector('.memory-panel-error')?.remove();
+        container.prepend(createElement('div', 'memory-panel-error', message));
+      },
+      // A closed panel has nowhere to say it.
+      isGone: () => !container.isConnected,
+    }));
   }
 
   /**
@@ -707,6 +697,11 @@ const MEMORY_STYLES = `
 .memory-panel-note {
   font-size: var(--font-size-sm); line-height: var(--leading-normal);
   color: var(--text-tertiary, var(--text-secondary));
+}
+
+.memory-panel-error {
+  color: var(--danger, var(--text-secondary));
+  font-size: var(--font-size-sm);
 }
 
 .memory-empty {
@@ -785,37 +780,6 @@ const MEMORY_STYLES = `
   background: var(--bg-secondary);
 }
 
-.memory-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-6);
-}
-
-.memory-entry {
-  display: flex; align-items: baseline; gap: var(--space-8);
-  font-size: var(--font-size-base); line-height: var(--leading-normal);
-  color: var(--context-item-text, var(--text-primary));
-}
-
-.memory-date {
-  flex-shrink: 0; font-family: var(--font-mono); font-size: var(--font-size-xs);
-  opacity: 0.6; white-space: nowrap;
-}
-
-.memory-text {
-  flex: 1;
-  min-width: 0;
-}
-
-.memory-delete {
-  flex-shrink: 0;
-  opacity: 0.5;
-  transition: opacity var(--duration-base);
-}
-.memory-delete:hover { opacity: 1; }
 `;
 
 injectStylesOnce('memory-styles', MEMORY_STYLES);

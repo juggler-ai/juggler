@@ -8,9 +8,9 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -65,7 +65,7 @@ func TestRouteOperation_CancelKillsTheRealWindowsShell(t *testing.T) {
 
 	select {
 	case err := <-done:
-		if err == nil || !strings.Contains(err.Error(), context.Canceled.Error()) {
+		if err == nil || err.Error() != "command cancelled" || !errors.Is(err, context.Canceled) {
 			t.Fatalf("cancelled command returned %v, want the cancellation", err)
 		}
 	case <-time.After(30 * time.Second):

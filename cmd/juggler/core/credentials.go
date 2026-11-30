@@ -190,64 +190,26 @@ func NewCredentialsStore() (*CredentialsStore, error) {
 // Load reads credentials from the file
 // Returns empty credentials if the file doesn't exist or is empty
 func (s *CredentialsStore) Load() (Credentials, error) {
-	// Check if file exists
-	if _, err := os.Stat(s.filePath); os.IsNotExist(err) {
-		// File doesn't exist, return empty credentials
-		return make(Credentials), nil
-	}
-
-	// Read file. RobustReadFile retries on Windows' transient sharing-violation
-	// window, which a concurrent Save's temp+rename publish can open under a
-	// racing reader; on POSIX it is a direct read with no such window.
-	data, err := atomicio.RobustReadFile(s.filePath)
+	creds, err := s.file().load()
 	if err != nil {
-		return nil, fmt.Errorf("failed to read credentials file: %w", err)
+		return nil, err
 	}
-
-	// Handle empty file
-	if len(data) == 0 {
-		return make(Credentials), nil
-	}
-
-	// Parse JSON
-	var creds Credentials
-	if err := json.Unmarshal(data, &creds); err != nil {
-		return nil, fmt.Errorf("failed to parse credentials file: %w", err)
-	}
-
-	// Ensure map is initialized
+	// A missing, empty or "null" file decodes to a nil map; callers write into it.
 	if creds == nil {
 		creds = make(Credentials)
 	}
-
 	return creds, nil
 }
 
-// Save writes credentials to the file with restrictive permissions (0600)
+// Save writes credentials to the file with restrictive permissions (0600).
+// The write is atomic, so two racing saves never interleave into torn JSON
+// ("invalid character after top-level value"): the last writer wins whole.
 func (s *CredentialsStore) Save(creds Credentials) error {
-	// Ensure directory exists
-	dir := filepath.Dir(s.filePath)
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return fmt.Errorf("failed to create credentials directory: %w", err)
-	}
+	return s.file().save(creds)
+}
 
-	// Marshal to JSON
-	data, err := json.MarshalIndent(creds, "", "  ")
-	if err != nil {
-		return fmt.Errorf("failed to marshal credentials: %w", err)
-	}
-
-	// Written atomically so a concurrent save never leaves a torn file. A plain
-	// os.WriteFile truncates-then-writes through one fd, so two racing saves
-	// could interleave and a shorter write would leave trailing bytes from a
-	// longer one — corrupting the JSON ("invalid character after top-level
-	// value"). atomicio.WriteFile publishes a complete file instead; last writer
-	// wins, every observable state is valid.
-	if err := atomicio.WriteFile(s.filePath, data, 0600); err != nil {
-		return fmt.Errorf("failed to write credentials file: %w", err)
-	}
-
-	return nil
+func (s *CredentialsStore) file() jsonFile[Credentials] {
+	return jsonFile[Credentials]{path: s.filePath, what: "credentials"}
 }
 
 // loadForWrite loads credentials for a read-modify-write operation. Unlike

@@ -16,6 +16,8 @@
  * @module services/app-phase
  */
 
+import { createSubscribers } from '../utils/subscribers.js';
+
 /**
  * @typedef {'starting'|'extensions'|'connecting'|'session'|'ready'} AppPhase
  */
@@ -38,8 +40,8 @@ const PHASE_LABELS = Object.freeze({
 /** @type {AppPhase} */
 let _phase = 'starting';
 
-/** @type {Set<(phase: AppPhase) => void>} */
-const _subscribers = new Set();
+/** @type {import('../utils/subscribers.js').Subscribers<[AppPhase]>} */
+const _subscribers = createSubscribers('app-phase');
 
 /**
  * Move the app to a phase. Unlike `connection-status.js`, whose state is a
@@ -55,7 +57,7 @@ export function setAppPhase(next) {
   if (_phase === next) return;
   if (_phase === 'ready') return;
   _phase = next;
-  for (const fn of _subscribers) fn(_phase);
+  _subscribers.notify(_phase);
 }
 
 /**
@@ -84,8 +86,7 @@ const appPhase = {
    * @returns {() => void} Unsubscribe function.
    */
   subscribe(fn) {
-    _subscribers.add(fn);
-    return () => _subscribers.delete(fn);
+    return _subscribers.subscribe(fn);
   },
 
   /**

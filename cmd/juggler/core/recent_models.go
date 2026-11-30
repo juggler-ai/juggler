@@ -5,12 +5,8 @@
 package core
 
 import (
-	"encoding/json"
-	"fmt"
-	"os"
 	"path/filepath"
 
-	"juggler/internal/atomicio"
 	"juggler/internal/userpaths"
 )
 
@@ -45,19 +41,9 @@ func NewRecentModelsStore() (*RecentModelsStore, error) {
 // Load returns the current recents list (most-recent first). Missing file
 // yields an empty slice without error.
 func (s *RecentModelsStore) Load() ([]ModelRef, error) {
-	data, err := os.ReadFile(s.filePath)
-	if os.IsNotExist(err) {
-		return nil, nil
-	}
+	f, err := s.file().load()
 	if err != nil {
-		return nil, fmt.Errorf("failed to read recent models file: %w", err)
-	}
-	if len(data) == 0 {
-		return nil, nil
-	}
-	var f recentModelsFile
-	if err := json.Unmarshal(data, &f); err != nil {
-		return nil, fmt.Errorf("failed to parse recent models file: %w", err)
+		return nil, err
 	}
 	return f.Models, nil
 }
@@ -110,16 +96,9 @@ func (s *RecentModelsStore) RemoveProvider(providerName string) error {
 }
 
 func (s *RecentModelsStore) save(models []ModelRef) error {
-	dir := filepath.Dir(s.filePath)
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return fmt.Errorf("failed to create recent models directory: %w", err)
-	}
-	data, err := json.MarshalIndent(recentModelsFile{Models: models}, "", "  ")
-	if err != nil {
-		return fmt.Errorf("failed to marshal recent models: %w", err)
-	}
-	if err := atomicio.WriteFile(s.filePath, data, 0600); err != nil {
-		return fmt.Errorf("failed to write recent models file: %w", err)
-	}
-	return nil
+	return s.file().save(recentModelsFile{Models: models})
+}
+
+func (s *RecentModelsStore) file() jsonFile[recentModelsFile] {
+	return jsonFile[recentModelsFile]{path: s.filePath, what: "recent models"}
 }

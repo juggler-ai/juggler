@@ -177,7 +177,7 @@ func (ops *ShellOperations) startBackground(params map[string]any) (any, error) 
 		ProjectRoot: ops.scope.Root(),
 		cancel:      cancel,
 		reaped:      reaped,
-		status:      "running",
+		status:      TaskRunning,
 	}
 
 	// Register the shell (registry goroutine now owns mutable state)
@@ -219,88 +219,59 @@ func (ops *ShellOperations) startBackground(params map[string]any) (any, error) 
 			func() { killShell(shellID) })
 		defer untrack()
 
-		if startErr := startContained(cmd); startErr != nil {
+		// The registry is the one that answers a manual stop: its kill op sends
+		// the polite SIGTERM itself and takes the group after killEscalationGrace,
+		// so only a deadline takes the tree here. Either way the wait for the
+		// command to go is bounded, and the pipe is cut loose if it outlasts that.
+		var fwd *cappedForwarder
+		readerDone := make(chan struct{})
+		outcome := ops.runContained(runSpec{
+			cmd: cmd, ctx: ctx, timeout: timeout, kill: killTreeOnDeadline, reaped: reaped,
+			onStart: func(task stoppingTask) {
+				// Hand the command to the registry only now that it is started.
+				// Start writes cmd.Process, and the registry reads it
+				// (signalShellStop) from its own goroutine — publishing beforehand
+				// puts the handle in reach of a reader with nothing ordering it
+				// after that write. A kill arriving in the gap reaches only the
+				// context: before Start that is enough, since a command built with
+				// CommandContext dies there, but after it the context's kill takes
+				// the leader alone, and a child the shell forked would outlive the
+				// stop holding the output pipe. So a task stopped before the
+				// registry held its command has its group taken here — at once,
+				// since the leader has had no polite signal to answer, only the
+				// context's kill.
+				if updateShellCmd(shellID, cmd) {
+					task.forceKillGroup()
+				}
+
+				// Head/tail-capped, UTF-8-safe forwarder: publishes output to the
+				// registry live up to outputHeadLimit bytes, then retains only the
+				// last outputTailLimit bytes; the dropped middle is flushed once at
+				// stream end (see suffix() below) so the final registry output
+				// matches the capped head+tail the non-streaming cappedBuffer
+				// produces.
+				fwd = newCappedForwarder(outputHeadLimit, outputTailLimit, func(s string) {
+					appendShellOutput(shellID, s)
+				}).withSpill(ops.scope.Root(), newSpillFile(spillDirFor(ops.scope.ProjectRoot(), convID), shellID))
+				go func() {
+					defer close(readerDone)
+					fwd.drain(pipeReader, nil)
+				}()
+			},
+			onReaped: func() { pipeWriter.Close() },
+			abandon:  func() { pipeReader.Close() },
+		})
+		if fwd == nil {
+			// It never started.
 			pipeWriter.Close()
 			pipeReader.Close()
-			errMsg := fmt.Sprintf("command start failed: %v", startErr)
-			if ctx.Err() == context.DeadlineExceeded {
-				// The deadline ran out while the process was still starting.
-				errMsg = fmt.Sprintf("command timeout (exceeded %v)", timeout)
-			}
-			updateShellStatus(shellID, "failed", "", -1, errMsg, "", 0, false)
+			updateShellStatus(shellID, taskEnd{status: TaskFailed, exitCode: -1, errMsg: outcome.message("command")})
 			time.AfterFunc(1*time.Hour, func() { removeBackgroundShell(shellID) })
 			return
 		}
-		ops.started()
 
-		// Hand the command to the registry only now that it is started. Start
-		// writes cmd.Process, and the registry reads it (signalShellStop) from its
-		// own goroutine — publishing beforehand puts the handle in reach of a
-		// reader with nothing ordering it after that write. A kill arriving in the
-		// gap reaches only the context: before Start that is enough, since a
-		// command built with CommandContext dies there, but after it the context's
-		// kill takes the leader alone, and a child the shell forked would outlive
-		// the stop holding the output pipe. So a task stopped before the registry
-		// held its command has its group taken here — at once, since the leader
-		// has had no polite signal to answer, only the context's kill.
-		if updateShellCmd(shellID, cmd) {
-			stoppingTask{cmd: cmd, reaped: reaped}.forceKillGroup()
-		}
-
-		cmdDone := make(chan error, 1)
-		go func() {
-			waitErr := cmd.Wait()
-			releaseContainment(cmd)
-			close(reaped) // from here the pid may name something else
-			cmdDone <- waitErr
-			pipeWriter.Close()
-		}()
-
-		// Head/tail-capped, UTF-8-safe forwarder: publishes output to the
-		// registry live up to outputHeadLimit bytes, then retains only the last
-		// outputTailLimit bytes; the dropped middle is flushed once at stream end
-		// (see suffix() below) so the final registry output matches the capped
-		// head+tail the non-streaming cappedBuffer produces.
-		fwd := newCappedForwarder(outputHeadLimit, outputTailLimit, func(s string) {
-			appendShellOutput(shellID, s)
-		}).withSpill(ops.scope.Root(), newSpillFile(spillDirFor(ops.scope.ProjectRoot(), convID), shellID))
-
-		readerDone := make(chan struct{})
-		go func() {
-			defer close(readerDone)
-			fwd.drain(pipeReader, nil)
-		}()
-
-		// Wait for the process to exit, then for the reader to drain fully before
-		// reading the cap accounting (happens-before its final writes).
-		var err error
-		select {
-		case err = <-cmdDone:
-		case <-ctx.Done():
-			// The deadline has to end the task, not just the process fronting it.
-			// exec.CommandContext kills the leader alone, so anything that leader
-			// started — a shell that forked rather than exec'd, something
-			// backgrounded — lives on in the process group setProcGroup gave it,
-			// holding the output pipe's write end open. cmd.Wait() waits on every
-			// holder of that pipe, so the task would sit at "running" long past the
-			// deadline, waiting on the processes the deadline was meant to take.
-			//
-			// Only a deadline kills here. A stop asked for by hand has had its
-			// polite SIGTERM from the kill op, which takes the group itself if the
-			// task ignores it; this branch just bounds the wait for that to land.
-			if ctx.Err() == context.DeadlineExceeded {
-				stoppingTask{cmd: cmd, reaped: reaped}.forceKillGroup()
-			}
-			select {
-			case err = <-cmdDone:
-			case <-time.After(ops.reapGraceOrDefault()):
-				// A grandchild that escaped the process group (setsid, double fork)
-				// survives the kill and holds the pipe open. Force it closed so the
-				// reader returns and the task reaches a terminal status; cmd.Wait()
-				// keeps its own goroutine and cmdDone is buffered, so nothing leaks.
-				pipeReader.Close()
-			}
-		}
+		// The reader has drained fully before the cap accounting is read
+		// (happens-before its final writes).
 		<-readerDone
 		pipeReader.Close()
 
@@ -314,38 +285,18 @@ func (ops *ShellOperations) startBackground(params map[string]any) (any, error) 
 			appendShellOutput(shellID, suffix)
 		}
 
-		// Determine final status
-		var status, errMsg string
-		var exitCode int
-
-		if ctx.Err() == context.DeadlineExceeded {
-			status = "failed"
-			errMsg = fmt.Sprintf("command timeout (exceeded %v)", timeout)
-			exitCode = -1
-		} else if ctx.Err() == context.Canceled {
-			status = "failed"
-			errMsg = "command cancelled"
-			exitCode = -1
-		} else if err != nil {
-			status = "failed"
-			if code, ok := exitCodeOf(err); ok {
-				exitCode = code
-				errMsg = fmt.Sprintf("exit code %d", exitCode)
-			} else {
-				errMsg = err.Error()
-				exitCode = -1
-			}
-		} else {
-			status = "completed"
-			exitCode = 0
+		// Output was already published incrementally above, so the end carries
+		// none (no double-write). The spill accounting is recorded on the
+		// registry goroutine, so a concurrent getOutput never races the write.
+		end := taskEnd{status: TaskCompleted, spill: fwd.spillInfo()}
+		switch {
+		case outcome.kind == runExited && outcome.exitCode == 0:
+		case outcome.kind == runExited:
+			end.status, end.exitCode, end.errMsg = TaskFailed, outcome.exitCode, fmt.Sprintf("exit code %d", outcome.exitCode)
+		default:
+			end.status, end.exitCode, end.errMsg = TaskFailed, -1, outcome.message("command")
 		}
-
-		// Output was already published incrementally above; pass empty output so
-		// the final update sets only status/exitCode/errMsg (no double-write). The
-		// spill accounting is recorded here, on the registry goroutine, so a
-		// concurrent getOutput never races the write.
-		updateShellStatus(shellID, status, "", exitCode, errMsg,
-			fwd.spillPath(), fwd.spillBytes(), fwd.spilled())
+		updateShellStatus(shellID, end)
 
 		// Schedule cleanup after 1 hour without parking a goroutine for the
 		// whole window. time.AfterFunc dispatches via the runtime's timer
@@ -438,93 +389,24 @@ func (ops *ShellOperations) execute(ctx context.Context, params map[string]any) 
 
 	// Listed while the caller waits on it, from before it starts, so whoever
 	// hears its first write finds it running (startBackground says why). A stop
-	// cancels execCtx, which the select below turns into taking the process
-	// group; one arriving before the start keeps the command from starting.
+	// cancels execCtx, which runContained turns into taking the process tree;
+	// one arriving before the start keeps the command from starting.
 	stopper := newUserStop(cancel)
 	untrack := trackProcess(spillID, ProcessForeground, command, ops.scope, cmd.Dir, p.owner(), order, stopper.stop)
 	defer untrack()
 
-	// Start the command
-	if err := startContained(cmd); err != nil {
-		if stopper.requested() {
-			return nil, errKilledByUser
-		}
-		// Starting counts against the deadline, and a start slow enough to
-		// outlast it (a loaded Windows machine) ends with Start refusing the
-		// expired context: the command timed out, not failed to start.
-		if execCtx.Err() == context.DeadlineExceeded {
-			return nil, fmt.Errorf("command execution timeout (exceeded %v)", timeout)
-		}
-		return nil, fmt.Errorf("command start failed: %w", err)
+	// The buffer belongs to the wait goroutine alone, and is closed there: output
+	// has no lock, os/exec's copier writes to it until the last holder of the
+	// pipe has gone, and a command that outlives its kill is allowed to be
+	// abandoned while that copier still runs.
+	outcome := ops.runContained(runSpec{
+		cmd: cmd, ctx: execCtx, timeout: timeout, kill: killTreeAtOnce, stopper: stopper,
+		onReaped: output.closeSpill,
+	})
+	if err := outcome.err("command"); err != nil {
+		return nil, err
 	}
-	ops.started()
-
-	// Wait for command with timeout / caller cancellation.
-	//
-	// The buffer belongs to this goroutine alone, and is closed here rather than
-	// in either branch below: output has no lock, os/exec's copier writes to it
-	// until the last holder of the pipe has gone, and the cancel branch is
-	// allowed to stop waiting for that. Closing it from there would be a write
-	// racing a write.
-	done := make(chan error, 1)
-	exited := make(chan struct{}) // closes once done holds the exit
-	go func() {
-		err := cmd.Wait()
-		releaseContainment(cmd)
-		output.closeSpill()
-		done <- err
-		close(exited)
-	}()
-
-	if ops.beforeOutcome != nil {
-		ops.beforeOutcome(execCtx, exited)
-	}
-
-	// The command is built with execCtx, so os/exec kills it the moment
-	// execCtx ends and its exit is often ready by the time that end is read:
-	// which arm the select takes is then chance. An exit that failed while
-	// execCtx was over is execCtx's doing, and answers as the timeout or cancel
-	// it was (ExecuteStreamingFor says more).
-	err = nil
-	exitedFirst := false
-	select {
-	case <-execCtx.Done():
-	case err = <-done:
-		exitedFirst = true
-	}
-	if !exitedFirst || (err != nil && execCtx.Err() != nil) {
-		if !exitedFirst {
-			// Timeout or caller cancellation - kill the process group (all children).
-			killGroup(cmd)
-			// Bound the wait for the command to go, as the background and streaming
-			// paths do. cmd.Stdout/Stderr are a non-*os.File, so os/exec's output
-			// copier — and with it cmd.Wait() and done — stays blocked until every
-			// holder of the internal pipe's write end exits. Anything that survived
-			// the kill therefore holds this branch open indefinitely, long past the
-			// deadline, wedging the handler goroutine that a user pressing Escape is
-			// waiting on. So cap it and answer; cmd.Wait() keeps its own goroutine
-			// and done is buffered, so nothing leaks.
-			select {
-			case <-done:
-			case <-time.After(ops.reapGraceOrDefault()):
-			}
-		}
-		if stopper.requested() {
-			return nil, errKilledByUser
-		}
-		if execCtx.Err() == context.DeadlineExceeded {
-			return nil, fmt.Errorf("command execution timeout (exceeded %v)", timeout)
-		}
-		return nil, execCtx.Err()
-	}
-	exitCode := 0
-	if err != nil {
-		code, ok := exitCodeOf(err)
-		if !ok {
-			return nil, fmt.Errorf("command execution failed: %w", err)
-		}
-		exitCode = code
-	}
+	exitCode := outcome.exitCode
 	result := map[string]any{
 		"command":  command,
 		"stdout":   output.String(), // Combined stdout+stderr
@@ -557,8 +439,10 @@ func (ops *ShellOperations) executePythonCode(ctx context.Context, code string, 
 
 	// Execute python with code passed via stdin
 	// Using "-" tells python to read from stdin; which interpreter is the
-	// platform's call (see newPythonCmd).
+	// platform's call (see newPythonCmd). Its tree is contained like a shell
+	// command's, so a deadline or a stop takes what the program started too.
 	cmd := newPythonCmd(ctx)
+	setProcGroup(cmd)
 	cmd.Dir = ops.scope.Root()
 	ops.applyProjectEnv(cmd)
 	cmd.Stdin = strings.NewReader(code)
@@ -570,31 +454,19 @@ func (ops *ShellOperations) executePythonCode(ctx context.Context, code string, 
 	cmd.Stdout = output
 	cmd.Stderr = output // Merge stderr into stdout - interleaved naturally
 
-	// Started and waited on separately so the process is listed in the inventory
-	// between the two; a stop cancels ctx, which CommandContext turns into a kill.
+	// Listed from before it starts, as execute's command is; a stop cancels ctx.
 	stopper := newUserStop(cancel)
-	err := cmd.Start()
-	if err == nil {
-		untrack := trackProcess(spillID, ProcessPython, pythonLabel(code), ops.scope, cmd.Dir, p.owner(), order, stopper.stop)
-		err = cmd.Wait()
-		untrack()
-	}
-	output.closeSpill()
-	exitCode := 0
+	untrack := trackProcess(spillID, ProcessPython, pythonLabel(code), ops.scope, cmd.Dir, p.owner(), order, stopper.stop)
+	defer untrack()
 
-	if err != nil {
-		if stopper.requested() {
-			return nil, errKilledByUser
-		}
-		if ctx.Err() == context.DeadlineExceeded {
-			return nil, fmt.Errorf("python execution timeout (exceeded %v)", timeout)
-		}
-		code, ok := exitCodeOf(err)
-		if !ok {
-			return nil, fmt.Errorf("python execution failed: %w", err)
-		}
-		exitCode = code
+	outcome := ops.runContained(runSpec{
+		cmd: cmd, ctx: ctx, timeout: timeout, kill: killTreeAtOnce, stopper: stopper,
+		onReaped: output.closeSpill,
+	})
+	if err := outcome.err("python"); err != nil {
+		return nil, err
 	}
+	exitCode := outcome.exitCode
 
 	result := map[string]any{
 		"stdout":   output.String(), // Combined stdout+stderr

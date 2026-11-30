@@ -54,17 +54,12 @@ no-conversations-overlay .onboarding-copy:last-child {
    with yet — and a fourth place to keep in sync buys nothing. The screens'
    own content classes are styled beside the code that emits them. */
 
-/* The overlay root itself. presentModal only creates the element and gives it
-   this class, so without these the panel lands wherever the document flow puts
-   it — top-left — rather than over the middle of the window. */
+/* The overlay root itself is the shared .modal-overlay
+   (patterns/overlay-chrome.css), which centres the panel; this gives it more
+   room round the panel than the default. */
 .onboarding-wizard {
-    position: fixed;
-    inset: 0;
-    z-index: var(--z-modal);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: var(--space-32);
+    --modal-overlay-padding: var(--space-32);
+
     font-weight: var(--font-weight-normal);
 }
 

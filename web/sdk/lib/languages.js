@@ -25,6 +25,8 @@
  * @module sdk/lib/languages
  */
 
+import { basename } from './path-containment.js';
+
 /**
  * File extension (lower case, no dot) → language id.
  * @type {Record<string, string>}
@@ -113,7 +115,7 @@ export function normalizeLanguageId(id) {
  * @returns {string} Language id, or 'text' when the name says nothing
  */
 export function languageForPath(path) {
-  const name = String(path ?? '').split(/[\\/]/).pop()?.toLowerCase() || '';
+  const name = basename(String(path ?? '')).toLowerCase();
   const byName = LANGUAGE_BY_FILENAME[name];
   if (byName) return byName;
   const dot = name.lastIndexOf('.');

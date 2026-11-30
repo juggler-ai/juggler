@@ -27,7 +27,7 @@ func queueEngineTrace(t *testing.T, h *reattachHarness, id, event string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.w.SendFromClient("engine", string(msgEngineTrace), payload)
+	h.w.SendFromClient("engine", msgEngineTrace, payload)
 }
 
 // processNextMessage takes the oldest queued message and handles it, as one

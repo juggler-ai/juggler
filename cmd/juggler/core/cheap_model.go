@@ -5,12 +5,8 @@
 package core
 
 import (
-	"encoding/json"
-	"fmt"
-	"os"
 	"path/filepath"
 
-	"juggler/internal/atomicio"
 	"juggler/internal/userpaths"
 )
 
@@ -57,22 +53,7 @@ func NewCheapModelStore() (*CheapModelStore, error) {
 // Load reads the stored cheap-model setting. Returns the zero setting — no
 // model, not disabled — when the file does not exist or is empty, i.e. Auto.
 func (s *CheapModelStore) Load() (CheapModelSetting, error) {
-	data, err := os.ReadFile(s.filePath)
-	if os.IsNotExist(err) {
-		return CheapModelSetting{}, nil
-	}
-	if err != nil {
-		return CheapModelSetting{}, fmt.Errorf("failed to read cheap model file: %w", err)
-	}
-	if len(data) == 0 {
-		return CheapModelSetting{}, nil
-	}
-
-	var setting CheapModelSetting
-	if err := json.Unmarshal(data, &setting); err != nil {
-		return CheapModelSetting{}, fmt.Errorf("failed to parse cheap model file: %w", err)
-	}
-	return setting, nil
+	return s.file().load()
 }
 
 // Save persists the cheap-model setting. Three outcomes, in this order:
@@ -86,23 +67,11 @@ func (s *CheapModelStore) Load() (CheapModelSetting, error) {
 //   - Otherwise the pin is written.
 func (s *CheapModelStore) Save(setting CheapModelSetting) error {
 	if !setting.Disabled && (setting.Provider == "" || setting.Model == "") {
-		if err := os.Remove(s.filePath); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("failed to clear cheap model file: %w", err)
-		}
-		return nil
+		return s.file().clear()
 	}
+	return s.file().save(setting)
+}
 
-	dir := filepath.Dir(s.filePath)
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return fmt.Errorf("failed to create cheap model directory: %w", err)
-	}
-
-	data, err := json.MarshalIndent(setting, "", "  ")
-	if err != nil {
-		return fmt.Errorf("failed to marshal cheap model: %w", err)
-	}
-	if err := atomicio.WriteFile(s.filePath, data, 0600); err != nil {
-		return fmt.Errorf("failed to write cheap model file: %w", err)
-	}
-	return nil
+func (s *CheapModelStore) file() jsonFile[CheapModelSetting] {
+	return jsonFile[CheapModelSetting]{path: s.filePath, what: "cheap model"}
 }

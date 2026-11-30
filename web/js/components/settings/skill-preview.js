@@ -137,7 +137,7 @@ export async function openInstalledSkillPreview(skill) {
   if (!scope || !source || !name) return;
 
   const modal = presentModal({
-    className: 'skills-drawer',
+    className: 'modal-overlay skills-drawer',
     dismissSelectors: ['.skills-preview-close', '.skills-preview-backdrop'],
   });
   const overlay = modal.root;

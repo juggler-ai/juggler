@@ -23,6 +23,7 @@ import { registerWorkspace, isWorkspaceUsable } from './workspaces.js';
 import { createBoundOps } from '../../sdk/ops.js';
 import { providerContext } from './provider-context.js';
 import { t } from '../../sdk/lib/i18n.js';
+import { basename } from '../../sdk/lib/path-containment.js';
 import { capabilityLabel } from '../utils/capability-label.js';
 
 /** The row id of the project itself: the workspace every conversation has already. */
@@ -216,7 +217,7 @@ export async function probeSetupAdoptions(session, signal) {
  * @returns {string|null} The `adopt:` row to hand {@link adoptSetupRow}, or null.
  */
 export function adoptionRowFor(tree) {
-  const last = (/** @type {string} */ p) => String(p ?? '').replace(/[\\/]+$/, '').split(/[\\/]/).pop();
+  const last = (/** @type {string} */ p) => basename(String(p ?? ''));
   let likely = null;
   for (const [id, offer] of adoptable) {
     const root = offer.artifact.workspace?.root ?? '';

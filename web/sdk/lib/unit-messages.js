@@ -16,6 +16,21 @@ import { t } from './i18n.js';
 export const SIZE_UNITS = /** @type {const} */ (['B', 'KB', 'MB', 'GB', 'TB']);
 
 /**
+ * A byte count's 1024-step tier: 0 for bytes, 1 for KB, and so on, capped at
+ * the last unit. Counted by division rather than by logarithm, so an exact
+ * power of 1024 lands on its own tier; anything under 1024 bytes (fractions and
+ * negatives included) and anything non-finite is tier 0.
+ * @param {number} bytes - A byte count.
+ * @returns {number} The tier, an index into {@link SIZE_UNITS}.
+ */
+export function sizeTier(bytes) {
+  if (!Number.isFinite(bytes)) return 0;
+  let tier = 0;
+  for (let value = bytes; value >= 1024 && tier < SIZE_UNITS.length - 1; value /= 1024) tier++;
+  return tier;
+}
+
+/**
  * A formatted figure with its size unit, in the UI language.
  * @param {string} figure - The number, already formatted.
  * @param {typeof SIZE_UNITS[number]} unit

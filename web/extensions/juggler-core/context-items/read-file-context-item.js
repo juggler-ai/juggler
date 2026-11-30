@@ -10,7 +10,7 @@ import { fileSourceFromReadResult } from 'juggler/file-source';
 import { extractFileSource } from 'juggler/registry';
 import { toolInputPath, dirname, isPathAllowed, folderGrantSuggestions, stripInjectedApprovalFlags, absolutePathKey } from './path-approval.js';
 import { creditProgramRead } from './read-history.js';
-import { translator, markUntranslated } from 'juggler/i18n';
+import { translator, markUntranslated, markForTranslation } from 'juggler/i18n';
 import { inputText, toolActionResultField, toolActionResultValue } from '../lib/tool-action-result.js';
 import { cardFile, inlineSummary } from '../lib/card-links.js';
 
@@ -80,6 +80,11 @@ class ReadFileContextItem extends ContextItem {
     // hard-failing the model, which otherwise routes around the block via `cat`.
     requiresApproval: true
   };
+
+  /** @returns {string} Short type label shown on the item card and its details popup */
+  static getTypeName() {
+    return markForTranslation('Read');
+  }
 
   /**
    * Get tool definitions for Read action
@@ -412,7 +417,6 @@ class ReadFileContextItem extends ContextItem {
     const { name: filename, link: file, slot } = cardFile(this, given, { slotName: 'filename', fallback: path });
 
     return this.buildStatusUI(actionStatus, {
-      typeName: t('Read'),
       pending: () => inlineSummary(file(), '...'),
       success: () => {
         const result = /** @type {ReadFileResult} */ (actionStatus?.result);

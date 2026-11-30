@@ -9,6 +9,7 @@ import pinboardStore from '../../../js/services/pinboard-store.js';
 import pinboardView from '../../../js/services/pinboard-view.js';
 import { underPseudoLocale } from '../../../js-tests/utilities/pseudo-locale.js';
 import { isPseudoLocalized } from '../../../sdk/lib/i18n.js';
+import { capabilityLabel } from '../../../js/utils/capability-label.js';
 
 /** juggler-core's English for this plugin, standing in for its catalogue. */
 const CORE_TEXT = [
@@ -301,7 +302,7 @@ export async function runTests(_ctx) {
       row('done, nothing named', item.getStatusUI(/** @type {any} */ ({ success: true, result: {} })));
       row('failed', item.getStatusUI(/** @type {any} */ ({ success: false, error: '9' })));
       row('cancelled', item.getStatusUI(/** @type {any} */ ({ success: false, cancelled: true })));
-      shown['type name (static)'] = PinToPinboardContextItem.getTypeName();
+      shown['type name (static)'] = capabilityLabel(PinToPinboardContextItem.getTypeName(), PinToPinboardContextItem.MANIFEST.id);
 
       // The link's text is the pin's own label (data); its tooltip is ours.
       const linked = item.getStatusUI(/** @type {any} */ ({ success: true, result: { pin: 'agent_1', type: '2', parameters: {} } }));

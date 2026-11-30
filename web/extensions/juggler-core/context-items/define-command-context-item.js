@@ -5,7 +5,9 @@
 
 import ContextItem from 'juggler/context-item';
 import { writeUserCommand, USER_COMMAND_NAME_RE } from '../../../js/services/user-commands.js';
-import { markUntranslated } from 'juggler/i18n';
+import { translator, markUntranslated } from 'juggler/i18n';
+
+const t = translator('@juggler/core');
 
 /**
  * DefineCommandContextItem — lets the assistant create a user-defined slash
@@ -214,9 +216,8 @@ class DefineCommandContextItem extends ContextItem {
   getStatusUI(actionStatus, toolInput) {
     const name = String(toolInput?.name || 'command');
     return this.buildStatusUI(actionStatus, {
-      typeName: 'Define Command',
-      pending: `Creating /${name}…`,
-      success: `Created /${name}`
+      pending: t('Creating /{name}…', { name }),
+      success: t('Created /{name}', { name })
     });
   }
 }

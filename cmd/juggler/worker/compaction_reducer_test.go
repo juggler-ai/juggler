@@ -279,7 +279,7 @@ func TestBoundedReducerMultiChunkMapAndMultiPassReduce(t *testing.T) {
 	}
 }
 
-// TestBoundedReducerMapCallsCarryOutputCap pins F1b: every non-final hidden map
+// TestBoundedReducerMapCallsCarryOutputCap pins that every non-final hidden map
 // request carries MaxOutputTokens == boundedCompactionMapOutputCap, and the
 // final call carries 0 (uncapped, so the handoff summary is never truncated).
 func TestBoundedReducerMapCallsCarryOutputCap(t *testing.T) {

@@ -16,20 +16,21 @@
  */
 
 import wsService from './websocket.js';
+import { createSubscribers } from '../utils/subscribers.js';
 
 /** @typedef {null|'connecting'|'disconnected'|'error'} ConnectionStatus */
 
 /** @type {ConnectionStatus} */
 let _status = null;
 
-/** @type {Set<(status: ConnectionStatus) => void>} */
-const _subscribers = new Set();
+/** @type {import('../utils/subscribers.js').Subscribers<[ConnectionStatus]>} */
+const _subscribers = createSubscribers('connection-status');
 
 /** @param {ConnectionStatus} next */
 function set(next) {
   if (_status === next) return;
   _status = next;
-  for (const fn of _subscribers) fn(_status);
+  _subscribers.notify(_status);
 }
 
 // Page-lifetime subscriptions, never released by design: this module is the
@@ -55,8 +56,7 @@ const connectionStatus = {
    * @returns {() => void} Unsubscribe function.
    */
   subscribe(fn) {
-    _subscribers.add(fn);
-    return () => _subscribers.delete(fn);
+    return _subscribers.subscribe(fn);
   }
 };
 

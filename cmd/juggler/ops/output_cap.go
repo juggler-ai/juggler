@@ -214,6 +214,20 @@ func (s *spillState) spillPath() string { s.closeSpill(); return s.spillPathAbs 
 // spillBytes returns the complete output byte count when spilled, else 0.
 func (s *spillState) spillBytes() int64 { s.closeSpill(); return s.spillBytesN }
 
+// spillInfo is a closed spill's accounting: where the full output is, how many
+// bytes it holds, and whether the inline output is a cut of it. The zero value
+// is "nothing spilled".
+type spillInfo struct {
+	file      string
+	bytes     int64
+	truncated bool
+}
+
+// spillInfo returns the spill's accounting, closing it first.
+func (s *spillState) spillInfo() spillInfo {
+	return spillInfo{file: s.spillPath(), bytes: s.spillBytes(), truncated: s.spilled()}
+}
+
 // relSpillPath renders the spill path relative to the working directory for the
 // in-band marker (shorter, and `read` resolves it fine). Falls back to the
 // absolute path if a relative form can't be computed.

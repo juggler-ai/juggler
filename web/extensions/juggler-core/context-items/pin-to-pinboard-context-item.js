@@ -6,7 +6,7 @@
 import ContextItem from 'juggler/context-item';
 import { pinToPinboard, loadPinAgentDescriptors } from 'juggler/pinboard';
 import { createShowPinControl, injectStylesOnce, showPin } from 'juggler/ui';
-import { translator, markUntranslated } from 'juggler/i18n';
+import { translator, markUntranslated, markForTranslation } from 'juggler/i18n';
 import { toolActionResultData } from '../lib/tool-action-result.js';
 
 const t = translator('@juggler/core');
@@ -163,7 +163,7 @@ class PinToPinboardContextItem extends ContextItem {
   }
 
   static getTypeName() {
-    return t('Pin to Pinboard');
+    return markForTranslation('pinned');
   }
 
   /**
@@ -295,7 +295,7 @@ class PinToPinboardContextItem extends ContextItem {
    * @returns {import('juggler/context-item').ResultStatusMessage} Status row.
    */
   getStatusUI(actionStatus) {
-    const typeName = t('pinned');
+    const typeName = this.getTypeLabel();
     if (!actionStatus || actionStatus.pending) {
       return { typeName, summary: actionStatus ? t('Pinning…') : t('Pin to Pinboard'), status: actionStatus ? 'running' : undefined };
     }

@@ -7,7 +7,7 @@ import ContextItem from 'juggler/context-item';
 import { MAX_EXEC_TIMEOUT_MS } from 'juggler/ops';
 import { createSummaryWithSubtitle, renderLiveTaskOutput, renderTaskDeliveryControl } from 'juggler/ui';
 import { isShellCommandPermitted, isShellCommandCatastrophic } from './execute/command-permission.js';
-import { translator, markUntranslated } from 'juggler/i18n';
+import { translator, markUntranslated, markForTranslation } from 'juggler/i18n';
 import { inputText } from '../lib/tool-action-result.js';
 import { commandLine } from '../lib/card-links.js';
 
@@ -52,7 +52,7 @@ class MonitorContextItem extends ContextItem {
 
   /** @returns {string} Short type label shown on item cards and the permissions popup */
   static getTypeName() {
-    return t('Monitor');
+    return markForTranslation('Monitor');
   }
 
   /**
@@ -281,7 +281,7 @@ class MonitorContextItem extends ContextItem {
     } else if (result?.success) {
       status = 'success';
     }
-    return { typeName: MonitorContextItem.getTypeName(), summary, status };
+    return { typeName: this.getTypeLabel(), summary, status };
   }
 
   /**

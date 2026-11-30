@@ -78,8 +78,20 @@ export async function runTests(_ctx) {
       assert(call.body.state === 'ls -la' && call.body.timeoutMs === 15000, `state and bound travel, got ${JSON.stringify(call.body)}`);
       assert(JSON.stringify(call.body.questions) === JSON.stringify([QUESTION]), 'the questions travel untouched');
       assert(call.body.model === 'decision', `with no model named the chosen decision model is asked for, got ${JSON.stringify(call.body.model)}`);
-      assert(call.signal === controller.signal, 'the caller\'s abort signal reaches the request');
+      assert(call.signal && call.signal.aborted === false, 'the request carries a live signal of its own (the backstop)');
       assert(result.answers.safe.probability === 0.97 && result.usage.inputTokens === 12, 'the reply is returned as sent');
+    } finally {
+      net.restore();
+    }
+  });
+
+  await run('the caller\'s abort reaches the request', async () => {
+    const net = installFetch();
+    try {
+      const controller = new AbortController();
+      controller.abort();
+      await decide({ state: 's', questions: [QUESTION] }, controller.signal);
+      assert(net.calls[0].signal.aborted, 'a request whose caller has cancelled goes out aborted');
     } finally {
       net.restore();
     }

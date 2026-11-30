@@ -27,7 +27,7 @@
  * @module components/workspace-reconnect-dialog
  */
 
-import { presentModal } from '../utils/modal-surface.js';
+import { presentModal, buildModalChrome } from '../utils/modal-surface.js';
 import { setupRows, probeSetupAdoptions, adoptSetupRow } from '../services/workspace-places.js';
 import { errorText } from '../../sdk/lib/error-utils.js';
 import { setupButton, buildPlaceRows, handlePlaceRowKey } from './workspace-setup-form.js';
@@ -59,7 +59,7 @@ export function openWorkspaceReconnect(conversation) {
 
   return new Promise((resolve) => {
     const modal = presentModal({
-      className: 'workspace-move-overlay workspace-reconnect-overlay',
+      className: 'modal-overlay workspace-move-overlay workspace-reconnect-overlay',
       dismissSelectors: [
         '.workspace-move-backdrop', '.workspace-move-close', '.workspace-move-cancel'
       ],
@@ -122,31 +122,16 @@ export function openWorkspaceReconnect(conversation) {
 
       // The move dialog's chrome: the shared scrim and the shared card, so this
       // is the same object as every other dialog in the app.
-      const backdrop = document.createElement('modal-backdrop');
-      backdrop.className = 'workspace-move-backdrop';
-      root.appendChild(backdrop);
-
-      const dialog = document.createElement('modal-panel');
-      dialog.className = 'workspace-move-dialog';
-      dialog.setAttribute('role', 'dialog');
-      dialog.setAttribute('aria-modal', 'true');
-      dialog.setAttribute('aria-label', t('Where was this conversation working?'));
-      root.appendChild(dialog);
-
-      const header = document.createElement('div');
-      header.className = 'workspace-move-header';
-      const title = document.createElement('h2');
-      title.className = 'workspace-move-title';
-      title.textContent = t('Where was this conversation working?');
-      header.appendChild(title);
-      const close = setupButton('btn btn-icon btn-icon-lg btn-ghost workspace-move-close', '', () => modal.close(undefined));
-      close.setAttribute('aria-label', t('Close'));
-      close.title = t('Close');
-      const cross = document.createElement('span');
-      cross.className = 'icon-close';
-      close.appendChild(cross);
-      header.appendChild(close);
-      dialog.appendChild(header);
+      const { panel: dialog } = buildModalChrome({
+        root,
+        backdropClass: 'workspace-move-backdrop',
+        panelClass: 'workspace-move-dialog',
+        headerClass: 'workspace-move-header',
+        titleClass: 'workspace-move-title',
+        closeClass: 'workspace-move-close',
+        title: t('Where was this conversation working?'),
+        onClose: () => modal.close(undefined)
+      });
 
       // Between the header and the buttons, scrolling, so a long list of places
       // never carries either off the screen.

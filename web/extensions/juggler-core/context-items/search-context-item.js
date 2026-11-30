@@ -5,7 +5,7 @@
 
 import ContextItem from 'juggler/context-item';
 import { formatPathForStatus } from 'juggler/item-utils';
-import { translator, markUntranslated } from 'juggler/i18n';
+import { translator, markUntranslated, markForTranslation } from 'juggler/i18n';
 import { toolInputPath, isPathAllowed, folderGrantSuggestions, stripInjectedApprovalFlags, gitignoreDisabled } from './path-approval.js';
 import { buildGitignoreSection } from './search-scope-section.js';
 import { formatGrepResults } from './search/grep-format.js';
@@ -76,6 +76,11 @@ class SearchContextItem extends ContextItem {
     // the backend, so isPermitted auto-approves it and the common case is silent.
     requiresApproval: true
   };
+
+  /** @returns {string} Short type label shown on the item card and its details popup */
+  static getTypeName() {
+    return markForTranslation('Grep');
+  }
 
   /**
    * Get tool definitions for Grep action
@@ -357,7 +362,6 @@ class SearchContextItem extends ContextItem {
     const { slot } = cardFile(this, path, { slotName: 'path', label: shownPath });
 
     return this.buildStatusUI(actionStatus, {
-      typeName: t('Grep'),
       pending: () => (shownPath ? slot.fill(t('{pattern} in {path}...', { ...slot.params, pattern })) : `${pattern}...`),
       success: () => {
         const result = /** @type {SearchResult|undefined} */ (actionStatus?.result);

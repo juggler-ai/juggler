@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -86,8 +85,18 @@ func (ops *ShellOperations) ExecuteStreamingFor(
 		return
 	}
 
-	// Default and cap timeout
-	if timeoutMs <= 0 {
+	// Default and cap timeout. A negative one asks for no deadline, which a
+	// command whose caller waits on it cannot have; it is refused as an unusable
+	// cwd is, and is not Blocked: the same command with a deadline would run.
+	if timeoutMs < 0 {
+		output <- ShellStreamChunk{
+			ShellID: shellID,
+			Done:    true,
+			Error:   errNoDeadlineForeground.Error(),
+		}
+		return
+	}
+	if timeoutMs == 0 {
 		timeoutMs = defaultExecTimeoutMs
 	}
 	timeout := capTimeout(timeoutMs)
@@ -120,46 +129,13 @@ func (ops *ShellOperations) ExecuteStreamingFor(
 
 	// Listed while it runs, from before it starts, so whoever hears its first
 	// write finds it running (startBackground says why). A stop cancels ctx,
-	// which the cancel branch below turns into SIGTERM and then the process
-	// group; one arriving before the start keeps the command from starting.
+	// which runContained turns into SIGTERM and then the process group; one
+	// arriving before the start keeps the command from starting.
 	// Untracked on return — the output channel's close is deferred first, so it
 	// runs after this.
 	stopper := newUserStop(cancel)
 	untrack := trackProcess(shellID, ProcessForeground, command, ops.scope, workingDir, owner, order, stopper.stop)
 	defer untrack()
-
-	// Start command
-	if err := startContained(cmd); err != nil {
-		errMsg := fmt.Sprintf("command start failed: %v", err)
-		switch {
-		case stopper.requested():
-			errMsg = killedByUser
-		case ctx.Err() == context.DeadlineExceeded:
-			// Starting counts against the deadline; one that outlasted it timed out.
-			errMsg = fmt.Sprintf("command timeout (exceeded %v)", timeout)
-		}
-		output <- ShellStreamChunk{
-			ShellID: shellID,
-			Done:    true,
-			Error:   errMsg,
-		}
-		return
-	}
-	ops.started()
-
-	// Channel to signal command completion, and the channel that closes the
-	// moment the process is reaped and its pid stops naming it (see stoppingTask).
-	cmdDone := make(chan error, 1)
-	reaped := make(chan struct{})
-	exited := make(chan struct{}) // closes once cmdDone holds the exit
-	go func() {
-		waitErr := cmd.Wait()
-		releaseContainment(cmd)
-		close(reaped)
-		cmdDone <- waitErr
-		close(exited)
-		pipeWriter.Close()
-	}()
 
 	// WaitGroup to track reader goroutine
 	var readerWG sync.WaitGroup
@@ -207,11 +183,6 @@ func (ops *ShellOperations) ExecuteStreamingFor(
 		output <- ShellStreamChunk{ShellID: shellID, Data: s}
 	}).withSpill(ops.scope.Root(), newSpillFile(spillDirFor(ops.scope.ProjectRoot(), convID), shellID))
 
-	// Stream output chunks
-	readerWG.Go(func() {
-		fwd.drain(pipeReader, signalFirstByte)
-	})
-
 	// Watchdog: while the command is silent and unfinished, surface *why*.
 	// A short filesystem-access probe runs in its own goroutine; a pending
 	// macOS TCC consent dialog makes it block. If the probe is still blocked
@@ -237,7 +208,7 @@ func (ops *ShellOperations) ExecuteStreamingFor(
 	// this runs first — the watchdog is always joined before the channel closes.
 	defer stopWatchdog()
 
-	watchdogWG.Go(func() {
+	watchdog := func() {
 		// Run the probe off this goroutine so a blocking stat doesn't wedge the
 		// watchdog itself; probeReturned closes when the probe decides.
 		probeReturned := make(chan struct{})
@@ -293,88 +264,44 @@ func (ops *ShellOperations) ExecuteStreamingFor(
 				return
 			}
 		}
+	}
+
+	// The reader and the watchdog start once the command has, so a command that
+	// never started sends nothing but its verdict. The pipe's writer is closed
+	// once the command is reaped, which ends the reader with the whole tail; if
+	// the reap grace runs out first, the reader is cut loose instead.
+	started := false
+	outcome := ops.runContained(runSpec{
+		cmd: cmd, ctx: ctx, timeout: timeout, kill: termThenKillTree, stopper: stopper,
+		onStart: func(stoppingTask) {
+			started = true
+			readerWG.Go(func() { fwd.drain(pipeReader, signalFirstByte) })
+			watchdogWG.Go(watchdog)
+		},
+		onReaped: func() { pipeWriter.Close() },
+		abandon:  func() { pipeReader.Close() },
 	})
-
-	if ops.beforeOutcome != nil {
-		ops.beforeOutcome(ctx, exited)
-	}
-
-	// Wait for completion or cancellation. The command is built with ctx, so
-	// os/exec kills it the moment ctx ends, and its exit is often ready by the
-	// time ctx's end is read: which arm the select takes is then chance. An
-	// exit that failed while ctx was over is ctx's doing (on Windows the wait
-	// error is ctx.Err() itself, a tree closed with its job exiting 0), and is
-	// reported as the timeout or cancel it was.
-	var waitErr error
-	exitedFirst := false
-	select {
-	case <-ctx.Done():
-	case waitErr = <-cmdDone:
-		exitedFirst = true
-	}
-	if exitedFirst && (waitErr == nil || ctx.Err() == nil) {
-		stopWatchdog()
-		readerWG.Wait() // Wait for reader to exit before closing pipeReader
+	if !started {
+		pipeWriter.Close()
 		pipeReader.Close()
-		fwd.closeSpill() // flush the spill before suffix() names it in the marker
-		exitCode := 0
-		if waitErr != nil {
-			if code, ok := exitCodeOf(waitErr); ok {
-				exitCode = code
-			}
-		}
 		output <- ShellStreamChunk{
-			ShellID:     shellID,
-			Data:        fwd.suffix(),
-			Done:        true,
-			ExitCode:    exitCode,
-			OutputFile:  fwd.spillPath(),
-			OutputBytes: fwd.spillBytes(),
-			Truncated:   fwd.spilled(),
+			ShellID: shellID,
+			Done:    true,
+			Error:   outcome.message("command"),
 		}
 		return
 	}
 
 	stopWatchdog()
-	if !exitedFirst {
-		// Context cancelled or timeout - send SIGTERM for graceful shutdown
-		if cmd.Process != nil {
-			_ = cmd.Process.Signal(syscall.SIGTERM)
-			// Give process time to clean up, then force kill the group — unless it
-			// has gone by then and its pid names a stranger.
-			task := stoppingTask{cmd: cmd, reaped: reaped}
-			time.AfterFunc(ops.killGraceOrDefault(), task.forceKillGroup)
-		}
-		// Bound the wait for the process to exit. Normally cmd.Wait() returns
-		// promptly once SIGTERM/SIGKILL lands and cmdDone fires. But because
-		// cmd.Stdout/Stderr are a non-*os.File pipe, os/exec's internal output
-		// copier — and thus cmd.Wait() and cmdDone — stays blocked until every fd
-		// holder exits. A grandchild that escaped the process group (setsid /
-		// double-fork / detached daemon) survives killProcessGroup, keeps the
-		// pipe's write end open, and would otherwise wedge this branch
-		// indefinitely, long past the deadline. So cap the wait; on expiry, force
-		// the pipe closed so the reader unblocks and we return. cmd.Wait() is left
-		// to its own goroutine (cmdDone is buffered, so that send never leaks).
-		select {
-		case <-cmdDone:
-		case <-time.After(ops.reapGraceOrDefault()):
-		}
-	}
-	pipeReader.Close() // unblock the reader even if the pipe's writer is still open
-	readerWG.Wait()    // bounded: the reader returns once the pipe is closed
+	readerWG.Wait()    // bounded: the writer closes on the reap, the reader on the reap grace
+	pipeReader.Close() // the reader is done; release the pipe
 	fwd.closeSpill()   // flush the spill before suffix() names it in the marker
-
-	errMsg := "command cancelled"
-	if stopper.requested() {
-		errMsg = killedByUser
-	} else if ctx.Err() == context.DeadlineExceeded {
-		errMsg = fmt.Sprintf("command timeout (exceeded %v)", timeout)
-	}
 	output <- ShellStreamChunk{
 		ShellID:     shellID,
 		Data:        fwd.suffix(),
 		Done:        true,
-		Error:       errMsg,
+		ExitCode:    outcome.exitCode,
+		Error:       outcome.message("command"),
 		OutputFile:  fwd.spillPath(),
 		OutputBytes: fwd.spillBytes(),
 		Truncated:   fwd.spilled(),

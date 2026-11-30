@@ -224,6 +224,21 @@ func TestExecuteRefusesNoDeadline(t *testing.T) {
 	}
 }
 
+// The streaming path is a foreground command too, and is refused the same way:
+// read as a duration, -1 would be one more number that quietly means something
+// nobody asked for.
+func TestExecuteStreaming_RefusesNoDeadline(t *testing.T) {
+	shellOps := NewShellOperations(NewPathScope(t.TempDir(), nil))
+
+	out := make(chan ShellStreamChunk, 8)
+	go shellOps.ExecuteStreaming(context.Background(), "shell-no-deadline", "", "echo hello", "", noDeadlineTimeoutMs, out)
+
+	c := awaitChunk(t, out, "the terminal chunk", func(c ShellStreamChunk) bool { return c.Done })
+	if c.Error != errNoDeadlineForeground.Error() {
+		t.Fatalf("a streaming command asking for no deadline ended %+v; want the error %q", c, errNoDeadlineForeground)
+	}
+}
+
 func TestWantsNoDeadline(t *testing.T) {
 	cases := []struct {
 		name   string

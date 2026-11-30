@@ -1361,38 +1361,6 @@ bin-modal .bin-panel {
     padding: 0;
 }
 
-bin-modal .modal-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-8);
-    padding: var(--space-20) var(--space-24);
-    border-bottom: 0.0625rem solid var(--border-divider);
-}
-
-bin-modal .modal-title {
-    font-size: var(--font-size-xl);
-    color: var(--text-primary);
-    margin: 0;
-}
-
-bin-modal .bin-close {
-    background: none;
-    border: none;
-    color: inherit;
-    font-size: var(--font-size-2xl);
-    line-height: 1;
-    cursor: pointer;
-    padding: var(--space-4) var(--space-8);
-    border-radius: var(--radius-md);
-    opacity: 0.7;
-}
-
-bin-modal .bin-close:hover {
-    opacity: 1;
-    background: var(--bg-raised);
-}
-
 bin-modal .bin-body {
     max-height: 60vh;
     overflow: auto;
@@ -1455,26 +1423,12 @@ bin-modal .bin-row-actions {
     flex-shrink: 0;
 }
 
-bin-modal .bin-action {
-    background: transparent;
-    border: 0.0625rem solid var(--border-color);
-    border-radius: var(--radius-md);
-    padding: var(--space-4) var(--space-10);
-    cursor: pointer;
-    color: inherit;
-    font-size: var(--font-size-base);
-    transition: background var(--transition-base), color var(--transition-base), border-color var(--transition-base);
-}
-
-bin-modal .bin-restore:hover {
+/* The row actions and Empty Bin are `btn btn-xs btn-secondary`; Delete and
+   Empty Bin add `btn-danger-quiet`. Restore fills blue under the pointer, the
+   one hover the pattern has no role for. */
+bin-modal .bin-restore:where(:hover:not(:disabled)) {
     background: var(--accent-blue);
     border-color: var(--accent-blue);
-    color: var(--text-on-accent);
-}
-
-bin-modal .bin-delete:hover {
-    background: var(--danger);
-    border-color: var(--danger);
     color: var(--text-on-accent);
 }
 
@@ -1483,28 +1437,6 @@ bin-modal .bin-header-actions {
     display: flex;
     align-items: center;
     gap: var(--space-8);
-}
-
-bin-modal .bin-empty-now {
-    background: transparent;
-    border: 0.0625rem solid var(--border-color);
-    border-radius: var(--radius-md);
-    padding: var(--space-4) var(--space-10);
-    cursor: pointer;
-    color: inherit;
-    font-size: var(--font-size-base);
-    transition: background var(--transition-base), color var(--transition-base), border-color var(--transition-base);
-}
-
-bin-modal .bin-empty-now:disabled {
-    opacity: var(--disabled-opacity);
-    cursor: default;
-}
-
-bin-modal .bin-empty-now:not(:disabled):hover {
-    background: var(--danger);
-    border-color: var(--danger);
-    color: var(--text-on-accent);
 }
 
 /* Empty Bin menu — the cutoff choices, anchored to the button above. It is

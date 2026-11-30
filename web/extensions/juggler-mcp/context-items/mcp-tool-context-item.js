@@ -5,7 +5,7 @@
 
 import ContextItem from 'juggler/context-item';
 import { mcpSnapshot, mcpCallTool, uploadAssetBase64 } from 'juggler/ops';
-import { translator, markUntranslated } from 'juggler/i18n';
+import { translator, markUntranslated, markForTranslation } from 'juggler/i18n';
 // First-party builtin reaching a core singleton, the same way @juggler/core
 // reaches ../../../js/services/*. This is the websocket the engine already uses;
 // importing the module by its stable URL yields that same singleton instance.
@@ -328,7 +328,7 @@ class McpToolContextItem extends ContextItem {
 
   /** @returns {string} Short type label shown on item cards and the permissions popup */
   static getTypeName() {
-    return t('MCP');
+    return markForTranslation('MCP');
   }
 
   /**
@@ -571,7 +571,6 @@ class McpToolContextItem extends ContextItem {
     const label = info ? `${info.server}: ${info.title || info.name}` : (this.toolName || t('MCP tool'));
 
     return this.buildStatusUI(actionStatus, {
-      typeName: t('MCP'),
       pending: t('Calling {label}…', { label }),
       success: () => {
         const result = /** @type {{isError?: boolean}} */ (actionStatus?.result || {});

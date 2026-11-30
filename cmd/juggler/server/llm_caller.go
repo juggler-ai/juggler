@@ -319,7 +319,7 @@ func (s *Server) createLLMCaller() worker.LLMCallFunc {
 			ConversationID: req.ConversationID,
 			ThreadID:       req.ThreadID,
 			ToolChoice:     req.ToolChoice,
-			// F1: per-request wire output cap (hidden compaction map calls). 0 =
+			// Per-request wire output cap (hidden compaction map calls). 0 =
 			// use the client/model default; adapters apply it as a min().
 			MaxOutputTokens:        req.MaxOutputTokens,
 			RaiseMaxOutputTokens:   req.RaiseMaxOutputTokens,
@@ -371,24 +371,18 @@ func (s *Server) createLLMCaller() worker.LLMCallFunc {
 				return nil, nil
 			}
 			// Usage chunks carry the mid-stream input-token anchor (and any
-			// cache hit/TTL the provider has reported so far). Transient —
+			// cache hit the provider has reported so far). Transient —
 			// never accumulated; the end-of-turn write overwrites with
 			// final numbers.
 			if chunk.Type == provider.ContentBlockTypeUsage {
-				in, _ := chunk.Metadata["inputTokens"].(int)
-				cached, _ := chunk.Metadata["cachedTokens"].(int)
-				var ttlMs int64
-				switch v := chunk.Metadata["cacheTTLMs"].(type) {
-				case int64:
-					ttlMs = v
-				case int:
-					ttlMs = int64(v)
+				var usage provider.Usage
+				if chunk.Usage != nil {
+					usage = *chunk.Usage
 				}
 				chunkHandler(worker.StreamChunk{
 					Type:         chunk.Type,
-					InputTokens:  in,
-					CachedTokens: cached,
-					CacheTTLMs:   ttlMs,
+					InputTokens:  usage.InputTokens,
+					CachedTokens: usage.CachedTokens,
 				})
 				return nil, nil
 			}

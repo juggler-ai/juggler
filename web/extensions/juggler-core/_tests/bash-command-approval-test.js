@@ -26,6 +26,7 @@ import { posixNormalize, isGrantableRoot, isPathInsideAllowedRoots } from 'juggl
 import ExecuteContextItem, { describeTaskStatus } from '../context-items/execute-context-item.js';
 import { underPseudoLocale, summaryText } from '../../../js-tests/utilities/pseudo-locale.js';
 import { isPseudoLocalized } from '../../../sdk/lib/i18n.js';
+import { capabilityLabel } from '../../../js/utils/capability-label.js';
 import TasksPin from '../pins/tasks-pin.js';
 import pinboardItemRegistry from '../../../js/registries/pinboard-item-registry.js';
 import pinboardView from '../../../js/services/pinboard-view.js';
@@ -2583,7 +2584,7 @@ export async function runTests() {
         shown[`task ${state.status}`] = describeTaskStatus(/** @type {any} */ (state));
       }
 
-      shown['type name'] = ExecuteContextItem.getTypeName();
+      shown['type name'] = capabilityLabel(ExecuteContextItem.getTypeName(), ExecuteContextItem.MANIFEST.id);
       shown['result section'] = ExecuteContextItem.getResultSectionLabel('bash');
       const row = (/** @type {any} */ status, /** @type {any} */ input) => item.getStatusUI(status, input);
       shown['cancelled row'] = summaryText(row({ cancelled: true }, { command: '1' })?.summary);

@@ -9,7 +9,7 @@ import ContextItem from 'juggler/context-item';
 import { runInSandbox } from 'juggler/sandbox';
 import { createLlmDescription, extractErrorMessage } from 'juggler/ui';
 import { uploadAssetBase64 } from 'juggler/ops';
-import { translator, markUntranslated } from 'juggler/i18n';
+import { translator, markUntranslated, markForTranslation } from 'juggler/i18n';
 import { gitignoreDisabled } from './path-approval.js';
 import { createProgramImages, imagePathLoader, attachedImagesNote, pointImageReadsAtImage } from './code/program-images.js';
 
@@ -45,6 +45,11 @@ class QueryCodeContextItem extends ContextItem {
     // nests sandboxes.
     composable: false
   };
+
+  /** @returns {string} Short type label shown on the item card and its details popup */
+  static getTypeName() {
+    return markForTranslation('Script');
+  }
 
   /** The longest timeout a script may ask for, in milliseconds. */
   static MAX_TIMEOUT_MS = 600000;
@@ -350,7 +355,6 @@ class QueryCodeContextItem extends ContextItem {
       : '';
 
     return this.buildStatusUI(actionStatus, {
-      typeName: t('Script'),
       pending: () => (desc ? createLlmDescription(desc) : t('Running…')),
       success: () => (desc ? createLlmDescription(desc) : ''),
       failurePrefix: t('failed')

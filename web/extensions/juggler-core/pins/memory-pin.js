@@ -10,10 +10,12 @@ import PinboardItemType from 'juggler/pinboard-item-type';
 // eslint-disable-next-line no-restricted-imports
 import { readFile, writeFile } from 'juggler/ops';
 import { translator } from 'juggler/i18n';
-import { createElement, errorText, injectStylesOnce } from 'juggler/ui';
-import { parseMemory, removeEntry } from '../lib/memory-format.js';
+import { createElement, injectStylesOnce } from 'juggler/ui';
+import { parseMemory } from '../lib/memory-format.js';
+import { renderMemoryList } from '../lib/memory-list.js';
 import { pinEmpty } from '../lib/pin-empty.js';
 import { pathPinController } from '../lib/path-pin.js';
+import { createPinRefresh } from '../lib/pin-refresh.js';
 import { statePath } from '../lib/project-state.js';
 
 const t = translator('@juggler/core');
@@ -26,41 +28,11 @@ injectStylesOnce('memory-pin-styles', `
   height: 100%;
 }
 
-.memory-pin .memory-delete {
-  flex-shrink: 0;
-  opacity: 0.5;
-  transition: opacity var(--duration-base);
-}
-.memory-pin .memory-delete:hover { opacity: 1; }
-
 .memory-pin__error {
   color: var(--danger, var(--text-secondary));
   font-size: var(--font-size-sm);
 }
 `);
-
-/**
- * How long to let a burst of context-item changes settle before reading the file
- * again. Every read is a round trip to the server, and a turn that remembers
- * three things in a row is one file to show, not three.
- */
-const REFRESH_DEBOUNCE_MS = 150;
-
-/**
- * The longest a burst may postpone the read it is settling.
- *
- * A settling timer that every event restarts has no floor: while events keep
- * arriving closer together than the settling period, the read is deferred for
- * ever and the pin shows the previous file indefinitely rather than late. That is
- * not a slow pin, it is a wrong one, and it needs no unusual load to reach — any
- * conversation writing context items in a loop does it.
- *
- * So the first event of a burst starts a clock the rest cannot rewind: later
- * events may delay the read up to this ceiling and no further. Generous, because
- * the coalescing is worth having and a second of staleness is not worth a round
- * trip per event — but finite, which is the whole point.
- */
-const REFRESH_MAX_WAIT_MS = 1000;
 
 /**
  * Which file this pin reads. `config.path` overrides the project's own memory,
@@ -162,16 +134,6 @@ class MemoryPin extends PinboardItemType {
     /** A trigger arrived while a read was out, so one more read is owed after it. */
     let dirty = false;
 
-    /** @type {ReturnType<typeof setTimeout>|undefined} The settling period before a read. */
-    let pending;
-
-    /**
-     * When the burst currently settling began, so that later events can delay the
-     * read but never postpone it past REFRESH_MAX_WAIT_MS. Zero when no burst is
-     * in flight.
-     */
-    let burstStartedAt = 0;
-
     /** The file as it was last drawn, so an unchanged file redraws nothing. */
     let drawn = /** @type {string|null} */ (null);
 
@@ -208,39 +170,24 @@ class MemoryPin extends PinboardItemType {
         return;
       }
 
-      const list = createElement('ul', 'memory-list');
-      for (const entry of entries) {
-        const li = createElement('li', 'memory-entry');
-        if (entry.date) li.appendChild(createElement('span', 'memory-date', entry.date));
-        li.appendChild(createElement('span', 'memory-text', entry.text));
-
-        const del = document.createElement('button');
-        del.type = 'button';
-        del.className = 'memory-delete icon-btn';
-        del.title = t('Forget this');
-        del.setAttribute('aria-label', t('Delete memory item'));
-        del.innerHTML = '<span class="icon-trashcan"></span>';
-        del.addEventListener('click', async (event) => {
-          event.stopPropagation();
-          del.disabled = true;
-          try {
-            const latest = await readFile({ path }, context.signal);
-            const current = typeof latest?.content === 'string' ? latest.content : '';
-            const { content: next, removed } = removeEntry(current, entry);
-            if (removed) await writeFile({ path, content: next, outOfRootApproved: true });
-            drawn = null;
-            await render();
-          } catch (error) {
-            if (context.signal.aborted) return;
-            del.disabled = false;
-            body.querySelector('.memory-pin__error')?.remove();
-            body.prepend(createElement('div', 'memory-pin__error', t("Couldn't delete it. {error}", { error: errorText(error) })));
-          }
-        });
-        li.appendChild(del);
-        list.appendChild(li);
-      }
-      body.replaceChildren(list);
+      body.replaceChildren(renderMemoryList(entries, {
+        read: async () => {
+          const latest = await readFile({ path }, context.signal);
+          return typeof latest?.content === 'string' ? latest.content : '';
+        },
+        write: async (next) => { await writeFile({ path, content: next, outOfRootApproved: true }); },
+        // Redrawn whatever the bytes: a deletion that changed nothing on disk
+        // still gets a fresh list, not one left with its control disabled.
+        redraw: () => {
+          drawn = null;
+          return render();
+        },
+        showError: (message) => {
+          body.querySelector('.memory-pin__error')?.remove();
+          body.prepend(createElement('div', 'memory-pin__error', message));
+        },
+        isGone: () => context.signal.aborted,
+      }));
     };
 
     /**
@@ -266,24 +213,12 @@ class MemoryPin extends PinboardItemType {
       return reading;
     };
 
-    /** @returns {void} */
-    const refresh = () => {
-      const now = Date.now();
-      if (pending === undefined) burstStartedAt = now;
-      // What is left of the ceiling, so a burst that keeps restarting the timer
-      // still reads at REFRESH_MAX_WAIT_MS rather than never.
-      const remaining = REFRESH_MAX_WAIT_MS - (now - burstStartedAt);
-      const delay = Math.max(0, Math.min(REFRESH_DEBOUNCE_MS, remaining));
-      clearTimeout(pending);
-      pending = setTimeout(() => {
-        // Cleared before the read so the next event begins a new burst, rather
-        // than inheriting a ceiling this one has already spent.
-        pending = undefined;
-        void render();
-      }, delay);
-    };
+    // Settles a burst of context-item changes into one read: a turn that
+    // remembers three things in a row is one file to show, not three. The reads
+    // serialise themselves, so the refresh's tokens go unused.
+    const refresh = createPinRefresh(() => render());
 
-    const stopWatching = context.services.contextItems.onChange(refresh);
+    const stopWatching = context.services.contextItems.onChange(refresh.schedule);
     void render();
 
     return pathPinController({
@@ -292,7 +227,7 @@ class MemoryPin extends PinboardItemType {
       targetOf: (c) => absoluteMemoryPath(c.pin.config, c.active),
       render,
       teardown: () => {
-        clearTimeout(pending);
+        refresh.cancel();
         stopWatching();
       },
     });

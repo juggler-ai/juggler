@@ -494,8 +494,8 @@ func (c *Client) streamMessageChatCompletions(ctx context.Context, req provider.
 		if inputTokens > 0 && inputTokens != lastEmittedInput {
 			lastEmittedInput = inputTokens
 			if _, err := callback(provider.StreamChunk{
-				Type:     provider.ContentBlockTypeUsage,
-				Metadata: map[string]any{"inputTokens": inputTokens, "cachedTokens": provider.TokenCount(cachedTokens)},
+				Type:  provider.ContentBlockTypeUsage,
+				Usage: &provider.Usage{InputTokens: inputTokens, CachedTokens: provider.TokenCount(cachedTokens)},
 			}); err != nil {
 				return nil, err
 			}

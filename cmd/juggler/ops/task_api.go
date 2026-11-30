@@ -13,19 +13,30 @@ import "time"
 // generic read/stop surface and nothing more. Every call is serialized through
 // the registry goroutine, so they are safe from any goroutine.
 
+// TaskStatus is where a background task is in its life. A task starts running
+// and ends exactly once, completed or failed; the values are what the web UI
+// reads off a task's state.
+type TaskStatus string
+
+const (
+	TaskRunning   TaskStatus = "running"
+	TaskCompleted TaskStatus = "completed" // it exited with status 0
+	TaskFailed    TaskStatus = "failed"    // anything else: a non-zero exit, a timeout, a stop, a failed start
+)
+
 // TaskOutputState is everything a background task's run produces: what it is
 // doing, what it wrote, and how it ended. It is the one shape carried from the
 // registry actor to every reader — the shell's own state copy, the read
 // accessor's answer, and the durable snapshot persisted on a tool action all
 // embed this rather than restating it, so a field added here reaches all three.
 type TaskOutputState struct {
-	Status          string `json:"status"` // "running" | "completed" | "failed"
-	Output          string `json:"output"` // accumulated stdout+stderr (head+tail capped)
-	ExitCode        int    `json:"exitCode"`
-	Error           string `json:"error,omitempty"`
-	OutputFile      string `json:"outputFile,omitempty"`
-	OutputBytes     int64  `json:"outputBytes,omitempty"`
-	OutputTruncated bool   `json:"truncated,omitempty"`
+	Status          TaskStatus `json:"status"`
+	Output          string     `json:"output"` // accumulated stdout+stderr (head+tail capped)
+	ExitCode        int        `json:"exitCode"`
+	Error           string     `json:"error,omitempty"`
+	OutputFile      string     `json:"outputFile,omitempty"`
+	OutputBytes     int64      `json:"outputBytes,omitempty"`
+	OutputTruncated bool       `json:"truncated,omitempty"`
 	// StartedAt and EndedAt (Unix ms) bound the task's own run, which a
 	// background launch's tool call does not: that returns the moment the task
 	// is spawned. EndedAt is zero while it runs.
@@ -132,7 +143,7 @@ func KillTask(taskID string) bool {
 	if getBackgroundShell(taskID) == nil {
 		return false
 	}
-	// killShell sets status to "failed" when it stops a running shell; for a
-	// task that was not running it returns the unchanged status.
-	return killShell(taskID).Status == "failed"
+	// killShell sets status to failed when it stops a running shell; for a task
+	// that was not running it returns the unchanged status.
+	return killShell(taskID).Status == TaskFailed
 }

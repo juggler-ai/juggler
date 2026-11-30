@@ -120,7 +120,7 @@ export class SkillsTab {
         <button class="btn-ghost skills-refresh" data-action="refresh" title="${escapeHtml(t('Refresh'))}" aria-label="${escapeHtml(t('Refresh'))}">${REFRESH_SVG}</button>
       </div>
       <div class="skills-body" id="skills-body"></div>
-      <div class="skills-drawer" id="skills-drawer" hidden></div>
+      <div class="modal-overlay skills-drawer" id="skills-drawer" hidden></div>
     `;
     root.querySelectorAll('.skills-mode').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -651,7 +651,7 @@ export class SkillsTab {
   _promptInstallScope(entry) {
     return new Promise((resolve) => {
       const modal = presentModal({
-        className: 'skills-scope-dialog',
+        className: 'modal-overlay skills-scope-dialog',
         dismissSelectors: ['[data-scope-cancel]', '.skills-scope-backdrop'],
         onClose: (/** @type {string|null|undefined} */ value) => resolve(value ?? null),
       });

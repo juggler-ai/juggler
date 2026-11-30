@@ -342,7 +342,7 @@ func TestProcessInventory_ExecuteListedAndStoppable(t *testing.T) {
 	}
 	select {
 	case err := <-errCh:
-		if err == nil || err.Error() != "killed by user" {
+		if err == nil || err.Error() != killedByUser {
 			t.Fatalf("expected the stopped execute to report a user kill, got %v", err)
 		}
 	case <-time.After(10 * time.Second):

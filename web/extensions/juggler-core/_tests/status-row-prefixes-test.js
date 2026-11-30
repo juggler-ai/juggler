@@ -16,6 +16,7 @@
 
 import { underPseudoLocale, summaryText } from '../../../js-tests/utilities/pseudo-locale.js';
 import { isPseudoLocalized } from '../../../sdk/lib/i18n.js';
+import { capabilityLabel } from '../../../js/utils/capability-label.js';
 import BatchContextItem from '../context-items/batch-context-item.js';
 import GlobContextItem from '../context-items/glob-context-item.js';
 import QueryCodeContextItem from '../context-items/query-code-context-item.js';
@@ -158,7 +159,7 @@ export async function runTests() {
       row('new conversation pending', conv.getStatusUI(pending));
       row('new conversation unstarted', conv.getStatusUI(null));
       row('new conversation untitled', conv.getStatusUI(ok({ conversationId: '12', name: '12' })));
-      shown['new conversation type name (static)'] = NewConversationContextItem.getTypeName();
+      shown['new conversation type name (static)'] = capabilityLabel(NewConversationContextItem.getTypeName(), NewConversationContextItem.MANIFEST.id);
 
       const raw = Object.entries(shown).filter(([, s]) => !isPseudoLocalized(s));
       if (raw.length) throw new Error(`plain English under en-XA: ${JSON.stringify(Object.fromEntries(raw))}`);

@@ -295,12 +295,7 @@ func decodeServers(v any) (map[string]ServerConfig, error) {
 func (m *Manager) Reconcile(project string) {
 	resp := make(chan mcpResp, 1)
 	m.reqCh <- mcpReq{kind: reqReconcile, project: project, resp: resp}
-	// reqReconcile does not send a response; use a fenced no-wait by sending a
-	// cheap follow-up that does. A listServers round-trip guarantees the
-	// reconcile has been processed (same mailbox, FIFO).
-	fence := make(chan mcpResp, 1)
-	m.reqCh <- mcpReq{kind: reqListServers, resp: fence}
-	<-fence
+	<-resp
 }
 
 // ListServers returns the status of every configured server.

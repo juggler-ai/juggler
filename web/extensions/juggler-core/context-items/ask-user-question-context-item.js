@@ -135,6 +135,11 @@ class AskUserQuestionContextItem extends ContextItem {
     interaction: /** @type {const} */ ('elicitation')
   };
 
+  /** @returns {string} Short type label shown on the item card and its details popup */
+  static getTypeName() {
+    return markForTranslation('Question');
+  }
+
   /**
    * The row is the record of an exchange with the user: the question that was
    * put to them and the answer they gave. That answer explains what the agent
@@ -381,7 +386,6 @@ class AskUserQuestionContextItem extends ContextItem {
     const questions = (displayData?.questions?.length ? displayData.questions : params.questions) || [];
 
     return this.buildStatusUI(actionStatus, {
-      typeName: t('Question'),
       cancelledMessage: t('Cancelled'),
       pending: () => ({
         // Title is the short `header` chip, not the full question — the question

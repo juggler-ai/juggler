@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+#
+# deadcode-report — the parts of a three-pass deadcode lint that do not depend
+# on what the passes were run over: whether each pass could analyse the program,
+# and the report of what they found. The Makefile's lint-deadcode runs the
+# passes and calls this twice, once after the passes and once with their
+# findings filtered.
+#
+# Every file named here lives in DIR, the recipe's scratch directory.
+#
+#   deadcode-report analysed DIR NAME:RC...
+#       For each NAME:RC whose deadcode exit status RC is not 0, print that the
+#       NAME pass could not analyse the program, followed by DIR/NAME.err (its
+#       stderr) with backslashes turned to slashes. Exit 1 if any pass failed.
+#
+#   deadcode-report findings DIR
+#       Read DIR/test.out, DIR/mains.out and DIR/release.out — each pass's
+#       findings, one per line, sorted — and report:
+#         test.out       every line (nothing calls it, not even a test);
+#         mains.new      mains.out lines not in test.out (only tests reach it);
+#         release.new    release.out lines in neither of the others (only a
+#                        test-capable build reaches it).
+#       mains.new and release.new are written to DIR. Exit 1 if any of the three
+#       is non-empty, 0 if the program is clean.
+
+set -euo pipefail
+
+usage() {
+	echo "usage: deadcode-report analysed DIR NAME:RC... | deadcode-report findings DIR" >&2
+	exit 2
+}
+
+[ $# -ge 2 ] || usage
+cmd="$1"
+dir="$2"
+shift 2
+[ -d "$dir" ] || { echo "deadcode-report: no directory $dir" >&2; exit 2; }
+
+case "$cmd" in
+analysed)
+	[ $# -ge 1 ] || usage
+	fail=0
+	for pass in "$@"; do
+		if [ "${pass#*:}" -ne 0 ]; then
+			echo "deadcode: the ${pass%%:*} pass could not analyse the program:"
+			tr '\134' '/' <"$dir/${pass%%:*}.err"
+			fail=1
+		fi
+	done
+	exit "$fail"
+	;;
+findings)
+	[ $# -eq 0 ] || usage
+	fail=0
+	comm -23 "$dir/mains.out" "$dir/test.out" >"$dir/mains.new"
+	sort -u "$dir/test.out" "$dir/mains.out" | comm -13 - "$dir/release.out" >"$dir/release.new"
+	if [ -s "$dir/test.out" ]; then
+		echo "deadcode (test pass): nothing calls these, not even a test — delete them:"
+		sed 's/^/  /' "$dir/test.out"; fail=1
+	fi
+	if [ -s "$dir/mains.new" ]; then
+		echo "deadcode (mains pass): only tests reach these — delete them, or move them beside the tests that use them:"
+		sed 's/^/  /' "$dir/mains.new"; fail=1
+	fi
+	if [ -s "$dir/release.new" ]; then
+		echo "deadcode (release pass): only test-capable builds reach these, yet release builds compile them — put them behind //go:build !production:"
+		sed 's/^/  /' "$dir/release.new"; fail=1
+	fi
+	exit "$fail"
+	;;
+*)
+	usage
+	;;
+esac

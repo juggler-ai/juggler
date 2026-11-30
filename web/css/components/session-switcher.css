@@ -82,7 +82,10 @@ body.hud-pointer-idle .session-switcher--gesture .session-switcher-list {
     pointer-events: none;
 }
 
+/* Section headings are `menu-header menu-header-plain`, inset to the rows. */
 .session-switcher-list {
+    --menu-header-pad-start: var(--space-12);
+
     overflow: auto;
     padding: var(--space-6) var(--space-10) var(--space-10);
     overscroll-behavior: contain;
@@ -93,10 +96,6 @@ body.hud-pointer-idle .session-switcher--gesture .session-switcher-list {
     padding: 0;
 }
 
-.session-switcher-heading {
-    padding: var(--space-12) var(--space-12) var(--space-4);
-    color: var(--text-tertiary);
-}
 
 .session-switcher .session-switcher-list > .session-switcher-rule {
     margin: var(--space-8) var(--space-12);

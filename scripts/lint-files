@@ -190,7 +190,7 @@ ensure_node_tooling() {
 }
 
 ensure_golangci() {
-	GOLANGCI_LINT_VERSION="$GOLANGCI_LINT_VERSION" scripts/ensure-golangci-lint
+	scripts/ensure-go-tool golangci-lint "$GOLANGCI_LINT_VERSION"
 }
 
 # ---- Go -------------------------------------------------------------------

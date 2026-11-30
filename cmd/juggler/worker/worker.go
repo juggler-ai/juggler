@@ -532,30 +532,30 @@ func (w *ConversationWorker) MarkDeleting() {
 // so any reply broadcasts). The queue is unbounded and FIFO, so a message is
 // never dropped; push returns after one goroutine hop (or once the worker is
 // stopping), so it never blocks the caller on worker processing.
-func (w *ConversationWorker) Send(msgType string, payload json.RawMessage) {
+func (w *ConversationWorker) Send(msgType wireMsgType, payload json.RawMessage) {
 	w.SendFromClient("", msgType, payload)
 }
 
 // SendFromClient queues a message tagged with the client that originated it, so
 // a request-scoped reply (an ack) routes back to only that client. clientID ""
 // behaves exactly like Send (reply broadcasts).
-func (w *ConversationWorker) SendFromClient(clientID, msgType string, payload json.RawMessage) {
-	w.inbox.push(workerMessage{Type: msgType, Payload: payload, OriginClient: clientID})
+func (w *ConversationWorker) SendFromClient(clientID string, msgType wireMsgType, payload json.RawMessage) {
+	w.inbox.push(workerMessage{Type: string(msgType), Payload: payload, OriginClient: clientID})
 }
 
 // SendAndWait queues a worker-internal message and blocks until the run loop has
 // processed it. It is for server-side initialization barriers, not normal viewer
 // traffic.
-func (w *ConversationWorker) SendAndWait(ctx context.Context, msgType string, payload json.RawMessage) error {
+func (w *ConversationWorker) SendAndWait(ctx context.Context, msgType wireMsgType, payload json.RawMessage) error {
 	return w.awaitAck(ctx, w.sendWithAck(msgType, payload))
 }
 
 // sendWithAck queues a worker-internal message and returns the channel its
 // handling is acknowledged on, so one goroutine can fix the message's place in
 // the mailbox and another wait for it (Manager.SeedNewConversation).
-func (w *ConversationWorker) sendWithAck(msgType string, payload json.RawMessage) <-chan error {
+func (w *ConversationWorker) sendWithAck(msgType wireMsgType, payload json.RawMessage) <-chan error {
 	ack := make(chan error, 1)
-	w.inbox.push(workerMessage{Type: msgType, Payload: payload, Ack: ack})
+	w.inbox.push(workerMessage{Type: string(msgType), Payload: payload, Ack: ack})
 	return ack
 }
 

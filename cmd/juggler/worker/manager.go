@@ -22,9 +22,7 @@ import (
 type managerOpKind int
 
 const (
-	mgrSetLLMCaller managerOpKind = iota
-	mgrSetWindowResolver
-	mgrSetAutoCompactGate
+	mgrUpdateDeps managerOpKind = iota
 	mgrSetEngineClient
 	mgrClearEngineClient
 	mgrGetOrCreate
@@ -35,22 +33,11 @@ const (
 	mgrClientDisconnected
 	mgrShutdown
 	mgrCount
-	mgrSetPathProvider
-	mgrSetNameProvider
-	mgrSetSaveBinary
-	mgrSetCancelLLMSession
-	mgrSetEngineReady
 	mgrSetSyncThrottle
 	mgrSystemWake
 	mgrAnyActive
 	mgrActiveIDs
 	mgrTryRetire
-	mgrSetAutoNamer
-	mgrSetTurnSnapshot
-	mgrSetSpendLimit
-	mgrSetRunBudget
-	mgrSetKeepRecent
-	mgrSetTxnMaxAge
 	mgrConversationRestored
 	mgrRecordBackgroundTaskSnapshot
 )
@@ -97,31 +84,18 @@ type BackgroundTaskSnapshot = ops.BackgroundTaskSnapshot
 
 // managerOp is a message sent to the Manager's run goroutine.
 type managerOp struct {
-	kind            managerOpKind
-	conversationID  string
-	authorID        string
-	clientID        string
-	msgType         string
-	payload         json.RawMessage
-	sendCallback    func(msg []byte)
-	llmCallFunc     LLMCallFunc
-	windowResolver  WindowResolverFunc
-	autoCompactGate AutoCompactGateFunc
-	spendLimit      SpendLimitFunc
-	runBudget       RunBudgetFunc
-	keepRecent      KeepRecentFunc
-	txnMaxAge       TxnMaxAgeFunc
-	autoNameFunc    AutoNameFunc
-	turnSnapshot    TurnSnapshotFunc
-	engineCallback  func(convID string, msg []byte)
-	pathProvider    PathProviderFunc
-	nameProvider    NameProviderFunc
-	saveBinaryFn    SaveBinaryFunc
-	cancelLLMFn     CancelLLMSessionFunc
-	engineReadyFn   func() bool
-	syncThrottle    time.Duration
-	initMessage     *InitMessage
-	backgroundTask  *BackgroundTaskSnapshot
+	kind           managerOpKind
+	conversationID string
+	authorID       string
+	clientID       string
+	msgType        string
+	payload        json.RawMessage
+	sendCallback   func(msg []byte)
+	depsChange     func(*workerDeps)
+	engineCallback func(convID string, msg []byte)
+	syncThrottle   time.Duration
+	initMessage    *InitMessage
+	backgroundTask *BackgroundTaskSnapshot
 
 	retireResult chan retirementResult
 
@@ -143,7 +117,6 @@ type managerOp struct {
 // active LLM call without each caller having to plumb its own cancel func.
 type Manager struct {
 	ops    chan managerOp
-	done   chan struct{}
 	ctx    context.Context
 	cancel context.CancelFunc
 
@@ -170,7 +143,6 @@ func newManager(prepare func(*ConversationWorker)) *Manager {
 	ctx, cancel := context.WithCancel(context.Background())
 	m := &Manager{
 		ops:           make(chan managerOp, 64),
-		done:          make(chan struct{}),
 		ctx:           ctx,
 		cancel:        cancel,
 		held:          newHeldSendIndex(),
@@ -197,22 +169,11 @@ func (m *Manager) run() {
 	var removals sync.WaitGroup
 	var removing []<-chan struct{}
 	retired := false
-	var llmCallFunc LLMCallFunc
-	var windowResolver WindowResolverFunc
-	var autoCompactGate AutoCompactGateFunc
-	var spendLimit SpendLimitFunc
-	var runBudget RunBudgetFunc
-	var keepRecent KeepRecentFunc
-	var txnMaxAge TxnMaxAgeFunc
-	var autoNameFunc AutoNameFunc
-	var turnSnapshot TurnSnapshotFunc
+	// deps is what every worker is handed, the next new one included: each
+	// set edits it and every live worker alike (mgrUpdateDeps).
+	var deps workerDeps
 	var engineClientID string
 	var engineCallback func(convID string, msg []byte)
-	var pathProvider PathProviderFunc
-	var nameProvider NameProviderFunc
-	var saveBinaryFn SaveBinaryFunc
-	var cancelLLMFn CancelLLMSessionFunc
-	var engineReadyFn func() bool
 	var syncThrottle time.Duration
 
 	// Helper to create a worker and register engine client. If requireKnown is
@@ -226,8 +187,8 @@ func (m *Manager) run() {
 				jlog.Info("[worker.Manager] rejecting stale worker message for removed conv=%s", conversationID)
 				return nil
 			}
-			if pathProvider != nil {
-				if _, ok := pathProvider(conversationID); !ok {
+			if deps.pathProvider != nil {
+				if _, ok := deps.pathProvider(conversationID); !ok {
 					jlog.Info("[worker.Manager] rejecting stale worker message for unknown/deleted conv=%s", conversationID)
 					return nil
 				}
@@ -237,48 +198,8 @@ func (m *Manager) run() {
 		if syncThrottle > 0 {
 			w.SetSyncThrottle(syncThrottle)
 		}
-		if pathProvider != nil {
-			w.SetPathProvider(pathProvider)
-		}
-		if nameProvider != nil {
-			w.SetNameProvider(nameProvider)
-		}
-		if saveBinaryFn != nil {
-			w.SetSaveBinary(saveBinaryFn)
-		}
-		if llmCallFunc != nil {
-			w.SetLLMCaller(llmCallFunc)
-		}
-		if windowResolver != nil {
-			w.SetWindowResolver(windowResolver)
-		}
-		if autoCompactGate != nil {
-			w.SetAutoCompactGate(autoCompactGate)
-		}
-		if spendLimit != nil {
-			w.SetSpendLimit(spendLimit)
-		}
-		if runBudget != nil {
-			w.SetRunBudget(runBudget)
-		}
-		if keepRecent != nil {
-			w.SetKeepRecent(keepRecent)
-		}
-		if txnMaxAge != nil {
-			w.SetTxnMaxAge(txnMaxAge)
-		}
-		if autoNameFunc != nil {
-			w.SetAutoNamer(autoNameFunc)
-		}
-		if turnSnapshot != nil {
-			w.SetTurnSnapshot(turnSnapshot)
-		}
-		if cancelLLMFn != nil {
-			w.SetCancelLLMSession(cancelLLMFn)
-		}
-		if engineReadyFn != nil {
-			w.SetEngineReadyFunc(engineReadyFn)
-		}
+		snapshot := deps
+		w.setDeps(func(d *workerDeps) { *d = snapshot })
 		w.heldIndex = m.held
 		w.attentionIndex = m.attention
 		if m.prepareWorker != nil {
@@ -310,98 +231,19 @@ func (m *Manager) run() {
 			continue
 		}
 		switch op.kind {
-		case mgrSetLLMCaller:
-			llmCallFunc = op.llmCallFunc
+		case mgrUpdateDeps:
+			op.depsChange(&deps)
 			for _, w := range workers {
-				w.SetLLMCaller(llmCallFunc)
-			}
-
-		case mgrSetWindowResolver:
-			windowResolver = op.windowResolver
-			for _, w := range workers {
-				w.SetWindowResolver(windowResolver)
-			}
-
-		case mgrSetAutoCompactGate:
-			autoCompactGate = op.autoCompactGate
-			for _, w := range workers {
-				w.SetAutoCompactGate(autoCompactGate)
-			}
-
-		case mgrSetSpendLimit:
-			spendLimit = op.spendLimit
-			for _, w := range workers {
-				w.SetSpendLimit(spendLimit)
-			}
-
-		case mgrSetRunBudget:
-			runBudget = op.runBudget
-			for _, w := range workers {
-				w.SetRunBudget(runBudget)
-			}
-
-		case mgrSetKeepRecent:
-			keepRecent = op.keepRecent
-			for _, w := range workers {
-				w.SetKeepRecent(keepRecent)
-			}
-
-		case mgrSetTxnMaxAge:
-			txnMaxAge = op.txnMaxAge
-			for _, w := range workers {
-				w.SetTxnMaxAge(txnMaxAge)
-			}
-
-		case mgrSetAutoNamer:
-			autoNameFunc = op.autoNameFunc
-			for _, w := range workers {
-				w.SetAutoNamer(autoNameFunc)
-			}
-
-		case mgrSetTurnSnapshot:
-			turnSnapshot = op.turnSnapshot
-			for _, w := range workers {
-				w.SetTurnSnapshot(turnSnapshot)
-			}
-
-		case mgrSetCancelLLMSession:
-			cancelLLMFn = op.cancelLLMFn
-			for _, w := range workers {
-				w.SetCancelLLMSession(cancelLLMFn)
-			}
-
-		case mgrSetEngineReady:
-			engineReadyFn = op.engineReadyFn
-			for _, w := range workers {
-				w.SetEngineReadyFunc(engineReadyFn)
+				w.setDeps(op.depsChange)
 			}
 
 		case mgrSetSyncThrottle:
 			// The one setting not carried to live workers: the batcher it sizes
 			// is built before Start and is the run loop's from then on, so
-			// existing workers keep their current window. Every other setter
-			// here reaches live workers too, which is safe because a worker
-			// holds what it is handed as one snapshot replaced whole
-			// (worker_deps.go).
+			// existing workers keep their current window. Every dependency
+			// reaches live workers too, which is safe because a worker holds
+			// what it is handed as one snapshot replaced whole (worker_deps.go).
 			syncThrottle = op.syncThrottle
-
-		case mgrSetPathProvider:
-			pathProvider = op.pathProvider
-			for _, w := range workers {
-				w.SetPathProvider(pathProvider)
-			}
-
-		case mgrSetNameProvider:
-			nameProvider = op.nameProvider
-			for _, w := range workers {
-				w.SetNameProvider(nameProvider)
-			}
-
-		case mgrSetSaveBinary:
-			saveBinaryFn = op.saveBinaryFn
-			for _, w := range workers {
-				w.SetSaveBinary(saveBinaryFn)
-			}
 
 		case mgrSetEngineClient:
 			engineClientID = op.clientID
@@ -420,7 +262,7 @@ func (m *Manager) run() {
 				// auto-loads a conversation on an incidental yjs-sync; without
 				// this seed its approved tool-actions would never be observed
 				// and so never execute (the "tools stuck forever" wedge).
-				w.SendFromClient(op.clientID, "resync-to-origin", nil)
+				w.SendFromClient(op.clientID, msgResyncToOrigin, nil)
 			}
 
 		case mgrClearEngineClient:
@@ -461,7 +303,7 @@ func (m *Manager) run() {
 				if payload, err := json.Marshal(op.initMessage); err != nil {
 					seed.err = err
 				} else {
-					seed.initDone = w.sendWithAck("init", payload)
+					seed.initDone = w.sendWithAck(msgInit, payload)
 				}
 			}
 			op.seedResult <- seed
@@ -515,7 +357,7 @@ func (m *Manager) run() {
 			}
 			payload, err := json.Marshal(op.backgroundTask)
 			if err == nil {
-				w.Send("background-task-snapshot", payload)
+				w.Send(msgBackgroundTaskSnapshot, payload)
 			}
 
 		case mgrHandleMessage:
@@ -537,7 +379,7 @@ func (m *Manager) run() {
 				clientConversations[op.clientID][op.conversationID] = true
 			}
 
-			w.SendFromClient(op.clientID, op.msgType, op.payload)
+			w.SendFromClient(op.clientID, wireMsgType(op.msgType), op.payload)
 			op.boolResult <- true
 
 		case mgrClientDisconnected:
@@ -641,68 +483,73 @@ func (m *Manager) run() {
 			op.idsResult <- ids
 		}
 	}
-	close(m.done)
+}
+
+// updateDeps applies change to what every existing worker and any worker
+// created later is handed.
+func (m *Manager) updateDeps(change func(*workerDeps)) {
+	m.ops <- managerOp{kind: mgrUpdateDeps, depsChange: change}
 }
 
 // SetLLMCaller sets the function used to call the LLM provider directly by
 // every existing worker and any worker created later.
 func (m *Manager) SetLLMCaller(fn LLMCallFunc) {
-	m.ops <- managerOp{kind: mgrSetLLMCaller, llmCallFunc: fn}
+	m.updateDeps(func(d *workerDeps) { d.llmCallFunc = fn })
 }
 
 // SetWindowResolver sets the context-window resolver applied to every existing
 // worker and any worker created later. See WindowResolverFunc.
 func (m *Manager) SetWindowResolver(fn WindowResolverFunc) {
-	m.ops <- managerOp{kind: mgrSetWindowResolver, windowResolver: fn}
+	m.updateDeps(func(d *workerDeps) { d.windowResolver = fn })
 }
 
 // SetAutoCompactGate sets the automatic-compaction gate applied to every
 // existing worker and any worker created later. See AutoCompactGateFunc.
 func (m *Manager) SetAutoCompactGate(fn AutoCompactGateFunc) {
-	m.ops <- managerOp{kind: mgrSetAutoCompactGate, autoCompactGate: fn}
+	m.updateDeps(func(d *workerDeps) { d.autoCompactGate = fn })
 }
 
 // SetSpendLimit sets the conversation spend-ceiling resolver applied to every
 // existing worker and any worker created later. See SpendLimitFunc.
 func (m *Manager) SetSpendLimit(fn SpendLimitFunc) {
-	m.ops <- managerOp{kind: mgrSetSpendLimit, spendLimit: fn}
+	m.updateDeps(func(d *workerDeps) { d.spendLimit = fn })
 }
 
 // SetRunBudget sets the per-run budget resolver for delegated children, applied
 // to every existing worker and any worker created later. See RunBudgetFunc.
 func (m *Manager) SetRunBudget(fn RunBudgetFunc) {
-	m.ops <- managerOp{kind: mgrSetRunBudget, runBudget: fn}
+	m.updateDeps(func(d *workerDeps) { d.runBudgetFn = fn })
 }
 
 // SetKeepRecent sets the keep-recent resolver applied to every existing worker
 // and any worker created later. See KeepRecentFunc.
 func (m *Manager) SetKeepRecent(fn KeepRecentFunc) {
-	m.ops <- managerOp{kind: mgrSetKeepRecent, keepRecent: fn}
+	m.updateDeps(func(d *workerDeps) { d.keepRecent = fn })
 }
 
 // SetTxnMaxAge sets the transaction record age resolver applied to every
 // existing worker and any worker created later. See TxnMaxAgeFunc.
 func (m *Manager) SetTxnMaxAge(fn TxnMaxAgeFunc) {
-	m.ops <- managerOp{kind: mgrSetTxnMaxAge, txnMaxAge: fn}
+	m.updateDeps(func(d *workerDeps) { d.txnMaxAge = fn })
 }
 
 // SetAutoNamer sets the out-of-band tab auto-naming callback applied to every
 // existing worker and any worker created later. See AutoNameFunc.
 func (m *Manager) SetAutoNamer(fn AutoNameFunc) {
-	m.ops <- managerOp{kind: mgrSetAutoNamer, autoNameFunc: fn}
+	m.updateDeps(func(d *workerDeps) { d.autoNameFunc = fn })
 }
 
 // SetTurnSnapshot sets the turn-start snapshot callback applied to every
 // existing worker and any worker created later. See TurnSnapshotFunc.
 func (m *Manager) SetTurnSnapshot(fn TurnSnapshotFunc) {
-	m.ops <- managerOp{kind: mgrSetTurnSnapshot, turnSnapshot: fn}
+	m.updateDeps(func(d *workerDeps) { d.turnSnapshot = fn })
 }
 
 // SetEngineReadyFunc sets the engine-readiness gate used by all workers before
 // dispatching a strategy hook to the engine at turn-start. See
-// ConversationWorker.engineReadyFunc.
+// workerDeps.engineReadyFunc.
 func (m *Manager) SetEngineReadyFunc(fn func() bool) {
-	m.ops <- managerOp{kind: mgrSetEngineReady, engineReadyFn: fn}
+	m.updateDeps(func(d *workerDeps) { d.engineReadyFunc = fn })
 }
 
 // SetSyncThrottle sets the outbound-sync coalescing window applied to workers
@@ -717,28 +564,28 @@ func (m *Manager) SetSyncThrottle(d time.Duration) {
 // provider to release MCP tools/call handlers parked on a CLI subprocess
 // after a user-initiated cancel.
 func (m *Manager) SetCancelLLMSession(fn CancelLLMSessionFunc) {
-	m.ops <- managerOp{kind: mgrSetCancelLLMSession, cancelLLMFn: fn}
+	m.updateDeps(func(d *workerDeps) { d.cancelLLMSession = fn })
 }
 
 // SetPathProvider sets the per-conversation path resolver applied to every
 // existing worker and any worker created later. Called once at server
 // startup.
 func (m *Manager) SetPathProvider(fn PathProviderFunc) {
-	m.ops <- managerOp{kind: mgrSetPathProvider, pathProvider: fn}
+	m.updateDeps(func(d *workerDeps) { d.pathProvider = fn })
 }
 
 // SetNameProvider sets the per-conversation name resolver applied to every
 // existing worker and any worker created later. Called alongside
 // SetPathProvider at server startup.
 func (m *Manager) SetNameProvider(fn NameProviderFunc) {
-	m.ops <- managerOp{kind: mgrSetNameProvider, nameProvider: fn}
+	m.updateDeps(func(d *workerDeps) { d.nameProvider = fn })
 }
 
 // SetSaveBinary registers the persistence callback used by every worker
 // to save its Yjs doc. The callback is expected to handle folder
 // creation and atomic writes.
 func (m *Manager) SetSaveBinary(fn SaveBinaryFunc) {
-	m.ops <- managerOp{kind: mgrSetSaveBinary, saveBinaryFn: fn}
+	m.updateDeps(func(d *workerDeps) { d.saveBinary = fn })
 }
 
 // SetEngineClient registers the engine client callback.
@@ -912,7 +759,7 @@ func (m *Manager) NameIsProvisional(conversationID string) (provisional bool, kn
 // is loaded — the file (if any) picks up the new name when the worker next inits.
 func (m *Manager) RenameLog(conversationID string) {
 	if w := m.Get(conversationID); w != nil {
-		w.Send("rename-log", nil)
+		w.Send(msgRenameLog, nil)
 	}
 }
 

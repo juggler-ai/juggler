@@ -21,7 +21,7 @@
  * @module components/conversation-export-dialog
  */
 
-import { presentModal } from '../utils/modal-surface.js';
+import { presentModal, buildModalChrome } from '../utils/modal-surface.js';
 import { conversationToHtml, exportFileName } from '../utils/conversation-html.js';
 import { saveFile } from '../../sdk/lib/window-control.js';
 import { extractErrorMessage } from '../../sdk/lib/error-utils.js';
@@ -65,7 +65,7 @@ export function openConversationExport(conversation, options = {}) {
 
   return new Promise((resolve) => {
     const modal = presentModal({
-      className: 'workspace-move-overlay conversation-export-overlay',
+      className: 'modal-overlay workspace-move-overlay conversation-export-overlay',
       dismissSelectors: ['.workspace-move-backdrop', '.workspace-move-close', '.conversation-export-cancel'],
       onClose: (/** @type {{saved: boolean, path?: string}|undefined} */ result) => resolve(result ?? { saved: false })
     });
@@ -142,31 +142,16 @@ export function openConversationExport(conversation, options = {}) {
       if (modal.closed) return;
       root.replaceChildren();
 
-      const backdrop = document.createElement('modal-backdrop');
-      backdrop.className = 'workspace-move-backdrop';
-      root.appendChild(backdrop);
-
-      const dialog = document.createElement('modal-panel');
-      dialog.className = 'workspace-move-dialog conversation-export-dialog';
-      dialog.setAttribute('role', 'dialog');
-      dialog.setAttribute('aria-modal', 'true');
-      dialog.setAttribute('aria-label', t('Export as HTML'));
-      root.appendChild(dialog);
-
-      const header = document.createElement('div');
-      header.className = 'workspace-move-header';
-      const title = document.createElement('h2');
-      title.className = 'workspace-move-title';
-      title.textContent = t('Export as HTML');
-      header.appendChild(title);
-      const close = setupButton('btn btn-icon btn-icon-lg btn-ghost workspace-move-close', '', () => modal.close(undefined));
-      close.setAttribute('aria-label', t('Close'));
-      close.title = t('Close');
-      const cross = document.createElement('span');
-      cross.className = 'icon-close';
-      close.appendChild(cross);
-      header.appendChild(close);
-      dialog.appendChild(header);
+      const { panel: dialog } = buildModalChrome({
+        root,
+        backdropClass: 'workspace-move-backdrop',
+        panelClass: 'workspace-move-dialog conversation-export-dialog',
+        headerClass: 'workspace-move-header',
+        titleClass: 'workspace-move-title',
+        closeClass: 'workspace-move-close',
+        title: t('Export as HTML'),
+        onClose: () => modal.close(undefined)
+      });
 
       const body = document.createElement('div');
       body.className = 'workspace-move-body conversation-export-body';

@@ -1267,7 +1267,8 @@ worker handles itself.
 
 Full reference: **`web/sdk/hook-type.js`**. Example:
 `examples/extensions/nono-denials`. For the no-code version (a markdown file in
-`~/.juggler/hooks/`), see [Tool hooks](hooks.md).
+`~/.juggler/hooks/`), see [Tool hooks](hooks.md). For running Juggler under
+nono, see [Sandboxing with nono](sandboxing.md).
 
 ### Search Backend — a service WebSearch can search with
 

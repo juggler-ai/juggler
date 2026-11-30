@@ -64,6 +64,10 @@ default, so no `transport` line is needed:
 }
 ```
 
+To run a local server in a sandbox, make the sandbox its `command` and put the
+server's own command after it. [Sandboxing with
+nono](./sandboxing.md#sandboxing-one-mcp-server) has an example.
+
 ### A remote server
 
 An HTTP endpoint, with any headers it needs:

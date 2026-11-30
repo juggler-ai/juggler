@@ -518,8 +518,10 @@ https://github.com/juggler-ai/juggler/blob/develop/docs/extension_guide.md.
   (proxies, certificate authorities, the Codex endpoint).
 - **Features** — docs/custom-commands.md, docs/hooks.md, docs/memory.md,
   docs/context-window.md (measuring, budgeting, compacting), docs/mcp.md.
-- **Running** — docs/logging.md, docs/headless-linux.md, docs/distribution.md;
-  README.md covers building from source. docs/translating.md for the UI.
+- **Running** — docs/logging.md, docs/headless-linux.md, docs/distribution.md,
+  docs/sandboxing.md (running Juggler or one MCP server under the nono
+  sandbox); README.md covers building from source. docs/translating.md for the
+  UI.
 - **Contributing and licensing** — CONTRIBUTING.md, LICENSING.md (core
   AGPL-3.0; web/sdk/ and web/extensions/ Apache-2.0).
 

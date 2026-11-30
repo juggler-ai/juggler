@@ -42,6 +42,9 @@ This looks like a sandbox denial. Run `nono why` to find out which rule denied
 it, and offer to update the profile if the access is needed.
 ```
 
+This one is for running Juggler under nono, which
+[Sandboxing with nono](./sandboxing.md) covers.
+
 | Field | Required | Meaning |
 |-------|----------|---------|
 | `description` | Yes | What the hook does. Shown wherever it acts. |

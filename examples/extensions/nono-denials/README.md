@@ -11,6 +11,10 @@ juggler ext link ./examples/extensions/nono-denials
 JUGGLER_ENGINE_HOST=node nono run --profile juggler --allow-cwd -- juggler --project ~/my-project
 ```
 
+`juggler` here is a nono profile you write yourself. [Sandboxing with
+nono](../../../docs/sandboxing.md) has one to start from, and explains the
+rest of that command.
+
 ## How it works
 
 | Manifest field | Does |

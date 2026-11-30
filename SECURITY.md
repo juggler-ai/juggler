@@ -216,6 +216,9 @@ What stands in the way:
   content you point the agent at — in a sandboxed environment (a container
   or VM). A separate user account on the same machine is not enough: as
   above, any account on the machine can drive the agent as you.
+  [docs/sandboxing.md](docs/sandboxing.md) covers a lighter option, running
+  Juggler or one MCP server under the nono sandbox, and what that does not
+  isolate.
 
 ### Credentials
 

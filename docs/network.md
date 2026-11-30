@@ -5,7 +5,8 @@ tools and the update check — share one proxy policy. This page covers routing
 them through a proxy, trusting a proxy's certificate authority, and pointing
 the Codex provider at another endpoint. Together these are what it takes to run
 Juggler behind a TLS-intercepting or credential-injecting proxy, such as the
-one in a [nono](https://nono.sh/) sandbox.
+one in a [nono](https://nono.sh/) sandbox. Running Juggler under nono is covered
+in [Sandboxing with nono](./sandboxing.md).
 
 ## Where these variables go
 

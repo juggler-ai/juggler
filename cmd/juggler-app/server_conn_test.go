@@ -139,12 +139,17 @@ func (s *stubMachineServer) reexec(token string) {
 
 // relaunchStub stops s as a server that relaunches does — each attachment
 // ending with its relaunching line — and starts the stand-in that replaces
-// it, another server process, published where a looks.
+// it, another server process, published where a looks. It is s's successor
+// before it is published: once it is, the app can reach it and return, and a
+// test reading the successor then must find it.
 func relaunchStub(t *testing.T, a *appState, s *stubMachineServer) *stubMachineServer {
 	t.Helper()
 	s.relaunching.Store(true)
 	s.gone()
-	return startStubMachineServer(t, a, s.version, s.build, true)
+	next := makeStubMachineServer(t, a, s.version, s.build, true)
+	s.successor.Store(next)
+	next.publish()
+	return next
 }
 
 // occupancy is what stopping the stand-in would end.
@@ -182,6 +187,15 @@ func newStubMachineServerBuild(t *testing.T, a *appState, version, build string)
 // it reaches it — or a follow still looking would never find it.
 func startStubMachineServer(t *testing.T, a *appState, version, build string, successor bool) *stubMachineServer {
 	t.Helper()
+	s := makeStubMachineServer(t, a, version, build, successor)
+	s.publish()
+	return s
+}
+
+// makeStubMachineServer is startStubMachineServer without the publishing, for
+// a caller that must record the stand-in before the app can find it.
+func makeStubMachineServer(t *testing.T, a *appState, version, build string, successor bool) *stubMachineServer {
+	t.Helper()
 	s := &stubMachineServer{t: t, app: a, dir: a.connectOpts.ConfigDir, version: version, build: build, stopped: make(chan struct{}), opened: make(chan string, 16), shutdownAsked: make(chan struct{}, 16), attaching: make(chan struct{}, 16)}
 	d := make(chan struct{})
 	s.drop.Store(&d)
@@ -195,7 +209,6 @@ func startStubMachineServer(t *testing.T, a *appState, version, build string, su
 			a.awaitFlight()
 		}
 	})
-	s.publish()
 	return s
 }
 
@@ -383,7 +396,7 @@ func (s *stubMachineServer) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		s.relaunches.Add(1)
 		w.WriteHeader(http.StatusAccepted)
-		go func() { s.successor.Store(relaunchStub(s.t, s.app, s)) }()
+		go relaunchStub(s.t, s.app, s)
 	default:
 		w.WriteHeader(http.StatusNotFound)
 	}

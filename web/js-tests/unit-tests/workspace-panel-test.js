@@ -22,7 +22,8 @@
 import { assert, initializeRegistries, neutralizeStrayOverlays, waitFor } from '../utilities/test-helpers.js';
 import { FixtureProvider, ensureFixtureProvider } from '../utilities/conversation-workspace-helpers.js';
 import { underPseudoLocale, shownStrings } from '../utilities/pseudo-locale.js';
-import { isPseudoLocalized } from '../../sdk/lib/i18n.js';
+import { isPseudoLocalized, translator } from '../../sdk/lib/i18n.js';
+import pinboardView from '../../js/services/pinboard-view.js';
 import workspaceProviderRegistry from '../../js/registries/workspace-provider-registry.js';
 import WorkspaceProvider from '../../sdk/workspace-provider.js';
 import '../../js/components/workspace-panel.js';
@@ -954,6 +955,17 @@ export async function runTests() {
     const { MANIFEST } = SaysLittle;
     const TRACK_MANIFEST = SaysLittleOnTrack.MANIFEST;
     const originalShowModal = /** @type {any} */ (window).showModal;
+    // Pinned too: the pin offers are whatever item types the lane has loaded,
+    // which a suite run earlier in the lane decides, with labels in catalogues
+    // this case does not register. A stand-in labels its offer through its own
+    // extension's catalogue, as an item type does; the second offer has no
+    // label, so the panel's own fallback is drawn.
+    const OFFER_LABEL = 'Show in the stand-in view';
+    const originalOffersFor = pinboardView.offersFor;
+    pinboardView.offersFor = () => [
+      { typeId: 'xa-labelled', label: translator(XA_EXTENSION)(OFFER_LABEL), config: {} },
+      { typeId: 'xa-unlabelled', label: '', config: {} }
+    ];
 
     // Data is digits: labels, roots, conversation names, provider sentences.
     const table = [
@@ -1061,6 +1073,8 @@ export async function runTests() {
         assert(panel.querySelector('.workspace-panel-list-more'), 'a cut list is drawn');
         assert(panel.querySelector('.workspace-panel-group'), 'a group is drawn');
         assert(panel.querySelector('.workspace-panel-more [data-action="update"]'), 'the update is drawn');
+        assert(panel.querySelectorAll('.workspace-panel-more-pin').length === 2,
+          `both pin offers are drawn, the labelled one and the one falling back to the panel's own, got ${panel.querySelectorAll('.workspace-panel-more-pin').length}`);
         collect('ws_xe, tracked');
         /** @type {HTMLElement} */ (panel.querySelector('.workspace-panel-close')).click();
         await waitFor(() => !!document.querySelector('.workspace-panel-close-menu'), { description: 'the Close… menu' });
@@ -1068,8 +1082,9 @@ export async function runTests() {
         for (const text of shownStrings(menu).filter((text) => !/^[\d/\s…]+$/.test(text))) shown.push({ where: 'close menu', text });
         /** @type {HTMLElement} */ (panel.querySelector('.workspace-panel-close')).click();
         assert(!document.querySelector('.workspace-panel-close-menu'), 'a second press closes the menu');
-      }, { [XA_EXTENSION]: [MANIFEST.name, MANIFEST.description, TRACK_MANIFEST.name, TRACK_MANIFEST.description] });
+      }, { [XA_EXTENSION]: [MANIFEST.name, MANIFEST.description, TRACK_MANIFEST.name, TRACK_MANIFEST.description, OFFER_LABEL] });
     } finally {
+      pinboardView.offersFor = originalOffersFor;
       /** @type {any} */ (window).showModal = originalShowModal;
       SaysLittle.next = {};
       neutralizeStrayOverlays();

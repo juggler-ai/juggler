@@ -128,10 +128,13 @@ func (s *Server) handleAttach(w http.ResponseWriter, r *http.Request) {
 	}
 	id := mintAttachmentID()
 	letServerGo := s.attach()
+	// Always after the attachment has left s.attachments, so no window hold
+	// can be taken on it once its holds are released (handleTakeHold).
 	detach := func() {
 		if release != nil {
 			release()
 		}
+		s.reg.releaseHoldsOf(id)
 		letServerGo()
 	}
 	// Counted and recorded first, then closing read: see endIf. Recorded
@@ -148,6 +151,9 @@ func (s *Server) handleAttach(w http.ResponseWriter, r *http.Request) {
 	}
 	defer detach()
 	defer close(a.ended)
+	// Its window holds go before ended closes, so whatever waits on ended
+	// finds them gone.
+	defer s.reg.releaseHoldsOf(id)
 	defer s.attachments.Delete(id)
 	// Count the attachment before releasing the starter's hold, or a holder's
 	// (holdFor), and record it before too, so a handoff sees the process as one
@@ -406,4 +412,26 @@ func (a *Attachment) Relaunching() bool { return a.relaunching.Load() }
 func (a *Attachment) Close() {
 	_ = a.body.Close()
 	<-a.done
+}
+
+// HoldProject holds the session of the project whose link key is key (its
+// link is /p/<key>/) for a window of att's client that shows it: while the
+// hold stands, that project's session — this one, or the next to serve the
+// link — is not retired for want of a viewer, however long the window's page
+// goes without a socket. It returns the hold's id, which ReleaseHold takes.
+// Every hold ends with att.
+func (c *Client) HoldProject(att *Attachment, key string) (hold string, err error) {
+	var out struct {
+		Hold string `json:"hold"`
+	}
+	if err := c.do(http.MethodPost, "/attach/"+att.id+"/holds", map[string]string{"key": key}, &out); err != nil {
+		return "", err
+	}
+	return out.Hold, nil
+}
+
+// ReleaseHold lets go of hold, one of att's (HoldProject). Releasing one
+// already gone — released, or ended with its attachment — does nothing.
+func (c *Client) ReleaseHold(att *Attachment, hold string) error {
+	return c.do(http.MethodDelete, "/attach/"+att.id+"/holds/"+hold, nil, nil)
 }

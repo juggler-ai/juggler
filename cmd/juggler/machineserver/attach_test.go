@@ -378,3 +378,81 @@ func TestAnOpenForAWindowIsHeldWhileItsOpenerStaysAttached(t *testing.T) {
 		t.Fatal("the opener's attachment ending did not hand the session back to the grace")
 	}
 }
+
+// TestAWindowHoldKeepsAnUnviewedSessionFromRetiring: a window whose page has
+// gone without a socket for longer than the grace — its timers starved behind
+// other windows, or the machine asleep — still holds its project's session
+// through its app's attachment (Client.HoldProject), so the session is not
+// retired under it. Releasing the hold, or the attachment ending with it still
+// taken, hands the session back to the grace, measured from then.
+func TestAWindowHoldKeepsAnUnviewedSessionFromRetiring(t *testing.T) {
+	s := &Server{reg: newRegistry(), token: testToken}
+	front := httptest.NewServer(s.routes())
+	defer front.Close()
+	c := &Client{addr: front.Listener.Addr().String(), token: testToken, http: &http.Client{Timeout: 5 * time.Second}}
+
+	project, err := resolveProject(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	running := func() (string, *child, string) {
+		t.Helper()
+		sess, _ := s.reg.reserve(project)
+		stand := &child{addr: "127.0.0.1:1"}
+		if !s.reg.setRunning(sess.ID, stand, 1) {
+			t.Fatal("setRunning refused the reservation")
+		}
+		t.Cleanup(func() { s.reg.remove(sess.ID) })
+		var key string
+		// Its grace running from now, so only a hold keeps it past the grace.
+		s.reg.do(func(m map[string]*sessionEntry) { key, m[sess.ID].unviewedSince = m[sess.ID].key, time.Now() })
+		return sess.ID, stand, key
+	}
+	id, stand, key := running()
+	far := time.Now().Add(100 * sessionViewerGrace)
+
+	a, err := c.Attach()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close() // before front closes, which waits for the held attach
+	hold, err := c.HoldProject(a, key)
+	if err != nil {
+		t.Fatalf("HoldProject: %v", err)
+	}
+	if s.reg.retireUnviewed(id, stand, far) {
+		t.Fatal("retired a session a window holds, for want of a viewer")
+	}
+	if err := c.ReleaseHold(a, hold); err != nil {
+		t.Fatalf("ReleaseHold: %v", err)
+	}
+	if err := c.ReleaseHold(a, hold); err != nil {
+		t.Fatalf("releasing a hold twice: %v", err)
+	}
+	if s.reg.retireUnviewed(id, stand, time.Now().Add(sessionViewerGrace/2)) {
+		t.Fatal("retired at once on release; the grace runs from the release")
+	}
+	if !s.reg.retireUnviewed(id, stand, far) {
+		t.Fatal("a released hold still kept the session past its grace")
+	}
+	s.reg.remove(id)
+
+	// The next session to serve the link is held as well: a hold is on the
+	// project, not on one session of it.
+	id, stand, _ = running()
+	if _, err := c.HoldProject(a, key); err != nil {
+		t.Fatalf("HoldProject: %v", err)
+	}
+	if s.reg.retireUnviewed(id, stand, far) {
+		t.Fatal("retired a held project's next session")
+	}
+	ended := s.attachmentEnded(a.id)
+	a.Close()
+	<-ended
+	if !s.reg.retireUnviewed(id, stand, far) {
+		t.Fatal("the attachment ending did not release the holds taken on it")
+	}
+	if _, err := c.HoldProject(a, key); err == nil {
+		t.Fatal("an ended attachment took a hold")
+	}
+}

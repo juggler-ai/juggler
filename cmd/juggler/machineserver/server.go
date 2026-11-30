@@ -310,6 +310,8 @@ func (s *Server) routes() http.Handler {
 	api.HandleFunc("/i18n/locales", s.handleLocales).Methods("GET")
 	api.HandleFunc("/attach", s.handleAttach).Methods("POST")
 	api.HandleFunc("/attach/{id}/beat", s.handleBeat).Methods("POST")
+	api.HandleFunc("/attach/{id}/holds", s.handleTakeHold).Methods("POST")
+	api.HandleFunc("/attach/{id}/holds/{hold}", s.handleReleaseHold).Methods("DELETE")
 	// A distribution's own, after every built-in one, so they shadow none.
 	if s.extraRoutes != nil {
 		s.extraRoutes(api, serverHost{s})

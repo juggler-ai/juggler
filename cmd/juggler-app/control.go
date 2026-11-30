@@ -752,6 +752,7 @@ func (a *appState) showView(e *winEntry, from func(windowView) bool, next window
 	if !shown {
 		return ""
 	}
+	a.kickWindowHolds()
 	if next.standIn != nil {
 		logf("window %s: now the %s stand-in for %+v", e.id, next.standIn.kind, next.spec.entry())
 	} else {

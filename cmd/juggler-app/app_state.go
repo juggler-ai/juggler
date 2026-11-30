@@ -320,6 +320,10 @@ type appState struct {
 	connOps     chan func(*connState)
 	connectOpts machineserver.ConnectOptions
 	onAttached  func()
+	// holdKick and holdSync drive the goroutine that holds the session each
+	// window shows (window_holds.go).
+	holdKick chan struct{}
+	holdSync chan chan struct{}
 	// serverBuild is the build of server the app uses (machineserver.BuildOf
 	// its bundled server); "" is its own version.
 	serverBuild string
@@ -1379,6 +1383,7 @@ func (a *appState) buildWindow(view windowView, saved core.WindowState, hasSaved
 		currentTheme:  startupTheme,
 	}
 	a.reg(func(st *regState) { st.windows[id] = e })
+	a.kickWindowHolds()
 	// The open set changed — remember it so a launch with neither --url nor --project restores it.
 	a.persistWorkspace()
 
@@ -1647,6 +1652,7 @@ func (a *appState) handleWindowClosed(e *winEntry) {
 		remaining = len(st.windows)
 		boards = markBoardsClosingWith(st, e)
 	})
+	a.kickWindowHolds()
 	for _, b := range boards {
 		win := b.win
 		application.InvokeAsync(func() { win.Close() })

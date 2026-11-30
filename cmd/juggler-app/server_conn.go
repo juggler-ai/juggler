@@ -73,7 +73,9 @@ func (st *connState) live() bool {
 // errAppQuitting is serverClient's answer once the app has let its server go.
 var errAppQuitting = errors.New("the app is quitting")
 
-// startConn starts the goroutine that owns the app's connection to its server.
+// startConn starts the goroutine that owns the app's connection to its server,
+// and the one that holds through it the sessions the windows show
+// (window_holds.go).
 func (a *appState) startConn() {
 	a.connOps = make(chan func(*connState))
 	go func() {
@@ -82,6 +84,7 @@ func (a *appState) startConn() {
 			op(st)
 		}
 	}()
+	a.startWindowHolds()
 }
 
 // withConn runs fn against the connection on its owning goroutine and waits
@@ -336,9 +339,11 @@ func (a *appState) attach(prev *machineserver.Client, ended *machineserver.Attac
 // watches for the attachment to end.
 func (a *appState) hold(c *machineserver.Client, att *machineserver.Attachment, told func()) {
 	logf("server: attached to %s (%s, pid %d)", c.Addr(), c.Version, c.PID)
+	a.kickWindowHolds()
 	go func() {
 		<-att.Done()
 		a.attachmentEnded(att)
+		a.kickWindowHolds()
 	}()
 	if told != nil {
 		told()

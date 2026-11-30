@@ -219,6 +219,10 @@ type registry struct {
 	// left is handed to every entry opened (sessionEntry.leave). Owned by
 	// the actor.
 	left func(project string)
+	// holds are the window holds standing (window_hold.go), by hold id, and
+	// held how many of them are on each project key. Owned by the actor.
+	holds map[string]windowHold
+	held  map[string]int
 }
 
 // registryWatch closes ch once the public table differs from seen, its

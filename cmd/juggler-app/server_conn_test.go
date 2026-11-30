@@ -105,6 +105,21 @@ type stubMachineServer struct {
 	// token is the control token it publishes and requires, stubToken until
 	// it plays an exec (reexec).
 	token atomic.Pointer[string]
+	// holds are the window holds standing (HoldProject), each hold's key by
+	// its id; holdIDs mints their ids.
+	holds   sync.Map
+	holdIDs atomic.Int32
+}
+
+// heldKeys is the project key of each window hold standing, sorted.
+func (s *stubMachineServer) heldKeys() []string {
+	keys := []string{}
+	s.holds.Range(func(_, key any) bool {
+		keys = append(keys, key.(string))
+		return true
+	})
+	slices.Sort(keys)
+	return keys
 }
 
 // controlToken is the control token the stand-in requires now.
@@ -276,6 +291,8 @@ func (s *stubMachineServer) serve(w http.ResponseWriter, r *http.Request) {
 		drop := *s.drop.Load()
 		s.holding.Add(1)
 		defer s.holding.Add(-1)
+		// Its window holds end with it, as a server's do.
+		defer s.holds.Clear()
 		st := s.status()
 		st["attachment"] = "att"
 		w.WriteHeader(http.StatusOK)
@@ -291,6 +308,15 @@ func (s *stubMachineServer) serve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	case r.Method == http.MethodPost && strings.HasSuffix(path, "/beat"):
+		w.WriteHeader(http.StatusNoContent)
+	case r.Method == http.MethodPost && path == "/attach/att/holds":
+		var req struct{ Key string }
+		_ = json.Unmarshal(body, &req)
+		id := fmt.Sprintf("hold%d", s.holdIDs.Add(1))
+		s.holds.Store(id, req.Key)
+		writeJSON(w, http.StatusOK, map[string]string{"hold": id})
+	case r.Method == http.MethodDelete && strings.HasPrefix(path, "/attach/att/holds/"):
+		s.holds.Delete(strings.TrimPrefix(path, "/attach/att/holds/"))
 		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodGet && path == "/sessions":
 		writeJSON(w, http.StatusOK, *s.list.Load())

@@ -83,7 +83,8 @@ func (r *registry) renewUnviewed(id string) {
 }
 
 // retireUnviewed claims c's session, running with no viewer for the grace as
-// of at, for the question whether its child may retire: the session turns
+// of at and no window holding its project (takeWindowHold), for the question
+// whether its child may retire: the session turns
 // stopping before the child is asked, so no viewer can arrive while it
 // decides, and an open or stop joins the decision (whenStopped). The claim
 // says nothing about the child's work — only the child's answer may authorize
@@ -92,7 +93,7 @@ func (r *registry) renewUnviewed(id string) {
 func (r *registry) retireUnviewed(id string, c *child, at time.Time) (claimed bool) {
 	r.do(func(m map[string]*sessionEntry) {
 		e := m[id]
-		if e == nil || e.child != c || e.State != SessionRunning || e.viewers != 0 {
+		if e == nil || e.child != c || e.State != SessionRunning || e.viewers != 0 || r.held[e.key] > 0 {
 			return
 		}
 		if e.opener != nil {

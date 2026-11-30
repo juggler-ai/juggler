@@ -400,6 +400,47 @@ export async function runTests(_ctx) {
     }
   }
 
+  // Test 6: the server ends a cancelled call's command itself (the worker's
+  // stopToolCommand), and that done chunk can reach the engine BEFORE the
+  // engine's own cancel-tool does — the engine is starved, so nothing has
+  // aborted the signal yet. It must still settle as cancelled: a plain result
+  // here is written over the worker's 'cancelled' as 'completed'.
+  {
+    const wsService = (await import('../../js/services/websocket.js')).default;
+    const originalSendStart = wsService.sendShellStart;
+    try {
+      const { shellStreaming } = await import('../../js/services/shell-streaming.js');
+
+      /** @type {string|null} */
+      let startedShellId = null;
+      wsService.sendShellStart = (/** @type {string} */ shellId) => {
+        startedShellId = shellId;
+        return true;
+      };
+
+      const controller = new AbortController();
+      const resultPromise = shellStreaming({ command: 'sleep 999' }, () => {}, controller.signal);
+      await waitFor(() => startedShellId !== null, 'shell-start to be sent', 4000);
+
+      /** @type {any} */ (wsService)._emit('shell-output', {
+        type: 'shell-output', shellId: startedShellId, data: '', done: true, exitCode: -1,
+        error: 'command cancelled', cancelled: true
+      });
+
+      const result = await withTimeout(resultPromise, 4000, 'cancelled done chunk never settled the stream');
+      assert(!controller.signal.aborted, 'the test must settle without the engine abort');
+      assert(result.cancelled === true, `a cancelled done chunk must settle as cancelled, got ${JSON.stringify({ cancelled: result.cancelled, success: result.success, error: result.error })}`);
+      assert(result.success === false, 'a cancelled command must report success:false');
+
+      passed++;
+    } catch (e) {
+      failed++;
+      errors.push(`cancelled done chunk settles as cancelled: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      wsService.sendShellStart = originalSendStart;
+    }
+  }
+
   // Test 7: generation-scoped cancel. A cancel carrying a DIFFERENT execution
   // generation than the running action must NOT abort it (a stale cancel meant
   // for a prior run of the same toolUseId) — it returns 'epoch-mismatch' and the

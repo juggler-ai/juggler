@@ -58,6 +58,15 @@ const (
 // streaming through: claudecode gives each thread its own CLI.
 type CancelLLMSessionFunc func(conversationID, threadItemID string)
 
+// StopToolCommandFunc ends the command a cancelled tool call has running, on the
+// server, so the cancel does not wait on the engine that started it: an engine
+// starved by the very command it is running, or not attached at all, would
+// otherwise leave it running long after the call reads cancelled. The call is
+// named as the engine named it when it started the command — threadItemID is the
+// thread holding the tool-action, "" for the root. Safe no-op when the call has
+// no command running.
+type StopToolCommandFunc func(conversationID, threadItemID, toolUseID string)
+
 // PathProviderFunc resolves a conversation id to its on-disk folder path.
 // Returns ok=false if the conversation is unknown to the session store.
 type PathProviderFunc func(convID string) (string, bool)
@@ -565,6 +574,12 @@ func (m *Manager) SetSyncThrottle(d time.Duration) {
 // after a user-initiated cancel.
 func (m *Manager) SetCancelLLMSession(fn CancelLLMSessionFunc) {
 	m.updateDeps(func(d *workerDeps) { d.cancelLLMSession = fn })
+}
+
+// SetStopToolCommand registers the callback every worker uses to end a
+// cancelled tool call's command itself. See StopToolCommandFunc.
+func (m *Manager) SetStopToolCommand(fn StopToolCommandFunc) {
+	m.updateDeps(func(d *workerDeps) { d.stopToolCommand = fn })
 }
 
 // SetPathProvider sets the per-conversation path resolver applied to every

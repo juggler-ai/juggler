@@ -210,7 +210,7 @@ func (w *ConversationWorker) cancelToolsUnder(threadItemID string, includeApprov
 		if threadItemID != "" {
 			arr = findThreadItemsArray(arr, threadItemID)
 		}
-		executingIDs = w.cancelToolsInArray(arr, includeApproved, includePending)
+		executingIDs = w.cancelToolsInArray(arr, threadItemID, includeApproved, includePending)
 	})
 	w.dispatchCancelTools(executingIDs)
 }
@@ -224,17 +224,35 @@ func (w *ConversationWorker) cancelToolsUnder(threadItemID string, includeApprov
 type toolCancelRef struct {
 	ToolUseID    string
 	RunningEpoch int64
+	// ThreadID is the thread holding the tool-action, "" for the root: the
+	// thread the engine names when it starts the call's command, and so what
+	// finds that command again.
+	ThreadID string
 }
 
 // dispatchCancelTools commands the engine to abort the in-flight execution of
-// each cancelled tool-action. MUST be called with ycrdtMu released — dispatch
-// must not happen under the lock (the engine mailbox send is independent of doc
-// state). handleCancelTool / cancelByToolUseId is idempotent, so a command for
-// an approved-but-not-yet-running tool is harmless: it closes the gap where the
+// each cancelled tool-action, and ends the command it has running on the
+// server too. MUST be called with ycrdtMu released — dispatch must not happen
+// under the lock (the engine mailbox send is independent of doc state).
+// handleCancelTool / cancelByToolUseId is idempotent, so a command for an
+// approved-but-not-yet-running tool is harmless: it closes the gap where the
 // engine claimed approved→running but that write hasn't synced back yet.
+//
+// The server-side stop is what makes the cancel independent of the engine: the
+// engine is reached only through its mailbox, which waits on a realm that a
+// heavy command can starve for tens of seconds and which drops the command
+// outright while no engine is attached. Ending the command here cannot cut
+// down a re-run — a cancelled call is terminal and is never re-claimed — and
+// the command's done chunk says it was cancelled, so the engine settles the
+// call as cancelled rather than writing a verdict over the cancel.
 func (w *ConversationWorker) dispatchCancelTools(refs []toolCancelRef) {
 	for _, ref := range refs {
 		w.dispatchToolCommandEpoch(msgCancelTool, ref.ToolUseID, ref.RunningEpoch)
+	}
+	if stop := w.deps().stopToolCommand; stop != nil {
+		for _, ref := range refs {
+			stop(w.conversationID, ref.ThreadID, ref.ToolUseID)
+		}
 	}
 }
 
@@ -339,8 +357,9 @@ func scanApprovalBlock(arr *ycrdt.YArray) (hasPending, hasExecuting bool) {
 // tool's runningEpoch, read HERE under the same ycrdtMu hold that writes
 // 'cancelled', so the cancel command is scoped to exactly the generation we
 // just cancelled (a StateApproved tool has no epoch yet → 0, unscoped). Refs
-// accumulate across the recursive sub-thread descent.
-func (w *ConversationWorker) cancelToolsInArray(arr *ycrdt.YArray, includeApproved, includePending bool) []toolCancelRef {
+// accumulate across the recursive sub-thread descent. threadID is the thread
+// arr belongs to ("" for the root), carried on each ref (toolCancelRef.ThreadID).
+func (w *ConversationWorker) cancelToolsInArray(arr *ycrdt.YArray, threadID string, includeApproved, includePending bool) []toolCancelRef {
 	if arr == nil {
 		return nil
 	}
@@ -391,7 +410,7 @@ func (w *ConversationWorker) cancelToolsInArray(arr *ycrdt.YArray, includeApprov
 				// targets exactly this incarnation. Absent (approved, never
 				// claimed) → 0 → unscoped.
 				epoch, _ := yMapInt64(m, keyRunningEpoch)
-				executingIDs = append(executingIDs, toolCancelRef{ToolUseID: item.ToolUseID, RunningEpoch: epoch})
+				executingIDs = append(executingIDs, toolCancelRef{ToolUseID: item.ToolUseID, RunningEpoch: epoch, ThreadID: threadID})
 			}
 			w.doc.transactTracked(func(_ *ycrdt.Transaction) {
 				m.Set(keyState, StateCancelled)
@@ -399,7 +418,7 @@ func (w *ConversationWorker) cancelToolsInArray(arr *ycrdt.YArray, includeApprov
 			})
 		case ItemTypeThread:
 			if nested, ok := yMapArray(m, keyItems); ok {
-				executingIDs = append(executingIDs, w.cancelToolsInArray(nested, includeApproved, includePending)...)
+				executingIDs = append(executingIDs, w.cancelToolsInArray(nested, yMapString(m, keyItemID), includeApproved, includePending)...)
 			}
 		}
 	}
@@ -441,8 +460,9 @@ func (w *ConversationWorker) finalizeStuckRunningToolOnField(toolUseID, epochFie
 	})
 	wrote := false
 	var cancelEpoch int64
+	var cancelThread string
 	withYDoc(func() {
-		walkAllItems(w.doc.getItems(), "", func(m *ycrdt.YMap, _ string) bool {
+		walkAllItems(w.doc.getItems(), "", func(m *ycrdt.YMap, threadID string) bool {
 			if t := yMapString(m, keyType); t != ItemTypeToolAction {
 				return false
 			}
@@ -469,6 +489,7 @@ func (w *ConversationWorker) finalizeStuckRunningToolOnField(toolUseID, epochFie
 			// Capture the execution generation under the lock so the belt cancel below
 			// aborts exactly this incarnation, not a re-run that re-claims the id.
 			cancelEpoch, _ = yMapInt64(m, keyRunningEpoch)
+			cancelThread = threadID
 			toolName := yMapString(m, keyToolName)
 			w.tape.Record("tool-state", map[string]any{
 				"toolUseId": toolUseID,
@@ -491,7 +512,7 @@ func (w *ConversationWorker) finalizeStuckRunningToolOnField(toolUseID, epochFie
 		// execution for this id (idempotent — a no-op if nothing is running there),
 		// so a late-resolving fetch can't overwrite the cancelled result. Scoped to
 		// the generation just cancelled so a fresh re-run is never aborted.
-		w.dispatchCancelTools([]toolCancelRef{{ToolUseID: toolUseID, RunningEpoch: cancelEpoch}})
+		w.dispatchCancelTools([]toolCancelRef{{ToolUseID: toolUseID, RunningEpoch: cancelEpoch, ThreadID: cancelThread}})
 	}
 	return wrote
 }

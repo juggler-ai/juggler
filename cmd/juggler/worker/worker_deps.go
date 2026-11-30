@@ -74,6 +74,10 @@ type workerDeps struct {
 	// nothing to release.
 	cancelLLMSession CancelLLMSessionFunc
 
+	// stopToolCommand ends a cancelled tool call's command on the server. Nil ⇒
+	// only the engine's own abort ends it. See StopToolCommandFunc.
+	stopToolCommand StopToolCommandFunc
+
 	// spendLimit resolves the ceiling that stops delegated work past it. Nil ⇒
 	// the default applies. See spend.go.
 	spendLimit SpendLimitFunc
@@ -177,6 +181,12 @@ func (w *ConversationWorker) SetEngineReadyFunc(fn func() bool) {
 // in-flight LLM ctx to cancel.
 func (w *ConversationWorker) SetCancelLLMSession(fn CancelLLMSessionFunc) {
 	w.setDeps(func(d *workerDeps) { d.cancelLLMSession = fn })
+}
+
+// SetStopToolCommand registers the server-side stop for a cancelled tool call's
+// command. See StopToolCommandFunc.
+func (w *ConversationWorker) SetStopToolCommand(fn StopToolCommandFunc) {
+	w.setDeps(func(d *workerDeps) { d.stopToolCommand = fn })
 }
 
 // SetSpendLimit installs the ceiling resolver. See SpendLimitFunc.

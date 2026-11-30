@@ -109,6 +109,17 @@ func (s *Server) wireWorkerManager() {
 	// resume token / prompt-cache anchor — so the next turn resumes warm.
 	s.workerManager.SetCancelLLMSession(s.conversationCache.CancelConversation)
 
+	// A cancelled tool call's command is ended here as well as by the engine's
+	// abort, which can arrive late or not at all (StopToolCommandFunc). The
+	// project is read at the call: commands are listed under the project a
+	// workspace belongs to, whichever tree they run in.
+	s.workerManager.SetStopToolCommand(func(convID, threadItemID, toolUseID string) {
+		owner := ops.ProcessOwner{ConvID: convID, ThreadID: threadItemID, ToolUseID: toolUseID}
+		if ops.StopToolCommand(s.ProjectPath(), owner) {
+			jlog.Info("Stopped the command of cancelled tool call %s (conv=%s thread=%q)", toolUseID, convID, threadItemID)
+		}
+	})
+
 	// Autonomous-turn routing: a turn the provider emits with no Submit in
 	// flight (a scheduled wake / monitor firing through a persistent CLI)
 	// surfaces via the handle's TurnSink. Route each such turn to the owning

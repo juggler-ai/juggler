@@ -24,14 +24,18 @@ import (
 // OutputFile/OutputBytes/Truncated carry the full-output spill accounting and
 // appear only on the terminal Done chunk (empty/zero when nothing spilled).
 type ShellStreamChunk struct {
-	ShellID     string `json:"shellId"`
-	Data        string `json:"data"`
-	Done        bool   `json:"done"`
-	ExitCode    int    `json:"exitCode,omitempty"`
-	Error       string `json:"error,omitempty"`
-	Status      string `json:"status,omitempty"`  // "awaiting-permission" | "running"; empty for data/done chunks
-	Hint        string `json:"hint,omitempty"`    // human-readable explanation for the status
-	Blocked     bool   `json:"blocked,omitempty"` // true when the command was refused and never ran
+	ShellID  string `json:"shellId"`
+	Data     string `json:"data"`
+	Done     bool   `json:"done"`
+	ExitCode int    `json:"exitCode,omitempty"`
+	Error    string `json:"error,omitempty"`
+	Status   string `json:"status,omitempty"`  // "awaiting-permission" | "running"; empty for data/done chunks
+	Hint     string `json:"hint,omitempty"`    // human-readable explanation for the status
+	Blocked  bool   `json:"blocked,omitempty"` // true when the command was refused and never ran
+	// Cancelled is set on the done chunk of a command its caller cancelled —
+	// not one the user stopped from the process list, nor one that timed out —
+	// so the tool call settles as cancelled rather than as a result.
+	Cancelled   bool   `json:"cancelled,omitempty"`
 	OutputFile  string `json:"outputFile,omitempty"`
 	OutputBytes int64  `json:"outputBytes,omitempty"`
 	Truncated   bool   `json:"truncated,omitempty"`
@@ -130,11 +134,13 @@ func (ops *ShellOperations) ExecuteStreamingFor(
 	// Listed while it runs, from before it starts, so whoever hears its first
 	// write finds it running (startBackground says why). A stop cancels ctx,
 	// which runContained turns into SIGTERM and then the process group; one
-	// arriving before the start keeps the command from starting.
+	// arriving before the start keeps the command from starting. A cancel of
+	// its tool call (StopToolCommand) cancels ctx without the user's mark, so
+	// the command ends cancelled and its done chunk says so.
 	// Untracked on return — the output channel's close is deferred first, so it
 	// runs after this.
 	stopper := newUserStop(cancel)
-	untrack := trackProcess(shellID, ProcessForeground, command, ops.scope, workingDir, owner, order, stopper.stop)
+	untrack := trackCancellableProcess(shellID, ProcessForeground, command, ops.scope, workingDir, owner, order, stopper.stop, cancel)
 	defer untrack()
 
 	// WaitGroup to track reader goroutine
@@ -285,9 +291,10 @@ func (ops *ShellOperations) ExecuteStreamingFor(
 		pipeWriter.Close()
 		pipeReader.Close()
 		output <- ShellStreamChunk{
-			ShellID: shellID,
-			Done:    true,
-			Error:   outcome.message("command"),
+			ShellID:   shellID,
+			Done:      true,
+			Error:     outcome.message("command"),
+			Cancelled: outcome.kind == runCancelled,
 		}
 		return
 	}
@@ -302,6 +309,7 @@ func (ops *ShellOperations) ExecuteStreamingFor(
 		Done:        true,
 		ExitCode:    outcome.exitCode,
 		Error:       outcome.message("command"),
+		Cancelled:   outcome.kind == runCancelled,
 		OutputFile:  fwd.spillPath(),
 		OutputBytes: fwd.spillBytes(),
 		Truncated:   fwd.spilled(),

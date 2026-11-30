@@ -171,6 +171,7 @@ type shellOutputFrame struct {
 	Hint        string    `json:"hint,omitempty"`
 	ExitCode    *int      `json:"exitCode,omitempty"`
 	Error       string    `json:"error,omitempty"`
+	Cancelled   bool      `json:"cancelled,omitempty"`
 	OutputFile  string    `json:"outputFile,omitempty"`
 	OutputBytes *int64    `json:"outputBytes,omitempty"`
 	Truncated   *bool     `json:"truncated,omitempty"`
@@ -185,6 +186,7 @@ func shellOutputFrameOf(chunk ops.ShellStreamChunk) shellOutputFrame {
 	if chunk.Done {
 		f.ExitCode = &chunk.ExitCode
 		f.Error = chunk.Error
+		f.Cancelled = chunk.Cancelled
 		if chunk.OutputFile != "" {
 			f.OutputFile = chunk.OutputFile
 			f.OutputBytes, f.Truncated = &chunk.OutputBytes, &chunk.Truncated

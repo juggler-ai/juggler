@@ -152,10 +152,74 @@ func TestProcessInventory_ForegroundStreamingListedAndStoppable(t *testing.T) {
 			t.Fatal("the stream did not end after a stop")
 		}
 	}
-	if !last.Done || last.Error != "Killed by user" {
+	if !last.Done || last.Error != "Killed by user" || last.Cancelled {
 		t.Fatalf("expected a done chunk reading as a user kill, got %+v", last)
 	}
 	waitForProcess(t, root, hasNoProcess(p.ID))
+}
+
+// drainStream reads a streaming command's chunks until its channel closes,
+// returning the last one.
+func drainStream(t *testing.T, out <-chan ShellStreamChunk) ShellStreamChunk {
+	t.Helper()
+	var last ShellStreamChunk
+	deadline := time.After(10 * time.Second)
+	for {
+		select {
+		case chunk, ok := <-out:
+			if !ok {
+				return last
+			}
+			last = chunk
+		case <-deadline:
+			t.Fatal("the stream did not end")
+		}
+	}
+}
+
+// A cancelled tool call's streaming command is ended by StopToolCommand, and its
+// done chunk says it was cancelled — not a user kill — so the engine settles the
+// call as cancelled. The call's background task is left running, and nothing is
+// held: a later command under the same owner runs to its end.
+func TestProcessInventory_StopToolCommandCancelsStreaming(t *testing.T) {
+	requirePOSIXShell(t)
+	root := t.TempDir()
+	shellOps := NewShellOperations(NewPathScope(root, nil))
+	owner := ProcessOwner{ConvID: "conv-tc", ThreadID: "", ToolUseID: "call_tc"}
+
+	if StopToolCommand(root, owner) {
+		t.Fatal("StopToolCommand reported a stop with nothing running")
+	}
+
+	res, err := shellOps.startBackground(map[string]any{
+		"command": "sleep 30", "convId": owner.ConvID, "threadId": owner.ThreadID, "toolUseId": owner.ToolUseID,
+	})
+	if err != nil {
+		t.Fatalf("startBackground: %v", err)
+	}
+	bgID, _ := res.(map[string]any)["task_id"].(string)
+	defer KillTask(bgID)
+
+	out := make(chan ShellStreamChunk, 64)
+	go shellOps.ExecuteStreamingFor(context.Background(), owner, "shell-tc", "sleep 30", "", 60000, out)
+	waitForProcess(t, root, hasProcess("shell-tc"))
+
+	if !StopToolCommand(root, owner) {
+		t.Fatal("StopToolCommand refused the call's running command")
+	}
+	if last := drainStream(t, out); !last.Done || !last.Cancelled || last.Error == "Killed by user" {
+		t.Fatalf("expected a done chunk reading as cancelled, got %+v", last)
+	}
+	waitForProcess(t, root, hasNoProcess("shell-tc"))
+	if !hasProcess(bgID)(ListProcesses(root)) {
+		t.Fatal("StopToolCommand stopped the call's background task")
+	}
+
+	later := make(chan ShellStreamChunk, 64)
+	go shellOps.ExecuteStreamingFor(context.Background(), owner, "shell-tc-2", "echo ran", "", 60000, later)
+	if last := drainStream(t, later); !last.Done || last.Cancelled || last.Error != "" || last.ExitCode != 0 {
+		t.Fatalf("a later command under the same owner should run to its end, got %+v", last)
+	}
 }
 
 // A stop asked for by the tool call, before its command has started, is not

@@ -108,6 +108,7 @@
  * @property {string} [hint]
  * @property {number} [exitCode]
  * @property {string} [error]
+ * @property {boolean} [cancelled]
  * @property {string} [outputFile]
  * @property {number} [outputBytes]
  * @property {boolean} [truncated]

@@ -32,6 +32,7 @@ import { MAX_EXEC_TIMEOUT_MS } from './ops-api.js';
  * @property {number} [exitCode] - Exit code (only present when done=true)
  * @property {string} [error] - Error message (only present on failure)
  * @property {boolean} [blocked] - Whether the command was refused outright and never ran
+ * @property {boolean} [cancelled] - Whether the command ended because its tool call was cancelled (done=true only)
  * @property {string} [status] - Liveness status for a silent command: "awaiting-permission" | "running" (non-done, empty data)
  * @property {string} [hint] - Human-readable explanation accompanying status
  * @property {string} [outputFile] - Absolute path to the full-output spill file (only when output was spilled, on the done chunk)
@@ -48,7 +49,8 @@ import { MAX_EXEC_TIMEOUT_MS } from './ops-api.js';
  * @property {boolean} success - Whether command succeeded (exitCode === 0)
  * @property {string} [error] - Error message if execution failed
  * @property {boolean} [blocked] - Whether the command was refused outright and never ran
- * @property {boolean} [cancelled] - Whether execution was cancelled via AbortSignal
+ * @property {boolean} [cancelled] - Whether execution was cancelled: via the AbortSignal, or by the
+ *   server ending the command because its tool call was cancelled
  * @property {string} [outputFile] - Absolute path to the full-output spill file (only when output was spilled)
  * @property {number} [outputBytes] - Complete output byte count (only when spilled)
  * @property {boolean} [truncated] - Whether output was truncated and spilled to outputFile
@@ -144,7 +146,19 @@ export async function shellStreaming(params, onOutput, signal, workspaceId) {
           ? { outputFile: chunk.outputFile, outputBytes: chunk.outputBytes, truncated: chunk.truncated }
           : {};
 
-        if (chunk.error) {
+        if (chunk.cancelled) {
+          // The server ended the command because its tool call was cancelled —
+          // the worker has already settled the call, and this chunk can arrive
+          // before the engine's own abort does. Settling it as cancelled is
+          // what keeps the caller from writing a verdict over that cancel.
+          resolve({
+            command,
+            stdout: stdout.trimEnd(),
+            exitCode: -1,
+            success: false,
+            cancelled: true
+          });
+        } else if (chunk.error) {
           // Error case - still resolve with result, let caller handle. `error`
           // is the only account of what went wrong (a refusal, a bad cwd, a
           // timeout), so it travels with the result rather than being inferred

@@ -132,6 +132,11 @@ type processEntry struct {
 	info        ProcessInfo
 	projectRoot string
 	stop        func()
+	// cancel, when set, ends the process as a cancelled tool call rather than
+	// a stop by the user: its caller reports that end as cancelled, which is
+	// what keeps a late verdict from overwriting the cancel (StopToolCommand).
+	// nil for a process whose caller has no way to report one.
+	cancel func()
 	// order is the run's place in the order runs were asked for (runOrderFrom).
 	order uint64
 }
@@ -199,6 +204,7 @@ const (
 	invList
 	invLookup
 	invStopOwned
+	invCancellableOwned
 	invObserve
 	invUnobserve
 )
@@ -309,6 +315,15 @@ func runProcessInventory() {
 			}
 			op.resp <- inventoryResp{owned: found}
 
+		case invCancellableOwned:
+			var found []*processEntry
+			for _, entry := range entries {
+				if entry.cancel != nil && entry.ownedBy(op.owner, op.projectRoot) {
+					found = append(found, entry)
+				}
+			}
+			op.resp <- inventoryResp{owned: found}
+
 		case invObserve:
 			observers = append(observers, op.observer)
 			op.resp <- inventoryResp{}
@@ -340,6 +355,15 @@ func askInventory(op inventoryOp) inventoryResp {
 // the process has gone. untrack is idempotent.
 func trackProcess(id, kind, command string, scope PathScope, cwd string, owner ProcessOwner, order uint64, stop func()) (untrack func()) {
 	return trackEntry(newProcessEntry(id, kind, command, scope, cwd, owner, order, stop))
+}
+
+// trackCancellableProcess is trackProcess for a command whose caller reports a
+// cancel as one, so StopToolCommand can end it through cancel. cancel must be
+// safe to call more than once and after the process has gone.
+func trackCancellableProcess(id, kind, command string, scope PathScope, cwd string, owner ProcessOwner, order uint64, stop, cancel func()) (untrack func()) {
+	entry := newProcessEntry(id, kind, command, scope, cwd, owner, order, stop)
+	entry.cancel = cancel
+	return trackEntry(entry)
 }
 
 // trackBackgroundProcess is trackProcess for a background task, which also
@@ -432,6 +456,30 @@ func StopOwnedProcess(projectRoot string, owner ProcessOwner) (stopped, held boo
 		entry.stop()
 	}
 	return true, false
+}
+
+// StopToolCommand ends the streaming command the tool call owner has running
+// under projectRoot, as a cancel, and reports whether there was one. It is how
+// the server ends a cancelled call's command itself, whatever state the engine
+// that started it is in — a starved or detached engine would otherwise leave it
+// running. The command's done chunk says it was cancelled, so the engine
+// settles the call as cancelled and writes no verdict over the cancel, in
+// whichever order that chunk and the engine's own cancel-tool reach it.
+//
+// Unlike StopOwnedProcess it holds nothing when none is listed: it is asked of
+// every cancelled call, most of which never start a process, and a held stop
+// would wait for a later call that happens to reuse the id. Background tasks
+// and one-shot runs are left alone — the first outlive their call by design,
+// and the second answer over a request whose cancel the engine owns.
+func StopToolCommand(projectRoot string, owner ProcessOwner) bool {
+	if owner.ToolUseID == "" {
+		return false
+	}
+	owned := askInventory(inventoryOp{kind: invCancellableOwned, owner: owner, projectRoot: projectRoot}).owned
+	for _, entry := range owned {
+		entry.cancel()
+	}
+	return len(owned) > 0
 }
 
 // OnProcessesChanged calls fn with the project root whenever a process starts or

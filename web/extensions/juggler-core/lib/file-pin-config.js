@@ -15,18 +15,47 @@ function isAbsolutePath(path) {
 }
 
 /**
- * Collapse a path to one spelling. Purely textual — there is no project root in
- * scope here, so a relative path stays relative.
+ * Is this a Windows path — a drive path or a UNC share, in either separator?
+ * Only such a path has its backslashes read as separators: elsewhere a
+ * backslash is an ordinary filename character.
+ * @param {string} path - The path to judge.
+ * @returns {boolean} True for a drive or UNC path.
+ */
+function isWindowsPath(path) {
+  return /^[A-Za-z]:([\\/]|$)/.test(path) || /^[\\/]{2}[^\\/]/.test(path);
+}
+
+/**
+ * Split a forward-slashed path into the root it stands on and the rest. The root
+ * is spelled one way: `/`, an upper-case drive (`C:/`), or a UNC share
+ * (`//server/share`), so the same location never hashes two ways.
+ * @param {string} path - A path whose separators are already `/`.
+ * @returns {{root: string, rest: string}} The root ('' for a relative path) and the rest.
+ */
+function splitRoot(path) {
+  const unc = /^\/\/([^/]+)\/([^/]+)/.exec(path);
+  if (unc) return { root: `//${unc[1]}/${unc[2]}`, rest: path.slice(unc[0].length) };
+  const drive = /^([A-Za-z]):(\/|$)/.exec(path);
+  if (drive) return { root: `${drive[1]?.toUpperCase()}:/`, rest: path.slice(drive[0].length) };
+  if (path.startsWith('/')) return { root: '/', rest: path };
+  return { root: '', rest: path };
+}
+
+/**
+ * Collapse a path to one spelling: one separator, no `.` or empty segments,
+ * `..` folded where it can be, and a Windows root spelled as {@link splitRoot}
+ * spells it. Purely textual — symlinks and case are the filesystem's business —
+ * and a relative path stays relative.
  * @param {string} path - The path as it arrived.
  * @returns {string} The normalized path, or '' when there was nothing to normalize.
  */
 function normalizePathText(path) {
   const trimmed = String(path || '').trim();
   if (!trimmed) return '';
-  const absolute = trimmed.startsWith('/');
+  const { root, rest } = splitRoot(isWindowsPath(trimmed) ? trimmed.replace(/\\/g, '/') : trimmed);
   /** @type {string[]} */
   const segments = [];
-  for (const segment of trimmed.split('/')) {
+  for (const segment of rest.split('/')) {
     if (!segment || segment === '.') continue;
     if (segment === '..') {
       const last = segments[segments.length - 1];
@@ -34,28 +63,61 @@ function normalizePathText(path) {
         segments.pop();
         continue;
       }
-      if (absolute) continue;
+      if (root) continue;
     }
     segments.push(segment);
   }
   const joined = segments.join('/');
-  if (absolute) return `/${joined}`;
-  return joined;
+  if (!root) return joined;
+  if (root.endsWith('/')) return `${root}${joined}`;
+  return joined ? `${root}/${joined}` : root;
+}
+
+/**
+ * A path in the one spelling File pins are stored in, for comparing it with a
+ * path from elsewhere: the backend reports native, and on Windows sometimes mixed,
+ * separators (`C:\proj/src\a.md`), which a plain string comparison never matches.
+ * @param {string} path - A path in any spelling.
+ * @returns {string} Its normalized spelling, or '' for none.
+ */
+export function comparablePath(path) {
+  return normalizePathText(path);
+}
+
+/**
+ * A path made absolute against the root it was named from, when it is relative
+ * and there is one. A relative path joined to a Windows root takes that root's
+ * separators, so `scratch\notes.md` there is the same file as `scratch/notes.md`.
+ * @param {string} path - The trimmed path as it arrived.
+ * @param {string} root - The asking conversation's root, or ''.
+ * @returns {string} The path to normalize.
+ */
+function resolveAgainst(path, root) {
+  if (!root || isAbsolutePath(path)) return path;
+  const relative = isWindowsPath(root) ? path.replace(/\\/g, '/') : path;
+  return `${root.replace(/[/\\]+$/, '')}/${relative}`;
 }
 
 /**
  * Validate and normalize the parameters that identify a File pin. This module is
  * DOM-free because both the viewer-side pin type and the engine-side pin tool use
  * the same spelling before config is persisted.
+ *
+ * Given an `origin` with a `root`, a relative path is resolved against it, so the
+ * same file named relative and absolute is one pin. Without one — the viewer
+ * normalizing a stored config — a relative path stays relative and is resolved
+ * against the project when it is read.
  * @param {Record<string, unknown>} parameters - The parameters to check.
+ * @param {import('juggler/pinboard-item-type').PinRequestOrigin} [origin] - Who is asking, when the agent is.
  * @returns {{path: string, isDirectory?: boolean, agentRequested?: boolean}|null} Normalized config, or null.
  */
-export function normalizeFilePinParameters(parameters) {
+export function normalizeFilePinParameters(parameters, origin) {
   const raw = typeof parameters?.path === 'string' ? parameters.path.trim() : '';
   if (!raw) return null;
-  const path = normalizePathText(raw);
+  const path = normalizePathText(resolveAgainst(raw, origin?.root || ''));
   if (!path) return null;
-  const isDirectory = parameters?.isDirectory === true || (raw.length > 1 && raw.endsWith('/'));
+  const trailing = isWindowsPath(raw) || isWindowsPath(origin?.root || '') ? /[\\/]$/ : /\/$/;
+  const isDirectory = parameters?.isDirectory === true || (raw.length > 1 && trailing.test(raw));
   return {
     path,
     ...(isDirectory ? { isDirectory: true } : {}),

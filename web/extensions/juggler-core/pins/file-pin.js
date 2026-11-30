@@ -9,7 +9,7 @@ import { basename } from 'juggler/item-utils';
 import { buildPickerPanel, createElement, injectStylesOnce } from 'juggler/ui';
 import { stat } from 'juggler/ops';
 import { fetchLiveFile, renderLiveFileBody } from '../lib/live-file.js';
-import { absoluteFilePinPath, filePinPath, normalizeFilePinParameters } from '../lib/file-pin-config.js';
+import { absoluteFilePinPath, comparablePath, filePinPath, normalizeFilePinParameters } from '../lib/file-pin-config.js';
 import { pathPinController } from '../lib/path-pin.js';
 import { createPinRefresh } from '../lib/pin-refresh.js';
 import { browserFieldsOf, createFileBrowser, withBrowserConfig } from '../lib/file-browser.js';
@@ -503,18 +503,20 @@ class FilePin extends PinboardItemType {
 
 /**
  * A path rewritten relative to the project root, or '' when it lies outside it.
- * Either separator is accepted and the result is spelled with forward slashes,
- * because the backend reports native paths and a reference is read by a model
- * that was told the project in one spelling.
+ * Both are compared in the stored spelling ({@link comparablePath}), because the
+ * backend reports the project natively while a pin's path is stored with forward
+ * slashes, and the result is spelled with forward slashes because a reference is
+ * read by a model that was told the project in one spelling.
  * @param {string} path - The absolute path.
  * @param {string} project - The project root.
  * @returns {string} The relative path, or '' when the file is not under it.
  */
 function projectRelative(path, project) {
-  if (!path || !project || !path.startsWith(project)) return '';
-  const rest = path.slice(project.length);
-  if (!/^[/\\]/.test(rest)) return '';
-  return rest.replace(/^[/\\]+/, '').replace(/\\/g, '/');
+  const file = comparablePath(path);
+  const root = comparablePath(project);
+  if (!file || !root) return '';
+  const prefix = root.endsWith('/') ? root : `${root}/`;
+  return file.startsWith(prefix) ? file.slice(prefix.length) : '';
 }
 
 /**
@@ -577,16 +579,19 @@ function insideProject(relative) {
 
 /**
  * Whether a changed path is one this pin is showing: the file itself, or anything
- * under it when the pin is a directory listing.
+ * under it when the pin is a directory listing. Both are compared in the stored
+ * spelling, since a change arrives in the backend's native separators.
  * @param {string} changed - The absolute path that changed.
  * @param {string} target - The pin's absolute path.
  * @param {boolean} isDirectory - Whether the pin shows a directory.
  * @returns {boolean} True when the pin should re-read.
  */
 function touches(changed, target, isDirectory) {
-  if (!changed || !target) return false;
-  if (changed === target) return true;
-  return isDirectory && changed.startsWith(`${target}/`);
+  const file = comparablePath(changed);
+  const pinned = comparablePath(target);
+  if (!file || !pinned) return false;
+  if (file === pinned) return true;
+  return isDirectory && file.startsWith(pinned.endsWith('/') ? pinned : `${pinned}/`);
 }
 
 export default FilePin;

@@ -18,6 +18,7 @@ the current release). The project follows semantic versioning.
 - Video uploads and conversation imports over 32 MB are now allowed
 - Fixed the switcher's new-window button in windows connected to another computer
 - Quit, update-restart and relaunch prompts name the background tasks they would stop
+- The agent pinning a file it already pinned reveals that pin instead of adding a copy
 
 ## [0.8.3] - 2026-11-26
 

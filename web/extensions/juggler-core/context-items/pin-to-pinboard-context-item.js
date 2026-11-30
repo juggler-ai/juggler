@@ -229,6 +229,17 @@ class PinToPinboardContextItem extends ContextItem {
   }
 
   /**
+   * Who is asking for the pin, as the pin types' `normalize` reads it. The root
+   * is the one this conversation's tools resolve paths against, so a path the
+   * model named relative is spelled as the same file it would read.
+   * @returns {import('juggler/pinboard-item-type').PinRequestOrigin} The origin.
+   */
+  requestOrigin() {
+    const root = this.getWorkspaceRoot();
+    return { conversationId: this.conversation?.id || '', ...(root ? { root } : {}) };
+  }
+
+  /**
    * Validate and normalize one type-specific request.
    * @param {Record<string, unknown>} toolInput - Raw model parameters.
    * @returns {Promise<import('juggler/context-item').ValidationResult>} Validation result.
@@ -238,8 +249,7 @@ class PinToPinboardContextItem extends ContextItem {
     if (!type) {
       return { valid: false, error: markUntranslated('Which pin type? Name one of the installed types.') };
     }
-    const parameters = normalizeParameters(catalog.get(type) || null, toolInput.parameters,
-      { conversationId: this.conversation?.id || '' });
+    const parameters = normalizeParameters(catalog.get(type) || null, toolInput.parameters, this.requestOrigin());
     if (!parameters) {
       return { valid: false, error: markUntranslated(`${type} parameters are invalid`) };
     }
@@ -253,8 +263,7 @@ class PinToPinboardContextItem extends ContextItem {
    */
   async execute(params) {
     const descriptor = catalog.get(params.type) || null;
-    const parameters = normalizeParameters(descriptor, params.parameters,
-      { conversationId: this.conversation?.id || '' });
+    const parameters = normalizeParameters(descriptor, params.parameters, this.requestOrigin());
     if (!parameters) throw new Error(markUntranslated(`${params.type} parameters are invalid`));
 
     const config = pinConfig(parameters);

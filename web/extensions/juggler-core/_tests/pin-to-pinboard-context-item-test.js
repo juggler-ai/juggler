@@ -165,6 +165,63 @@ export async function runTests(_ctx) {
     }
   });
 
+  // A model names one file in many spellings — relative or absolute, either
+  // separator, either drive-letter case — and every one must mint the same pin,
+  // or the board fills with copies of a file it was asked to show once.
+  await test('every spelling of one file is one pin', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = /** @type {any} */ (async (/** @type {unknown} */ _url, /** @type {{body: string}} */ options) => {
+      const op = JSON.parse(options.body).operations[0];
+      return { ok: true, json: async () => ({ pins: [{ id: op.id, type: op.type, config: op.config }] }) };
+    });
+    /**
+     * @param {string} root - The asking conversation's workspace root.
+     * @param {string[]} spellings - Paths that all name one file.
+     * @param {string} stored - The path every spelling should be stored as.
+     * @returns {Promise<void>} Resolves once every spelling has been checked.
+     */
+    const sameFile = async (root, spellings, stored) => {
+      const asker = new PinToPinboardContextItem(/** @type {any} */ ({
+        id: 'PIN_spellings',
+        session: {},
+        conversation: { id: 'conversation-one', workspaceRoot: root },
+        messageThread: {},
+      }));
+      /** @type {Set<string>} */
+      const ids = new Set();
+      for (const path of spellings) {
+        const result = await asker.execute({ type: 'file', parameters: { path } });
+        ids.add(String(result.pin));
+        const parameters = /** @type {Record<string, unknown>} */ (result.parameters);
+        assert(parameters.path === stored, `${JSON.stringify(path)} should be stored as ${JSON.stringify(stored)}, not ${JSON.stringify(parameters.path)}`);
+      }
+      assert(ids.size === 1, `${spellings.length} spellings of one file under ${root} made ${ids.size} pins`);
+    };
+    try {
+      await sameFile('C:\\Users\\jules\\proj', [
+        'scratch\\notes.md',
+        'scratch/notes.md',
+        './scratch/../scratch/notes.md',
+        'C:\\Users\\jules\\proj\\scratch\\notes.md',
+        'c:/Users/jules/proj/scratch/notes.md',
+        'C:/Users/jules/proj/scratch//notes.md',
+      ], 'C:/Users/jules/proj/scratch/notes.md');
+      await sameFile('/home/jules/proj', [
+        'docs/report.html',
+        './docs/report.html',
+        '/home/jules/proj/docs/report.html',
+        '/home/jules/proj/./docs/../docs/report.html',
+      ], '/home/jules/proj/docs/report.html');
+      await sameFile('\\\\server\\share\\proj', [
+        'a\\b.txt',
+        '\\\\server\\share\\proj\\a\\b.txt',
+        '//server/share/proj/a/b.txt',
+      ], '//server/share/proj/a/b.txt');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   // A type with no descriptor: the id is deliberately one no extension can install,
   // so this stays the "unknown type" path on a machine with extra extensions.
   await test('execute forwards an undescribed type\'s own parameters as its config', async () => {

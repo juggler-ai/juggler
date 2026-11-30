@@ -110,6 +110,9 @@ import { validateManifest } from './lib/manifest.js';
  * Who asked the `pin_to_pinboard` tool for a pin.
  * @typedef {object} PinRequestOrigin
  * @property {string} [conversationId] - The conversation whose agent asked.
+ * @property {string} [root] - The root that conversation works in — its
+ *   workspace's, or the project's — which a relative path it names is relative to.
+ *   Absent when the binding cannot be honoured.
  */
 
 /**

@@ -23,6 +23,7 @@
 
 import FilePin from '../pins/file-pin.js';
 import { fetchLiveFile, renderLiveFileBody } from '../lib/live-file.js';
+import { comparablePath } from '../lib/file-pin-config.js';
 import { writeFile } from '../../../js/services/ops-api.js';
 import pinboardItemRegistry from '../../../js/registries/pinboard-item-registry.js';
 import { addFilePath } from 'juggler/ui';
@@ -978,7 +979,8 @@ export async function runTests(ctx) {
       /** @type {HTMLButtonElement} */ (panel.querySelector('.project-picker-btn-open')).click();
 
       const config = await answer;
-      assert(config?.path === typed,
+      // In the one spelling pins are stored in, so on Windows with forward slashes.
+      assert(config?.path === comparablePath(typed),
         `the pin is stored against the path that was typed, got ${JSON.stringify(config)}`);
       assert(!document.querySelector('.project-picker-overlay'), 'and the dialog is gone');
     } finally {

@@ -405,7 +405,8 @@ footer-processing {
     gap: var(--space-12);
 }
 
-footer-processing[data-message-id] {
+footer-processing[data-message-id] > .llm-busy-text,
+footer-processing[data-message-id] > juggler-spinner {
     cursor: pointer;
 }
 
@@ -443,6 +444,28 @@ footer-processing > .message-action-btn {
 
 .footer-pause-btn.is-pending .footer-pause-spinner {
     display: inline-block;
+}
+
+/* Tap again to confirm (utils/tap-guard.js): on a touch screen the first tap on
+   Stop, Resume, Duplicate or Continue only arms it, and the button asks for the
+   second tap in place of its label — in place, so the confirming tap lands on
+   the same button. Armed, Duplicate's prompt shows even in a column too narrow
+   for its label. */
+conversation-footer .footer-confirm-label {
+    display: none;
+}
+
+conversation-footer .message-action-btn.is-tap-armed {
+    border-color: var(--accent-orange);
+    color: var(--accent-orange);
+}
+
+conversation-footer .is-tap-armed > :not(svg, .footer-confirm-label) {
+    display: none;
+}
+
+conversation-footer .is-tap-armed > .footer-confirm-label {
+    display: inline;
 }
 
 /* A landed Pause, on the idle row. The Pause button and its "Pausing…" cue are

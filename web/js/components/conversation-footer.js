@@ -54,6 +54,7 @@ import { createCopyButton } from '../../sdk/lib/copy-button.js';
 import { conversationToMarkdown } from '../utils/conversation-markdown.js';
 import { t } from '../../sdk/lib/i18n.js';
 import { escapeHtml } from '../../sdk/lib/html.js';
+import { TapGuard } from '../utils/tap-guard.js';
 
 const TOKEN_UPDATE_DEBOUNCE_MS = 2000;
 
@@ -282,8 +283,19 @@ class ConversationFooter extends JugglerElement {
    */
   _unfollowChromeHide = null;
 
+  /**
+   * Guards the footer's buttons against stray finger taps: a button that has
+   * only just appeared ignores taps for a moment, and Stop, Continue, Resume
+   * and Duplicate need a second tap to confirm. Touch only — see
+   * utils/tap-guard.js.
+   * @type {TapGuard}
+   * @private
+   */
+  _tapGuard = new TapGuard(this);
+
   disconnectedCallback() {
     super.disconnectedCallback();
+    this._tapGuard.detach();
     // Re-assignable (setMessageThread drops and re-takes them), so fields rather
     // than addCleanup registrations.
     this._stopListening();
@@ -929,6 +941,9 @@ class ConversationFooter extends JugglerElement {
     }
     this._applyStatusOnly();
     this._listen();
+    // Whatever the footer shows has just appeared, wherever a finger was.
+    this._tapGuard.attach();
+    this._tapGuard.markShown(this);
     if (this._messageThread) this._updateTokenDisplay();
     this._syncHistory();
   }
@@ -947,9 +962,10 @@ class ConversationFooter extends JugglerElement {
                     <juggler-spinner class="footer-pause-spinner" style="--spinner-size: 1rem"></juggler-spinner>
                     <span class="footer-pause-label">${escapeHtml(t('Pause'))}</span>
                 </button>
-                <button class="btn btn-sm btn-secondary message-action-btn footer-stop-btn" type="button" title="${escapeHtml(t('Cancel all pending operations and stop'))}">
+                <button class="btn btn-sm btn-secondary message-action-btn footer-stop-btn" type="button" data-tap-confirm="${escapeHtml(t('Tap again to stop'))}" title="${escapeHtml(t('Cancel all pending operations and stop'))}">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960"><path d="m336-280-56-56 144-144-144-143 56-56 144 144 143-144 56 56-144 143 144 144-56 56-143-144-144 144Z"/></svg>
-                    ${escapeHtml(t('Stop'))}
+                    <span class="footer-stop-label">${escapeHtml(t('Stop'))}</span>
+                    <span class="footer-confirm-label">${escapeHtml(t('Tap again to stop'))}</span>
                 </button>
             </footer-processing>
             <div class="llm-next-steps hidden"></div>
@@ -973,9 +989,10 @@ class ConversationFooter extends JugglerElement {
                     <div class="footer-idle-left">
                         <div class="footer-paused hidden" role="status">
                             <span class="footer-paused-label">${escapeHtml(t('Paused'))}</span>
-                            <button class="btn btn-sm btn-secondary message-action-btn footer-resume-btn" type="button" title="${escapeHtml(t('Lift the pause and carry on'))}">
+                            <button class="btn btn-sm btn-secondary message-action-btn footer-resume-btn" type="button" data-tap-confirm="${escapeHtml(t('Tap again to resume'))}" title="${escapeHtml(t('Lift the pause and carry on'))}">
                                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960"><path d="M240-240v-480h66.67v480H240Zm169.33 0 390-240-390-240v480ZM476-363.67v-232.66L665-480 476-363.67ZM476-480Z"/></svg>
-                                ${escapeHtml(t('Resume'))}
+                                <span class="footer-resume-label">${escapeHtml(t('Resume'))}</span>
+                                <span class="footer-confirm-label">${escapeHtml(t('Tap again to resume'))}</span>
                             </button>
                         </div>
                         <button class="btn btn-sm btn-secondary message-action-btn add-context-item-btn hidden" aria-haspopup="menu" aria-expanded="false">
@@ -990,14 +1007,16 @@ class ConversationFooter extends JugglerElement {
                             <button class="btn btn-sm btn-secondary message-action-btn footer-history-btn footer-history-redo" type="button" data-shortcut-id="redo"
                                     title="${escapeHtml(t('Redo'))}" aria-label="${escapeHtml(t('Redo last undone operation'))}" disabled>${REDO_SVG}</button>
                         </div>
-                        <button class="btn btn-sm btn-secondary message-action-btn duplicate-to-tab-btn hidden" type="button"
+                        <button class="btn btn-sm btn-secondary message-action-btn duplicate-to-tab-btn hidden" type="button" data-tap-confirm="${escapeHtml(t('Tap again to duplicate'))}"
                                 title="${escapeHtml(t('Duplicate as new conversation'))}" aria-label="${escapeHtml(t('Duplicate as new conversation'))}">
                             ${FORK_SVG}
                             <span class="duplicate-to-tab-label">${escapeHtml(t('Duplicate as new conversation'))}</span>
+                            <span class="footer-confirm-label">${escapeHtml(t('Tap again to duplicate'))}</span>
                         </button>
-                        <button class="btn btn-sm btn-secondary message-action-btn continue-btn">
+                        <button class="btn btn-sm btn-secondary message-action-btn continue-btn" type="button" data-tap-confirm="${escapeHtml(t('Tap again to continue'))}">
                             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960"><path d="M240-240v-480h66.67v480H240Zm169.33 0 390-240-390-240v480ZM476-363.67v-232.66L665-480 476-363.67ZM476-480Z"/></svg>
-                            ${escapeHtml(t('Continue'))}
+                            <span class="continue-label">${escapeHtml(t('Continue'))}</span>
+                            <span class="footer-confirm-label">${escapeHtml(t('Tap again to continue'))}</span>
                         </button>
                     </div>
                 </div>
@@ -1100,9 +1119,13 @@ class ConversationFooter extends JugglerElement {
       });
     }
 
+    // Only the status itself selects the busy item. The rest of the row is the
+    // margin around Pause and Stop, where a near miss on a phone would jump the
+    // selection instead of doing nothing.
     const processingEl = /** @type {HTMLElement|null} */ (this.querySelector('footer-processing'));
     if (processingEl) {
-      processingEl.addEventListener('click', () => {
+      processingEl.addEventListener('click', (e) => {
+        if (!/** @type {Element} */ (e.target).closest('.llm-busy-text, juggler-spinner')) return;
         const messageId = processingEl.dataset.messageId;
         if (messageId) {
           this.dispatchEvent(new CustomEvent('select-item-requested', {
@@ -1236,7 +1259,13 @@ class ConversationFooter extends JugglerElement {
     const addCIBtn = /** @type {HTMLElement|null} */ (this.querySelector('.add-context-item-btn'));
 
     const hide = (/** @type {Element|null} */ el) => el?.classList.add('hidden');
-    const show = (/** @type {Element|null} */ el) => el?.classList.remove('hidden');
+    // Anything revealed is dated for the tap guard: a button that has just
+    // appeared under a finger aimed at whatever was there before ignores it.
+    const show = (/** @type {Element|null} */ el) => {
+      if (!el?.classList.contains('hidden')) return;
+      el.classList.remove('hidden');
+      this._tapGuard.markShown(el);
+    };
     const toggle = (/** @type {Element|null} */ el, /** @type {boolean} */ visible) => visible ? show(el) : hide(el);
     // `el.textContent = x` ALWAYS replaces the child text node, even when x is
     // unchanged. update() runs on every streaming tick (many times a second),
@@ -1354,11 +1383,15 @@ class ConversationFooter extends JugglerElement {
         const label = duplicating ? t('Duplicating…') : t('Duplicate as new conversation');
         setText(duplicateTabBtn.querySelector('.duplicate-to-tab-label'), label);
         if (duplicateTabBtn.title !== label) duplicateTabBtn.title = label;
-        if (duplicateTabBtn.getAttribute('aria-label') !== label) duplicateTabBtn.setAttribute('aria-label', label);
+        // While armed, the tap guard has it named by its confirm prompt.
+        if (this._tapGuard.armed !== duplicateTabBtn && duplicateTabBtn.getAttribute('aria-label') !== label) {
+          duplicateTabBtn.setAttribute('aria-label', label);
+        }
       }
 
       show(addCIBtn);
     }
+    this._tapGuard.disarmIfUnavailable();
   }
 }
 

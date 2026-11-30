@@ -184,6 +184,7 @@ import { runTests as runHeaderUndoLockTests } from '../unit-tests/header-undo-lo
 import { runTests as runHeaderBarTests } from '../unit-tests/header-bar-test.js';
 import { runTests as runPressFeedbackTests } from '../unit-tests/press-feedback-test.js';
 import { runTests as runFooterMetaTests } from '../unit-tests/footer-meta-test.js';
+import { runTests as runFooterTapGuardTests } from '../unit-tests/footer-tap-guard-test.js';
 import { runTests as runConversationMarkdownTests } from '../unit-tests/conversation-markdown-test.js';
 import { runTests as runConversationHtmlTests } from '../unit-tests/conversation-html-test.js';
 import { runTests as runWriteFileActionTests } from '../unit-tests/write-file-action-test.js';
@@ -850,6 +851,7 @@ const UNIT_TEST_SUITES = [
   { name: 'unit:header-bar', run: runHeaderBarTests },
   { name: 'unit:press-feedback', run: runPressFeedbackTests },
   { name: 'unit:footer-meta', run: runFooterMetaTests },
+  { name: 'unit:footer-tap-guard', run: runFooterTapGuardTests },
   { name: 'unit:conversation-markdown', run: runConversationMarkdownTests },
   { name: 'unit:conversation-html', run: runConversationHtmlTests },
   { name: 'unit:write-file-action', run: runWriteFileActionTests },

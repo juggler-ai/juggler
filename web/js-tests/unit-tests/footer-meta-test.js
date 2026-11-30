@@ -332,7 +332,7 @@ export async function runTests() {
   document.body.appendChild(dupFooter);
   try {
     const btn = () => /** @type {HTMLButtonElement|null} */ (dupFooter.querySelector('.duplicate-to-tab-btn'));
-    const label = () => (btn()?.textContent || '').trim();
+    const label = () => (btn()?.querySelector('.duplicate-to-tab-label')?.textContent || '').trim();
 
     dupFooter.update({ isProcessing: false, canContinue: true, showDuplicateTab: true });
     assert(btn()?.disabled === false && label() === 'Duplicate as new conversation',
@@ -368,9 +368,7 @@ export async function runTests() {
     const pause = /** @type {HTMLElement} */ (cjkFooter.querySelector('.footer-pause-btn'));
     const stop = /** @type {HTMLElement} */ (cjkFooter.querySelector('.footer-stop-btn'));
     /** @type {HTMLElement} */ (pause.querySelector('.footer-pause-label')).textContent = '暂停';
-    for (const n of stop.childNodes) {
-      if (n.nodeType === Node.TEXT_NODE && n.textContent?.trim()) n.textContent = '停止';
-    }
+    /** @type {HTMLElement} */ (stop.querySelector('.footer-stop-label')).textContent = '停止';
     /**
      * The number of lines an element's own text is laid out on.
      * @param {Element} el

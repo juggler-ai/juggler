@@ -8,9 +8,10 @@
  * straight after the last of them, where the next pin would go, and at its
  * foot the two toggles that say how the board is laid out: whether it lies over
  * the conversation or beside it, and whether the rail keeps its names showing.
- * The two are one kind of control, drawn and labelled alike — a glyph alone,
- * showing what a click would do, named for that in its tooltip, its state in
- * `aria-pressed`.
+ * They are rail actions, drawn as Hide and Pop out are — the glyph at the left
+ * of a row, its name beside it once the rail opens — so the glyph stays under a
+ * pointer that opened the rail by resting on it. Both show and name what a click
+ * would do, and keep their state in `aria-pressed`.
  *
  * Collapsed, it is a column of glyphs a little wider than one, and each names
  * itself under the pointer. It opens to show every name and a close button on
@@ -64,21 +65,26 @@ function railButton(className, iconHtml, label) {
 }
 
 /**
- * Draw one of the foot's toggles: the glyph of what a click would do, the name
- * of that, and the state it is in.
+ * Draw one of the foot's toggles as {@link railButton} draws an action: the
+ * glyph of what a click would do, the name of that beside it, and the state it
+ * is in. The name has to fit the open rail, so it is short; the tooltip says it
+ * in full, as Pop out's does.
  * @param {HTMLButtonElement} button - The toggle.
  * @param {boolean} pressed - Whether its setting is on.
- * @param {{icon: string, label: string}} next - What a click would do.
+ * @param {{icon: string, label: string, tooltip: string}} next - What a click would do.
  * @returns {void}
  */
 function setToggle(button, pressed, next) {
-  button.title = next.label;
+  button.title = next.tooltip;
   button.setAttribute('aria-label', next.label);
   button.setAttribute('aria-pressed', String(pressed));
   const glyph = document.createElement('span');
   glyph.className = next.icon;
   glyph.setAttribute('aria-hidden', 'true');
-  button.replaceChildren(glyph);
+  const name = document.createElement('span');
+  name.className = 'pinboard-rail__label';
+  name.textContent = next.label;
+  button.replaceChildren(glyph, name);
 }
 
 class PinboardRail extends JugglerElement {
@@ -199,11 +205,11 @@ class PinboardRail extends JugglerElement {
     this.on(add, 'click', () => this._emit('pinboard-add'));
     const dock = document.createElement('button');
     dock.type = 'button';
-    dock.className = 'pinboard-rail__toggle pinboard-rail__dock';
+    dock.className = 'pinboard-rail__action pinboard-rail__dock';
     this.on(dock, 'click', () => this._emit('pinboard-dock', { docked: !this._docking.docked }));
     const keep = document.createElement('button');
     keep.type = 'button';
-    keep.className = 'pinboard-rail__toggle pinboard-rail__keep';
+    keep.className = 'pinboard-rail__action pinboard-rail__keep';
     this.on(keep, 'click', () => this._setPinned(!this._pinned, true));
     // The chevron last, so it stays at the very foot whether or not the dock
     // toggle is offered.
@@ -303,8 +309,8 @@ class PinboardRail extends JugglerElement {
     this._tabbar?.setLabelsShown?.(expanded);
     if (this._keepButton) {
       setToggle(this._keepButton, this._pinned, this._pinned
-        ? { icon: 'icon-chevron-left', label: t('Collapse to icons') }
-        : { icon: 'icon-chevron-right', label: t('Keep names showing') });
+        ? { icon: 'icon-chevron-left', label: t('Hide names'), tooltip: t('Collapse to icons') }
+        : { icon: 'icon-chevron-right', label: t('Show names'), tooltip: t('Keep names showing') });
     }
   }
 
@@ -315,8 +321,8 @@ class PinboardRail extends JugglerElement {
     const { offered, docked } = this._docking;
     dock.hidden = !offered;
     setToggle(dock, docked, docked
-      ? { icon: 'icon-dock-over', label: t('Float over the conversation') }
-      : { icon: 'icon-dock-beside', label: t('Keep beside the conversation') });
+      ? { icon: 'icon-dock-over', label: t('Float on top'), tooltip: t('Float over the conversation') }
+      : { icon: 'icon-dock-beside', label: t('Dock to side'), tooltip: t('Keep beside the conversation') });
   }
 
   /**

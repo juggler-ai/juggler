@@ -214,8 +214,8 @@ pinboard-rail.is-open .pinboard-rail__inner {
     border-bottom: 0.0625rem solid var(--border-divider);
 }
 
-/* Hide and Pop out: drawn as tabs are, so the column reads as one list of
-   glyphs, and named the same way once the rail opens. */
+/* Hide, Pop out and the foot's two toggles: drawn as tabs are, so the column
+   reads as one list of glyphs, and named the same way once the rail opens. */
 .pinboard-rail__action {
     display: flex;
     flex: none;
@@ -243,20 +243,17 @@ pinboard-rail.is-open .pinboard-rail__inner {
     height: 1rem;
 }
 
-/* The foot keeps to the bottom of the rail however few pins there are. */
+/* The foot keeps to the bottom of the rail however few pins there are. Its
+   toggles are rail actions, drawn as Hide and Pop out are: a row the width of
+   the rail with the glyph at its left, so the glyph stays under the pointer as
+   the rail opens beneath it and the name appears beside it. */
 .pinboard-rail__foot {
     display: flex;
     flex: none;
     flex-direction: column;
-    align-items: center;
-    gap: var(--space-4);
+    gap: var(--space-2);
     margin-top: auto;
     padding-top: var(--space-4);
-}
-
-pinboard-rail.is-expanded .pinboard-rail__foot {
-    align-items: flex-end;
-    padding-inline: var(--space-2);
 }
 
 /* The `+`, in the rail and in a board window's title bar. Adding a pin is the
@@ -305,31 +302,6 @@ pinboard-rail.is-expanded .pinboard-rail__foot {
     align-self: flex-start;
     width: 1.95rem;
     height: 1.95rem;
-}
-
-/* The foot's toggles — dock beside the conversation, keep the names showing.
-   One kind of control: a glyph alone, showing what a click would do. */
-.pinboard-rail__toggle {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 1.75rem;
-    height: 1.75rem;
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius-md);
-    background: transparent;
-    color: var(--text-secondary);
-}
-
-.pinboard-rail__toggle:hover {
-    background: var(--bg-raised);
-    color: var(--text-primary);
-}
-
-.pinboard-rail__toggle > [class^="icon-"] {
-    width: 1rem;
-    height: 1rem;
 }
 
 /* Collapsed, the rail is glyphs alone: the names and the close buttons wait for

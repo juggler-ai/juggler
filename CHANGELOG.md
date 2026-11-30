@@ -7,18 +7,16 @@ the current release). The project follows semantic versioning.
 ## [Unreleased]
 
 - LAN servers can be listed and opened from https://juggler.studio/sessions in any browser on your network
-- Question cards let you add a note to the option you pick
-- Any queued message can be moved back into the message box to edit
-- Git pin's conflict banner can hand the conflicts to a new conversation
-- Fixed the switcher's new-window button in windows connected to another computer
-- Fixed deleting a just-binned conversation for good failing on Windows
-- Fixed video uploads and conversation imports over 32 MB being refused
-- Fixed the workspace reconnect dialog showing without its backdrop and card
-- Large or binary dropped files are saved to the project for the agent to read
-- Quit, update-restart and relaunch prompts name the background tasks they would stop
-- Downloads are less than half their former size; the Linux tarball is now `.tar.xz`
 - Pinboard redesigned: colour-coded side rail, card picker, tabs in a popped-out board's title bar
 - Pinboard can be docked beside the conversation and stay open across launches
+- Question cards let you add a note to the option you pick
+- Downloads and binaries are less than half their former size!
+- Any queued message can be moved back into the message box to edit
+- Git pin's conflict banner can hand the conflicts to a new conversation
+- Large or binary dropped files are saved to the project for the agent to read
+- Video uploads and conversation imports over 32 MB are now allowed
+- Fixed the switcher's new-window button in windows connected to another computer
+- Quit, update-restart and relaunch prompts name the background tasks they would stop
 
 ## [0.8.3] - 2026-11-26
 

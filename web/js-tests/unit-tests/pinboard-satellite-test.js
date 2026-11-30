@@ -41,7 +41,7 @@ import { scopedKey, cachedProjectPref, setProjectPref, __resetPrefsForTests } fr
 import PinboardItemType from 'juggler/pinboard-item-type';
 import '../../js/components/pinboard-shell.js';
 import '../../js/components/conversation-bar.js';
-import '../../js/components/conversation-tab.js';
+import { CONVERSATION_TAB_SHOWN } from '../../js/components/conversation-tab.js';
 import { budgetFor } from '../utilities/test-deadline.js';
 import { underPseudoLocale } from '../utilities/pseudo-locale.js';
 import { t, isPseudoLocalized } from '../../sdk/lib/i18n.js';
@@ -196,12 +196,20 @@ function makeSession({ conversation = null, conversations = [], load } = {}) {
       this.loaded.push(id);
       if (load) await load(id);
     },
+    // As the app's does: the conversation's tab comes up a task after the switch,
+    // its columns synced, and says so. A reveal waits for that rather than for a
+    // clock (whenTabShown), so a switch that never showed a tab would hang it.
     switchConversation(/** @type {string} */ id) {
       this.switched.push(id);
       const conv = this.known.get(id);
       if (!conv) return false;
       this.visible = conv;
       this.emit('conversation:switched');
+      setTimeout(() => {
+        const tab = /** @type {any} */ (document.getElementById(`conversation-tab-${id}`));
+        if (tab) tab.shown = true;
+        document.dispatchEvent(new CustomEvent(CONVERSATION_TAB_SHOWN, { detail: { conversationId: id } }));
+      }, 0);
       return true;
     },
   };
@@ -2156,9 +2164,9 @@ export async function runTests() {
           const add = rail.querySelector('.pinboard-rail__add');
           check('add', [attr(add, 'title'), attr(add, 'aria-label')], 2);
           const keep = rail.querySelector('.pinboard-rail__keep');
-          check('keep open', [attr(keep, 'title'), attr(keep, 'aria-label')], 2);
+          check('keep open', [attr(keep, 'title'), attr(keep, 'aria-label'), keep?.textContent || ''], 3);
           const dock = rail.querySelector('.pinboard-rail__dock');
-          check('dock', [attr(dock, 'title'), attr(dock, 'aria-label')], 2);
+          check('dock', [attr(dock, 'title'), attr(dock, 'aria-label'), dock?.textContent || ''], 3);
 
           pinboardItemRegistry.getType = /** @type {any} */ (() => ({
             configure: async () => { throw new Error('42'); },

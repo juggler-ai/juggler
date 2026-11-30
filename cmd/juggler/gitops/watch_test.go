@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"juggler/cmd/juggler/core"
-	"juggler/cmd/juggler/gitview"
+	"juggler/cmd/juggler/gitrepo"
 
 	"github.com/fsnotify/fsnotify"
 )
@@ -126,7 +126,7 @@ func withLinkedWorktree(t *testing.T) (main *repo, linked string) {
 // dirs is a tree's two git directories, as the watcher keys them.
 func dirs(t *testing.T, tree string) (own, common string) {
 	t.Helper()
-	own, common, err := gitview.GitDirs(t.Context(), tree)
+	own, common, err := gitrepo.GitDirs(t.Context(), tree)
 	if err != nil {
 		t.Fatal(err)
 	}

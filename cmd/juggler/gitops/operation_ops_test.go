@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"juggler/cmd/juggler/gitview"
+	"juggler/cmd/juggler/gitrepo"
 )
 
 // clash is committed(t) with a topic branch whose two commits each rewrite
@@ -37,7 +37,7 @@ func (r *repo) take(side string) {
 	r.git("add", "--", "a.txt")
 }
 
-func (r *repo) inProgress() string { return gitview.OperationIn(filepath.Join(r.dir, ".git")) }
+func (r *repo) inProgress() string { return gitrepo.OperationIn(filepath.Join(r.dir, ".git")) }
 
 func TestInProgressNothing(t *testing.T) {
 	t.Parallel()
@@ -255,7 +255,7 @@ func TestInProgressPutsBackWhatWasSetAside(t *testing.T) {
 			r.write("gone.txt", "edited\n")
 			res, err := op(t, r.dir, Op{Kind: OpMerge, Rev: "topic", Dirty: DirtyStash})
 			mustFailAs[*ConflictsError](t, err, "the merge")
-			if res.Stash == "" || !r.exists(".git/"+gitview.SetAsideFile) {
+			if res.Stash == "" || !r.exists(".git/"+gitrepo.SetAsideFile) {
 				t.Fatalf("the stash the merge stopped with is not recorded: %+v", res)
 			}
 			if finish == OpContinue {
@@ -265,7 +265,7 @@ func TestInProgressPutsBackWhatWasSetAside(t *testing.T) {
 			if r.read("gone.txt") != "edited\n" || r.out("stash", "list") != "" || res.Stash != "" {
 				t.Fatalf("after %s: gone.txt %q, stashes %q, %+v", finish, r.read("gone.txt"), r.out("stash", "list"), res)
 			}
-			if r.exists(".git/" + gitview.SetAsideFile) {
+			if r.exists(".git/" + gitrepo.SetAsideFile) {
 				t.Error("the record of the stash outlived it")
 			}
 		})

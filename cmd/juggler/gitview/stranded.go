@@ -9,7 +9,8 @@ import (
 	"strconv"
 	"strings"
 
-	"juggler/cmd/juggler/gitview/internal/clocks"
+	"juggler/cmd/juggler/gitrepo"
+	"juggler/cmd/juggler/internal/gitclocks"
 	"juggler/cmd/juggler/msg"
 )
 
@@ -33,15 +34,15 @@ type Stranded struct {
 // anything the user can see in the repository still leads to it.
 func ReadStranded(ctx context.Context, root, repo, ref string) (Stranded, error) {
 	if !strings.HasPrefix(ref, "refs/") || strings.ContainsAny(ref, "*?[\\ ") {
-		return Stranded{}, &RequestError{msg.NewError("Not a ref: {ref}", "ref", ref)}
+		return Stranded{}, gitrepo.Refuse(msg.NewError("Not a ref: {ref}", "ref", ref))
 	}
-	dir, err := ResolveRepo(ctx, root, repo)
+	dir, err := gitrepo.ResolveRepo(ctx, root, repo)
 	if err != nil {
 		return Stranded{}, err
 	}
 	// --exclude takes the ref itself out of the --all that follows it, and
 	// --all brings in every other ref and each tree's HEAD.
-	out, err := gitRead(ctx, dir, clocks.Review.PerCmd, 64,
+	out, err := gitRead(ctx, dir, gitclocks.Review.PerCmd, 64,
 		"rev-list", "--count", "--max-count="+strconv.Itoa(strandedMax+1),
 		ref, "--not", "--exclude="+ref, "--all")
 	if err != nil {

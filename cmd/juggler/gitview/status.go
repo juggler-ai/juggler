@@ -9,39 +9,31 @@
 //
 // It knows nothing of projects, workspaces or HTTP. It is handed a root it may
 // read, runs git there and nowhere above it, and answers in the shapes the API
-// sends on unchanged. Everything it does is a read (see gitCommand for what that
-// takes).
+// sends on unchanged. Which repositories a root holds, and which paths in them
+// a request may name, is gitrepo's to say; a refusal is a *gitrepo.RequestError.
+// Everything it does is a read (see gitCommand for what that takes), but for
+// DropTurnSnapshot, the one ref it writes.
 package gitview
 
 import (
-	"bufio"
 	"bytes"
 	"context"
-	"io/fs"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"juggler/cmd/juggler/msg"
+	"juggler/cmd/juggler/gitrepo"
 
-	"juggler/cmd/juggler/gitview/internal/clocks"
+	"juggler/cmd/juggler/internal/gitclocks"
 )
 
-// The card's bounds. It lists every repository a pruned, capped walk finds, so
-// the user can pick any of them, but reads only the few near the top — a git
-// repo lives at the top of its tree, so a few levels catch the root repo and
-// its direct submodules — since it reads them on every change. What the walk
-// misses is what an explicit review is for.
+// The card's bounds. Which repositories it lists and reads is gitrepo's
+// search (List, ReadSet); what it reads of each is bounded here.
 const (
-	gitScanMaxDepth  = 4     // directory levels below the project root whose repos are read
-	gitScanMaxRepos  = 32    // the most repos read
-	gitListMaxRepos  = 256   // the most repos listed, read or not
-	gitListMaxDirs   = 20000 // directories walked to list them
-	gitStatusMaxFile = 200   // per repo, the most files listed individually
-	gitStatusReaders = 4     // repositories whose status is read at once
+	gitStatusMaxFile = 200 // per repo, the most files listed individually
+	gitStatusReaders = 4   // repositories whose status is read at once
 )
 
 // gitFileStatus is one file in a repository's working tree. Index and Worktree
@@ -101,13 +93,13 @@ type RepoStatus struct {
 	// unknown rather than clean.
 	Unread bool `json:"unread,omitempty"`
 	// NotRead says the repository is listed for the user to pick and was not
-	// read: it lies past the few the card reads (discoverRepos). Like Unread,
+	// read: it lies past the few the card reads (gitrepo.Repos). Like Unread,
 	// everything but Path is unknown rather than clean.
 	NotRead bool `json:"notRead,omitempty"`
 }
 
 // Status lists the repositories under root and reports, for the few the card
-// reads (discoverRepos), each one's branch, divergence from its upstream,
+// reads (gitrepo.Repos), each one's branch, divergence from its upstream,
 // changed/staged counts and bounded file list — the status card's answer. The
 // rest are listed NotRead: this is also the list of repositories the user can
 // pick from, which a tree of dozens must not cut short, and reading them all on
@@ -121,12 +113,12 @@ type RepoStatus struct {
 // The repositories are read a few at a time, so one slow read — the root's
 // asks every submodule as well — does not spend the budget the rest wait on.
 func Status(ctx context.Context, root string) []RepoStatus {
-	ctx, cancel := context.WithTimeout(ctx, clocks.Status.Budget)
+	ctx, cancel := context.WithTimeout(ctx, gitclocks.Status.Budget)
 	defer cancel()
 
-	dirs := listRepos(ctx, root)
+	dirs := gitrepo.List(ctx, root)
 	read := map[string]bool{}
-	for _, dir := range readRepos(root, dirs) {
+	for _, dir := range gitrepo.ReadSet(root, dirs) {
 		read[dir] = true
 	}
 	repos := make([]RepoStatus, len(dirs))
@@ -134,7 +126,7 @@ func Status(ctx context.Context, root string) []RepoStatus {
 	var wg sync.WaitGroup
 	for i, dir := range dirs {
 		if !read[dir] {
-			repos[i] = RepoStatus{Path: repoRelativePath(root, dir), Files: []gitFileStatus{}, NotRead: true}
+			repos[i] = RepoStatus{Path: gitrepo.RepoPath(root, dir), Files: []gitFileStatus{}, NotRead: true}
 			continue
 		}
 		wg.Add(1)
@@ -157,169 +149,16 @@ func Status(ctx context.Context, root string) []RepoStatus {
 
 // cardStatus is one repository's line in Status: its summary, or Unread.
 func cardStatus(ctx context.Context, root, dir string) RepoStatus {
-	path := repoRelativePath(root, dir)
-	status, err := repoStatus(ctx, dir, repoStatusOptions{maxFiles: gitStatusMaxFile, perCmd: clocks.Status.PerCmd})
+	path := gitrepo.RepoPath(root, dir)
+	status, err := repoStatus(ctx, dir, repoStatusOptions{maxFiles: gitStatusMaxFile, perCmd: gitclocks.Status.PerCmd})
 	if err != nil {
 		return RepoStatus{Path: path, Files: []gitFileStatus{}, Unread: true}
 	}
 	// Line counts are a nicety on a card and the whole point of a review, so
 	// this is the one caller that can shrug at losing them.
-	_ = repoDiffstats(ctx, dir, clocks.Status.PerCmd, &status)
+	_ = repoDiffstats(ctx, dir, gitclocks.Status.PerCmd, &status)
 	status.Path = path
 	return status
-}
-
-// repoScanLimits bounds a search for repositories. The status card runs one on
-// every poll and wants it cheap; an explicit review runs one when asked and
-// wants it complete, settling for saying where it stopped.
-type repoScanLimits struct {
-	maxRepos int  // repositories named before the search gives up
-	maxDirs  int  // directories visited before it gives up; 0 for no limit
-	maxDepth int  // levels below the root it descends; 0 for no limit
-	prune    bool // skip directories that are expensive to walk and rarely repositories
-}
-
-// repoScan is what one search found, and each way it fell short of the whole
-// tree — in the words the user reads, since a reader is what an incomplete
-// answer needs. Cut being empty is the only thing that makes Repos the whole
-// list, so the two travel together.
-type repoScan struct {
-	Repos []string
-	Cut   []msg.Message
-}
-
-// cut records a way the search fell short, once. A ceiling met a thousand times
-// is one fact about the search and not a thousand of them.
-func (s *repoScan) cut(reason msg.Message) {
-	for _, existing := range s.Cut {
-		if existing.English() == reason.English() {
-			return
-		}
-	}
-	s.Cut = append(s.Cut, reason)
-}
-
-// scanRepos walks the project tree and returns the absolute path of every
-// directory holding a `.git` entry. `.git` is a directory in a normal repo and a
-// file in a submodule or linked worktree, so both are recognised. The walk
-// aborts promptly if ctx is cancelled (e.g. the client disconnected).
-//
-// Juggler's own state and git's internals are never walked into whatever the
-// limits say: neither holds a repository anybody opened this project to read.
-func scanRepos(ctx context.Context, root string, limits repoScanLimits) repoScan {
-	scan := repoScan{Repos: []string{}}
-	sep := string(filepath.Separator)
-	dirs := 0
-
-	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil // unreadable entry — skip it, keep walking
-		}
-		if ctx.Err() != nil {
-			scan.cut(msg.New("The search for repositories ran out of time"))
-			return filepath.SkipAll
-		}
-		if len(scan.Repos) >= limits.maxRepos {
-			scan.cut(msg.New("Stopped after finding {count} repositories", "count", limits.maxRepos))
-			return filepath.SkipAll
-		}
-
-		if !d.IsDir() {
-			// A `.git` file marks a submodule or linked-worktree repo root.
-			if d.Name() == ".git" {
-				scan.Repos = append(scan.Repos, filepath.Dir(p))
-			}
-			return nil
-		}
-
-		name := d.Name()
-		if name == ".git" {
-			scan.Repos = append(scan.Repos, filepath.Dir(p))
-			return fs.SkipDir // never descend into git internals
-		}
-		if p == root {
-			return nil // always scan the root itself
-		}
-		if name == ".juggler" {
-			return fs.SkipDir
-		}
-
-		dirs++
-		if limits.maxDirs > 0 && dirs > limits.maxDirs {
-			scan.cut(msg.New("Stopped after searching {count} directories", "count", limits.maxDirs))
-			return filepath.SkipAll
-		}
-		if limits.prune {
-			// Large, slow, and almost never a repository the project was opened to
-			// review — but "almost never" is why only the cheap search skips them.
-			switch name {
-			case "node_modules", "vendor", "dist", "build":
-				return fs.SkipDir
-			}
-		}
-		if limits.maxDepth > 0 {
-			if rel, rerr := filepath.Rel(root, p); rerr == nil {
-				if strings.Count(rel, sep)+1 >= limits.maxDepth {
-					return fs.SkipDir
-				}
-			}
-		}
-		return nil
-	})
-
-	return scan
-}
-
-// listRepos is the search for the repositories the user can pick from: as deep
-// as the tree goes, but pruned of the directories that cost the most to walk,
-// and capped in repositories and in directories walked, since the card runs it
-// on every change.
-func listRepos(ctx context.Context, root string) []string {
-	return scanRepos(ctx, root, repoScanLimits{
-		maxRepos: gitListMaxRepos,
-		maxDirs:  gitListMaxDirs,
-		prune:    true,
-	}).Repos
-}
-
-// readRepos picks, from what listRepos found, the repositories the card reads
-// and the watcher watches: those near the top of the tree, gitScanMaxDepth
-// levels at most, the first gitScanMaxRepos of them in the order the walk met
-// them — the ones a shallow walk stopping at that many would find.
-func readRepos(root string, listed []string) []string {
-	sep := string(filepath.Separator)
-	out := []string{}
-	for _, dir := range listed {
-		if len(out) >= gitScanMaxRepos {
-			break
-		}
-		rel, err := filepath.Rel(root, dir)
-		if err != nil {
-			continue
-		}
-		// The walk descends into a directory only above the depth limit, so only
-		// a repository there has its `.git` seen.
-		if rel == "." || strings.Count(rel, sep)+1 < gitScanMaxDepth {
-			out = append(out, dir)
-		}
-	}
-	return out
-}
-
-// discoverRepos is the cheap search: the repositories the card reads
-// (readRepos). It is what the watcher watches.
-func discoverRepos(ctx context.Context, root string) []string {
-	return readRepos(root, listRepos(ctx, root))
-}
-
-// repoRelativePath names a repository the way a client asks for it: relative to
-// the project root, forward-slashed, and "" for the root repository itself.
-func repoRelativePath(root, dir string) string {
-	rel, err := filepath.Rel(root, dir)
-	if err != nil || rel == "." {
-		return ""
-	}
-	return filepath.ToSlash(rel)
 }
 
 // repoStatusOptions is how much of a repository's state the caller is asking
@@ -348,8 +187,9 @@ type repoStatusOptions struct {
 func repoStatus(ctx context.Context, dir string, opts repoStatusOptions) (RepoStatus, error) {
 	// Porcelain v2 with --branch reports the branch, its upstream, ahead/behind
 	// and per-file detail in one invocation. --show-stash adds the stash count to
-	// that same header block.
-	args := []string{"status", "--porcelain=v2", "--branch", "--show-stash"}
+	// that same header block. -z writes every path as its bytes, unquoted, and
+	// ends each record with a NUL.
+	args := []string{"status", "--porcelain=v2", "--branch", "--show-stash", "-z"}
 	if opts.allUntracked {
 		args = append(args, "--untracked-files=all")
 	}
@@ -404,8 +244,7 @@ func repoDiffstats(ctx context.Context, dir string, perCmd time.Duration, status
 		return err
 	}
 	out, err := gitRead(ctx, dir, perCmd, gitDiffMaxMeta,
-		"diff-index", "--no-ext-diff", "--no-textconv", "--find-renames",
-		"--numstat", "-z", base, "--")
+		worktreeAgainst(base).diffArgs("--find-renames", "--numstat", "-z")...)
 	if err != nil {
 		return err
 	}
@@ -428,23 +267,24 @@ func truncateGitFiles(status *RepoStatus, maxFiles int) {
 	status.Truncated = true
 }
 
-// parseGitStatusV2 reads `git status --porcelain=v2 --branch` output.
+// parseGitStatusV2 reads `git status --porcelain=v2 --branch -z` output: a
+// NUL after every record, and every path as it is on disk, unquoted. A rename
+// or copy is the one entry that takes two records, its original path the second.
 //
-// Header lines carry the branch and its divergence. Entry lines are keyed by
+// Header records carry the branch and its divergence. Entries are keyed by
 // their first field: "1" ordinary changes, "2" renames/copies, "u" unmerged, "?"
 // untracked. Each carries an XY status pair where X is the index state, Y the
 // working-tree state, and "." means that side is unmodified — so the counts are
 // the v1 counts, spelled with "." where v1 spelled a space.
 //
-// A line git did not write in a shape this understands is skipped rather than
+// A record git did not write in a shape this understands is skipped rather than
 // failing the repo: a summary that omits one file is worth more than no summary.
 func parseGitStatusV2(out []byte) RepoStatus {
 	status := RepoStatus{Files: []gitFileStatus{}}
 
-	sc := bufio.NewScanner(bytes.NewReader(out))
-	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-	for sc.Scan() {
-		line := sc.Text()
+	records := bytes.Split(out, []byte{0})
+	for i := 0; i < len(records); i++ {
+		line := string(records[i])
 		if line == "" {
 			continue
 		}
@@ -470,7 +310,14 @@ func parseGitStatusV2(out []byte) RepoStatus {
 				continue
 			}
 			index, worktree = string(xy[0]), string(xy[1])
-			path, oldPath = gitEntryPaths(kind, tail)
+			path = gitEntryPath(kind, tail)
+			if kind == "2" {
+				if i+1 >= len(records) {
+					continue // a pass cut short between a rename and its original path
+				}
+				i++
+				oldPath = string(records[i])
+			}
 			// The first field is the submodule state: "N..." for an ordinary
 			// file, "S<c><m><u>" for a submodule — "C" its commit changed,
 			// "M" it holds modified tracked files, "U" untracked ones, "." not.
@@ -495,8 +342,8 @@ func parseGitStatusV2(out []byte) RepoStatus {
 			status.Changed++
 		}
 		status.Files = append(status.Files, gitFileStatus{
-			Path:               unquoteGitPath(path),
-			OldPath:            unquoteGitPath(oldPath),
+			Path:               path,
+			OldPath:            oldPath,
 			Index:              index,
 			Worktree:           worktree,
 			Conflicted:         kind == "u",
@@ -544,32 +391,6 @@ func parseGitBranchHeader(header string, status *RepoStatus) {
 	case "stash":
 		status.Stashes, _ = strconv.Atoi(value)
 	}
-}
-
-// gitEntryPaths pulls the current and former paths out of an entry line's tail.
-// A rename or copy ("2") ends with the new path, a tab, then the old one;
-// everything else ends with the current path alone. The fixed-width fields
-// before it hold no spaces, so the path is what follows the last one.
-func gitEntryPaths(kind, tail string) (string, string) {
-	fields := 6 // 1: <sub> <mH> <mI> <mW> <hH> <hI>
-	switch kind {
-	case "2":
-		fields = 7 // plus <X><score>
-	case "u":
-		fields = 8 // <sub> <m1> <m2> <m3> <mW> <h1> <h2> <h3>
-	}
-	for i := 0; i < fields; i++ {
-		_, rest, ok := strings.Cut(tail, " ")
-		if !ok {
-			return "", ""
-		}
-		tail = rest
-	}
-	if kind == "2" {
-		path, oldPath, _ := strings.Cut(tail, "\t")
-		return path, oldPath
-	}
-	return tail, ""
 }
 
 // parseGitNumstat reads the NUL-delimited form of `git diff --numstat -z`.
@@ -644,16 +465,24 @@ func gitCount(field string) int {
 	return n
 }
 
-// unquoteGitPath undoes the C-style quoting git falls back to for a path holding
-// a quote, a newline or a control character. core.quotePath=false covers the
-// common case of non-ASCII names; this covers the rest, and returns the path
-// untouched when it was never quoted or cannot be read.
-func unquoteGitPath(path string) string {
-	if !strings.HasPrefix(path, `"`) {
-		return path
+// gitEntryPath pulls the path out of an entry record's tail: what follows its
+// fixed-width fields, which hold no spaces, so the path is everything after
+// the last of them. A rename or copy ("2") has one field more, and its
+// original path in the record after.
+func gitEntryPath(kind, tail string) string {
+	fields := 6 // 1: <sub> <mH> <mI> <mW> <hH> <hI>
+	switch kind {
+	case "2":
+		fields = 7 // plus <X><score>
+	case "u":
+		fields = 8 // <sub> <m1> <m2> <m3> <mW> <h1> <h2> <h3>
 	}
-	if unquoted, err := strconv.Unquote(path); err == nil {
-		return unquoted
+	for i := 0; i < fields; i++ {
+		_, rest, ok := strings.Cut(tail, " ")
+		if !ok {
+			return ""
+		}
+		tail = rest
 	}
-	return path
+	return tail
 }

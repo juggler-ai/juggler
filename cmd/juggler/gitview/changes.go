@@ -13,7 +13,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"juggler/cmd/juggler/gitview/internal/clocks"
+	"juggler/cmd/juggler/gitcmd"
+	"juggler/cmd/juggler/gitrepo"
+	"juggler/cmd/juggler/internal/gitclocks"
 )
 
 // Changes is one repository's working tree as the git client's Changes place
@@ -85,20 +87,20 @@ const (
 
 // ReadChanges reads one repository under root, named as the API names it.
 func ReadChanges(ctx context.Context, root, repo string) (Changes, error) {
-	ctx, cancel := context.WithTimeout(ctx, clocks.Review.Budget)
+	ctx, cancel := context.WithTimeout(ctx, gitclocks.Review.Budget)
 	defer cancel()
-	dir, err := ResolveRepo(ctx, root, repo)
+	dir, err := gitrepo.ResolveRepo(ctx, root, repo)
 	if err != nil {
 		return Changes{}, err
 	}
-	perCmd := clocks.Review.PerCmd
+	perCmd := gitclocks.Review.PerCmd
 
 	status, err := repoStatus(ctx, dir, repoStatusOptions{maxFiles: math.MaxInt, perCmd: perCmd, allUntracked: true})
 	if err != nil {
 		return Changes{}, err
 	}
 	c := Changes{
-		Repo: RepoPath(root, dir), Branch: status.Branch, Upstream: status.Upstream,
+		Repo: gitrepo.RepoPath(root, dir), Branch: status.Branch, Upstream: status.Upstream,
 		Ahead: status.Ahead, Behind: status.Behind, Detached: status.Detached,
 		Initial: status.Initial, Truncated: status.Truncated, Files: make([]ChangedFile, 0, len(status.Files)),
 	}
@@ -124,11 +126,11 @@ func ReadChanges(ctx context.Context, root, repo string) (Changes, error) {
 	if c.WrapsBody, err = wrapsBody(ctx, dir, perCmd, c.Initial); err != nil {
 		return Changes{}, err
 	}
-	gitDir, _, err := GitDirs(ctx, dir)
+	gitDir, _, err := gitrepo.GitDirs(ctx, dir)
 	if err != nil {
 		return Changes{}, err
 	}
-	c.Operation = OperationIn(gitDir)
+	c.Operation = gitrepo.OperationIn(gitDir)
 	if c.Operation != "" {
 		c.Stopped = readStopped(ctx, dir, gitDir, c.Operation, c.Branch, perCmd)
 	}
@@ -150,12 +152,12 @@ func changesStats(ctx context.Context, dir string, perCmd time.Duration, c *Chan
 		return err
 	}
 	staged, err := gitRead(ctx, dir, perCmd, gitDiffMaxMeta,
-		"diff-index", "--cached", "--no-ext-diff", "--no-textconv", "--find-renames", "--numstat", "-z", base, "--")
+		indexAgainst(base).diffArgs("--find-renames", "--numstat", "-z")...)
 	if err != nil {
 		return err
 	}
 	unstaged, err := gitRead(ctx, dir, perCmd, gitDiffMaxMeta,
-		"diff-files", "--no-ext-diff", "--no-textconv", "--numstat", "-z", "--")
+		unstagedScope().diffArgs("--numstat", "-z")...)
 	if err != nil {
 		return err
 	}
@@ -218,19 +220,15 @@ func changesLFS(ctx context.Context, dir string, perCmd time.Duration, c *Change
 		stdin.WriteString(f.Path)
 		stdin.WriteByte(0)
 	}
-	cctx, cancel := context.WithTimeout(ctx, perCmd)
-	defer cancel()
-	cmd := gitCommand(cctx, dir, "check-attr", "-z", "--stdin", "filter")
-	cmd.Stdin = &stdin
-	out, err := cmd.Output()
+	out, err := gitcmd.CaptureStdin(ctx, dir, &stdin, perCmd, checkAttrReadMax, "check-attr", "-z", "--stdin", "filter")
 	if err != nil {
-		if cctx.Err() != nil {
-			return gitDeadlineError(ctx, cctx, perCmd)
-		}
 		return err
 	}
+	if out.Truncated {
+		return errCheckAttrTooLong
+	}
 	lfs := map[string]bool{}
-	fields := bytes.Split(out, []byte{0})
+	fields := bytes.Split(out.Kept, []byte{0})
 	for i := 0; i+2 < len(fields); i += 3 {
 		if string(fields[i+2]) == "lfs" {
 			lfs[string(fields[i])] = true

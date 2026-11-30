@@ -7,6 +7,8 @@ package gitview
 import (
 	"errors"
 	"testing"
+
+	"juggler/cmd/juggler/gitrepo"
 )
 
 // A ref strands the commits nothing else reaches: a tag on a commit its branch
@@ -50,8 +52,8 @@ func TestReadStranded(t *testing.T) {
 	}
 
 	_, err := Read(t.Context(), p.root, Query{Kind: QueryStranded, Repo: p.rel, Ref: "--all"})
-	var refused *RequestError
+	var refused *gitrepo.RequestError
 	if !errors.As(err, &refused) {
-		t.Errorf("a name that is not a ref = %v, want a *RequestError", err)
+		t.Errorf("a name that is not a ref = %v, want a *gitrepo.RequestError", err)
 	}
 }

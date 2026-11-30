@@ -141,10 +141,10 @@ func TestGitReviewListsEveryRepositoryAndItsFiles(t *testing.T) {
 // reads the same repositories, so the only thing keeping the two apart is this.
 func TestGitReviewIsNotHeldToTheStatusCardsClock(t *testing.T) {
 	if shipped.review.PerCmd <= shipped.status.PerCmd {
-		t.Errorf("clocks.Review.PerCmd = %s, want longer than the card's %s", shipped.review.PerCmd, shipped.status.PerCmd)
+		t.Errorf("gitclocks.Review.PerCmd = %s, want longer than the card's %s", shipped.review.PerCmd, shipped.status.PerCmd)
 	}
 	if shipped.review.Budget < 2*shipped.review.PerCmd {
-		t.Errorf("clocks.Review.Budget = %s, want room for more than one %s command", shipped.review.Budget, shipped.review.PerCmd)
+		t.Errorf("gitclocks.Review.Budget = %s, want room for more than one %s command", shipped.review.Budget, shipped.review.PerCmd)
 	}
 }
 
@@ -354,51 +354,6 @@ func TestGitReviewBoundsTheFileListAndSaysSo(t *testing.T) {
 	if !strings.Contains(warnings, "libs/lib: 0 of 1") {
 		t.Errorf("warnings = %v, want one naming what libs/lib could not list", resp.Warnings)
 	}
-}
-
-// A search that stopped early is the other way a review comes back partial, and
-// it says which ceiling it met rather than leaving the shortfall to be noticed.
-func TestGitReviewSearchSaysWhereItStopped(t *testing.T) {
-	t.Parallel()
-	p := newGitProject(t)
-	p.nested("a")
-	p.nested("b/c")
-
-	t.Run("every repository", func(t *testing.T) {
-		scan := scanRepos(t.Context(), p.root, repoScanLimits{maxRepos: 8, maxDirs: 64})
-		if len(scan.Repos) != 3 {
-			t.Errorf("found %d repositories, want 3", len(scan.Repos))
-		}
-		if len(scan.Cut) != 0 {
-			t.Errorf("Cut = %v, want nothing — the search reached the whole tree", scan.Cut)
-		}
-	})
-	t.Run("too many repositories", func(t *testing.T) {
-		scan := scanRepos(t.Context(), p.root, repoScanLimits{maxRepos: 2, maxDirs: 64})
-		if len(scan.Repos) != 2 {
-			t.Errorf("found %d repositories, want the 2 it was allowed", len(scan.Repos))
-		}
-		if !strings.Contains(fmt.Sprint(scan.Cut), "2 repositories") {
-			t.Errorf("Cut = %v, want the repository ceiling named", scan.Cut)
-		}
-	})
-	t.Run("too many directories", func(t *testing.T) {
-		scan := scanRepos(t.Context(), p.root, repoScanLimits{maxRepos: 8, maxDirs: 2})
-		if !strings.Contains(fmt.Sprint(scan.Cut), "2 directories") {
-			t.Errorf("Cut = %v, want the directory ceiling named", scan.Cut)
-		}
-	})
-	// Juggler's own state is never a repository the user opened the project to
-	// read, whatever the limits allow.
-	t.Run("juggler's own state", func(t *testing.T) {
-		p.nested(filepath.Join(".juggler", "workspace"))
-		scan := scanRepos(t.Context(), p.root, reviewScanLimits())
-		for _, repo := range scan.Repos {
-			if strings.Contains(repo, ".juggler") {
-				t.Errorf("the search walked into %q", repo)
-			}
-		}
-	})
 }
 
 // A conflict is a state a review has to arrive already knowing about: the file

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"juggler/cmd/juggler/gitcmd"
+	"juggler/cmd/juggler/gitrepo"
 	"juggler/cmd/juggler/msg"
 )
 
@@ -131,21 +132,16 @@ func TurnSnapshot(ctx context.Context, dir, conv string, budget time.Duration) (
 	return gitResolve(ctx, dir, budget, "rev-parse", "--verify", "-q", "--end-of-options", ref+"^{tree}")
 }
 
-// WriteTurnSnapshot points conv's turn ref at tree. A ref write, so a caller
-// with the git write queue holds the repository's turn on it while it runs.
-func WriteTurnSnapshot(ctx context.Context, dir, conv, tree string) error {
-	ref, ok := TurnRef(conv)
-	if !ok {
-		return fmt.Errorf("conversation id %q cannot name a ref", conv)
-	}
-	return turnRefWrite(ctx, dir, "update-ref", "-m", "juggler: turn snapshot", ref, tree)
-}
-
 // DropTurnSnapshot deletes conv's turn ref, if it has one, so the tree it
 // kept is gc's to collect. A conversation's going is final, so nothing waits
 // on the write queue for it: the ref is the conversation's alone and git's own
 // ref lock is all that guards it. Without git there is nothing it could drop,
 // and nothing to say about that.
+//
+// It is the one ref this package writes, and it lives here rather than with
+// the git client's writes (gitops) because the session store drops it, and
+// gitops sits above the session store. It runs as every write does, through
+// gitcmd.Exec.
 func DropTurnSnapshot(ctx context.Context, dir, conv string) error {
 	ref, ok := TurnRef(conv)
 	if !ok || gitcmd.Available() != nil {
@@ -154,16 +150,8 @@ func DropTurnSnapshot(ctx context.Context, dir, conv string) error {
 	if _, found, err := gitResolve(ctx, dir, time.Minute, "rev-parse", "--verify", "-q", "--end-of-options", ref); err != nil || !found {
 		return err
 	}
-	return turnRefWrite(ctx, dir, "update-ref", "-d", ref)
-}
-
-// turnRefWrite runs one write of a turn ref.
-func turnRefWrite(ctx context.Context, dir string, args ...string) error {
-	cmd := gitcmd.Command(ctx, dir, gitcmd.Write, args...)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(string(out)))
-	}
-	return nil
+	_, err := gitcmd.Exec(ctx, gitcmd.Request{Dir: dir, Args: []string{"update-ref", "-d", ref}})
+	return err
 }
 
 // gitOutput runs one command over the temporary index and returns what it
@@ -193,14 +181,14 @@ func gitOutput(ctx context.Context, dir string, env []string, args ...string) (s
 func resolveTurn(ctx context.Context, dir string, s Scope, budget time.Duration) (resolvedScope, error) {
 	r := resolvedScope{Scope: s}
 	if _, ok := TurnRef(s.conv); !ok {
-		return r, &RequestError{msg.NewError("The @turn scope needs a conversation")}
+		return r, gitrepo.Refuse(msg.NewError("The @turn scope needs a conversation"))
 	}
 	base, ok, err := TurnSnapshot(ctx, dir, s.conv, budget)
 	switch {
 	case err != nil:
 		return r, err
 	case !ok:
-		return r, &RequestError{msg.NewError("This conversation has no turn snapshot yet")}
+		return r, gitrepo.Refuse(msg.NewError("This conversation has no turn snapshot yet"))
 	}
 	cctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()

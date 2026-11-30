@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"juggler/cmd/juggler/gitview"
+	"juggler/cmd/juggler/gitrepo"
 	"juggler/cmd/juggler/msg"
 )
 
@@ -25,14 +25,14 @@ import (
 // too, but in words that differ by command.
 //
 // A write that set the tree's changes aside and then stopped on conflicts
-// records the stash in the tree's git directory (gitview.SetAsideFile).
+// records the stash in the tree's git directory (gitrepo.SetAsideFile).
 // Whatever ends the operation — finishing it or abandoning it — puts them
 // back, as git's own autostash does for a rebase.
 
 // operation is the kind of the operation in progress, which must be the one
 // the client saw.
 func (r *runner) operation(op Op) (string, error) {
-	kind := gitview.OperationIn(r.gitDir)
+	kind := gitrepo.OperationIn(r.gitDir)
 	if kind == "" {
 		return "", refused(msg.NewError("No merge, rebase, cherry-pick or revert is in progress."))
 	}
@@ -133,7 +133,7 @@ func operationQuit(r *runner, op Op) (Result, error) {
 // Result.Stash.
 func (r *runner) ended() (Result, error) {
 	res := Result{Head: r.headSha()}
-	if gitview.OperationIn(r.gitDir) != "" {
+	if gitrepo.OperationIn(r.gitDir) != "" {
 		return res, nil
 	}
 	stash := r.setAsideStash()
@@ -305,7 +305,7 @@ func unresolve(r *runner, op Op) (Result, error) {
 		return Result{}, err
 	}
 	path := paths[0]
-	if gitview.OperationIn(r.gitDir) == "" {
+	if gitrepo.OperationIn(r.gitDir) == "" {
 		return Result{}, refused(msg.NewError("Nothing is in progress any more, so the resolve can't be undone."))
 	}
 	rec, err := r.discardRecord(op.Discard)
@@ -346,12 +346,12 @@ func unresolve(r *runner, op Op) (Result, error) {
 // recordSetAside notes the stash a write that stopped on conflicts set the
 // tree's changes aside in.
 func (r *runner) recordSetAside(stash string) {
-	_ = os.WriteFile(filepath.Join(r.gitDir, gitview.SetAsideFile), []byte(stash+"\n"), 0o600)
+	_ = os.WriteFile(filepath.Join(r.gitDir, gitrepo.SetAsideFile), []byte(stash+"\n"), 0o600)
 }
 
 // setAsideStash is the stash recordSetAside noted, or "".
 func (r *runner) setAsideStash() string {
-	b, err := os.ReadFile(filepath.Join(r.gitDir, gitview.SetAsideFile)) //nolint:gosec // a file of the tree's own git directory
+	b, err := os.ReadFile(filepath.Join(r.gitDir, gitrepo.SetAsideFile)) //nolint:gosec // a file of the tree's own git directory
 	if err != nil {
 		return ""
 	}
@@ -361,5 +361,5 @@ func (r *runner) setAsideStash() string {
 // forgetSetAside drops the note: the stash it named is put back, or belongs to
 // an operation that ended without this client.
 func (r *runner) forgetSetAside() {
-	_ = os.Remove(filepath.Join(r.gitDir, gitview.SetAsideFile))
+	_ = os.Remove(filepath.Join(r.gitDir, gitrepo.SetAsideFile))
 }

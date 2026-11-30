@@ -16,8 +16,9 @@ import (
 	"time"
 
 	"juggler/cmd/juggler/gitcmd"
+	"juggler/cmd/juggler/gitrepo"
 	"juggler/cmd/juggler/gitview/gitviewtest"
-	"juggler/cmd/juggler/gitview/internal/clocks"
+	"juggler/cmd/juggler/internal/gitclocks"
 )
 
 // These are Diff's tests rather than its parser's: each one builds a real
@@ -67,7 +68,7 @@ func TestMain(m *testing.M) {
 			os.Exit(1)
 		}
 	}
-	shipped = shippedClocks{status: clocks.Status, review: clocks.Review, diff: clocks.Diff}
+	shipped = shippedClocks{status: gitclocks.Status, review: gitclocks.Review, diff: gitclocks.Diff}
 	gitcmd.Observe = observeGit
 	restore := gitviewtest.LendClocks(time.Minute, 5*time.Minute)
 	code := m.Run()
@@ -78,7 +79,7 @@ func TestMain(m *testing.M) {
 
 // shippedClocks are the git clocks as the package ships them, read before
 // TestMain lends every test more time.
-type shippedClocks struct{ status, review, diff clocks.Clock }
+type shippedClocks struct{ status, review, diff gitclocks.Clock }
 
 var shipped shippedClocks
 
@@ -215,7 +216,7 @@ func (p *gitProject) diffAt(fileRel, context string) FileDiff {
 // refused reports whether a diff was turned down for what it asked for, which
 // the API answers with a 400 rather than the 502 of a diff git could not read.
 func refused(err error) bool {
-	var request *RequestError
+	var request *gitrepo.RequestError
 	return errors.As(err, &request)
 }
 
@@ -522,12 +523,12 @@ func TestGitDeadlineErrorNamesTheClockThatRanOut(t *testing.T) {
 	// The budget named is the one the command was actually given, so a reader is
 	// not told a diff gave up after the status card's three seconds when it waited
 	// far longer than that.
-	if got := gitDeadlineError(request, command, clocks.Diff.PerCmd); !strings.Contains(got.Error(), "git took longer than "+clocks.Diff.PerCmd.String()) {
+	if got := gitDeadlineError(request, command, gitclocks.Diff.PerCmd); !strings.Contains(got.Error(), "git took longer than "+gitclocks.Diff.PerCmd.String()) {
 		t.Errorf("one command's clock ran out and the error said %q", got)
 	}
 
 	cancelRequest()
-	if got := gitDeadlineError(request, command, clocks.Diff.PerCmd); !errors.Is(got, context.Canceled) {
+	if got := gitDeadlineError(request, command, gitclocks.Diff.PerCmd); !errors.Is(got, context.Canceled) {
 		t.Errorf("the request was cancelled and the error said %q", got)
 	}
 }
@@ -538,10 +539,10 @@ func TestGitDeadlineErrorNamesTheClockThatRanOut(t *testing.T) {
 // readable, and the whole-request budget has to hold more than one such command.
 func TestGitDiffIsNotHeldToTheStatusCardsClock(t *testing.T) {
 	if shipped.diff.PerCmd <= shipped.status.PerCmd {
-		t.Errorf("clocks.Diff.PerCmd = %s, want longer than the card's %s", shipped.diff.PerCmd, shipped.status.PerCmd)
+		t.Errorf("gitclocks.Diff.PerCmd = %s, want longer than the card's %s", shipped.diff.PerCmd, shipped.status.PerCmd)
 	}
 	if shipped.diff.Budget < 2*shipped.diff.PerCmd {
-		t.Errorf("clocks.Diff.Budget = %s, want room for more than one %s command", shipped.diff.Budget, shipped.diff.PerCmd)
+		t.Errorf("gitclocks.Diff.Budget = %s, want room for more than one %s command", shipped.diff.Budget, shipped.diff.PerCmd)
 	}
 }
 

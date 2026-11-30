@@ -11,6 +11,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"juggler/cmd/juggler/gitrepo"
 )
 
 // A watcher keys every tree of a repository by the directory they share, so two
@@ -26,13 +28,13 @@ func TestGitDirsOfAMainTreeAndItsLinkedWorktree(t *testing.T) {
 	linked := filepath.Join(t.TempDir(), "linked")
 	p.git("worktree", "add", "-q", "-b", "side", linked)
 
-	mainGit, mainCommon, err := GitDirs(t.Context(), p.dir)
+	mainGit, mainCommon, err := gitrepo.GitDirs(t.Context(), p.dir)
 	if err != nil {
-		t.Fatalf("GitDirs(main): %v", err)
+		t.Fatalf("gitrepo.GitDirs(main): %v", err)
 	}
-	linkedGit, linkedCommon, err := GitDirs(t.Context(), linked)
+	linkedGit, linkedCommon, err := gitrepo.GitDirs(t.Context(), linked)
 	if err != nil {
-		t.Fatalf("GitDirs(linked): %v", err)
+		t.Fatalf("gitrepo.GitDirs(linked): %v", err)
 	}
 
 	wantCommon := canonical(t, filepath.Join(p.dir, ".git"))
@@ -51,7 +53,7 @@ func TestGitDirsOfAMainTreeAndItsLinkedWorktree(t *testing.T) {
 // repository above it or with nothing.
 func TestGitDirsOutsideARepository(t *testing.T) {
 	t.Parallel()
-	if _, _, err := GitDirs(t.Context(), t.TempDir()); err == nil {
+	if _, _, err := gitrepo.GitDirs(t.Context(), t.TempDir()); err == nil {
 		t.Error("GitDirs succeeded in a directory that is no repository")
 	}
 }
@@ -113,8 +115,8 @@ func TestReposNamesWhatTheCardNames(t *testing.T) {
 		fromCard = append(fromCard, repo.Path)
 	}
 	var fromRepos []string
-	for _, dir := range Repos(t.Context(), p.root) {
-		fromRepos = append(fromRepos, RepoPath(p.root, dir))
+	for _, dir := range gitrepo.Repos(t.Context(), p.root) {
+		fromRepos = append(fromRepos, gitrepo.RepoPath(p.root, dir))
 	}
 	if len(fromRepos) != 2 || len(fromCard) != 2 {
 		t.Fatalf("Repos named %v, the card %v; want two each", fromRepos, fromCard)
@@ -147,7 +149,14 @@ func TestStatusListsEveryRepositoryAndReadsTheFirstFew(t *testing.T) {
 		}
 	}
 	stand("a/b/c/d/deep")
-	extra := gitScanMaxRepos + 8
+	// How many the card reads is what gitrepo.ReadSet keeps of a long list of
+	// repositories near the top.
+	var shallow []string
+	for i := range 1000 {
+		shallow = append(shallow, filepath.Join(p.root, fmt.Sprintf("x%d", i)))
+	}
+	readMax := len(gitrepo.ReadSet(p.root, shallow))
+	extra := readMax + 8
 	for i := range extra {
 		stand(fmt.Sprintf("pkgs/p%02d", i))
 	}
@@ -164,15 +173,15 @@ func TestStatusListsEveryRepositoryAndReadsTheFirstFew(t *testing.T) {
 			read = append(read, repo.Path)
 		}
 	}
-	if len(read) != gitScanMaxRepos || read[0] != "" {
-		t.Errorf("read %d starting %q, want the root and the first %d after it", len(read), read[0], gitScanMaxRepos-1)
+	if len(read) != readMax || read[0] != "" {
+		t.Errorf("read %d starting %q, want the root and the first %d after it", len(read), read[0], readMax-1)
 	}
 	if !slices.Contains(notRead, "a/b/c/d/deep") {
 		t.Errorf("a repository deeper than the card reads was read: not read %v", notRead)
 	}
 	var watched []string
-	for _, dir := range Repos(t.Context(), p.root) {
-		watched = append(watched, RepoPath(p.root, dir))
+	for _, dir := range gitrepo.Repos(t.Context(), p.root) {
+		watched = append(watched, gitrepo.RepoPath(p.root, dir))
 	}
 	if !slices.Equal(watched, read) {
 		t.Errorf("Repos names %v, the card read %v", watched, read)

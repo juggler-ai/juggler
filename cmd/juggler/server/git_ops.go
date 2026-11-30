@@ -12,6 +12,7 @@ import (
 
 	"juggler/cmd/juggler/gitattr"
 	"juggler/cmd/juggler/gitops"
+	"juggler/cmd/juggler/gitrepo"
 	"juggler/cmd/juggler/gitview"
 	"juggler/cmd/juggler/jobs"
 	"juggler/cmd/juggler/msg"
@@ -273,7 +274,7 @@ func (g gitTool) fetchOnShow(ctx context.Context, repoPath string) (gitFetchOnSh
 // as it is, any other failure in the words say gives it, with err as its
 // detail.
 func failed(err error, say func(detail string) error) error {
-	var refused *gitview.RequestError
+	var refused *gitrepo.RequestError
 	if err == nil || errors.As(err, &refused) {
 		return err
 	}

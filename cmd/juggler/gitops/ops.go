@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"juggler/cmd/juggler/gitcmd"
+	"juggler/cmd/juggler/gitrepo"
 	"juggler/cmd/juggler/gitview"
 	"juggler/cmd/juggler/msg"
 )
@@ -341,11 +342,11 @@ func Run(ctx context.Context, q *Queue, root string, op Op, hooks Hooks) (Result
 	if !ok {
 		return Result{}, refused(msg.NewError("Unknown git operation: {kind}", "kind", string(op.Kind)))
 	}
-	dir, err := gitview.ResolveRepo(ctx, root, op.Repo)
+	dir, err := gitrepo.ResolveRepo(ctx, root, op.Repo)
 	if err != nil {
 		return Result{}, refusal(err)
 	}
-	gitDir, common, err := gitview.GitDirs(ctx, dir)
+	gitDir, common, err := gitrepo.GitDirs(ctx, dir)
 	if err != nil {
 		return Result{}, err
 	}
@@ -364,7 +365,7 @@ func Run(ctx context.Context, q *Queue, root string, op Op, hooks Hooks) (Result
 
 // refusal turns gitview's refusal of a request into this package's.
 func refusal(err error) error {
-	var request *gitview.RequestError
+	var request *gitrepo.RequestError
 	var m *msg.Error
 	if errors.As(err, &request) && errors.As(request, &m) {
 		return &RefusedError{Err: m}
@@ -466,7 +467,7 @@ func (r *runner) files(paths []string) ([]string, error) {
 	}
 	out := make([]string, 0, len(paths))
 	for _, p := range paths {
-		abs, err := gitview.FileInRepo(r.dir, p)
+		abs, err := gitrepo.FileInRepo(r.dir, p)
 		if err != nil {
 			return nil, refusal(err)
 		}

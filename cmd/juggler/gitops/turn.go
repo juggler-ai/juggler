@@ -6,7 +6,10 @@ package gitops
 
 import (
 	"context"
+	"fmt"
 
+	"juggler/cmd/juggler/gitcmd"
+	"juggler/cmd/juggler/gitrepo"
 	"juggler/cmd/juggler/gitview"
 )
 
@@ -20,7 +23,7 @@ import (
 // runs outside the queue; the ref update waits its turn on the repository's
 // common directory, like every other write to its refs.
 func SnapshotTurn(ctx context.Context, q *Queue, dir, conv string) (string, bool, error) {
-	_, common, err := gitview.GitDirs(ctx, dir)
+	_, common, err := gitrepo.GitDirs(ctx, dir)
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", false, ctx.Err()
@@ -36,8 +39,19 @@ func SnapshotTurn(ctx context.Context, q *Queue, dir, conv string) (string, bool
 		return "", false, err
 	}
 	defer turn.Done()
-	if err := gitview.WriteTurnSnapshot(ctx, dir, conv, tree); err != nil {
+	if err := writeTurnSnapshot(ctx, dir, conv, tree); err != nil {
 		return "", false, err
 	}
 	return tree, true, nil
+}
+
+// writeTurnSnapshot points conv's turn ref at tree. A ref write, so its caller
+// holds the repository's turn on the write queue while it runs.
+func writeTurnSnapshot(ctx context.Context, dir, conv, tree string) error {
+	ref, ok := gitview.TurnRef(conv)
+	if !ok {
+		return fmt.Errorf("conversation id %q cannot name a ref", conv)
+	}
+	_, err := gitcmd.Exec(ctx, gitcmd.Request{Dir: dir, Args: []string{"update-ref", "-m", "juggler: turn snapshot", ref, tree}})
+	return err
 }

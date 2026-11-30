@@ -16,7 +16,9 @@ import (
 	"strings"
 	"time"
 
-	"juggler/cmd/juggler/gitview/internal/clocks"
+	"juggler/cmd/juggler/gitcmd"
+	"juggler/cmd/juggler/gitrepo"
+	"juggler/cmd/juggler/internal/gitclocks"
 )
 
 // What a commit-context read keeps, in bytes of text. They bound what a
@@ -100,14 +102,14 @@ type CommitContextFile struct {
 // ReadCommitContext reads what a commit message for repository repo under
 // root is written from.
 func ReadCommitContext(ctx context.Context, root, repo string, q CommitContextQuery) (CommitContext, error) {
-	ctx, cancel := context.WithTimeout(ctx, clocks.Review.Budget)
+	ctx, cancel := context.WithTimeout(ctx, gitclocks.Review.Budget)
 	defer cancel()
-	dir, err := ResolveRepo(ctx, root, repo)
+	dir, err := gitrepo.ResolveRepo(ctx, root, repo)
 	if err != nil {
 		return CommitContext{}, err
 	}
-	perCmd := clocks.Review.PerCmd
-	c := CommitContext{Repo: RepoPath(root, dir), Files: []CommitContextFile{}, Subjects: []string{}}
+	perCmd := gitclocks.Review.PerCmd
+	c := CommitContext{Repo: gitrepo.RepoPath(root, dir), Files: []CommitContextFile{}, Subjects: []string{}}
 
 	hasHead, err := revExists(ctx, dir, perCmd, "HEAD")
 	if err != nil {
@@ -144,7 +146,7 @@ func ReadCommitContext(ctx context.Context, root, repo string, q CommitContextQu
 		return CommitContext{}, err
 	}
 	stat, err := gitRead(ctx, dir, perCmd, commitStatBudget,
-		"diff-index", "--cached", "--no-ext-diff", "--no-textconv", "--find-renames", "--stat", base, "--")
+		indexAgainst(base).diffArgs("--find-renames", "--stat")...)
 	if err != nil {
 		return CommitContext{}, err
 	}
@@ -184,7 +186,7 @@ func revExists(ctx context.Context, dir string, budget time.Duration, rev string
 // commitFiles lists the files the index changes against base.
 func commitFiles(ctx context.Context, dir string, budget time.Duration, base string) ([]CommitContextFile, error) {
 	out, err := gitRead(ctx, dir, budget, stagedReadMax,
-		"diff-index", "--cached", "--name-status", "-z", "--find-renames", base, "--")
+		indexAgainst(base).diffArgs("--name-status", "-z", "--find-renames")...)
 	if err != nil {
 		return nil, err
 	}
@@ -212,7 +214,7 @@ func commitFiles(ctx context.Context, dir string, budget time.Duration, base str
 // cut, summarised or left out as CommitContext describes.
 func commitDiff(ctx context.Context, dir string, budget time.Duration, base string, c *CommitContext) error {
 	out, err := gitRead(ctx, dir, budget, commitDiffReadMax,
-		"diff-index", "--cached", "-p", "--no-ext-diff", "--no-textconv", "--no-color", "--find-renames", base, "--")
+		indexAgainst(base).diffArgs("-p", "--no-color", "--find-renames")...)
 	if err != nil {
 		return err
 	}
@@ -374,18 +376,14 @@ func linguistGenerated(ctx context.Context, dir string, budget time.Duration, fi
 		stdin.WriteString(f.Path)
 		stdin.WriteByte(0)
 	}
-	cctx, cancel := context.WithTimeout(ctx, budget)
-	defer cancel()
-	cmd := gitCommand(cctx, dir, "check-attr", "-z", "--stdin", "linguist-generated")
-	cmd.Stdin = &stdin
-	raw, err := cmd.Output()
+	raw, err := gitcmd.CaptureStdin(ctx, dir, &stdin, budget, checkAttrReadMax, "check-attr", "-z", "--stdin", "linguist-generated")
 	if err != nil {
-		if cctx.Err() != nil {
-			return nil, gitDeadlineError(ctx, cctx, budget)
-		}
 		return nil, err
 	}
-	fields := bytes.Split(raw, []byte{0})
+	if raw.Truncated {
+		return nil, errCheckAttrTooLong
+	}
+	fields := bytes.Split(raw.Kept, []byte{0})
 	for i := 0; i+2 < len(fields); i += 3 {
 		if v := string(fields[i+2]); v == "set" || v == "true" {
 			out[string(fields[i])] = true
@@ -417,7 +415,7 @@ func recentSubjects(ctx context.Context, dir string, budget time.Duration, rev s
 // repository, says nothing; one saying what an earlier one said (CLAUDE.md
 // linked to AGENTS.md) is not repeated.
 func commitRules(dir string) string {
-	realDir := resolvedPath(dir)
+	realDir := gitrepo.RealPath(dir)
 	var parts []string
 	seen := map[string]bool{}
 	for _, name := range commitRuleFiles {

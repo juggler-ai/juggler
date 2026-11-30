@@ -40,9 +40,8 @@ var Observe func(ctx context.Context, args []string)
 // Command builds one git invocation with the flags every command here carries;
 // on a machine without git it is one that fails to start with ErrMissing.
 // core.quotePath=false stops git escaping non-ASCII paths into \303\251.
-// diff.external is emptied for the same reason --no-ext-diff and --no-textconv
-// are passed to the commands that accept them: working in a project is not
-// consent to run commands its configuration names. --literal-pathspecs makes a
+// diff.external is emptied for the same reason every diff is built by DiffArgs:
+// working in a project is not consent to run commands its configuration names. --literal-pathspecs makes a
 // path a path: without it a file the user named `*` or `:(glob)x` would be read
 // as a pattern over the whole repository.
 //
@@ -91,6 +90,19 @@ func command(ctx context.Context, dir string, mode Mode, literal bool, args []st
 		cmd.Err = err
 	}
 	return cmd
+}
+
+// DiffArgs is the start of every git command that compares two states of a
+// repository: verb (diff, diff-index, diff-tree or diff-files), then
+// --no-ext-diff and --no-textconv, then opts. A repository's configuration can
+// name an external diff, or a textconv command for its files, and working in a
+// project is not consent to run the commands it names. Building every diff
+// here is what makes that hold for every diff rather than for each diff whose
+// author remembered; Command empties diff.external besides.
+// TestDiffCommandsAreBuiltByDiffArgs (gitview) refuses a diff built any other
+// way in the git packages.
+func DiffArgs(verb string, opts ...string) []string {
+	return append([]string{verb, "--no-ext-diff", "--no-textconv"}, opts...)
 }
 
 // Output is what was read from a stream that may be larger than anything worth
@@ -174,10 +186,20 @@ func ReadBounded(ctx context.Context, r io.Reader, limit int) (Output, error) {
 // of what is being served: a status that wants an answer now, or a diff
 // somebody is waiting to read.
 func Capture(ctx context.Context, dir string, budget time.Duration, limit int, args ...string) (Output, error) {
+	return CaptureStdin(ctx, dir, nil, budget, limit, args...)
+}
+
+// CaptureStdin is Capture for a read that takes its input on stdin: paths for
+// check-attr, a file's contents for blame. A nil stdin is the null device, as
+// Capture gives every read.
+func CaptureStdin(ctx context.Context, dir string, stdin io.Reader, budget time.Duration, limit int, args ...string) (Output, error) {
 	cctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 
 	cmd := Command(cctx, dir, Read, args...)
+	if stdin != nil {
+		cmd.Stdin = stdin
+	}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()
@@ -215,10 +237,21 @@ func DeadlineError(ctx, cctx context.Context, budget time.Duration) error {
 }
 
 // Failure names what git complained about, since "exit status 128" names
-// nothing.
+// nothing. It unwraps to err, so a caller can still ask (errors.As with an
+// *exec.ExitError) whether git ran and said no, and with which status.
 func Failure(err error, stderr string) error {
 	if line, _, _ := strings.Cut(strings.TrimSpace(stderr), "\n"); line != "" {
-		return errors.New(line)
+		return &failure{line: line, err: err}
 	}
 	return err
 }
+
+// failure is git's first line of complaint about a command that failed with
+// err.
+type failure struct {
+	line string
+	err  error
+}
+
+func (f *failure) Error() string { return f.line }
+func (f *failure) Unwrap() error { return f.err }

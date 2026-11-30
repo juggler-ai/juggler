@@ -13,6 +13,8 @@ import (
 	"time"
 	"unicode"
 
+	"juggler/cmd/juggler/gitcmd"
+	"juggler/cmd/juggler/gitrepo"
 	"juggler/cmd/juggler/msg"
 )
 
@@ -100,15 +102,15 @@ type ScopeInfo struct {
 	LabelMessage *msg.Message `json:"labelMessage,omitempty"`
 }
 
-// ParseScope reads a scope as typed. A scope it cannot read is a *RequestError,
+// ParseScope reads a scope as typed. A scope it cannot read is a *gitrepo.RequestError,
 // because the fault is in what was asked.
 func ParseScope(raw string) (Scope, error) {
 	input := strings.Join(strings.Fields(raw), " ")
 	if len(input) > scopeMaxLen {
-		return Scope{}, &RequestError{msg.NewError("Scope is longer than {max} characters", "max", scopeMaxLen)}
+		return Scope{}, gitrepo.Refuse(msg.NewError("Scope is longer than {max} characters", "max", scopeMaxLen))
 	}
 	if strings.ContainsFunc(raw, func(r rune) bool { return unicode.IsControl(r) && !unicode.IsSpace(r) }) {
-		return Scope{}, &RequestError{msg.NewError("Scope holds a control character")}
+		return Scope{}, gitrepo.Refuse(msg.NewError("Scope holds a control character"))
 	}
 
 	switch input {
@@ -126,7 +128,7 @@ func ParseScope(raw string) (Scope, error) {
 		return Scope{input: input, kind: ScopeCommits, turn: true}, nil
 	}
 	if presetPattern.MatchString(input) {
-		return Scope{}, &RequestError{msg.NewError("Unknown scope {scope}: the presets are @uncommitted, @staged, @unstaged, @branch, @last and @turn", "scope", input)}
+		return Scope{}, gitrepo.Refuse(msg.NewError("Unknown scope {scope}: the presets are @uncommitted, @staged, @unstaged, @branch, @last and @turn", "scope", input))
 	}
 
 	var cached, mergeBase, worktree bool
@@ -141,7 +143,7 @@ func ParseScope(raw string) (Scope, error) {
 			worktree = true
 		default:
 			if strings.HasPrefix(token, "-") {
-				return Scope{}, &RequestError{msg.NewError("Unsupported option {option}: only --cached, --staged, --merge-base and --worktree are understood", "option", token)}
+				return Scope{}, gitrepo.Refuse(msg.NewError("Unsupported option {option}: only --cached, --staged, --merge-base and --worktree are understood", "option", token))
 			}
 			revs = append(revs, token)
 		}
@@ -151,23 +153,23 @@ func ParseScope(raw string) (Scope, error) {
 	switch {
 	case worktree:
 		if cached || mergeBase || len(revs) > 0 {
-			return Scope{}, &RequestError{msg.NewError("--worktree compares the working tree with the index and takes nothing else")}
+			return Scope{}, gitrepo.Refuse(msg.NewError("--worktree compares the working tree with the index and takes nothing else"))
 		}
 		s.kind = ScopeUnstaged
 		return s, nil
 	case len(revs) > 2:
-		return Scope{}, &RequestError{msg.NewError("A scope compares at most two commits")}
+		return Scope{}, gitrepo.Refuse(msg.NewError("A scope compares at most two commits"))
 	case len(revs) == 1 && strings.HasSuffix(revs[0], "^!"):
 		if cached || mergeBase {
-			return Scope{}, &RequestError{msg.NewError("A commit's own change compares it with its parent, so --cached and --merge-base do not apply")}
+			return Scope{}, gitrepo.Refuse(msg.NewError("A commit's own change compares it with its parent, so --cached and --merge-base do not apply"))
 		}
 		s.kind, s.right, s.one = ScopeCommits, strings.TrimSuffix(revs[0], "^!"), true
 		if s.right == "" {
-			return Scope{}, &RequestError{msg.NewError("Not a revision: {revision}", "revision", revs[0])}
+			return Scope{}, gitrepo.Refuse(msg.NewError("Not a revision: {revision}", "revision", revs[0]))
 		}
 	case len(revs) == 1 && strings.Contains(revs[0], ".."):
 		if cached || mergeBase {
-			return Scope{}, &RequestError{msg.NewError("A range compares two commits, so --cached and --merge-base do not apply")}
+			return Scope{}, gitrepo.Refuse(msg.NewError("A range compares two commits, so --cached and --merge-base do not apply"))
 		}
 		left, right, symmetric := strings.Cut(revs[0], "...")
 		if !symmetric {
@@ -176,7 +178,7 @@ func ParseScope(raw string) (Scope, error) {
 		s.kind, s.left, s.right, s.mergeBase = ScopeCommits, left, right, symmetric
 	case len(revs) == 2:
 		if cached {
-			return Scope{}, &RequestError{msg.NewError("--cached compares the index with one commit, not two")}
+			return Scope{}, gitrepo.Refuse(msg.NewError("--cached compares the index with one commit, not two"))
 		}
 		s.kind, s.left, s.right, s.mergeBase = ScopeCommits, revs[0], revs[1], mergeBase
 	case len(revs) == 1:
@@ -186,7 +188,7 @@ func ParseScope(raw string) (Scope, error) {
 		}
 	default:
 		if mergeBase {
-			return Scope{}, &RequestError{msg.NewError("--merge-base needs a commit to find the merge-base with")}
+			return Scope{}, gitrepo.Refuse(msg.NewError("--merge-base needs a commit to find the merge-base with"))
 		}
 		s.kind = ScopeWorktree
 		if cached {
@@ -213,7 +215,7 @@ func checkRevision(rev string) error {
 	case rev == "":
 		return nil
 	case strings.HasPrefix(rev, "-"), strings.HasPrefix(rev, "."), strings.Contains(rev, ".."), strings.Contains(rev, "^!"):
-		return &RequestError{msg.NewError("Not a revision: {revision}", "revision", rev)}
+		return gitrepo.Refuse(msg.NewError("Not a revision: {revision}", "revision", rev))
 	}
 	return nil
 }
@@ -319,7 +321,7 @@ type resolvedScope struct {
 }
 
 // resolveScope finds the ids a scope names in one repository. A revision the
-// repository does not have is a *RequestError naming it; anything else is git
+// repository does not have is a *gitrepo.RequestError naming it; anything else is git
 // failing or the clock running out.
 func resolveScope(ctx context.Context, dir string, s Scope, budget time.Duration) (resolvedScope, error) {
 	if s.turn {
@@ -392,22 +394,45 @@ func resolveScope(ctx context.Context, dir string, s Scope, budget time.Duration
 }
 
 // diffArgs is the git command comparing the scope's two sides, carrying opts,
-// ending at the "--" that any pathspec follows. Each kind is asked of the
+// ending at the "--" that any pathspec follows. It is built by gitcmd.DiffArgs,
+// which is what keeps a repository's external diff and textconv commands from
+// running. Each kind is asked of the
 // plumbing that compares exactly those two states, for the reason gitCommand
 // gives: porcelain diff would refresh the index on the way.
 func (r resolvedScope) diffArgs(opts ...string) []string {
 	var args []string
 	switch r.Kind() {
 	case ScopeUnstaged:
-		args = append(append([]string{"diff-files"}, opts...), "--")
+		args = append(gitcmd.DiffArgs("diff-files", opts...), "--")
 	case ScopeIndex:
-		args = append(append([]string{"diff-index", "--cached"}, opts...), r.base, "--")
+		args = append(gitcmd.DiffArgs("diff-index", append([]string{"--cached"}, opts...)...), r.base, "--")
 	case ScopeCommits:
-		args = append(append([]string{"diff-tree", "-r"}, opts...), r.base, r.target, "--")
+		args = append(gitcmd.DiffArgs("diff-tree", append([]string{"-r"}, opts...)...), r.base, r.target, "--")
 	default:
-		args = append(append([]string{"diff-index"}, opts...), r.base, "--")
+		args = append(gitcmd.DiffArgs("diff-index", opts...), r.base, "--")
 	}
 	return args
+}
+
+// indexAgainst is the index compared with the commit or tree base,
+// worktreeAgainst the working tree compared with it, unstagedScope the working
+// tree compared with the index, and between the tree target compared with the
+// tree base: the comparisons a read makes for itself rather than for a scope a
+// user typed, so that their commands too are built by diffArgs.
+func indexAgainst(base string) resolvedScope {
+	return resolvedScope{Scope: Scope{kind: ScopeIndex}, base: base}
+}
+
+func worktreeAgainst(base string) resolvedScope {
+	return resolvedScope{Scope: Scope{kind: ScopeWorktree}, base: base}
+}
+
+func unstagedScope() resolvedScope {
+	return resolvedScope{Scope: Scope{kind: ScopeUnstaged}}
+}
+
+func between(base, target string) resolvedScope {
+	return resolvedScope{Scope: Scope{kind: ScopeCommits}, base: base, target: target}
 }
 
 // revParse asks git for the id of the commit rev names. A name git does not know
@@ -439,9 +464,9 @@ func resolveCommit(ctx context.Context, dir, rev string, budget time.Duration) (
 // unknownRevision is the refusal of a revision the repository does not have.
 func unknownRevision(rev string) error {
 	if rev == "HEAD" {
-		return &RequestError{msg.NewError("This repository has no commits yet")}
+		return gitrepo.Refuse(msg.NewError("This repository has no commits yet"))
 	}
-	return &RequestError{msg.NewError("Unknown revision {revision}", "revision", rev)}
+	return gitrepo.Refuse(msg.NewError("Unknown revision {revision}", "revision", rev))
 }
 
 // resolveWithParent is the commit rev names and what its own change is
@@ -465,7 +490,7 @@ func resolveWithParent(ctx context.Context, dir, rev string, budget time.Duratio
 	}
 	var ids []string
 	for _, line := range strings.Split(out, "\n") {
-		if isObjectID(line) {
+		if gitrepo.IsObjectID(line) {
 			ids = append(ids, line)
 		}
 	}
@@ -496,7 +521,7 @@ func mergeBaseOf(ctx context.Context, dir, a, b string, budget time.Duration) (s
 	case err != nil:
 		return "", err
 	case !ok:
-		return "", &RequestError{msg.NewError("{first} and {second} have no common ancestor", "first", shortID(a), "second", shortID(b))}
+		return "", gitrepo.Refuse(msg.NewError("{first} and {second} have no common ancestor", "first", shortID(a), "second", shortID(b)))
 	}
 	return id, nil
 }
@@ -513,7 +538,7 @@ func defaultBranch(ctx context.Context, dir string, budget time.Duration) (strin
 			return name, nil
 		}
 	}
-	return "", &RequestError{msg.NewError("No default branch: none of {branches} exists", "branches", strings.Join(defaultBranchCandidates, ", "))}
+	return "", gitrepo.Refuse(msg.NewError("No default branch: none of {branches} exists", "branches", strings.Join(defaultBranchCandidates, ", ")))
 }
 
 // gitEmptyTree is the id of the tree with nothing in it, asked of git because it
@@ -541,20 +566,17 @@ func gitResolve(ctx context.Context, dir string, budget time.Duration, args ...s
 // gitResolveOutput is gitResolve for a command that prints any number of
 // lines: what it printed, trimmed, and ok=false when it said no.
 func gitResolveOutput(ctx context.Context, dir string, budget time.Duration, args ...string) (string, bool, error) {
-	cctx, cancel := context.WithTimeout(ctx, budget)
-	defer cancel()
-	out, err := gitCommand(cctx, dir, args...).Output()
+	out, err := gitRead(ctx, dir, budget, resolveReadMax, args...)
 	if err != nil {
-		if cctx.Err() != nil {
-			return "", false, gitDeadlineError(ctx, cctx, budget)
-		}
+		// A clock that ran out is no exit status, so only git having run and
+		// said no is ok=false.
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
 			return "", false, nil
 		}
 		return "", false, err
 	}
-	return strings.TrimSpace(string(out)), true, nil
+	return strings.TrimSpace(string(out.Kept)), true, nil
 }
 
 // shortID is an object id as a person reads one.

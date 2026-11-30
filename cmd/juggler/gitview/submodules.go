@@ -13,7 +13,8 @@ import (
 	"sort"
 	"strings"
 
-	"juggler/cmd/juggler/gitview/internal/clocks"
+	"juggler/cmd/juggler/gitrepo"
+	"juggler/cmd/juggler/internal/gitclocks"
 )
 
 // Submodules is a repository's submodules: each one `.gitmodules` names and the
@@ -59,13 +60,13 @@ const (
 // runs `git submodule`, whose status would describe every one of them by
 // running git in each.
 func ReadSubmodules(ctx context.Context, root, repo string) (Submodules, error) {
-	ctx, cancel := context.WithTimeout(ctx, clocks.Review.Budget)
+	ctx, cancel := context.WithTimeout(ctx, gitclocks.Review.Budget)
 	defer cancel()
-	dir, err := ResolveRepo(ctx, root, repo)
+	dir, err := gitrepo.ResolveRepo(ctx, root, repo)
 	if err != nil {
 		return Submodules{}, err
 	}
-	s := Submodules{Repo: RepoPath(root, dir), Submodules: []Submodule{}}
+	s := Submodules{Repo: gitrepo.RepoPath(root, dir), Submodules: []Submodule{}}
 	if _, err := os.Stat(filepath.Join(dir, ".gitmodules")); err != nil {
 		return s, nil
 	}
@@ -116,7 +117,7 @@ func ReadSubmodules(ctx context.Context, root, repo string) (Submodules, error) 
 // readGitmodules is what `.gitmodules` says of each submodule, by path. A name
 // may hold dots, so the key is cut at its known ends rather than split.
 func readGitmodules(ctx context.Context, dir string) (map[string]Submodule, error) {
-	out, err := gitRead(ctx, dir, clocks.Review.PerCmd, submodulesReadMax,
+	out, err := gitRead(ctx, dir, gitclocks.Review.PerCmd, submodulesReadMax,
 		"config", "-z", "--file", ".gitmodules", "--get-regexp", `^submodule\..*\.(path|url)$`)
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && exit.ExitCode() == 1 {
@@ -168,7 +169,7 @@ func readGitmodules(ctx context.Context, dir string) (map[string]Submodule, erro
 // conflict.
 func readGitlinks(ctx context.Context, dir string, paths []string) (recorded map[string]string, conflicted map[string]bool, err error) {
 	args := append([]string{"ls-files", "--stage", "-z", "--"}, paths...)
-	out, err := gitRead(ctx, dir, clocks.Review.PerCmd, submodulesReadMax, args...)
+	out, err := gitRead(ctx, dir, gitclocks.Review.PerCmd, submodulesReadMax, args...)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -202,12 +203,12 @@ func readSubmoduleHead(ctx context.Context, dir string) (head, branch string) {
 	if _, err := os.Lstat(filepath.Join(dir, ".git")); err != nil {
 		return "", ""
 	}
-	out, err := gitRead(ctx, dir, clocks.Review.PerCmd, gitDiffMaxMeta, "rev-parse", "-q", "--verify", "HEAD")
+	out, err := gitRead(ctx, dir, gitclocks.Review.PerCmd, gitDiffMaxMeta, "rev-parse", "-q", "--verify", "HEAD")
 	if err != nil {
 		return "", ""
 	}
 	head = strings.TrimSpace(string(out.Kept))
-	if ref, err := gitRead(ctx, dir, clocks.Review.PerCmd, gitDiffMaxMeta, "symbolic-ref", "-q", "--short", "HEAD"); err == nil {
+	if ref, err := gitRead(ctx, dir, gitclocks.Review.PerCmd, gitDiffMaxMeta, "symbolic-ref", "-q", "--short", "HEAD"); err == nil {
 		branch = strings.TrimSpace(string(ref.Kept))
 	}
 	return head, branch

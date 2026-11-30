@@ -13,7 +13,8 @@ import (
 	"slices"
 	"testing"
 
-	"juggler/cmd/juggler/gitview/internal/clocks"
+	"juggler/cmd/juggler/gitrepo"
+	"juggler/cmd/juggler/internal/gitclocks"
 )
 
 // gitCounter records the git commands one test's reads ran. TestMain points
@@ -240,34 +241,6 @@ func TestCommitCacheKeepsRepositoriesApart(t *testing.T) {
 	}
 }
 
-// What a repository's directories are is read off disk the way git reads it,
-// and comes to what git says: a main tree, a linked worktree, and a tree whose
-// .git is a file naming a directory elsewhere.
-func TestRepoIdentityMatchesGitDirs(t *testing.T) {
-	t.Parallel()
-	p := newGitProject(t)
-	p.write("a.txt", "a\n")
-	p.commit("one")
-	linked := filepath.Join(t.TempDir(), "linked")
-	p.git("worktree", "add", "-q", linked)
-	separate := filepath.Join(t.TempDir(), "separate")
-	p.git("init", "-q", "--separate-git-dir", filepath.Join(t.TempDir(), "elsewhere.git"), separate)
-
-	for _, dir := range []string{p.dir, linked, separate} {
-		gitDir, common, err := GitDirs(t.Context(), dir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, ok := repoIdentity(dir)
-		if !ok || got.gitDir != gitDir || got.commonDir != common {
-			t.Errorf("%s: read as %+v (%v), git says %s and %s", dir, got, ok, gitDir, common)
-		}
-	}
-	if _, ok := repoIdentity(t.TempDir()); ok {
-		t.Error("a directory that is no repository has an identity")
-	}
-}
-
 // A repository found once and gone since is refused, whether its .git went or
 // its directory was swapped for a link to one elsewhere — however recently it
 // was found.
@@ -279,7 +252,7 @@ func TestResolveRepoNoticesARepositoryGoing(t *testing.T) {
 	outside := newGitProject(t)
 
 	for _, rel := range []string{"gone", "swapped"} {
-		if _, err := ResolveRepo(t.Context(), p.root, rel); err != nil {
+		if _, err := gitrepo.ResolveRepo(t.Context(), p.root, rel); err != nil {
 			t.Fatalf("%s: %v", rel, err)
 		}
 	}
@@ -294,7 +267,7 @@ func TestResolveRepoNoticesARepositoryGoing(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, rel := range []string{"gone", "swapped"} {
-		if dir, err := ResolveRepo(t.Context(), p.root, rel); !refused(err) {
+		if dir, err := gitrepo.ResolveRepo(t.Context(), p.root, rel); !refused(err) {
 			t.Errorf("%s once gone resolved to %q, %v; want a refusal", rel, dir, err)
 		}
 	}
@@ -401,7 +374,7 @@ func TestMergedDiffTreeMatchesSeparatePasses(t *testing.T) {
 
 	run := func(opts ...string) []byte {
 		args := append([]string{"diff-tree", "-r", "--no-ext-diff", "--no-textconv", "--find-renames"}, opts...)
-		out, err := gitRead(t.Context(), p.dir, clocks.Review.PerCmd, gitDiffMaxMeta, append(args, "-z", base, target, "--")...)
+		out, err := gitRead(t.Context(), p.dir, gitclocks.Review.PerCmd, gitDiffMaxMeta, append(args, "-z", base, target, "--")...)
 		if err != nil {
 			t.Fatal(err)
 		}

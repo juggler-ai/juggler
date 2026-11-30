@@ -7,6 +7,7 @@ package gitview
 import (
 	"context"
 
+	"juggler/cmd/juggler/gitrepo"
 	"juggler/cmd/juggler/msg"
 )
 
@@ -74,11 +75,11 @@ type Repository struct {
 
 // ReadRepository names the directories of the repository repo under root.
 func ReadRepository(ctx context.Context, root, repo string) (Repository, error) {
-	dir, err := ResolveRepo(ctx, root, repo)
+	dir, err := gitrepo.ResolveRepo(ctx, root, repo)
 	if err != nil {
 		return Repository{}, err
 	}
-	gitDir, common, err := GitDirs(ctx, dir)
+	gitDir, common, err := gitrepo.GitDirs(ctx, dir)
 	if err != nil {
 		return Repository{}, err
 	}
@@ -86,7 +87,7 @@ func ReadRepository(ctx context.Context, root, repo string) (Repository, error) 
 }
 
 // Read answers a query about the tree at root. A kind it does not know is a
-// *RequestError, as is any refusal of the repository it names.
+// *gitrepo.RequestError, as is any refusal of the repository it names.
 func Read(ctx context.Context, root string, q Query) (any, error) {
 	switch q.Kind {
 	case QueryChanges:
@@ -108,5 +109,5 @@ func Read(ctx context.Context, root string, q Query) (any, error) {
 	case QueryCommitContext:
 		return ReadCommitContext(ctx, root, q.Repo, q.CommitContext)
 	}
-	return nil, &RequestError{msg.NewError("Unknown git read: {kind}", "kind", q.Kind)}
+	return nil, gitrepo.Refuse(msg.NewError("Unknown git read: {kind}", "kind", q.Kind))
 }

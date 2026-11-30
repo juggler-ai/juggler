@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode"
 
+	"juggler/cmd/juggler/gitrepo"
 	"juggler/cmd/juggler/msg"
 )
 
@@ -210,13 +211,13 @@ var errGraphsClosed = errors.New("the server is closing its git history")
 // Read answers one page of the History place's list of the repository repo
 // under root, named as the API names it. A query that cannot be read — an
 // unknown scope, a ref that is not one, a filter too long — is a
-// *RequestError.
+// *gitrepo.RequestError.
 func (g *Graphs) Read(ctx context.Context, root, repo string, q LogQuery) (LogPage, error) {
 	key, err := logKeyOf(q)
 	if err != nil {
 		return LogPage{}, err
 	}
-	if key.dir, err = ResolveRepo(ctx, root, repo); err != nil {
+	if key.dir, err = gitrepo.ResolveRepo(ctx, root, repo); err != nil {
 		return LogPage{}, err
 	}
 	limit := q.Limit
@@ -359,23 +360,23 @@ func logKeyOf(q LogQuery) (logKey, error) {
 	case LogScopeHead, LogScopeAll, LogScopeReflog:
 	case LogScopeRef:
 		if k.ref == "" {
-			return logKey{}, &RequestError{msg.NewError("No ref was named")}
+			return logKey{}, gitrepo.Refuse(msg.NewError("No ref was named"))
 		}
 		if err := checkRevision(k.ref); err != nil {
 			return logKey{}, err
 		}
 	default:
-		return logKey{}, &RequestError{msg.NewError("Unknown history scope {scope}: the scopes are head, all, ref and reflog", "scope", k.scope)}
+		return logKey{}, gitrepo.Refuse(msg.NewError("Unknown history scope {scope}: the scopes are head, all, ref and reflog", "scope", k.scope))
 	}
 	if k.scope != LogScopeRef {
 		k.ref = ""
 	}
 	for _, text := range []string{k.message, k.author, k.path} {
 		if len(text) > logFilterMax {
-			return logKey{}, &RequestError{msg.NewError("A filter is longer than {max} characters", "max", logFilterMax)}
+			return logKey{}, gitrepo.Refuse(msg.NewError("A filter is longer than {max} characters", "max", logFilterMax))
 		}
 		if slices.ContainsFunc([]rune(text), unicode.IsControl) {
-			return logKey{}, &RequestError{msg.NewError("A filter holds a control character")}
+			return logKey{}, gitrepo.Refuse(msg.NewError("A filter holds a control character"))
 		}
 	}
 	return k, nil

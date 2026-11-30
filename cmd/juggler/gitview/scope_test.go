@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"juggler/cmd/juggler/gitview/internal/clocks"
+	"juggler/cmd/juggler/internal/gitclocks"
 )
 
 // What can be typed is a small subset of git diff's own grammar, and every
@@ -84,7 +84,7 @@ func TestParseScopeRefusesWhatIsNotARevision(t *testing.T) {
 				t.Fatalf("ParseScope(%q) was accepted", input)
 			}
 			if !refused(err) {
-				t.Errorf("ParseScope(%q) = %v, want a *RequestError", input, err)
+				t.Errorf("ParseScope(%q) = %v, want a *gitrepo.RequestError", input, err)
 			}
 		})
 	}
@@ -163,7 +163,7 @@ func TestResolveScopeFindsTheCommitsEitherSide(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			r, err := resolveScope(t.Context(), p.dir, s, clocks.Diff.PerCmd)
+			r, err := resolveScope(t.Context(), p.dir, s, gitclocks.Diff.PerCmd)
 			if err != nil {
 				t.Fatalf("resolveScope(%q): %v", tc.input, err)
 			}
@@ -185,7 +185,7 @@ func TestResolveScopeNamesARevisionItCannotFind(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = resolveScope(t.Context(), p.dir, s, clocks.Diff.PerCmd)
+		_, err = resolveScope(t.Context(), p.dir, s, gitclocks.Diff.PerCmd)
 		if !refused(err) || !strings.Contains(err.Error(), "nosuch") {
 			t.Errorf("resolveScope(%q) = %v, want a refusal naming nosuch", input, err)
 		}
@@ -201,7 +201,7 @@ func TestResolveScopeBranchNeedsADefaultBranch(t *testing.T) {
 	p.commit("init")
 	p.git("branch", "-M", "trunk")
 	s, _ := ParseScope("@branch")
-	if _, err := resolveScope(t.Context(), p.dir, s, clocks.Diff.PerCmd); !refused(err) {
+	if _, err := resolveScope(t.Context(), p.dir, s, gitclocks.Diff.PerCmd); !refused(err) {
 		t.Errorf("resolveScope(@branch) = %v, want a refusal", err)
 	}
 }
@@ -221,7 +221,7 @@ func TestResolveScopeLastCommitOfARootCommitIsAgainstTheEmptyTree(t *testing.T) 
 			p.git("checkout", "-q", root)
 		}
 		s, _ := ParseScope(input)
-		r, err := resolveScope(t.Context(), p.dir, s, clocks.Diff.PerCmd)
+		r, err := resolveScope(t.Context(), p.dir, s, gitclocks.Diff.PerCmd)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -239,7 +239,7 @@ func TestResolveScopeUnbornRepositoryStillHasADefault(t *testing.T) {
 	p.write("a.txt", "a\n")
 	for _, input := range []string{"", "@staged"} {
 		s, _ := ParseScope(input)
-		r, err := resolveScope(t.Context(), p.dir, s, clocks.Diff.PerCmd)
+		r, err := resolveScope(t.Context(), p.dir, s, gitclocks.Diff.PerCmd)
 		if err != nil {
 			t.Fatalf("resolveScope(%q): %v", input, err)
 		}
@@ -248,7 +248,7 @@ func TestResolveScopeUnbornRepositoryStillHasADefault(t *testing.T) {
 		}
 	}
 	s, _ := ParseScope("@last")
-	if _, err := resolveScope(t.Context(), p.dir, s, clocks.Diff.PerCmd); !refused(err) {
+	if _, err := resolveScope(t.Context(), p.dir, s, gitclocks.Diff.PerCmd); !refused(err) {
 		t.Errorf("resolveScope(@last) on an unborn repository = %v, want a refusal", err)
 	}
 }

@@ -10,7 +10,7 @@ package gitviewtest
 import (
 	"time"
 
-	"juggler/cmd/juggler/gitview/internal/clocks"
+	"juggler/cmd/juggler/internal/gitclocks"
 )
 
 // LendClocks replaces every git clock — the card's, the review's and the
@@ -20,10 +20,10 @@ import (
 // machine runs git, and the shipped seconds would make it measure the second.
 // Not safe to call while a read is in flight.
 func LendClocks(perCmd, budget time.Duration) (restore func()) {
-	status, review, diff := clocks.Status, clocks.Review, clocks.Diff
-	lent := clocks.Clock{PerCmd: perCmd, Budget: budget}
-	clocks.Status, clocks.Review, clocks.Diff = lent, lent, lent
+	status, review, diff := gitclocks.Status, gitclocks.Review, gitclocks.Diff
+	lent := gitclocks.Clock{PerCmd: perCmd, Budget: budget}
+	gitclocks.Status, gitclocks.Review, gitclocks.Diff = lent, lent, lent
 	return func() {
-		clocks.Status, clocks.Review, clocks.Diff = status, review, diff
+		gitclocks.Status, gitclocks.Review, gitclocks.Diff = status, review, diff
 	}
 }

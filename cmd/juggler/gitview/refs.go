@@ -11,7 +11,8 @@ import (
 	"strconv"
 	"strings"
 
-	"juggler/cmd/juggler/gitview/internal/clocks"
+	"juggler/cmd/juggler/gitrepo"
+	"juggler/cmd/juggler/internal/gitclocks"
 )
 
 // Refs is what a repository has named: its branches, its remotes' branches, its
@@ -108,17 +109,17 @@ type refLine struct {
 
 // ReadRefs reads one repository under root, named as the API names it.
 func ReadRefs(ctx context.Context, root, repo string) (Refs, error) {
-	ctx, cancel := context.WithTimeout(ctx, clocks.Review.Budget)
+	ctx, cancel := context.WithTimeout(ctx, gitclocks.Review.Budget)
 	defer cancel()
-	dir, err := ResolveRepo(ctx, root, repo)
+	dir, err := gitrepo.ResolveRepo(ctx, root, repo)
 	if err != nil {
 		return Refs{}, err
 	}
-	_, common, err := gitDirsOf(ctx, dir)
+	_, common, err := gitrepo.DirsOf(ctx, dir)
 	if err != nil {
 		return Refs{}, err
 	}
-	r := Refs{Repo: RepoPath(root, dir), Branches: []Branch{}, Remotes: []Remote{}, Tags: []Tag{}, Stashes: []Stash{}}
+	r := Refs{Repo: gitrepo.RepoPath(root, dir), Branches: []Branch{}, Remotes: []Remote{}, Tags: []Tag{}, Stashes: []Stash{}}
 
 	heads, err := readRefLines(ctx, dir, &r, "--sort=refname", "refs/heads")
 	if err != nil {
@@ -131,7 +132,7 @@ func ReadRefs(ctx context.Context, root, repo string) (Refs, error) {
 		}
 		b.Ahead, b.Behind, b.Gone = parseTrack(l.track)
 		if l.worktree != "" {
-			b.Worktree = mainTreePath(ctx, common, resolvedPath(l.worktree))
+			b.Worktree = mainTreePath(ctx, common, gitrepo.RealPath(l.worktree))
 		}
 		r.Branches = append(r.Branches, b)
 	}
@@ -167,7 +168,7 @@ func ReadRefs(ctx context.Context, root, repo string) (Refs, error) {
 // readRefLines lists the refs under one prefix, at most refsSectionMax of
 // them, marking r truncated when there were more.
 func readRefLines(ctx context.Context, dir string, r *Refs, sort, prefix string) ([]refLine, error) {
-	out, err := gitRead(ctx, dir, clocks.Review.PerCmd, refsReadMax,
+	out, err := gitRead(ctx, dir, gitclocks.Review.PerCmd, refsReadMax,
 		"for-each-ref", "--format="+refsFormat, sort, "--count="+strconv.Itoa(refsSectionMax+1), prefix)
 	if err != nil {
 		return nil, err
@@ -199,7 +200,7 @@ func readRefLines(ctx context.Context, dir string, r *Refs, sort, prefix string)
 // the longest remote name it starts with. A remote's symbolic HEAD is not a
 // branch and is left out.
 func readRemotes(ctx context.Context, dir string, r *Refs) error {
-	out, err := gitRead(ctx, dir, clocks.Review.PerCmd, refsReadMax, "remote")
+	out, err := gitRead(ctx, dir, gitclocks.Review.PerCmd, refsReadMax, "remote")
 	if err != nil {
 		return err
 	}
@@ -209,7 +210,7 @@ func readRemotes(ctx context.Context, dir string, r *Refs) error {
 		r.Remotes = append(r.Remotes, Remote{Name: name, Branches: []RemoteBranch{}})
 	}
 	// "<name>\t<url> (fetch)", and a (push) line after it, for each remote with a URL.
-	urls, err := gitRead(ctx, dir, clocks.Review.PerCmd, refsReadMax, "remote", "-v")
+	urls, err := gitRead(ctx, dir, gitclocks.Review.PerCmd, refsReadMax, "remote", "-v")
 	if err != nil {
 		return err
 	}
@@ -248,7 +249,7 @@ func readRemotes(ctx context.Context, dir string, r *Refs) error {
 
 // readStashes lists the stash entries, newest first.
 func readStashes(ctx context.Context, dir string, r *Refs) ([]Stash, error) {
-	out, err := gitRead(ctx, dir, clocks.Review.PerCmd, refsReadMax, "stash", "list", "--format=%H%x00%ct%x00%gs")
+	out, err := gitRead(ctx, dir, gitclocks.Review.PerCmd, refsReadMax, "stash", "list", "--format=%H%x00%ct%x00%gs")
 	if err != nil {
 		return nil, err
 	}

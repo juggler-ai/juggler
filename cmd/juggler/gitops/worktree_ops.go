@@ -7,6 +7,7 @@ package gitops
 import (
 	"strings"
 
+	"juggler/cmd/juggler/gitrepo"
 	"juggler/cmd/juggler/gitview"
 	"juggler/cmd/juggler/msg"
 )
@@ -25,7 +26,7 @@ func (r *runner) worktree(path string) (gitview.Worktree, error) {
 	if err != nil {
 		return gitview.Worktree{}, err
 	}
-	want := gitview.RealPath(path)
+	want := gitrepo.RealPath(path)
 	for _, t := range trees {
 		if t.Path == want && path != "" {
 			return t, nil

@@ -10,7 +10,7 @@ import (
 	"runtime"
 	"testing"
 
-	"juggler/cmd/juggler/gitview"
+	"juggler/cmd/juggler/gitrepo"
 )
 
 // Every wait here is for the queue's own progress — a turn granted, a waiter
@@ -174,7 +174,7 @@ func TestQueueClosedRefuses(t *testing.T) {
 // queueKey is what Run queues a tree's writes on: its common directory.
 func queueKey(t *testing.T, dir string) string {
 	t.Helper()
-	_, common, err := gitview.GitDirs(t.Context(), dir)
+	_, common, err := gitrepo.GitDirs(t.Context(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}

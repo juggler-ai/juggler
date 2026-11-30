@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"juggler/cmd/juggler/gitrepo"
 	"juggler/cmd/juggler/gitview"
 )
 
@@ -39,7 +40,7 @@ func (r *repo) linked(branch string) string {
 	r.t.Helper()
 	path := filepath.Join(r.t.TempDir(), "tree-"+strings.ReplaceAll(branch, "/", "-"))
 	r.git("worktree", "add", "-q", "-b", branch, path)
-	return gitview.RealPath(path)
+	return gitrepo.RealPath(path)
 }
 
 // withRemote gives the repository a bare remote, origin, holding its current
@@ -181,7 +182,7 @@ func TestBranchCheckedOutInAnotherWorktree(t *testing.T) {
 	_, err = op(t, r.dir, Op{Kind: OpFastForward, Branch: "side", Rev: "HEAD", ExpectSha: r.sha("side")})
 	mustFailAs[*CheckedOutError](t, err, "fast-forwarding it")
 	_, err = op(t, r.dir, Op{Kind: OpBranchDelete, Branch: r.mainBranch(), ExpectSha: r.sha("HEAD")})
-	if out := wantErr[*CheckedOutError](t, err, "deleting the branch out here"); out.Worktree != gitview.RealPath(r.dir) {
+	if out := wantErr[*CheckedOutError](t, err, "deleting the branch out here"); out.Worktree != gitrepo.RealPath(r.dir) {
 		t.Errorf("refusal = %+v, want this tree", out)
 	}
 

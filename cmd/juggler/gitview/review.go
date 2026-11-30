@@ -11,24 +11,17 @@ import (
 	"strings"
 
 	"juggler/cmd/juggler/gitcmd"
+	"juggler/cmd/juggler/gitrepo"
 	"juggler/cmd/juggler/msg"
 
-	"juggler/cmd/juggler/gitview/internal/clocks"
+	"juggler/cmd/juggler/internal/gitclocks"
 )
 
 // Review bounds. A review is asked for rather than polled, so it can afford a
-// search the card cannot: nothing is skipped for being expensive, and whatever
-// it still fails to reach is reported instead of dropped. Its clocks are
-// clocks.Review.
+// search the card cannot (gitrepo.ScanForReview): nothing is skipped for being
+// expensive, and whatever it still fails to reach is reported instead of
+// dropped. Its clocks are gitclocks.Review.
 const (
-	// gitReviewMaxRepos and gitReviewMaxDirs stop an unbounded walk of a tree
-	// nobody meant to hand over — a home directory opened as a project. The
-	// directory count is the one that binds in practice: it is roughly a large
-	// monorepo with its dependencies installed, reached in well under a second,
-	// and a project past it gets a manifest that says where the search stopped.
-	gitReviewMaxRepos = 64
-	gitReviewMaxDirs  = 100000
-
 	// gitReviewMaxFiles is the most files the response lists, spent across every
 	// repository in it. A ceiling on each repository separately would bound
 	// nothing: the number of repositories is itself a ceiling and not a one. Far
@@ -95,14 +88,6 @@ func (resp *Manifest) warn(m msg.Message) {
 	resp.Complete = false
 }
 
-// reviewScanLimits is the search a review runs — and the one a diff falls back
-// on, because the two have to agree about which repositories exist. A manifest
-// listing a repository whose files then cannot be opened is worse than one that
-// never listed it.
-func reviewScanLimits() repoScanLimits {
-	return repoScanLimits{maxRepos: gitReviewMaxRepos, maxDirs: gitReviewMaxDirs}
-}
-
 // Review reads every repository under root and every file in each of them,
 // freshly.
 //
@@ -118,12 +103,12 @@ func reviewScanLimits() repoScanLimits {
 // The scope is resolved in each repository separately. The zero Scope is the
 // working tree against HEAD.
 func Review(ctx context.Context, root string, scope Scope) Manifest {
-	ctx, cancel := context.WithTimeout(ctx, clocks.Review.Budget)
+	ctx, cancel := context.WithTimeout(ctx, gitclocks.Review.Budget)
 	defer cancel()
 
 	resp := Manifest{Complete: true, Warnings: []string{}, Scope: scope.Info(), Repos: []gitReviewRepo{}}
 
-	scan := scanRepos(ctx, root, reviewScanLimits())
+	scan := gitrepo.ScanForReview(ctx, root)
 	for _, reason := range scan.Cut {
 		resp.warn(reason)
 	}
@@ -134,7 +119,7 @@ func Review(ctx context.Context, root string, scope Scope) Manifest {
 		resp.GitMissing = &missing
 		resp.Complete = false
 		for _, dir := range scan.Repos {
-			rel := repoRelativePath(root, dir)
+			rel := gitrepo.RepoPath(root, dir)
 			resp.Repos = append(resp.Repos, gitReviewRepo{RepoStatus: RepoStatus{Path: rel, Files: []gitFileStatus{}}, Error: err.Error()})
 		}
 		sort.SliceStable(resp.Repos, func(i, j int) bool { return resp.Repos[i].Path < resp.Repos[j].Path })
@@ -160,7 +145,7 @@ func Review(ctx context.Context, root string, scope Scope) Manifest {
 // reviewRepo reads one repository, listing at most budget of its files and
 // recording against the manifest whatever it could not establish.
 func reviewRepo(ctx context.Context, root, dir string, scope Scope, budget int, resp *Manifest) gitReviewRepo {
-	rel := repoRelativePath(root, dir)
+	rel := gitrepo.RepoPath(root, dir)
 	repo := gitReviewRepo{
 		RepoStatus: RepoStatus{Path: rel, Files: []gitFileStatus{}},
 		Complete:   true,
@@ -173,7 +158,7 @@ func reviewRepo(ctx context.Context, root, dir string, scope Scope, budget int, 
 	if !scope.IsDefault() {
 		listed = gitReviewMaxFiles
 	}
-	status, err := repoStatus(ctx, dir, repoStatusOptions{maxFiles: listed, allUntracked: true, perCmd: clocks.Review.PerCmd})
+	status, err := repoStatus(ctx, dir, repoStatusOptions{maxFiles: listed, allUntracked: true, perCmd: gitclocks.Review.PerCmd})
 	if err != nil {
 		repo.Complete = false
 		repo.Error = gitReviewFailure(err)
@@ -203,7 +188,7 @@ func reviewRepo(ctx context.Context, root, dir string, scope Scope, budget int, 
 	// A repository whose lines could not be counted is not a repository that did
 	// not change, and zero is what both look like. Only the warning separates
 	// them, so the count failing has to produce one.
-	if err := repoDiffstats(ctx, dir, clocks.Review.PerCmd, &repo.RepoStatus); err != nil {
+	if err := repoDiffstats(ctx, dir, gitclocks.Review.PerCmd, &repo.RepoStatus); err != nil {
 		repo.Complete = false
 		resp.warn(countFailedWarning(rel, err))
 	}
@@ -226,7 +211,7 @@ func reviewScopedRepo(ctx context.Context, dir string, scope Scope, budget int, 
 	repo.Files, repo.Total, repo.Changed, repo.Staged, repo.Conflicted = []gitFileStatus{}, 0, 0, 0, 0
 	repo.Truncated = false
 
-	resolved, err := resolveScope(ctx, dir, scope, clocks.Review.PerCmd)
+	resolved, err := resolveScope(ctx, dir, scope, gitclocks.Review.PerCmd)
 	if err != nil {
 		repo.Complete = false
 		repo.Error = gitReviewFailure(err)
@@ -267,8 +252,8 @@ func reviewScopedRepo(ctx context.Context, dir string, scope Scope, budget int, 
 		resp.warn(filesListedWarning(rel, len(repo.Files), repo.Total))
 	}
 
-	out, err := gitRead(ctx, dir, clocks.Review.PerCmd, gitDiffMaxMeta,
-		resolved.diffArgs("--no-ext-diff", "--no-textconv", "--find-renames", "--numstat", "-z")...)
+	out, err := gitRead(ctx, dir, gitclocks.Review.PerCmd, gitDiffMaxMeta,
+		resolved.diffArgs("--find-renames", "--numstat", "-z")...)
 	if err != nil {
 		repo.Complete = false
 		resp.warn(countFailedWarning(rel, err))
@@ -300,8 +285,8 @@ func scopedFiles(ctx context.Context, dir string, scope resolvedScope, status Re
 		return files, nil
 	}
 
-	out, err := gitRead(ctx, dir, clocks.Review.PerCmd, gitDiffMaxMeta, scope.diffArgs(
-		"--no-ext-diff", "--no-textconv", "--find-renames", "--raw", "--abbrev", "-z")...)
+	out, err := gitRead(ctx, dir, gitclocks.Review.PerCmd, gitDiffMaxMeta, scope.diffArgs(
+		"--find-renames", "--raw", "--abbrev", "-z")...)
 	if err != nil {
 		return nil, err
 	}
@@ -326,14 +311,14 @@ func scopedFilesFrom(ctx context.Context, dir string, scope resolvedScope, statu
 				continue
 			}
 			if committed == nil {
-				head, ok, err := revParse(ctx, dir, "HEAD", clocks.Review.PerCmd)
+				head, ok, err := revParse(ctx, dir, "HEAD", gitclocks.Review.PerCmd)
 				if err != nil {
 					return nil, err
 				}
 				committed = map[string]gitFileMeta{}
 				if ok {
-					between, err := gitRead(ctx, dir, clocks.Review.PerCmd, gitDiffMaxMeta,
-						"diff-tree", "-r", "--no-ext-diff", "--no-textconv", "--find-renames", "--raw", "-z", scope.base, head, "--")
+					between, err := gitRead(ctx, dir, gitclocks.Review.PerCmd, gitDiffMaxMeta,
+						between(scope.base, head).diffArgs("--find-renames", "--raw", "-z")...)
 					if err != nil {
 						return nil, err
 					}

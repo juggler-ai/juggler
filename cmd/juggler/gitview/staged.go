@@ -9,7 +9,8 @@ import (
 	"context"
 	"strings"
 
-	"juggler/cmd/juggler/gitview/internal/clocks"
+	"juggler/cmd/juggler/gitrepo"
+	"juggler/cmd/juggler/internal/gitclocks"
 	"juggler/cmd/juggler/msg"
 )
 
@@ -36,9 +37,9 @@ type StagedFile struct {
 // compare against — no commit yet, or amending the first — every index entry is
 // staged, and they are read from ls-files instead.
 func ReadStaged(ctx context.Context, root, repo string, amend bool) ([]StagedFile, error) {
-	ctx, cancel := context.WithTimeout(ctx, clocks.Review.Budget)
+	ctx, cancel := context.WithTimeout(ctx, gitclocks.Review.Budget)
 	defer cancel()
-	dir, err := ResolveRepo(ctx, root, repo)
+	dir, err := gitrepo.ResolveRepo(ctx, root, repo)
 	if err != nil {
 		return nil, err
 	}
@@ -46,8 +47,8 @@ func ReadStaged(ctx context.Context, root, repo string, amend bool) ([]StagedFil
 	if amend {
 		base = "HEAD^"
 	}
-	out, err := gitRead(ctx, dir, clocks.Review.PerCmd, stagedReadMax,
-		"diff-index", "--cached", "--raw", "-z", "--no-renames", "--no-abbrev", base, "--")
+	out, err := gitRead(ctx, dir, gitclocks.Review.PerCmd, stagedReadMax,
+		indexAgainst(base).diffArgs("--raw", "-z", "--no-renames", "--no-abbrev")...)
 	if err == nil {
 		if out.Truncated {
 			return nil, tooManyStaged()
@@ -59,7 +60,7 @@ func ReadStaged(ctx context.Context, root, repo string, amend bool) ([]StagedFil
 	}
 	// The base does not exist (or diff-index could not run, and ls-files says
 	// why when it cannot either).
-	out, err = gitRead(ctx, dir, clocks.Review.PerCmd, stagedReadMax, "ls-files", "-s", "-z", "--full-name")
+	out, err = gitRead(ctx, dir, gitclocks.Review.PerCmd, stagedReadMax, "ls-files", "-s", "-z", "--full-name")
 	if err != nil {
 		return nil, err
 	}

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"juggler/cmd/juggler/gitcmd"
 	"juggler/cmd/juggler/msg"
 )
 
@@ -285,13 +286,13 @@ func fixup(r *runner, op Op) (Result, error) {
 	if err := r.refuseMerges(at, c); err != nil {
 		return Result{}, err
 	}
-	if _, clean, err := r.ask("diff", "--cached", "--quiet"); err != nil {
+	if _, clean, err := r.ask(gitcmd.DiffArgs("diff", "--cached", "--quiet")...); err != nil {
 		return Result{}, err
 	} else if clean {
 		return Result{}, refused(msg.NewError("Nothing is staged to fold into {sha}.", "sha", short(at)))
 	}
 	if op.Dirty != DirtyStash {
-		if _, clean, err := r.ask("diff", "--quiet"); err != nil {
+		if _, clean, err := r.ask(gitcmd.DiffArgs("diff", "--quiet")...); err != nil {
 			return Result{}, err
 		} else if !clean {
 			return Result{}, dirtyError()

@@ -24,7 +24,7 @@ import (
 	"time"
 
 	"juggler/cmd/juggler/core"
-	"juggler/cmd/juggler/gitview"
+	"juggler/cmd/juggler/gitrepo"
 	"juggler/internal/jlog"
 
 	"github.com/fsnotify/fsnotify"
@@ -62,7 +62,7 @@ var errClosed = errors.New("the git watcher has stopped")
 
 // Change is one repository's news: what changed in it since the last Change.
 // Repo is relative to the watched tree's root, forward-slashed, "" for the root
-// repository — gitview.RepoPath's spelling, which is the status card's.
+// repository — gitrepo.RepoPath's spelling, which is the status card's.
 type Change struct {
 	Repo  string
 	Kinds Kinds
@@ -119,7 +119,7 @@ type commonEntry struct {
 }
 
 // repoInfo is one repository in a watched tree: its working directory, its name
-// in the tree, and its two git directories (gitview.GitDirs).
+// in the tree, and its two git directories (gitrepo.GitDirs).
 type repoInfo struct {
 	dir, rel, own, common string
 }
@@ -274,12 +274,12 @@ func discover(ctx context.Context, root string) []repoInfo {
 	ctx, cancel := context.WithTimeout(ctx, discoveryBudget)
 	defer cancel()
 	repos := []repoInfo{}
-	for _, dir := range gitview.Repos(ctx, root) {
-		own, common, err := gitview.GitDirs(ctx, dir)
+	for _, dir := range gitrepo.Repos(ctx, root) {
+		own, common, err := gitrepo.GitDirs(ctx, dir)
 		if err != nil {
 			continue
 		}
-		repos = append(repos, repoInfo{dir: dir, rel: gitview.RepoPath(root, dir), own: own, common: common})
+		repos = append(repos, repoInfo{dir: dir, rel: gitrepo.RepoPath(root, dir), own: own, common: common})
 	}
 	return repos
 }

@@ -7,13 +7,9 @@ package gitview
 import (
 	"bytes"
 	"container/list"
-	"errors"
-	"io"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"strings"
-	"time"
+
+	"juggler/cmd/juggler/gitrepo"
 )
 
 // historyCache holds what History reads over and over and git can only ever
@@ -29,9 +25,6 @@ import (
 // about a working tree, an index or a stash is ever kept: a scope is cached
 // only when both of its sides are commits or trees named by id (see
 // immutableScope).
-//
-// It also remembers which repositories a project holds, briefly; see
-// resolveRepoDir.
 var historyCache = newGitCache(historyCacheEntries, historyCacheBytes)
 
 // The bounds on historyCache: entries, and an estimate of the bytes they hold.
@@ -41,10 +34,6 @@ const (
 	historyCacheEntries = 1024
 	historyCacheBytes   = 32 << 20
 )
-
-// repoFindFresh is how long a repository found under a project is taken to be
-// there without searching again. See resolveRepoDir for why that is safe.
-const repoFindFresh = 10 * time.Second
 
 // The empty tree's id under each hash git uses. An object id's length says
 // which hash its repository uses, so a commit's id is enough to name the tree
@@ -61,13 +50,12 @@ const (
 	cacheCommit   cacheKind = iota + 1 // a commit read's answer, Repo left empty: target is the commit
 	cacheParent                        // what a commit is compared against: target is the commit
 	cacheDiffMeta                      // gitDiffMetadata's answer: base against target
-	cacheRepoDir                       // a repository found under a project: base is the root, target the repo's path
 )
 
 // cacheKey is everything an entry's answer depends on. limit and limit2 are
 // the ceilings it was read under.
 type cacheKey struct {
-	repo         repoID
+	repo         gitrepo.ID
 	kind         cacheKind
 	base, target string
 	limit        int
@@ -148,94 +136,13 @@ func (c *gitCache) remove(k cacheKey) {
 	}
 }
 
-// repoID names a repository by its two directories, as GitDirs does.
-type repoID struct{ gitDir, commonDir string }
-
-// repoIdentity reads the directories of the repository whose working tree is
-// dir off disk, the way git finds them, so that a cached read can be keyed on
-// them without running git: `.git` is the git directory, or a file naming it,
-// and a `commondir` file in it names the common directory relative to it. Both
-// come back absolute with their links resolved, as GitDirs gives them.
-//
-// The environment cannot point git elsewhere: gitcmd strips the variables that
-// would. false is a repository this does not recognise; such a read is simply
-// not cached.
-func repoIdentity(dir string) (repoID, bool) {
-	dotGit := filepath.Join(dir, ".git")
-	info, err := os.Stat(dotGit)
-	if err != nil {
-		return repoID{}, false
-	}
-	gitDir := dotGit
-	if !info.IsDir() {
-		named, ok := readSmallFile(dotGit)
-		if !ok || !strings.HasPrefix(named, "gitdir: ") {
-			return repoID{}, false
-		}
-		gitDir = strings.TrimPrefix(named, "gitdir: ")
-		if !filepath.IsAbs(gitDir) {
-			gitDir = filepath.Join(dir, gitDir)
-		}
-	}
-	if gitDir, err = filepath.EvalSymlinks(gitDir); err != nil {
-		return repoID{}, false
-	}
-	if _, err := os.Stat(filepath.Join(gitDir, "HEAD")); err != nil {
-		return repoID{}, false
-	}
-	common := gitDir
-	if named, ok := readSmallFile(filepath.Join(gitDir, "commondir")); ok {
-		if !filepath.IsAbs(named) {
-			named = filepath.Join(gitDir, named)
-		}
-		if common, err = filepath.EvalSymlinks(named); err != nil {
-			return repoID{}, false
-		}
-	} else if _, err := os.Lstat(filepath.Join(gitDir, "commondir")); !errors.Is(err, fs.ErrNotExist) {
-		return repoID{}, false
-	}
-	return repoID{gitDir: gitDir, commonDir: common}, true
-}
-
-// readSmallFile is the first line of one of git's own pointer files, which
-// hold a path and nothing else.
-func readSmallFile(p string) (string, bool) {
-	f, err := os.Open(p) //nolint:gosec // a file of git's inside a repository the project holds
-	if err != nil {
-		return "", false
-	}
-	defer f.Close() //nolint:errcheck // read-only
-	b, err := io.ReadAll(io.LimitReader(f, 64<<10))
-	if err != nil {
-		return "", false
-	}
-	line, _, _ := strings.Cut(string(b), "\n")
-	line = strings.TrimRight(line, "\r")
-	return line, line != ""
-}
-
-// isObjectID reports whether s is a whole object id as git prints one: forty
-// lowercase hex digits under SHA-1, sixty-four under SHA-256. Only such a name
-// is fixed; an abbreviation can become ambiguous, and a ref can move.
-func isObjectID(s string) bool {
-	if len(s) != 40 && len(s) != 64 {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		if (s[i] < '0' || s[i] > '9') && (s[i] < 'a' || s[i] > 'f') {
-			return false
-		}
-	}
-	return true
-}
-
 // knownCommit reports whether id is a commit a read of this repository has
 // already resolved, so that resolving it again can be skipped.
 func knownCommit(dir, id string) bool {
-	if !isObjectID(id) {
+	if !gitrepo.IsObjectID(id) {
 		return false
 	}
-	repo, ok := repoIdentity(dir)
+	repo, ok := gitrepo.Identity(dir)
 	if !ok {
 		return false
 	}
@@ -246,10 +153,10 @@ func knownCommit(dir, id string) bool {
 // cachedParent is what the commit id is compared against, if a read of this
 // repository has already said.
 func cachedParent(dir, id string) (string, bool) {
-	if !isObjectID(id) {
+	if !gitrepo.IsObjectID(id) {
 		return "", false
 	}
-	repo, ok := repoIdentity(dir)
+	repo, ok := gitrepo.Identity(dir)
 	if !ok {
 		return "", false
 	}
@@ -263,10 +170,10 @@ func cachedParent(dir, id string) (string, bool) {
 // rememberParent records what the commit id is compared against: its first
 // parent, or the empty tree.
 func rememberParent(dir, id, base string) {
-	if !isObjectID(id) || !isObjectID(base) {
+	if !gitrepo.IsObjectID(id) || !gitrepo.IsObjectID(base) {
 		return
 	}
-	if repo, ok := repoIdentity(dir); ok {
+	if repo, ok := gitrepo.Identity(dir); ok {
 		historyCache.put(cacheKey{repo: repo, kind: cacheParent, target: id}, base, len(id)+len(base)+64)
 	}
 }
@@ -276,10 +183,10 @@ func rememberParent(dir, id, base string) {
 // the index on a side, or a conversation's turn, or a repository whose
 // directories cannot be read.
 func immutableScope(dir string, scope resolvedScope, kind cacheKind, limit int) (cacheKey, bool) {
-	if scope.Kind() != ScopeCommits || scope.turn || !isObjectID(scope.base) || !isObjectID(scope.target) {
+	if scope.Kind() != ScopeCommits || scope.turn || !gitrepo.IsObjectID(scope.base) || !gitrepo.IsObjectID(scope.target) {
 		return cacheKey{}, false
 	}
-	repo, ok := repoIdentity(dir)
+	repo, ok := gitrepo.Identity(dir)
 	if !ok {
 		return cacheKey{}, false
 	}

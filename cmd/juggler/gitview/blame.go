@@ -7,12 +7,14 @@ package gitview
 import (
 	"bytes"
 	"context"
+	"io"
 	"path/filepath"
 	"strconv"
 	"strings"
 
 	"juggler/cmd/juggler/gitcmd"
-	"juggler/cmd/juggler/gitview/internal/clocks"
+	"juggler/cmd/juggler/gitrepo"
+	"juggler/cmd/juggler/internal/gitclocks"
 	"juggler/cmd/juggler/msg"
 )
 
@@ -54,15 +56,15 @@ type Blame struct {
 
 // ReadBlame blames one file of the repository repo under root, named as the
 // API names it. A path out of the repository, a revision that is not one, or a
-// file too long to blame is a *RequestError.
+// file too long to blame is a *gitrepo.RequestError.
 func ReadBlame(ctx context.Context, root, repo string, q BlameQuery) (Blame, error) {
-	ctx, cancel := context.WithTimeout(ctx, clocks.Review.Budget)
+	ctx, cancel := context.WithTimeout(ctx, gitclocks.Review.Budget)
 	defer cancel()
-	dir, err := ResolveRepo(ctx, root, repo)
+	dir, err := gitrepo.ResolveRepo(ctx, root, repo)
 	if err != nil {
 		return Blame{}, err
 	}
-	abs, err := FileInRepo(dir, q.Path)
+	abs, err := gitrepo.FileInRepo(dir, q.Path)
 	if err != nil {
 		return Blame{}, err
 	}
@@ -72,14 +74,16 @@ func ReadBlame(ctx context.Context, root, repo string, q BlameQuery) (Blame, err
 	}
 	path := filepath.ToSlash(rel)
 
-	args := []string{"blame", "--porcelain"}
+	// --no-textconv because blame, unlike the plumbing diffs, applies a
+	// repository's textconv commands unless told not to.
+	args := []string{"blame", "--porcelain", "--no-textconv"}
 	var stdin []byte
 	switch q.Rev {
 	case "":
 	case BlameIndex:
-		staged, err := gitRead(ctx, dir, clocks.Review.PerCmd, blameReadMax, "show", ":"+path)
+		staged, err := gitRead(ctx, dir, gitclocks.Review.PerCmd, blameReadMax, "show", ":"+path)
 		if err != nil {
-			return Blame{}, &RequestError{msg.NewError("{path} is not in the index.", "path", path)}
+			return Blame{}, gitrepo.Refuse(msg.NewError("{path} is not in the index.", "path", path))
 		}
 		stdin = staged.Kept
 		args = append(args, "--contents", "-")
@@ -87,7 +91,7 @@ func ReadBlame(ctx context.Context, root, repo string, q BlameQuery) (Blame, err
 		if err := checkRevision(q.Rev); err != nil {
 			return Blame{}, err
 		}
-		sha, err := resolveCommit(ctx, dir, q.Rev, clocks.Review.PerCmd)
+		sha, err := resolveCommit(ctx, dir, q.Rev, gitclocks.Review.PerCmd)
 		if err != nil {
 			return Blame{}, err
 		}
@@ -95,27 +99,24 @@ func ReadBlame(ctx context.Context, root, repo string, q BlameQuery) (Blame, err
 	}
 	args = append(args, "--", path)
 
-	cmd := gitCommand(ctx, dir, args...)
+	// The request's own clock bounds the blame, as it bounds every other read
+	// here; blame is given the whole of it rather than a clock of its own.
+	var in io.Reader
 	if stdin != nil {
-		cmd.Stdin = bytes.NewReader(stdin)
+		in = bytes.NewReader(stdin)
 	}
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	out, err := gitcmd.CaptureStdin(ctx, dir, in, gitclocks.Review.Budget, blameReadMax, args...)
 	if err != nil {
-		if ctx.Err() != nil {
-			return Blame{}, ctx.Err()
-		}
-		return Blame{}, gitcmd.Failure(err, stderr.String())
+		return Blame{}, err
 	}
-	if len(out) > blameReadMax {
-		return Blame{}, &RequestError{msg.NewError("{path} is too large to blame.", "path", path)}
+	if out.Truncated {
+		return Blame{}, gitrepo.Refuse(msg.NewError("{path} is too large to blame.", "path", path))
 	}
-	b, ok := parseBlame(out)
+	b, ok := parseBlame(out.Kept)
 	if !ok {
-		return Blame{}, &RequestError{msg.NewError("{path} is too large to blame.", "path", path)}
+		return Blame{}, gitrepo.Refuse(msg.NewError("{path} is too large to blame.", "path", path))
 	}
-	b.Repo, b.Path, b.Rev = RepoPath(root, dir), path, q.Rev
+	b.Repo, b.Path, b.Rev = gitrepo.RepoPath(root, dir), path, q.Rev
 	return b, nil
 }
 

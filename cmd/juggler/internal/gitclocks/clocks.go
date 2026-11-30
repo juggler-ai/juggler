@@ -2,17 +2,18 @@
 //     ██ ██ ██ ██ ▄▄ ██ ▄▄ ██    ██▄▄  ██▄█▄   Copyright (c) 2026 Julian Storer
 //   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   AGPL-3.0-or-later - see LICENSE
 
-// Package clocks holds the git clocks of gitview's three surfaces — the status
-// card, the review and the diff — each a clock for one git command and one for
-// the whole request.
+// Package gitclocks holds the git clocks of the git views' three surfaces — the
+// status card, the review and the diff — each a clock for one git command and
+// one for the whole request. gitview reads them, and so does gitrepo, whose
+// reads serve the same surfaces.
 //
-// They are vars rather than consts, and live here rather than in gitview, so
-// that gitview/gitviewtest can lend a test more of them. A test that means to
-// check what git reports over a fixture of a handful of files is not asking how
-// fast this machine's git is, and on a loaded runner those are different
-// questions with the same answer. Being internal to gitview, nothing outside it
-// and its test helper can move them.
-package clocks
+// They are vars rather than consts, and live here rather than in either
+// package, so that gitview/gitviewtest can lend a test more of them. A test
+// that means to check what git reports over a fixture of a handful of files is
+// not asking how fast this machine's git is, and on a loaded runner those are
+// different questions with the same answer. Being internal to the server,
+// nothing outside it can move them.
+package gitclocks
 
 import "time"
 

@@ -7,6 +7,8 @@ package gitview
 import (
 	"errors"
 	"testing"
+
+	"juggler/cmd/juggler/gitrepo"
 )
 
 // A query names the place it reads for; "changes" is the Changes place's read,
@@ -28,8 +30,8 @@ func TestReadAnswersAQueryByKind(t *testing.T) {
 	}
 
 	_, err = Read(t.Context(), p.root, Query{Kind: "history", Repo: p.rel})
-	var refused *RequestError
+	var refused *gitrepo.RequestError
 	if !errors.As(err, &refused) {
-		t.Errorf("unknown kind = %v, want a *RequestError", err)
+		t.Errorf("unknown kind = %v, want a *gitrepo.RequestError", err)
 	}
 }

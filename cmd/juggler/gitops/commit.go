@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"juggler/cmd/juggler/gitcmd"
 	"juggler/cmd/juggler/msg"
 )
 
@@ -63,7 +64,7 @@ func (r *runner) hasStaged(head bool) (bool, error) {
 		out, _, err := r.ask("ls-files")
 		return out != "", err
 	}
-	_, same, err := r.ask("diff-index", "--cached", "--quiet", "HEAD", "--")
+	_, same, err := r.ask(append(gitcmd.DiffArgs("diff-index", "--cached", "--quiet"), "HEAD", "--")...)
 	return !same, err
 }
 

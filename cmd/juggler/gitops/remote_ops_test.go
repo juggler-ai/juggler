@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"juggler/cmd/juggler/gitcmd"
-	"juggler/cmd/juggler/gitview"
+	"juggler/cmd/juggler/gitrepo"
 )
 
 // The network writes, against a bare repository on this disk standing in for a
@@ -437,7 +437,7 @@ func TestCancelledFetchFreesItsLaneAndLeavesNoLock(t *testing.T) {
 	}
 
 	// While it talks to the remote, a local write gets its turn.
-	_, common, err := gitview.GitDirs(t.Context(), r.dir)
+	_, common, err := gitrepo.GitDirs(t.Context(), r.dir)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"juggler/cmd/juggler/gitrepo"
 )
 
 // clashing is a repository whose current branch, main, and topic each change
@@ -112,7 +114,7 @@ func TestReadChangesStopped(t *testing.T) {
 		p.git("stash", "push", "-q", "-u", "-m", "Juggler: set aside to merge topic")
 		stash := strings.TrimSpace(p.git("rev-parse", "refs/stash"))
 		p.gitMayFail("merge", "topic")
-		if err := os.WriteFile(filepath.Join(p.dir, ".git", SetAsideFile), []byte(stash+"\n"), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(p.dir, ".git", gitrepo.SetAsideFile), []byte(stash+"\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		if s := p.changes().Stopped; s == nil || s.SetAside != stash {

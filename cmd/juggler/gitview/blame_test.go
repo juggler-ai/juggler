@@ -6,6 +6,7 @@ package gitview
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -69,5 +70,33 @@ func TestBlame(t *testing.T) {
 	}
 	if _, err := ReadBlame(t.Context(), p.root, "", BlameQuery{Path: "../out.txt"}); !refused(err) {
 		t.Errorf("a path out of the repository = %v, want a refusal", err)
+	}
+}
+
+// A repository's own configuration can name a textconv command for a file, and
+// blame runs it by default. Reading a project is not consent to execute what it
+// names, so with textconv configured to a command that does not exist, a blame
+// that came out normally — at a commit, in the working tree and in the index —
+// is the proof that nothing was run.
+func TestBlameRunsNoTextconv(t *testing.T) {
+	t.Parallel()
+	p := newGitProject(t)
+	p.write("f.txt", "one\ntwo\n")
+	p.write(".gitattributes", "*.txt diff=marked\n")
+	p.commit("init")
+	head := strings.TrimSpace(p.git("rev-parse", "HEAD"))
+	p.git("config", "diff.marked.textconv", "juggler-textconv-that-does-not-exist")
+	p.write("f.txt", "one\nTWO\n")
+	p.git("add", "f.txt")
+
+	for _, rev := range []string{head, "", BlameIndex} {
+		b, err := ReadBlame(t.Context(), p.root, "", BlameQuery{Path: "f.txt", Rev: rev})
+		if err != nil {
+			t.Errorf("blame at %q: %v — git was made to run something and could not", rev, err)
+			continue
+		}
+		if len(b.Lines) != 2 {
+			t.Errorf("blame at %q has %d lines, want 2", rev, len(b.Lines))
+		}
 	}
 }

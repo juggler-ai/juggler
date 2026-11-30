@@ -12,7 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"juggler/cmd/juggler/gitview/internal/clocks"
+	"juggler/cmd/juggler/gitrepo"
+	"juggler/cmd/juggler/internal/gitclocks"
 )
 
 // turnProject is a repository mid-way through some work when a turn begins:
@@ -168,8 +169,8 @@ func TestTurnScopeWithoutASnapshotIsRefused(t *testing.T) {
 		"":          "The @turn scope needs a conversation",
 		"../x":      "The @turn scope needs a conversation",
 	} {
-		_, err := resolveScope(t.Context(), p.dir, s.WithConversation(conv), clocks.Diff.PerCmd)
-		var refusal *RequestError
+		_, err := resolveScope(t.Context(), p.dir, s.WithConversation(conv), gitclocks.Diff.PerCmd)
+		var refusal *gitrepo.RequestError
 		if !errors.As(err, &refusal) || !strings.Contains(err.Error(), want) {
 			t.Errorf("resolve @turn for %q = %v, want a refusal saying %q", conv, err, want)
 		}

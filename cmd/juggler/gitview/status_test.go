@@ -10,12 +10,12 @@ import (
 	"testing"
 )
 
-// The fixtures are real `git status --porcelain=v2 --branch` output. The entry
+// The fixtures are real `git status --porcelain=v2 --branch -z` output. The entry
 // fields before the path are fixed-width and uninteresting here, so they are
 // written as plausible constants; what each test varies is the part it is about.
 const (
 	gitOrdinary = "%s N... 100644 100644 100644 0000000000000000000000000000000000000000 0000000000000000000000000000000000000000 %s"
-	gitRename   = "%s N... 100644 100644 100644 0000000000000000000000000000000000000000 0000000000000000000000000000000000000000 R100 %s\t%s"
+	gitRename   = "%s N... 100644 100644 100644 0000000000000000000000000000000000000000 0000000000000000000000000000000000000000 R100 %s\x00%s"
 	gitUnmerged = "%s N... 100644 100644 100644 100644 0000000000000000000000000000000000000000 0000000000000000000000000000000000000000 0000000000000000000000000000000000000000 %s"
 )
 
@@ -32,7 +32,7 @@ func TestGitStatusParsesBranchHeaders(t *testing.T) {
 		"# branch.upstream origin/develop",
 		"# branch.ab +3 -2",
 		"# stash 4",
-	}, "\n")
+	}, "\x00")
 
 	got := parseGitStatusV2([]byte(out))
 	if got.Head != "1111111111111111111111111111111111111111" {
@@ -56,7 +56,7 @@ func TestGitStatusParsesBranchHeaders(t *testing.T) {
 }
 
 func TestGitStatusDetachedHeadHasNoBranchName(t *testing.T) {
-	out := "# branch.oid 1111111111111111111111111111111111111111\n# branch.head (detached)\n"
+	out := "# branch.oid 1111111111111111111111111111111111111111\x00# branch.head (detached)\x00"
 
 	got := parseGitStatusV2([]byte(out))
 	if !got.Detached {
@@ -70,7 +70,7 @@ func TestGitStatusDetachedHeadHasNoBranchName(t *testing.T) {
 }
 
 func TestGitStatusWithoutUpstreamHasNoDivergence(t *testing.T) {
-	out := "# branch.oid (initial)\n# branch.head main\n"
+	out := "# branch.oid (initial)\x00# branch.head main\x00"
 
 	got := parseGitStatusV2([]byte(out))
 	if !got.Initial {
@@ -103,7 +103,7 @@ func TestGitStatusCountsMatchPorcelainV1Semantics(t *testing.T) {
 		ordinary(".D", "deleted.go"),       // v1 " D"
 		"? untracked.go",                   // v1 "??"
 		unmerged("UU", "conflict.go"),      // v1 "UU"
-	}, "\n")
+	}, "\x00")
 
 	got := parseGitStatusV2([]byte(out))
 	// staged: M. MM A. UU. changed: .M MM .D ? UU.
@@ -141,7 +141,7 @@ func TestGitStatusAppliesDiffstats(t *testing.T) {
 		ordinary(".M", "web/app.js"),
 		ordinary(".M", "assets/logo.png"),
 		"? notes.txt",
-	}, "\n")))
+	}, "\x00")))
 	applyGitDiffstats(&status, map[string]gitDiffstat{
 		"web/app.js": {Added: 12, Removed: 3},
 	})
@@ -159,7 +159,7 @@ func TestGitStatusAppliesDiffstats(t *testing.T) {
 }
 
 func TestGitStatusUntrackedIsChangedNotStaged(t *testing.T) {
-	got := parseGitStatusV2([]byte("? new.go\n"))
+	got := parseGitStatusV2([]byte("? new.go\x00"))
 
 	if got.Changed != 1 || got.Staged != 0 {
 		t.Errorf("Changed/Staged = %d/%d, want 1/0 for an untracked file", got.Changed, got.Staged)
@@ -186,7 +186,7 @@ func TestGitStatusReadsSubmoduleState(t *testing.T) {
 		sub(".M", "S..U", "untracked"),
 		sub(".M", "SCMU", "all"),
 		sub("MD", "S...", "gone"),
-	}, "\n")
+	}, "\x00")
 
 	got := parseGitStatusV2([]byte(out))
 	want := []gitFileStatus{
@@ -211,7 +211,7 @@ func TestGitStatusReadsFileDetail(t *testing.T) {
 		"# branch.head main",
 		ordinary("M.", "web/js/app.js"),
 		ordinary(".D", "docs/gone.md"),
-	}, "\n")
+	}, "\x00")
 
 	got := parseGitStatusV2([]byte(out))
 	want := []gitFileStatus{
@@ -228,10 +228,10 @@ func TestGitStatusReadsFileDetail(t *testing.T) {
 	}
 }
 
-// A rename line ends with the new path, a tab, then the old one. Taking the
-// whole tail would show the user "new.go\told.go" as a single filename.
+// A rename is two records, the new path and then the old one. Taking them as
+// one would show the user both as a single filename.
 func TestGitStatusRenameReportsBothPaths(t *testing.T) {
-	got := parseGitStatusV2([]byte(rename("R.", "web/js/renamed.js", "web/js/original.js") + "\n"))
+	got := parseGitStatusV2([]byte(rename("R.", "web/js/renamed.js", "web/js/original.js") + "\x00"))
 
 	if len(got.Files) != 1 {
 		t.Fatalf("Files = %d entries, want 1", len(got.Files))
@@ -248,7 +248,7 @@ func TestGitStatusRenameReportsBothPaths(t *testing.T) {
 }
 
 func TestGitStatusPathsWithSpacesSurvive(t *testing.T) {
-	got := parseGitStatusV2([]byte(ordinary("M.", "docs/release notes.md") + "\n"))
+	got := parseGitStatusV2([]byte(ordinary("M.", "docs/release notes.md") + "\x00"))
 
 	if len(got.Files) != 1 {
 		t.Fatalf("Files = %d entries, want 1", len(got.Files))
@@ -258,16 +258,38 @@ func TestGitStatusPathsWithSpacesSurvive(t *testing.T) {
 	}
 }
 
-// core.quotePath=false covers non-ASCII names, but git still quotes a path
-// holding a quote or a control character.
-func TestGitStatusUnquotesAQuotedPath(t *testing.T) {
-	got := parseGitStatusV2([]byte(ordinary("M.", `"docs/say \"hello\".md"`) + "\n"))
-
-	if len(got.Files) != 1 {
-		t.Fatalf("Files = %d entries, want 1", len(got.Files))
+// With -z git writes every path as its bytes: a quote, a tab, a newline and a
+// byte that is not UTF-8 all arrive as they are on disk, never quoted, and a
+// rename's original path is a record of its own. Read without -z, git quoted
+// such a path, and a Latin-1 name that also needed quoting came back with its
+// high bytes turned into U+FFFD by the unquoting.
+func TestGitStatusReadsRawPaths(t *testing.T) {
+	names := []string{
+		`docs/say "hello".md`,
+		"tab\there.md",
+		"new\nline.md",
+		"caf\xe9 \"x\".txt",
+		"café.md",
+		"docs/release notes.md",
 	}
-	if got.Files[0].Path != `docs/say "hello".md` {
-		t.Errorf("Files[0].Path = %q, want %q", got.Files[0].Path, `docs/say "hello".md`)
+	var records []string
+	for _, name := range names {
+		records = append(records, ordinary("M.", name))
+	}
+	records = append(records, rename("R.", "to\tnew.md", "from\nold.md"))
+
+	got := parseGitStatusV2([]byte(strings.Join(records, "\x00") + "\x00"))
+	if len(got.Files) != len(names)+1 {
+		t.Fatalf("Files = %d entries, want %d", len(got.Files), len(names)+1)
+	}
+	for i, name := range names {
+		if got.Files[i].Path != name {
+			t.Errorf("Files[%d].Path = %q, want %q", i, got.Files[i].Path, name)
+		}
+	}
+	last := got.Files[len(names)]
+	if last.Path != "to\tnew.md" || last.OldPath != "from\nold.md" {
+		t.Errorf("rename = %q from %q, want %q from %q", last.Path, last.OldPath, "to\tnew.md", "from\nold.md")
 	}
 }
 
@@ -281,7 +303,7 @@ func TestGitStatusBoundsTheFileListButNotTheCounts(t *testing.T) {
 		lines = append(lines, ordinary(".M", fmt.Sprintf("src/file%d.go", i)))
 	}
 
-	got := parseGitStatusV2([]byte(strings.Join(lines, "\n")))
+	got := parseGitStatusV2([]byte(strings.Join(lines, "\x00")))
 	truncateGitFiles(&got, gitStatusMaxFile)
 	if len(got.Files) != gitStatusMaxFile {
 		t.Errorf("Files = %d entries, want %d", len(got.Files), gitStatusMaxFile)
@@ -304,7 +326,7 @@ func TestGitStatusTotalCountsFilesNotSides(t *testing.T) {
 	out := strings.Join([]string{
 		ordinary("MM", "both.go"),
 		ordinary("M.", "staged.go"),
-	}, "\n")
+	}, "\x00")
 
 	got := parseGitStatusV2([]byte(out))
 	if got.Total != 2 {
@@ -316,7 +338,7 @@ func TestGitStatusTotalCountsFilesNotSides(t *testing.T) {
 }
 
 func TestGitStatusUntruncatedListSaysSo(t *testing.T) {
-	got := parseGitStatusV2([]byte(ordinary(".M", "one.go") + "\n"))
+	got := parseGitStatusV2([]byte(ordinary(".M", "one.go") + "\x00"))
 
 	if got.Truncated {
 		t.Error("Truncated = true for a single-file list")
@@ -324,7 +346,7 @@ func TestGitStatusUntruncatedListSaysSo(t *testing.T) {
 }
 
 func TestGitStatusCleanTreeIsEmptyNotNil(t *testing.T) {
-	got := parseGitStatusV2([]byte("# branch.head main\n# branch.upstream origin/main\n# branch.ab +0 -0\n"))
+	got := parseGitStatusV2([]byte("# branch.head main\x00# branch.upstream origin/main\x00# branch.ab +0 -0\x00"))
 
 	if got.Changed != 0 || got.Staged != 0 {
 		t.Errorf("Changed/Staged = %d/%d, want 0/0 on a clean tree", got.Changed, got.Staged)
@@ -346,7 +368,7 @@ func TestGitStatusSkipsLinesItCannotRead(t *testing.T) {
 		"1 bogus",
 		"",
 		ordinary("M.", "real.go"),
-	}, "\n")
+	}, "\x00")
 
 	got := parseGitStatusV2([]byte(out))
 	if len(got.Files) != 1 || got.Files[0].Path != "real.go" {

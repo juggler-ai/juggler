@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"juggler/cmd/juggler/gitcmd"
-	"juggler/cmd/juggler/gitview/internal/clocks"
+	"juggler/cmd/juggler/internal/gitclocks"
 )
 
 // graphSession is one list a client is showing (see Graphs).
@@ -321,29 +321,29 @@ func (s *graphSession) lanesAt(i int) []int {
 // (what HEAD reaches, and every ref); "" for the others, or when HEAD has no
 // commit.
 func (s *graphSession) readTips(ctx context.Context) (tips []string, head string, err error) {
-	ctx, cancel := context.WithTimeout(ctx, clocks.Review.Budget)
+	ctx, cancel := context.WithTimeout(ctx, gitclocks.Review.Budget)
 	defer cancel()
 	switch s.key.scope {
 	case LogScopeReflog:
 		// What the stream walks is HEAD's reflog, not these; they are what
 		// tells a refresh it moved: HEAD and how many entries it has.
-		head, ok, err := revParse(ctx, s.key.dir, "HEAD", clocks.Review.PerCmd)
+		head, ok, err := revParse(ctx, s.key.dir, "HEAD", gitclocks.Review.PerCmd)
 		if err != nil || !ok {
 			return nil, "", err
 		}
-		out, err := gitRead(ctx, s.key.dir, clocks.Review.PerCmd, 64, "rev-list", "--walk-reflogs", "--count", "HEAD", "--")
+		out, err := gitRead(ctx, s.key.dir, gitclocks.Review.PerCmd, 64, "rev-list", "--walk-reflogs", "--count", "HEAD", "--")
 		if err != nil {
 			return nil, "", err
 		}
 		return []string{head, "entries:" + strings.TrimSpace(string(out.Kept))}, "", nil
 	case LogScopeRef:
-		tip, err := resolveCommit(ctx, s.key.dir, s.key.ref, clocks.Review.PerCmd)
+		tip, err := resolveCommit(ctx, s.key.dir, s.key.ref, gitclocks.Review.PerCmd)
 		if err != nil {
 			return nil, "", err
 		}
 		tips = append(tips, tip)
 	case LogScopeAll:
-		out, err := gitRead(ctx, s.key.dir, clocks.Review.PerCmd, refsReadMax, "for-each-ref",
+		out, err := gitRead(ctx, s.key.dir, gitclocks.Review.PerCmd, refsReadMax, "for-each-ref",
 			"--format=%(objecttype)%00%(objectname)%00%(*objecttype)%00%(*objectname)", "refs/heads", "refs/remotes", "refs/tags")
 		if err != nil {
 			return nil, "", err
@@ -369,7 +369,7 @@ func (s *graphSession) readTips(ctx context.Context) (tips []string, head string
 		}
 		fallthrough
 	default:
-		sha, ok, err := revParse(ctx, s.key.dir, "HEAD", clocks.Review.PerCmd)
+		sha, ok, err := revParse(ctx, s.key.dir, "HEAD", gitclocks.Review.PerCmd)
 		if err != nil {
 			return nil, "", err
 		}
@@ -387,7 +387,7 @@ func (s *graphSession) revList(ctx context.Context, from, not []string) (map[str
 	if len(from) == 0 {
 		return set, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, clocks.Review.Budget)
+	ctx, cancel := context.WithTimeout(ctx, gitclocks.Review.Budget)
 	defer cancel()
 	args := []string{"rev-list", "--max-count=" + strconv.Itoa(s.deltaMax+1), "--stdin"}
 	res, err := gitReadStdin(ctx, s.key.dir, revisionLines(from, not), args...)
@@ -403,7 +403,7 @@ func (s *graphSession) revList(ctx context.Context, from, not []string) (map[str
 // readAdded is the commits the scope reaches from tips that it did not from
 // the tips before, as rows in topological order, at most deltaMax+1 of them.
 func (s *graphSession) readAdded(ctx context.Context, tips []string) ([]LogRow, error) {
-	ctx, cancel := context.WithTimeout(ctx, clocks.Review.Budget)
+	ctx, cancel := context.WithTimeout(ctx, gitclocks.Review.Budget)
 	defer cancel()
 	stream := startLogStream(ctx, s.key, tips, s.tips)
 	defer stream.stop()

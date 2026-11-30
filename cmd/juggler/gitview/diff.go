@@ -5,24 +5,14 @@
 package gitview
 
 import (
-	"bufio"
-	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"errors"
-	"os"
-	"os/exec"
-	"path"
-	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 
-	"juggler/cmd/juggler/gitcmd"
+	"juggler/cmd/juggler/gitrepo"
 	"juggler/cmd/juggler/msg"
 
-	"juggler/cmd/juggler/gitview/internal/clocks"
+	"juggler/cmd/juggler/internal/gitclocks"
 )
 
 // Diff bounds. A diff is read to be looked at, so the ceilings are the size of a
@@ -149,30 +139,6 @@ type DiffRequest struct {
 	Conv    string
 }
 
-// RequestError is a diff refused for what it asked for — a path outside the
-// root, a directory that is not a repository in it — as distinct from one git
-// could not produce. The first is the asker's to fix and the second is not, so
-// the two are told apart by type.
-// Its text is a msg.Error, which Unwrap returns, so a handler can send the
-// message for the client to show translated.
-type RequestError struct{ err *msg.Error }
-
-// Error returns the refusal in English.
-func (e *RequestError) Error() string {
-	if e.err == nil {
-		return ""
-	}
-	return e.err.Error()
-}
-
-// Unwrap returns the refusal's message as a *msg.Error.
-func (e *RequestError) Unwrap() error {
-	if e.err == nil {
-		return nil
-	}
-	return e.err
-}
-
 // Diff answers with one file's change within the request's scope. By default
 // that is the whole working-tree change relative to HEAD — index and worktree
 // together, the same comparison the status card's line counts are taken from, so
@@ -180,8 +146,9 @@ func (e *RequestError) Unwrap() error {
 // is the same comparison the review's file list was read from for it. The answer
 // reports the context width it was produced at.
 //
-// A refusal of the request itself is a *RequestError; any other error is a diff
-// that could not be read, cancellation and running out of time included.
+// A refusal of the request itself is a *gitrepo.RequestError; any other error
+// is a diff that could not be read, cancellation and running out of time
+// included.
 func Diff(ctx context.Context, root string, req DiffRequest) (FileDiff, error) {
 	p, err := ReadPatch(ctx, root, req)
 	return p.FileDiff, err
@@ -202,13 +169,13 @@ type Patch struct {
 
 // ReadPatch reads one file's diff as Diff does, keeping the patch text.
 func ReadPatch(ctx context.Context, root string, req DiffRequest) (Patch, error) {
-	repoRel, ok := cleanRepoRelative(req.Repo)
+	repoRel, ok := gitrepo.CleanRelative(req.Repo)
 	if !ok {
-		return Patch{}, &RequestError{msg.NewError("Not a path inside the project: repo")}
+		return Patch{}, gitrepo.Refuse(msg.NewError("Not a path inside the project: repo"))
 	}
-	fileRel, ok := cleanRepoRelative(req.Path)
+	fileRel, ok := gitrepo.CleanRelative(req.Path)
 	if !ok || fileRel == "" {
-		return Patch{}, &RequestError{msg.NewError("Not a path inside the repository: path")}
+		return Patch{}, gitrepo.Refuse(msg.NewError("Not a path inside the repository: path"))
 	}
 	asked, err := ParseScope(req.Scope)
 	if err != nil {
@@ -216,16 +183,16 @@ func ReadPatch(ctx context.Context, root string, req DiffRequest) (Patch, error)
 	}
 	asked = asked.WithConversation(req.Conv)
 
-	ctx, cancel := context.WithTimeout(ctx, clocks.Diff.Budget)
+	ctx, cancel := context.WithTimeout(ctx, gitclocks.Diff.Budget)
 	defer cancel()
 
-	dir, err := ResolveRepo(ctx, root, repoRel)
+	dir, err := gitrepo.ResolveRepo(ctx, root, repoRel)
 	if err != nil {
 		return Patch{}, err
 	}
-	abs := filepath.Join(dir, filepath.FromSlash(fileRel))
-	if !fileWithinRepo(abs, dir) {
-		return Patch{}, &RequestError{msg.NewError("Not a path inside the repository: path")}
+	abs, err := gitrepo.FileInRepo(dir, fileRel)
+	if err != nil {
+		return Patch{}, err
 	}
 
 	unified := diffContextFrom(req.Context)
@@ -234,7 +201,7 @@ func ReadPatch(ctx context.Context, root string, req DiffRequest) (Patch, error)
 		Context: unified, Hunks: []gitDiffHunk{},
 	}
 
-	scope, err := resolveScope(ctx, dir, asked, clocks.Diff.PerCmd)
+	scope, err := resolveScope(ctx, dir, asked, gitclocks.Diff.PerCmd)
 	if err != nil {
 		return Patch{}, err
 	}
@@ -318,388 +285,6 @@ func applyGitFileMeta(resp *FileDiff, file gitFileMeta) {
 	}
 }
 
-// resolveRepoDir turns the client's `repo` into the directory git runs in, and
-// refuses anything that is not a repository this project actually contains.
-// Without that check an ordinary subdirectory is accepted, and git — which looks
-// upward for a repository when the directory it is given is not one — answers
-// from whatever repository sits above the project, which may be one the user
-// never opened.
-// ResolveRepo is resolveRepoDir for a writer: the repository a client named by
-// its path relative to root, or a *RequestError when root holds no such
-// repository, or the context's error when the search ran out of time.
-func ResolveRepo(ctx context.Context, root, repoRel string) (string, error) {
-	rel, ok := cleanRepoRelative(repoRel)
-	if !ok {
-		return "", &RequestError{msg.NewError("Not a path inside the project: repo")}
-	}
-	dir, ok := resolveRepoDir(ctx, root, rel)
-	if !ok {
-		// Discovery that ran out of time finds nothing, which is not the same as
-		// there being nothing to find. Reported as the latter it becomes a settled
-		// fact about the project rather than the passing failure it is.
-		if ctx.Err() != nil {
-			return "", ctx.Err()
-		}
-		return "", &RequestError{msg.NewError("Not a repository in this project: repo")}
-	}
-	return dir, nil
-}
-
-// FileInRepo turns a client's repository-relative path into an absolute one
-// inside dir, or refuses it with a *RequestError: empty, climbing out, or
-// reaching out through a symbolic link (see fileWithinRepo).
-func FileInRepo(dir, fileRel string) (string, error) {
-	rel, ok := cleanRepoRelative(fileRel)
-	if !ok || rel == "" {
-		return "", &RequestError{msg.NewError("Not a path inside the repository: path")}
-	}
-	abs := filepath.Join(dir, filepath.FromSlash(rel))
-	if !fileWithinRepo(abs, dir) {
-		return "", &RequestError{msg.NewError("Not a path inside the repository: path")}
-	}
-	return abs, nil
-}
-
-// resolveRepoDir is the search behind ResolveRepo.
-//
-// Every read of the git client starts here, so a repository found is
-// remembered for repoFindFresh, and only one found: one that was not is
-// searched for again on the next read, which is how a repository created a
-// moment ago is found. What is remembered is checked again on every use, and
-// cheaply — the directory still holds a `.git`, and still resolves to the
-// place it did — so a repository deleted, or a directory swapped for a link to
-// somewhere else, is refused at once, by the search it is sent back to. What
-// the check cannot see is a repository the searches would no longer reach for
-// their limits (one past the count they stop at, say), and that lasts no
-// longer than the freshness.
-//
-// The git watcher (gitops) knows when a tree's repositories change, but it
-// watches only the trees a client is watching, and lives above this package;
-// the check on use is what makes a remembered repository safe, and the
-// freshness only bounds the rare change it misses.
-func resolveRepoDir(ctx context.Context, root, repoRel string) (string, bool) {
-	dir := filepath.Join(root, filepath.FromSlash(repoRel))
-	key := cacheKey{kind: cacheRepoDir, base: root, target: repoRel}
-	if v, ok := historyCache.get(key); ok {
-		found := v.(repoFound)
-		if time.Since(found.at) < repoFindFresh && found.stillThere(dir) {
-			return dir, true
-		}
-		historyCache.remove(key)
-	}
-	if !repoIsAmong(dir, listRepos(ctx, root)) &&
-		// The card's search skips the directories that cost the most to walk, and
-		// the review's search does not — so a checkout under vendor/ can be listed
-		// for review, and a file in it has to be openable from that list. The
-		// thorough search is only paid for once the card's has said no.
-		!repoIsAmong(dir, scanRepos(ctx, root, reviewScanLimits()).Repos) {
-		return "", false
-	}
-	historyCache.put(key, repoFound{real: resolvedPath(dir), at: time.Now()}, len(root)+2*len(dir)+64)
-	return dir, true
-}
-
-// repoFound is a repository a search found under a project: where it really
-// is, and when it was found.
-type repoFound struct {
-	real string
-	at   time.Time
-}
-
-// stillThere reports whether dir is still the repository that was found: the
-// same place, and still holding the `.git` the search found it by.
-func (f repoFound) stillThere(dir string) bool {
-	if resolvedPath(dir) != f.real {
-		return false
-	}
-	_, err := os.Lstat(filepath.Join(dir, ".git"))
-	return err == nil
-}
-
-// repoIsAmong reports whether dir is one of the repositories found, comparing
-// resolved paths so that two names for one place are one place.
-func repoIsAmong(dir string, repos []string) bool {
-	resolved := resolvedPath(dir)
-	for _, found := range repos {
-		if resolvedPath(found) == resolved {
-			return true
-		}
-	}
-	return false
-}
-
-// fileWithinRepo reports whether abs names a file inside dir.
-//
-// Every directory along the way is resolved, because a symlinked directory is
-// how a lexically innocent path leaves the project, and resolving is the only
-// way to find that out. The last component is deliberately not resolved: a link
-// is a file this endpoint describes rather than opens, and resolving it would
-// refuse to say anything at all about a link purely because of what it names.
-// That is safe only because it is paired with the Lstat in untrackedDiff — the
-// link's own text is read with Readlink, and nothing at the end of it is opened.
-func fileWithinRepo(abs, dir string) bool {
-	parent, realDir := resolvedPath(filepath.Dir(abs)), resolvedPath(dir)
-	if parent == realDir {
-		return true
-	}
-	return strings.HasPrefix(parent, realDir+string(filepath.Separator))
-}
-
-// resolvedPath is a path with its symlinks followed. Resolving matters even for
-// paths nobody is trying to abuse: macOS hands out temporary directories under
-// /var, which is itself a symlink to /private/var, so an unresolved path can
-// fail to match a resolved one that names the same place.
-//
-// A path that does not exist cannot be resolved, and a deleted file still has a
-// diff to show, so the deepest ancestor that does exist is resolved instead and
-// the rest of the path put back on the end. Comparing the literal path in that
-// case would be the bug it looks like a shortcut for: every path below a
-// symlinked ancestor would stop matching the directory it is inside.
-func resolvedPath(p string) string {
-	p = filepath.Clean(p)
-	if real, err := filepath.EvalSymlinks(p); err == nil {
-		return filepath.Clean(real)
-	}
-	rest := ""
-	for {
-		parent := filepath.Dir(p)
-		rest = filepath.Join(filepath.Base(p), rest)
-		if parent == p {
-			return filepath.Clean(filepath.Join(p, rest))
-		}
-		p = parent
-		if real, err := filepath.EvalSymlinks(p); err == nil {
-			return filepath.Clean(filepath.Join(real, rest))
-		}
-	}
-}
-
-// cleanRepoRelative normalises a client-supplied relative path and rejects one
-// that is absolute or climbs above where it is anchored. "" is allowed and means
-// the anchor itself, which is how the root repository names itself.
-//
-// These paths are slash-separated whatever the client is, and they are judged
-// here without the host's path rules: `filepath` answers for the machine the
-// server happens to run on, which would make what escapes a property of the
-// server rather than of the path. A backslash is refused outright for the same
-// reason — folding it to a separator, which is what ToSlash does on Windows,
-// turns `web\js\app.js` and `C:\Windows` into ordinary-looking relative paths
-// that every check below then waves through.
-func cleanRepoRelative(raw string) (string, bool) {
-	rel := strings.TrimSpace(raw)
-	if rel == "" {
-		return "", true
-	}
-	if strings.ContainsAny(rel, "\\\x00") || strings.HasPrefix(rel, "/") || hasDriveLetter(rel) {
-		return "", false
-	}
-	cleaned := path.Clean(rel)
-	if cleaned == ".." || strings.HasPrefix(cleaned, "../") || cleaned == "." {
-		return "", false
-	}
-	return cleaned, true
-}
-
-// hasDriveLetter reports whether a path opens with a Windows drive specifier
-// such as "C:". It is absolute on Windows and names nothing anywhere else, so
-// it is refused wherever the server is running.
-func hasDriveLetter(p string) bool {
-	if len(p) < 2 || p[1] != ':' {
-		return false
-	}
-	return (p[0] >= 'a' && p[0] <= 'z') || (p[0] >= 'A' && p[0] <= 'Z')
-}
-
-// gitFileMeta is what one repository-wide pass establishes about a single file:
-// what happened to it, where it came from if it arrived from somewhere, and its
-// mode on each side of the change. Letter is git's own status letter for it, and
-// NewID the new side's object id — all zeros when that side is the working tree
-// and git has not read it.
-type gitFileMeta struct {
-	Status  string
-	Letter  string
-	OldPath string
-	OldMode string
-	NewMode string
-	NewID   string
-}
-
-// boundedOutput is what a bounded read of git kept; see gitcmd.Output.
-type boundedOutput = gitcmd.Output
-
-// readBounded reads a stream under a ceiling, fingerprinting all of it; see
-// gitcmd.ReadBounded.
-var readBounded = gitcmd.ReadBounded
-
-// gitDeadlineError says which clock ran out; see gitcmd.DeadlineError.
-var gitDeadlineError = gitcmd.DeadlineError
-
-// gitCommand builds one read of git (see gitcmd.Command). Every command here is
-// a Read: looking at a project must never take a lock its owner's git client
-// may be waiting on.
-func gitCommand(ctx context.Context, dir string, args ...string) *exec.Cmd {
-	return gitcmd.Command(ctx, dir, gitcmd.Read, args...)
-}
-
-// gitRead runs one read under its clock and a ceiling on what it keeps; see
-// gitcmd.Capture.
-func gitRead(ctx context.Context, dir string, budget time.Duration, limit int, args ...string) (boundedOutput, error) {
-	return gitcmd.Capture(ctx, dir, budget, limit, args...)
-}
-
-// gitDiffBase names what the working tree is compared against: HEAD, or — in a
-// repository whose first commit has not been made — the empty tree, against
-// which everything already staged reads as the addition it is. The empty tree's
-// id is asked of git rather than written down here, because it is the hash of
-// nothing under whichever algorithm the repository was created with.
-func gitDiffBase(ctx context.Context, dir string, budget time.Duration) (string, error) {
-	cctx, cancel := context.WithTimeout(ctx, budget)
-	defer cancel()
-
-	if err := gitCommand(cctx, dir, "rev-parse", "--verify", "-q", "HEAD").Run(); err == nil {
-		return "HEAD", nil
-	}
-	if cctx.Err() != nil {
-		return "", gitDeadlineError(ctx, cctx, budget)
-	}
-	return emptyTree(ctx, dir, budget)
-}
-
-// emptyTree is the id of the empty tree in the repository at dir, under
-// whichever hash it was created with.
-func emptyTree(ctx context.Context, dir string, budget time.Duration) (string, error) {
-	out, err := gitRead(ctx, dir, budget, 1024, "hash-object", "-t", "tree", "--stdin")
-	if err != nil {
-		return "", err
-	}
-	empty := strings.TrimSpace(string(out.Kept))
-	if empty == "" {
-		return "", errors.New("this repository has no commits and no empty tree to compare against")
-	}
-	return empty, nil
-}
-
-// gitDiffMetadata reads one raw diff for the whole repository within a scope,
-// keyed by each file's current path. Rename and copy detection compares every path that
-// changed against every other, so it is asked for once, here, rather than being
-// expected from a pathspec holding a single file.
-//
-// A metadata pass past its ceiling simply stops describing the files past the
-// cut; their patches still carry their own headers, which is less than this
-// knows but more than nothing.
-//
-// Between two commits the pass is the same for every file of them, so it is
-// run once and kept (see historyCache); the map it returns is then shared, and
-// is only ever read.
-func gitDiffMetadata(ctx context.Context, dir string, scope resolvedScope) (map[string]gitFileMeta, error) {
-	key, cacheable := immutableScope(dir, scope, cacheDiffMeta, gitDiffMaxMeta)
-	if cacheable {
-		if v, ok := historyCache.get(key); ok {
-			return v.(map[string]gitFileMeta), nil
-		}
-	}
-	out, err := gitRead(ctx, dir, clocks.Diff.PerCmd, gitDiffMaxMeta, scope.diffArgs(
-		"--no-ext-diff", "--no-textconv", "--find-renames", "--find-copies", "--raw", "--abbrev", "-z")...)
-	if err != nil {
-		return nil, err
-	}
-	meta := parseGitRawDiff(out.Kept)
-	if cacheable {
-		historyCache.put(key, meta, metaSize(meta))
-	}
-	return meta, nil
-}
-
-// parseGitRawDiff reads `git diff --raw -z`: a record of colon-prefixed fields,
-// ":<oldMode> <newMode> <oldBlob> <newBlob> <status>", then the path it
-// describes — or the old path and then the new one when a file was renamed or
-// copied, which are the only statuses that name two.
-func parseGitRawDiff(out []byte) map[string]gitFileMeta {
-	meta := make(map[string]gitFileMeta)
-	records := bytes.Split(out, []byte{0})
-
-	for i := 0; i < len(records); i++ {
-		record := string(records[i])
-		if !strings.HasPrefix(record, ":") {
-			continue
-		}
-		fields := strings.Fields(record[1:])
-		if len(fields) < 5 {
-			continue
-		}
-		letter := fields[4]
-		file := gitFileMeta{
-			OldMode: fields[0],
-			NewMode: fields[1],
-			NewID:   fields[3],
-			Letter:  letter[:1],
-			Status:  gitRawStatus(letter),
-		}
-
-		paths := 1
-		if letter[0] == 'R' || letter[0] == 'C' {
-			paths = 2
-		}
-		if i+paths >= len(records) {
-			break // a truncated pass can stop between a record and the path it is about
-		}
-		if paths == 2 {
-			file.OldPath = string(records[i+1])
-		}
-		i += paths
-		if path := string(records[i]); path != "" {
-			meta[path] = file
-		}
-	}
-	return meta
-}
-
-// gitRawStatus turns a raw diff's status letter into what happened to the file.
-// An unmerged or unknown letter is left unnamed: the conflict check and the
-// patch itself both say more about those than a letter does.
-func gitRawStatus(letter string) string {
-	switch letter[0] {
-	case 'A':
-		return "added"
-	case 'D':
-		return "deleted"
-	case 'M':
-		return "modified"
-	case 'R':
-		return "renamed"
-	case 'C':
-		return "copied"
-	case 'T':
-		return "typechange"
-	default:
-		return ""
-	}
-}
-
-// gitFileConflicted reports whether the index holds unmerged stages for a path,
-// which is where a conflict lives: the diff of a conflicted file against HEAD is
-// an ordinary-looking patch whose added lines include the markers.
-func gitFileConflicted(ctx context.Context, dir, fileRel string) bool {
-	out, err := gitRead(ctx, dir, clocks.Diff.PerCmd, 64*1024, "ls-files", "-u", "-z", "--", fileRel)
-	return err == nil && len(out.Kept) > 0
-}
-
-// gitNumstatCounts asks git for one file's line tally, for when the patch was
-// cut short and can no longer be counted from.
-func gitNumstatCounts(ctx context.Context, dir string, scope resolvedScope, paths []string) (gitDiffstat, bool) {
-	args := append(scope.diffArgs(
-		"--no-ext-diff", "--no-textconv", "--find-renames", "--find-copies", "--numstat", "-z",
-	), paths...)
-	out, err := gitRead(ctx, dir, clocks.Diff.PerCmd, gitDiffMaxMeta, args...)
-	if err != nil {
-		return gitDiffstat{}, false
-	}
-	// A rename's record is keyed by the path the file now has, which is the path
-	// the patch was asked for under.
-	stat, ok := parseGitNumstat(out.Kept)[paths[0]]
-	return stat, ok
-}
-
 // diffContextFrom reads the context width a request asked for.
 //
 // Anything it cannot use — absent, blank, not a whole number, negative for any
@@ -721,296 +306,4 @@ func diffContextFrom(raw string) int {
 	default:
 		return n
 	}
-}
-
-// gitFilePatch runs the diff for one file and returns its patch text, empty when
-// the file is unchanged or untracked. Both sides of a rename are passed as the
-// pathspec so that git pairs them; --no-color keeps the output parseable.
-func gitFilePatch(ctx context.Context, dir string, scope resolvedScope, paths []string, unified int) (boundedOutput, error) {
-	args := append(scope.diffArgs(
-		"--no-color", "--no-ext-diff", "--no-textconv", "--find-renames",
-		"--patch", "--unified="+strconv.Itoa(unified),
-	), paths...)
-	return gitRead(ctx, dir, clocks.Diff.PerCmd, gitDiffMaxBytes, args...)
-}
-
-// gitIsUntracked reports whether git has never been told about this path. A
-// missing file is not untracked — it is nothing — so a path git does not know
-// and disk does not hold is reported as tracked-and-unchanged, which is what an
-// empty diff already said. Only git answering no (a non-zero exit) is
-// untracked: a git that could not start, or was cancelled, said nothing about
-// the file, and is an error.
-func gitIsUntracked(ctx context.Context, dir, fileRel string) (bool, error) {
-	if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(fileRel))); err != nil {
-		return false, nil
-	}
-	err := gitCommand(ctx, dir, "ls-files", "--error-unmatch", "--", fileRel).Run()
-	if err == nil {
-		return false, nil
-	}
-	if ctx.Err() != nil {
-		return false, ctx.Err()
-	}
-	var exit *exec.ExitError
-	if errors.As(err, &exit) {
-		return true, nil
-	}
-	return false, err
-}
-
-// untrackedDiff fills resp with a file that is entirely new: one hunk holding
-// every line, added. A binary file says so and shows nothing, exactly as git
-// would have. The content is read the same way a patch is — under a ceiling,
-// fingerprinted whole — because this is the one file git is not reading for us.
-func untrackedDiff(ctx context.Context, abs string, resp *FileDiff) {
-	// Lstat rather than Stat: a symlink is a pointer, and the bytes on the other
-	// end of it may be anywhere on disk. The link is never opened — what is shown
-	// is the link's own content, which is the path it holds, and that is what git
-	// would have stored for it.
-	info, err := os.Lstat(abs)
-	if err != nil {
-		return
-	}
-	switch {
-	case info.Mode()&os.ModeSymlink != 0:
-		untrackedSymlinkDiff(abs, resp)
-		return
-	case !info.Mode().IsRegular():
-		// A socket, a device or a fifo has no content to show and no mode git has
-		// a name for. It is reported as present and left at that.
-		resp.Status = "untracked"
-		return
-	}
-
-	f, err := os.Open(abs) //nolint:gosec // path is validated and symlinks are refused above
-	if err != nil {
-		return
-	}
-	defer f.Close() //nolint:errcheck // read-only
-
-	out, err := readBounded(ctx, f, gitDiffMaxBytes)
-	if err != nil {
-		return
-	}
-	resp.Status = "untracked"
-	resp.Revision = out.Revision
-
-	sniff := out.Kept
-	if len(sniff) > gitDiffSniff {
-		sniff = sniff[:gitDiffSniff]
-	}
-	if bytes.IndexByte(sniff, 0) >= 0 {
-		resp.Binary = true
-		return
-	}
-	if out.Truncated {
-		resp.Truncated = true
-	}
-	// The count is every line the file adds, not every line shown: a truncated
-	// response still tells the truth about the size of the change.
-	resp.Added = out.Lines
-
-	text := strings.TrimSuffix(string(out.Kept), "\n")
-	if text == "" && len(out.Kept) == 0 {
-		return
-	}
-	lines := strings.Split(text, "\n")
-	hunk := gitDiffHunk{NewStart: 1, NewLines: len(lines), Lines: make([]gitDiffLine, 0, min(len(lines), gitDiffMaxLines))}
-	for i, line := range lines {
-		if len(hunk.Lines) >= gitDiffMaxLines {
-			resp.Truncated = true
-			break
-		}
-		hunk.Lines = append(hunk.Lines, gitDiffLine{Kind: "add", New: i + 1, Text: strings.TrimSuffix(line, "\r")})
-	}
-	resp.Hunks = append(resp.Hunks, hunk)
-}
-
-// untrackedSymlinkDiff fills resp with a link that git has not been told about:
-// one added line holding the path the link names, and the mode that says the
-// line is a link and not the first line of a file.
-//
-// A link's content is its text, so it is read with Readlink and never opened.
-// The path it names may be anywhere, including outside the project — that is a
-// fact about the link, which is worth showing, and not permission to read what
-// is at the end of it.
-func untrackedSymlinkDiff(abs string, resp *FileDiff) {
-	target, err := os.Readlink(abs)
-	if err != nil {
-		return
-	}
-	digest := sha256.Sum256([]byte(target))
-
-	resp.Status = "untracked"
-	resp.NewMode = gitSymlinkMode
-	resp.Revision = hex.EncodeToString(digest[:])
-	resp.Added = 1
-	resp.Hunks = append(resp.Hunks, gitDiffHunk{
-		NewStart: 1,
-		NewLines: 1,
-		Lines:    []gitDiffLine{{Kind: "add", New: 1, Text: target}},
-	})
-}
-
-// parseGitPatch reads a unified patch for a single file into resp.
-//
-// The header block before the first `@@` says what happened to the file; the
-// hunks say what happened inside it. A line git wrote in a shape this does not
-// understand is skipped rather than failing the diff, on the same grounds as the
-// status parser: a diff missing one line is worth more than no diff.
-func parseGitPatch(patch []byte, resp *FileDiff) {
-	resp.Status = "modified"
-
-	var hunk *gitDiffHunk
-	oldLine, newLine := 0, 0
-	emitted := 0
-
-	// add records one parsed line, keeping it only while the response is still
-	// under its ceiling — which is a ceiling on the whole diff and not on each
-	// hunk, or a file of ten thousand small hunks would never meet it. Counting
-	// carries on past the ceiling, so Added and Removed describe the whole change
-	// even once the lines shown stop doing so.
-	add := func(l gitDiffLine) {
-		if emitted >= gitDiffMaxLines {
-			resp.Truncated = true
-			return
-		}
-		hunk.Lines = append(hunk.Lines, l)
-		emitted++
-	}
-
-	sc := bufio.NewScanner(bytes.NewReader(patch))
-	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-	for sc.Scan() {
-		line := sc.Text()
-
-		if strings.HasPrefix(line, "@@") {
-			if hunk != nil {
-				resp.Hunks = append(resp.Hunks, *hunk)
-			}
-			next, ok := parseHunkHeader(line)
-			if !ok {
-				hunk = nil
-				continue
-			}
-			hunk = &next
-			oldLine, newLine = next.OldStart, next.NewStart
-			continue
-		}
-
-		if hunk == nil {
-			parseGitPatchHeader(line, resp)
-			continue
-		}
-
-		// "\ No newline at end of file" annotates the line above rather than
-		// being one, and the trailing "--" of a mail-formatted patch is not a
-		// removal. Neither belongs in the hunk.
-		if strings.HasPrefix(line, `\`) {
-			continue
-		}
-		switch {
-		case strings.HasPrefix(line, "+"):
-			add(gitDiffLine{Kind: "add", New: newLine, Text: line[1:]})
-			newLine++
-			resp.Added++
-		case strings.HasPrefix(line, "-"):
-			add(gitDiffLine{Kind: "remove", Old: oldLine, Text: line[1:]})
-			oldLine++
-			resp.Removed++
-		case strings.HasPrefix(line, " ") || line == "":
-			// An all-whitespace context line reaches us stripped of its single
-			// leading space by whatever wrote the patch; an empty one is an empty
-			// context line, not a hunk boundary.
-			text := ""
-			if line != "" {
-				text = line[1:]
-			}
-			add(gitDiffLine{Kind: "context", Old: oldLine, New: newLine, Text: text})
-			oldLine++
-			newLine++
-		default:
-			// A header for the next file in a multi-file patch — which this is
-			// not asked for — ends the hunk rather than joining it.
-			resp.Hunks = append(resp.Hunks, *hunk)
-			hunk = nil
-			parseGitPatchHeader(line, resp)
-		}
-	}
-	// A scan that stopped early — a line longer than the buffer is the way it
-	// happens — leaves the rest of the patch unread. Unsaid, that reaches the
-	// reader as a whole diff of a file with fewer hunks than it really has.
-	if sc.Err() != nil {
-		resp.Truncated = true
-	}
-	if hunk != nil {
-		resp.Hunks = append(resp.Hunks, *hunk)
-	}
-}
-
-// parseGitPatchHeader applies one line of a patch's header block to resp.
-func parseGitPatchHeader(line string, resp *FileDiff) {
-	switch {
-	case strings.HasPrefix(line, "new file mode"):
-		resp.Status = "added"
-	case strings.HasPrefix(line, "deleted file mode"):
-		resp.Status = "deleted"
-	case strings.HasPrefix(line, "rename from "):
-		resp.Status = "renamed"
-		resp.OldPath = strings.TrimPrefix(line, "rename from ")
-	case strings.HasPrefix(line, "Binary files ") || strings.HasPrefix(line, "GIT binary patch"):
-		resp.Binary = true
-	}
-}
-
-// parseHunkHeader reads `@@ -oldStart,oldLines +newStart,newLines @@ heading`.
-// A one-line range omits its count, which is what the missing comma means.
-func parseHunkHeader(line string) (gitDiffHunk, bool) {
-	body := strings.TrimPrefix(line, "@@")
-	ranges, heading, found := strings.Cut(body, "@@")
-	if !found {
-		return gitDiffHunk{}, false
-	}
-
-	var hunk gitDiffHunk
-	seen := 0
-	for _, field := range strings.Fields(ranges) {
-		start, count, ok := parseHunkRange(field)
-		if !ok {
-			continue
-		}
-		if strings.HasPrefix(field, "-") {
-			hunk.OldStart, hunk.OldLines = start, count
-		} else {
-			hunk.NewStart, hunk.NewLines = start, count
-		}
-		seen++
-	}
-	if seen != 2 {
-		return gitDiffHunk{}, false
-	}
-
-	hunk.Heading = strings.TrimSpace(heading)
-	hunk.Lines = []gitDiffLine{}
-	return hunk, true
-}
-
-// parseHunkRange reads one "-58,6" or "+60" side of a hunk header.
-func parseHunkRange(field string) (int, int, bool) {
-	if len(field) < 2 || (field[0] != '-' && field[0] != '+') {
-		return 0, 0, false
-	}
-	startText, countText, hasCount := strings.Cut(field[1:], ",")
-	start, err := strconv.Atoi(startText)
-	if err != nil {
-		return 0, 0, false
-	}
-	count := 1
-	if hasCount {
-		count, err = strconv.Atoi(countText)
-		if err != nil {
-			return 0, 0, false
-		}
-	}
-	return start, count, true
 }

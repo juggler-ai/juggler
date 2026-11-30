@@ -6,10 +6,12 @@ package gitview
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"sync"
 
-	"juggler/cmd/juggler/gitview/internal/clocks"
+	"juggler/cmd/juggler/gitrepo"
+	"juggler/cmd/juggler/internal/gitclocks"
 )
 
 // Worktrees is every working tree of a repository, the main one first, as the
@@ -69,7 +71,7 @@ const worktreeReads = 4
 // without it git C-quotes a path holding a newline or a quote, and the quoting
 // is undone here, which serves every git the server may find.
 func ReadWorktrees(ctx context.Context, root, repo string) (Worktrees, error) {
-	ctx, cancel := context.WithTimeout(ctx, clocks.Review.Budget)
+	ctx, cancel := context.WithTimeout(ctx, gitclocks.Review.Budget)
 	defer cancel()
 	w, err := ListWorktrees(ctx, root, repo)
 	if err != nil {
@@ -83,21 +85,21 @@ func ReadWorktrees(ctx context.Context, root, repo string) (Worktrees, error) {
 // git lists, and no more, for a caller that only needs to know which trees
 // there are.
 func ListWorktrees(ctx context.Context, root, repo string) (Worktrees, error) {
-	dir, err := ResolveRepo(ctx, root, repo)
+	dir, err := gitrepo.ResolveRepo(ctx, root, repo)
 	if err != nil {
 		return Worktrees{}, err
 	}
-	out, err := gitRead(ctx, dir, clocks.Review.PerCmd, refsReadMax, "worktree", "list", "--porcelain")
+	out, err := gitRead(ctx, dir, gitclocks.Review.PerCmd, refsReadMax, "worktree", "list", "--porcelain")
 	if err != nil {
 		return Worktrees{}, err
 	}
-	w := Worktrees{Repo: RepoPath(root, dir), Trees: parseWorktreeList(string(out.Kept))}
+	w := Worktrees{Repo: gitrepo.RepoPath(root, dir), Trees: parseWorktreeList(string(out.Kept))}
 	if len(w.Trees) > 0 && w.Trees[0].Main {
-		if _, common, err := gitDirsOf(ctx, dir); err == nil {
+		if _, common, err := gitrepo.DirsOf(ctx, dir); err == nil {
 			w.Trees[0].Path = mainTreePath(ctx, common, w.Trees[0].Path)
 		}
 	}
-	here := resolvedPath(dir)
+	here := gitrepo.RealPath(dir)
 	for i := range w.Trees {
 		w.Trees[i].Current = w.Trees[i].Path == here
 	}
@@ -116,7 +118,7 @@ func parseWorktreeList(out string) []Worktree {
 		}
 		key, value, _ := strings.Cut(line, " ")
 		if key == "worktree" {
-			trees = append(trees, Worktree{Path: resolvedPath(unquoteGitPath(value)), Main: len(trees) == 0})
+			trees = append(trees, Worktree{Path: gitrepo.RealPath(unquoteWorktreeValue(value)), Main: len(trees) == 0})
 			cur = &trees[len(trees)-1]
 			continue
 		}
@@ -133,9 +135,9 @@ func parseWorktreeList(out string) []Worktree {
 		case "bare":
 			cur.Bare = true
 		case "locked":
-			cur.Locked, cur.LockReason = true, unquoteGitPath(value)
+			cur.Locked, cur.LockReason = true, unquoteWorktreeValue(value)
 		case "prunable":
-			cur.Prunable, cur.PruneReason = true, unquoteGitPath(value)
+			cur.Prunable, cur.PruneReason = true, unquoteWorktreeValue(value)
 		}
 	}
 	return trees
@@ -166,16 +168,30 @@ func readTreeStates(ctx context.Context, trees []Worktree) {
 // readTreeState fills in one tree's state, leaving Dirty nil when git could not
 // say.
 func readTreeState(ctx context.Context, t *Worktree) {
-	status, err := repoStatus(ctx, t.Path, repoStatusOptions{perCmd: clocks.Status.PerCmd})
+	status, err := repoStatus(ctx, t.Path, repoStatusOptions{perCmd: gitclocks.Status.PerCmd})
 	if err != nil {
 		return
 	}
-	gitDir, _, err := gitDirsOf(ctx, t.Path)
+	gitDir, _, err := gitrepo.DirsOf(ctx, t.Path)
 	if err != nil {
 		return
 	}
 	dirty := status.Total
 	t.Dirty = &dirty
 	t.Upstream, t.Ahead, t.Behind = status.Upstream, status.Ahead, status.Behind
-	t.Operation = OperationIn(gitDir)
+	t.Operation = gitrepo.OperationIn(gitDir)
+}
+
+// unquoteWorktreeValue undoes the C-style quoting git gives a value of
+// `worktree list --porcelain` holding a quote, a newline or a control
+// character, and returns it untouched when it was never quoted or cannot be
+// read. The list is read without -z, which needs git 2.36 (see ReadWorktrees).
+func unquoteWorktreeValue(value string) string {
+	if !strings.HasPrefix(value, `"`) {
+		return value
+	}
+	if unquoted, err := strconv.Unquote(value); err == nil {
+		return unquoted
+	}
+	return value
 }

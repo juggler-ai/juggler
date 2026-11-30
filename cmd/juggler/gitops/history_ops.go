@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"juggler/cmd/juggler/gitcmd"
 	"juggler/cmd/juggler/msg"
 )
 
@@ -167,7 +168,7 @@ func (r *runner) resetBack(op Op, to string) (Result, error) {
 // reset overwrites. A submodule is left out; the reset does not touch its
 // working tree.
 func (r *runner) trackedChanges() ([]string, error) {
-	out, err := r.run(call{args: []string{"diff", "--name-only", "-z", "HEAD", "--"}, quiet: true})
+	out, err := r.run(call{args: append(gitcmd.DiffArgs("diff", "--name-only", "-z"), "HEAD", "--"), quiet: true})
 	if err != nil {
 		return nil, err
 	}

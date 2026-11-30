@@ -11,7 +11,8 @@ import (
 	"strconv"
 	"strings"
 
-	"juggler/cmd/juggler/gitview/internal/clocks"
+	"juggler/cmd/juggler/gitrepo"
+	"juggler/cmd/juggler/internal/gitclocks"
 	"juggler/cmd/juggler/msg"
 )
 
@@ -57,21 +58,21 @@ const commitReadMax = 256 << 10
 
 // ReadCommit reads the commit rev names in one repository under root, named
 // as the API names it. A revision that is not one, or names no commit, is a
-// *RequestError.
+// *gitrepo.RequestError.
 func ReadCommit(ctx context.Context, root, repo, rev string) (Commit, error) {
-	ctx, cancel := context.WithTimeout(ctx, clocks.Review.Budget)
+	ctx, cancel := context.WithTimeout(ctx, gitclocks.Review.Budget)
 	defer cancel()
 	if rev == "" {
-		return Commit{}, &RequestError{msg.NewError("No commit was named")}
+		return Commit{}, gitrepo.Refuse(msg.NewError("No commit was named"))
 	}
 	if err := checkRevision(rev); err != nil {
 		return Commit{}, err
 	}
-	dir, err := ResolveRepo(ctx, root, repo)
+	dir, err := gitrepo.ResolveRepo(ctx, root, repo)
 	if err != nil {
 		return Commit{}, err
 	}
-	sha, err := resolveCommit(ctx, dir, rev, clocks.Review.PerCmd)
+	sha, err := resolveCommit(ctx, dir, rev, gitclocks.Review.PerCmd)
 	if err != nil {
 		return Commit{}, err
 	}
@@ -79,12 +80,12 @@ func ReadCommit(ctx context.Context, root, repo, rev string) (Commit, error) {
 	// A commit's detail is fixed by its id (see historyCache). Repo is the one
 	// field that is about where it was asked from rather than what it is, so it
 	// is left out of what is kept and filled in for each asker.
-	repoID, cacheable := repoIdentity(dir)
+	repoID, cacheable := gitrepo.Identity(dir)
 	key := cacheKey{repo: repoID, kind: cacheCommit, target: sha, limit: gitReviewMaxFiles, limit2: gitDiffMaxMeta}
-	cacheable = cacheable && isObjectID(sha)
+	cacheable = cacheable && gitrepo.IsObjectID(sha)
 	if cacheable {
 		if v, ok := historyCache.get(key); ok {
-			return v.(Commit).forRepo(RepoPath(root, dir)), nil
+			return v.(Commit).forRepo(gitrepo.RepoPath(root, dir)), nil
 		}
 	}
 	c, err := readCommit(ctx, dir, rev, sha)
@@ -94,7 +95,7 @@ func ReadCommit(ctx context.Context, root, repo, rev string) (Commit, error) {
 	if cacheable {
 		historyCache.put(key, c, commitSize(c))
 	}
-	return c.forRepo(RepoPath(root, dir)), nil
+	return c.forRepo(gitrepo.RepoPath(root, dir)), nil
 }
 
 // forRepo is a kept commit as an answer to one asker: its own copy of what a
@@ -110,13 +111,13 @@ func (c Commit) forRepo(repo string) Commit {
 // metadata in one command, and its files and their lines in one more. Repo is
 // left empty.
 func readCommit(ctx context.Context, dir, rev, sha string) (Commit, error) {
-	out, err := gitRead(ctx, dir, clocks.Review.PerCmd, commitReadMax, "log", "-1", "--no-walk", "--format="+commitFormat, sha, "--")
+	out, err := gitRead(ctx, dir, gitclocks.Review.PerCmd, commitReadMax, "log", "-1", "--no-walk", "--format="+commitFormat, sha, "--")
 	if err != nil {
 		return Commit{}, err
 	}
 	f := strings.SplitN(string(out.Kept), "\x00", 10)
 	if len(f) != 10 {
-		return Commit{}, &RequestError{msg.NewError("Unknown revision {revision}", "revision", rev)}
+		return Commit{}, gitrepo.Refuse(msg.NewError("Unknown revision {revision}", "revision", rev))
 	}
 	c := Commit{
 		Sha: f[0], Parents: strings.Fields(f[1]),
@@ -137,7 +138,7 @@ func readCommit(ctx context.Context, dir, rev, sha string) (Commit, error) {
 		resolved.base = c.Parents[0]
 	} else if empty, ok := emptyTreeFor(sha); ok {
 		resolved.base = empty
-	} else if resolved.base, err = gitEmptyTree(ctx, dir, clocks.Review.PerCmd); err != nil {
+	} else if resolved.base, err = gitEmptyTree(ctx, dir, gitclocks.Review.PerCmd); err != nil {
 		return Commit{}, err
 	}
 	rememberParent(dir, sha, resolved.base)
@@ -146,8 +147,8 @@ func readCommit(ctx context.Context, dir, rev, sha string) (Commit, error) {
 	// What each file is and how many of its lines changed are one diff-tree:
 	// git writes every raw record and then every numstat record, from a single
 	// rename detection. Its ceiling is the two separate passes' together.
-	both, err := gitRead(ctx, dir, clocks.Review.PerCmd, 2*gitDiffMaxMeta,
-		resolved.diffArgs("--no-ext-diff", "--no-textconv", "--find-renames", "--raw", "--abbrev", "--numstat", "-z")...)
+	both, err := gitRead(ctx, dir, gitclocks.Review.PerCmd, 2*gitDiffMaxMeta,
+		resolved.diffArgs("--find-renames", "--raw", "--abbrev", "--numstat", "-z")...)
 	if err != nil {
 		return Commit{}, err
 	}

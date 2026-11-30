@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"juggler/cmd/juggler/core"
+	"juggler/cmd/juggler/gitrepo"
 	"juggler/cmd/juggler/gitview"
 	"juggler/cmd/juggler/msg"
 	"juggler/cmd/juggler/ops"
@@ -54,7 +55,7 @@ type gitTreeRef struct {
 // of the workspace anchor. The path is stored with its symbolic links
 // resolved, so that one tree has one id however it was spelt.
 func WorktreeID(anchor, repo, path string) string {
-	b, _ := json.Marshal(gitTreeRef{Anchor: anchor, Repo: repo, Path: gitview.RealPath(path)})
+	b, _ := json.Marshal(gitTreeRef{Anchor: anchor, Repo: repo, Path: gitrepo.RealPath(path)})
 	return gitTreePrefix + base64.RawURLEncoding.EncodeToString(b)
 }
 
@@ -101,7 +102,7 @@ func (g GitTrees) ResolveGit(id string) (Workspace, error) {
 	if err != nil {
 		return nil, err
 	}
-	want := gitview.RealPath(ref.Path)
+	want := gitrepo.RealPath(ref.Path)
 	for _, t := range list.Trees {
 		if t.Path == want && !t.Prunable && !t.Bare {
 			return &gitTree{local: &local{id: id, name: filepath.Base(t.Path), root: t.Path, projectRoot: anchor.project()}}, nil
@@ -148,7 +149,7 @@ func (g GitTrees) Annotate(read string, w *gitview.Worktrees) {
 	anchorDir := ""
 	if repo != "\x00" {
 		if anchor, err := g.anchor(anchorID); err == nil {
-			anchorDir = gitview.RealPath(filepath.Join(anchor.root, filepath.FromSlash(repo)))
+			anchorDir = gitrepo.RealPath(filepath.Join(anchor.root, filepath.FromSlash(repo)))
 		}
 	}
 	var rows []core.Workspace
@@ -158,7 +159,7 @@ func (g GitTrees) Annotate(read string, w *gitview.Worktrees) {
 	for i := range w.Trees {
 		t := &w.Trees[i]
 		for _, row := range rows {
-			if row.State != core.WorkspaceStateClosed && row.Root != "" && gitview.RealPath(row.Root) == t.Path {
+			if row.State != core.WorkspaceStateClosed && row.Root != "" && gitrepo.RealPath(row.Root) == t.Path {
 				t.Rows = append(t.Rows, row.ID)
 			}
 		}

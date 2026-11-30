@@ -6,21 +6,18 @@ package gitview
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
+
+	"juggler/cmd/juggler/gitrepo"
 )
 
 // The operation in progress in a tree — a merge, rebase, cherry-pick or revert
-// that stopped for the user — read from the files git keeps for it in the
-// tree's own git directory, so each worktree has its own.
-
-// SetAsideFile is the file in a tree's git directory naming the stash a write
-// set the tree's changes aside in before it stopped on conflicts: the stash
-// that finishing or abandoning the operation puts back.
-const SetAsideFile = "JUGGLER_SET_ASIDE"
+// that stopped for the user — as the git client's banner tells it: what
+// gitrepo reads of it from the files git keeps in the tree's own git directory
+// (gitrepo.OperationIn, gitrepo.StateFile), and the names and commits git
+// answers for it.
 
 // Stopped is the operation in progress in a tree, as the git client's banner
 // says it.
@@ -59,72 +56,6 @@ type StoppedCommit struct {
 	Subject string `json:"subject"`
 }
 
-// OperationIn names the operation in progress in a tree, from the files git
-// keeps in the tree's own git directory while one is: "merge", "rebase",
-// "cherry-pick", "revert", or "" for none.
-//
-// It is in progress exactly when git says so, since that is when git refuses
-// to switch branch: a multi-commit pick or revert is in progress for as long as
-// its sequencer's todo list names one, between commits too — after the commit
-// it stopped on was committed by hand, say, which clears CHERRY_PICK_HEAD and
-// leaves the rest of the sequence waiting. A sequencer directory with no todo
-// list is not one.
-func OperationIn(gitDir string) string {
-	switch {
-	case exists(gitDir, "rebase-merge"), exists(gitDir, "rebase-apply"):
-		return "rebase"
-	case exists(gitDir, "MERGE_HEAD"):
-		return "merge"
-	case exists(gitDir, "CHERRY_PICK_HEAD"):
-		return "cherry-pick"
-	case exists(gitDir, "REVERT_HEAD"):
-		return "revert"
-	}
-	kind, _ := sequence(gitDir)
-	return kind
-}
-
-// sequence reads the todo list of a multi-commit pick or revert: its kind, by
-// its first command as git reads it, and how many commands it lists, the one it
-// stopped on first. "" and 0 when there is none.
-func sequence(gitDir string) (kind string, commands int) {
-	todo := stateFile(gitDir, "sequencer", "todo")
-	for _, line := range strings.Split(todo, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		commands++
-		if commands > 1 {
-			continue
-		}
-		switch word, _, _ := strings.Cut(line, " "); word {
-		case "pick", "p":
-			kind = "cherry-pick"
-		case "revert", "r":
-			kind = "revert"
-		default:
-			return "", 0
-		}
-	}
-	return kind, commands
-}
-
-func exists(dir, name string) bool {
-	_, err := os.Stat(filepath.Join(dir, name))
-	return err == nil
-}
-
-// stateFile is one of git's files for an operation, trimmed; "" when it is
-// not there.
-func stateFile(gitDir string, parts ...string) string {
-	b, err := os.ReadFile(filepath.Join(append([]string{gitDir}, parts...)...)) //nolint:gosec // a file of the tree's own git directory
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(b))
-}
-
 // readStopped reads the operation of kind in progress in the repository at
 // dir, whose current branch is branch. What git does not say — a name nothing
 // points at, a commit that cannot be read — is left out rather than failing
@@ -134,33 +65,33 @@ func readStopped(ctx context.Context, dir, gitDir, kind, branch string, perCmd t
 	commit := ""
 	switch kind {
 	case "merge":
-		s.OtherSha, _, _ = strings.Cut(stateFile(gitDir, "MERGE_HEAD"), "\n")
+		s.OtherSha, _, _ = strings.Cut(gitrepo.StateFile(gitDir, "MERGE_HEAD"), "\n")
 	case "cherry-pick", "revert":
 		head := "CHERRY_PICK_HEAD"
 		if kind == "revert" {
 			head = "REVERT_HEAD"
 		}
-		commit = stateFile(gitDir, head)
-		if _, commands := sequence(gitDir); commands > 0 {
+		commit = gitrepo.StateFile(gitDir, head)
+		if _, commands := gitrepo.Sequence(gitDir); commands > 0 {
 			s.Left = commands - 1
 			s.Between = commit == ""
 		}
 	case "rebase":
-		state, step, steps := "rebase-merge", "msgnum", "end"
-		if exists(gitDir, "rebase-apply") {
-			state, step, steps = "rebase-apply", "next", "last"
+		state, step, steps := gitrepo.RebaseDir(gitDir), "msgnum", "end"
+		if state == "rebase-apply" {
+			step, steps = "next", "last"
 		}
-		s.Branch = strings.TrimPrefix(stateFile(gitDir, state, "head-name"), "refs/heads/")
+		s.Branch = strings.TrimPrefix(gitrepo.StateFile(gitDir, state, "head-name"), "refs/heads/")
 		if s.Branch == "detached HEAD" {
 			s.Branch = ""
 		}
-		s.OtherSha = stateFile(gitDir, state, "onto")
-		s.From = stateFile(gitDir, state, "orig-head")
-		s.Step, _ = strconv.Atoi(stateFile(gitDir, state, step))
-		s.Steps, _ = strconv.Atoi(stateFile(gitDir, state, steps))
-		commit = stateFile(gitDir, state, "stopped-sha")
+		s.OtherSha = gitrepo.StateFile(gitDir, state, "onto")
+		s.From = gitrepo.StateFile(gitDir, state, "orig-head")
+		s.Step, _ = strconv.Atoi(gitrepo.StateFile(gitDir, state, step))
+		s.Steps, _ = strconv.Atoi(gitrepo.StateFile(gitDir, state, steps))
+		commit = gitrepo.StateFile(gitDir, state, "stopped-sha")
 		if commit == "" {
-			commit = stateFile(gitDir, state, "original-commit")
+			commit = gitrepo.StateFile(gitDir, state, "original-commit")
 		}
 	}
 	if s.OtherSha != "" {
@@ -198,9 +129,9 @@ func nameOf(ctx context.Context, dir, sha, skip string, perCmd time.Duration) st
 	return ""
 }
 
-// setAside is the stash SetAsideFile names, if that stash is still on the list.
+// setAside is the stash gitrepo.SetAsideFile names, if that stash is still on the list.
 func setAside(ctx context.Context, dir, gitDir string, perCmd time.Duration) string {
-	stash := stateFile(gitDir, SetAsideFile)
+	stash := gitrepo.StateFile(gitDir, gitrepo.SetAsideFile)
 	if stash == "" {
 		return ""
 	}

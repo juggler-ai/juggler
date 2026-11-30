@@ -23,6 +23,7 @@
 
 import ProjectFilesPin from '../pins/project-files-pin.js';
 import FilePin from '../pins/file-pin.js';
+import { comparablePath } from '../lib/file-pin-config.js';
 import pinboardItemRegistry from '../../../js/registries/pinboard-item-registry.js';
 import pinboardStore from '../../../js/services/pinboard-store.js';
 import pinboardView from '../../../js/services/pinboard-view.js';
@@ -635,7 +636,9 @@ export async function runTests(ctx) {
       await waitForPin(() => board.pins.length === 1, 'the file to reach the board', mounted.body);
       assert(board.pins[0].type === 'file',
         `a file double-clicked is a File pin, got "${board.pins[0].type}"`);
-      assert(board.pins[0].config.path === native(`${root}/apple.txt`),
+      // The row carries the native path; the pin is stored in the one spelling
+      // pins use, so on Windows with forward slashes.
+      assert(board.pins[0].config.path === comparablePath(native(`${root}/apple.txt`)),
         `the pin is of the row that was double-clicked, got "${board.pins[0].config.path}"`);
     } finally {
       board.restore();

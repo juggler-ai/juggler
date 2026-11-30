@@ -31,7 +31,7 @@
  * The date below is when the whole corpus was last checked against the source
  * by the REGEN-CORPUS.md procedure. Set it on every full check, even one that
  * changes nothing else; an edit to a single section leaves it alone.
- * Checked against source: 2026-11-26
+ * Checked against source: 2026-11-30
  * @module about-juggler/corpus
  */
 
@@ -83,7 +83,8 @@ A panel behind the right edge of the window (⌥⌘P / Ctrl+Alt+P shows or hides
 it). Each entry is a "pin" supplied by an extension; pins belong to the project
 session, so every viewer sees the same board. A pin is only a view: pinning a
 file shows it to you, not to the model, and the agent can request a pin but
-cannot list or read the board.
+cannot list or read the board. Asking for a pin that is already on the board
+reveals that one instead of adding a copy.
 
 The pins are a rail down the board's left edge: icons, built-in pins first and
 then file pins below a rule, each named in a tooltip. Resting the pointer on the
@@ -108,11 +109,14 @@ last one. Built-in pins:
 
 - **Plan** and **Todos** — the plan or checklist of the thread you are reading,
   else of the nearest parent with one. Read-only; they change through their tools.
-- **Git** — review changes: each repository's branch and drift from upstream,
-  and every changed file's diff, for the project or the visible conversation's
-  workspace. Working tree against HEAD by default, or staged, a branch, the last
-  commit or any git diff range. Line comments go to the conversation as one
-  message. It reads git, so edits made by hand show too.
+- **Git** — review changes, comment on diffs, commit and push, for the project
+  or the visible conversation's workspace. Changes, History and Refs views; a
+  review compares the working tree against HEAD by default, or staged, a
+  branch, the last commit or any git diff range. Line comments go to the
+  conversation as one message. Files left in conflict show in a banner whose
+  Resolve with an agent starts a new conversation to resolve them. Refs nests
+  repositories inside their parent, colour-codes refs and shows what each
+  branch tracks. It reads git, so edits made by hand show too.
 - **Memory** — the project facts the assistant keeps.
 - **Running tasks** — every command the project's conversations are running now,
   background or foreground, grouped by conversation, each with a Stop and a link
@@ -160,8 +164,12 @@ may withhold some. Juggler Core provides:
 - **memory** — remember or forget durable project facts.
 - **skill** — load an Agent Skill on demand.
 - **pin_to_pinboard** — show something on the Pinboard.
-- **AskUserQuestion** — structured multiple-choice questions for the user.
+- **AskUserQuestion** — structured multiple-choice questions for the user, who
+  can add a note to the option they pick.
 - **define_command** — save a prompt as a custom /name command (user-approved).
+- **restore_dropped_file** — bring back a dropped file that has left context.
+  A dropped file too large, or not text, is saved to <project>/.juggler-drops/
+  instead, for the file tools to read.
 
 Other built-in extensions add **AboutJuggler** (this manual),
 **ReadJugglerSource** (the app's SDK and example-extension source), MCP server
@@ -176,6 +184,11 @@ configured).
   level balanced, relaxed or custom, in Juggler Core's settings).
 - **Read-only** — any action that may change files is automatically refused.
 - **YOLO** — auto-approves every tool use. Use at your own risk.
+- **Chat** (from the Chat extension) — a plain conversation that can search the
+  web, but cannot read or change the project. It offers only WebSearch,
+  WebFetch and AskUserQuestion, runs the web tools without asking, starts
+  without the project's instruction files, and strips the conversation's
+  controls down to the message box.
 
 Switch with the strategy switcher (default Shift+Tab; hold for a menu).
 
@@ -220,6 +233,10 @@ it to watch its output, and stop it with Stop command in its properties panel
 (the same button stops any running bash call). The model sees the call and its
 result with your next message. If a turn is running, the command waits for the
 turn's next boundary. A "!" on its own is an ordinary message.
+
+**Queued messages**: a message sent while a turn runs waits in a queue. Each
+queued message has Move back to message box (to edit it and send it again)
+and Remove; moving one back needs an empty message box.
 
 **Custom commands** need no code: a markdown file of YAML frontmatter over a
 prompt template, hot-reloaded on save. "$1".."$9" are positional arguments,
@@ -329,6 +346,9 @@ commands/, skills/, env.json, mcp.json, acp.json, worktree-setup. The rest is
 local state: MEMORY.md (the memory tool's project facts, private to your
 checkout), env.local.json, config, session, conversation folders, trash, bash
 output and scratch-copy sandboxes. Juggler does not gitignore the folder.
+Dropped files too large or not text go to <project>/.juggler-drops/, which
+carries its own .gitignore, stays in the project even when state is kept
+outside it, and is safe to delete.
 
 Settings → Project files → "Keep project state outside the project" moves each
 project's local state to a folder of its own — macOS ~/Library/Application
@@ -366,7 +386,8 @@ An edited server from a project's file waits to be trusted again.
 ## Extensions
 
 Built in: Juggler Core (@juggler/core — tools, strategies, commands, pins,
-viewers, workspace providers), Juggler MCP (@juggler/mcp), Web Search Services
+viewers, workspace providers), Juggler MCP (@juggler/mcp), Chat (@juggler/chat
+— the Chat strategy and its assistant preset), Web Search Services
 (@juggler/search-backends — keys for the WebSearch services) and About Juggler
 (@juggler/about — this manual; turning it off removes this tool). User
 extensions go in ~/.juggler/extensions/. The Extensions view toggles each
@@ -511,7 +532,7 @@ https://github.com/juggler-ai/juggler/blob/develop/docs/extension_guide.md.
   examples/extensions/ (small copyable examples, Apache-2.0). The SDK base
   classes in web/sdk/ are the canonical API: context-item.js, strategy-type.js,
   command-type.js, info-card-type.js, pinboard-item-type.js, file-viewer.js,
-  workspace-provider.js, hook-type.js. web/extensions/ holds the built-in
+  workspace-provider.js, hook-type.js, search-backend.js. web/extensions/ holds the built-in
   extensions; both are readable in-app via ReadJugglerSource.
 - **Configuration** — docs/config-directory.md (~/.juggler, durable vs. cache),
   docs/project-env.md (environment variables for commands), docs/network.md

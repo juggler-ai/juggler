@@ -371,23 +371,27 @@ func TestReadWindowStateReportsAnAnsweringServerReached(t *testing.T) {
 // A stand-in's page has no server behind it, so its buttons post straight to
 // this app's control endpoint for the window showing it: Try again first, as
 // the page's one primary button, saying it is trying once pressed, then Cancel,
-// which leaves the server for this machine's own page.
+// which leaves the server for this machine's own page. They post by fetch,
+// never by a form, whose reply would replace the page: a Try again pressed as
+// the window moved on to its server is answered 409 with no body, which would
+// leave the window on a blank page in place of the server it was loading.
 func TestUnreachableServerPagePostsToItsWindow(t *testing.T) {
 	a := newTestAppState(t)
 	a.ctlPort = 5000
 	registerStandIn(a, "w7", windowSpec{url: "http://devbox:8080", connected: true}, unreachableStandIn("http://devbox:8080", true))
 	_, doc := standInPageOf(t, a, "w7")
 	base := "/" + controlSecretOf(a, "w7") + "/win/w7"
-	retry := `<form method="post" action="` + base + `/retry-server" data-busy="Trying…">`
+	retry := `<button type="button" class="btn btn-sm btn-primary" data-action="` + base + `/retry-server" data-busy="Trying…">Try again</button>`
 	for _, want := range []string{
 		retry,
-		`<form method="post" action="` + base + `/open-local">`,
-		`class="btn btn-sm btn-primary">Try again</button>`,
-		`class="btn btn-sm btn-neutral">Cancel</button>`,
+		`<button type="button" class="btn btn-sm btn-neutral" data-action="` + base + `/open-local">Cancel</button>`,
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("page is missing %q:\n%s", want, doc)
 		}
+	}
+	if strings.Contains(strings.ToLower(doc), "<form") {
+		t.Errorf("the page posts by a form, whose reply would replace it:\n%s", doc)
 	}
 	if i, j := strings.Index(doc, retry), strings.Index(doc, "/open-local"); i < 0 || j < i {
 		t.Error("Try again is not the page's first button")

@@ -36,10 +36,13 @@ func newTestAppState(t *testing.T) *appState {
 	// attachment that ended settles on hold's goroutine, and a relaunch's
 	// follow reaches the registry and the workspace — so the app lets its
 	// server go, which starts no flight after it, and waits out the one
-	// running before either goes.
+	// running before either goes. The window holds' goroutine reaches the
+	// registry too: once the server is let go, no pass of it does, so one
+	// more pass waits out any that was under way before regOps closes.
 	t.Cleanup(func() {
 		a.detachServer()
 		a.awaitFlight()
+		a.syncWindowHolds()
 	})
 	return a
 }

@@ -1664,11 +1664,11 @@ export function injectGitClientStyles() {
 }
 
 .git-refs__row > .git-pin__icon--branch {
-  color: var(--ci-preset-blue);
+  color: var(--accent-blue);
 }
 
 .git-refs__row > .git-pin__icon--tag {
-  color: var(--ci-preset-orange);
+  color: var(--accent-orange);
 }
 
 .git-refs__row[aria-current="true"] > .git-pin__icon--repo {
@@ -1745,6 +1745,12 @@ export function injectGitClientStyles() {
   font-weight: var(--font-weight-medium);
 }
 
+/* The repository the pin shows is named in bold, as a checked-out branch's
+   row is, so it reads apart from the selection's tint. */
+.git-refs__row[aria-current="true"] .git-refs__label {
+  font-weight: var(--font-weight-bold);
+}
+
 .git-refs__pill {
   flex: 0 1 auto;
   min-width: 0;
@@ -1756,13 +1762,12 @@ export function injectGitClientStyles() {
   line-height: var(--leading-normal);
   padding: 0 var(--space-6);
   border-radius: var(--radius-pill);
-  color: var(--ci-preset-blue);
-  background: color-mix(in srgb, var(--ci-preset-blue) 14%, transparent);
+  color: var(--ci-text);
+  background: var(--ci-preset-blue);
 }
 
 .git-refs__pill--detached {
-  color: var(--ci-preset-purple);
-  background: color-mix(in srgb, var(--ci-preset-purple) 14%, transparent);
+  background: var(--ci-preset-purple);
 }
 
 /* Where a branch pushes and pulls, and which remote branch is one's upstream:

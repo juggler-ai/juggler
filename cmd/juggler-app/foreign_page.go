@@ -44,13 +44,29 @@ import (
 // HTML file's) sees the bridge too, but never a token, so it cannot press the
 // buttons. A page that forged one would only move or close its own window.
 
+// The bar says what the window is showing instead of Juggler, as the page
+// tells it (foreign-page-bar.js chooses): a blank page; an error the page
+// was answered with; a page from the window's own server that is not Juggler's
+// (a gateway's sign-in page, a server's plain 404); or a page somewhere else,
+// a link followed out of a session. Its tooltip says why the bar is there at
+// all. Only the page knows its host and status, so each message is drawn here
+// with the bar's own placeholders as those values, which the bar fills in.
+const (
+	foreignHostSlot   = "{host}"
+	foreignStatusSlot = "{status}"
+)
+
 var (
-	foreignPageLabel = msg.New("This page isn't part of Juggler")
-	foreignPageBack  = msg.New("Back to Juggler")
-	foreignMinimise  = msg.New("Minimise")
-	foreignMaximise  = msg.New("Maximise")
-	foreignRestore   = msg.New("Restore")
-	foreignClose     = msg.New("Close")
+	foreignPageBlank     = msg.New("This window is showing a blank page instead of Juggler.")
+	foreignPageError     = msg.New("{host} answered with an error ({status}) instead of a Juggler page.", "host", foreignHostSlot, "status", foreignStatusSlot)
+	foreignPageServer    = msg.New("The server at {host} sent a page that isn't Juggler's.", "host", foreignHostSlot)
+	foreignPageElsewhere = msg.New("This window has left Juggler for a page on {host}.", "host", foreignHostSlot)
+	foreignPageWhy       = msg.New("Juggler puts this bar over any page that isn't its own, so the window can still be moved and closed, and you can get back.")
+	foreignPageBack      = msg.New("Back to Juggler")
+	foreignMinimise      = msg.New("Minimise")
+	foreignMaximise      = msg.New("Maximise")
+	foreignRestore       = msg.New("Restore")
+	foreignClose         = msg.New("Close")
 )
 
 // foreignPagePrefix starts each message a fallback bar sends, followed by a
@@ -97,7 +113,20 @@ func (a *appState) offerForeignPageBar(e *winEntry) {
 		fullscreen: e.win.IsFullscreen(),
 		maximised:  e.win.IsMaximised(),
 	}
-	e.win.ExecJS(a.foreignPageScript(token, e.role == roleMain, platformFrameless, look))
+	e.win.ExecJS(a.foreignPageScript(token, e.role == roleMain, platformFrameless, a.windowServerOrigin(e), look))
+}
+
+// windowServerOrigin is the scheme and host of the server e's window is
+// showing, or of the one it was opened on: what the bar tells a page from the
+// window's own server by. Empty for a window with neither.
+func (a *appState) windowServerOrigin(e *winEntry) string {
+	v := a.viewOf(e)
+	for _, s := range []string{v.serverURL, v.spec.url} {
+		if u, err := url.Parse(normalizeURL(s)); s != "" && err == nil && u.Host != "" {
+			return u.Scheme + "://" + u.Host
+		}
+	}
+	return ""
 }
 
 // foreignBarLook is how the window the bar is laid over looks as its page
@@ -118,6 +147,9 @@ type foreignBarConfig struct {
 	Frameless  bool              `json:"frameless"`
 	Fullscreen bool              `json:"fullscreen"`
 	Maximised  bool              `json:"maximised"`
+	Server     string            `json:"server"`
+	HostSlot   string            `json:"hostSlot"`
+	StatusSlot string            `json:"statusSlot"`
 	Labels     map[string]string `json:"labels"`
 	// The web UI's chrome (window_chrome_tokens.go): its geometry and close
 	// colours, the theme's colours, and the caption glyphs.
@@ -134,8 +166,9 @@ type foreignBarConfig struct {
 // token. A board has no Back to Juggler: what it shows is its opener's to
 // decide, and its close takes it back there. frameless is whether the bar
 // carries the window's minimise, maximise and close, which a window with a
-// frame has natively.
-func (a *appState) foreignPageScript(token string, canGoBack, frameless bool, look foreignBarLook) string {
+// frame has natively. server is the origin of the window's server
+// (windowServerOrigin).
+func (a *appState) foreignPageScript(token string, canGoBack, frameless bool, server string, look foreignBarLook) string {
 	colours, ok := windowChrome.Themes[look.theme]
 	if !ok {
 		colours = windowChrome.Themes["dark"]
@@ -147,13 +180,20 @@ func (a *appState) foreignPageScript(token string, canGoBack, frameless bool, lo
 		Frameless:  frameless,
 		Fullscreen: look.fullscreen,
 		Maximised:  look.maximised,
+		Server:     server,
+		HostSlot:   foreignHostSlot,
+		StatusSlot: foreignStatusSlot,
 		Labels: map[string]string{
-			"page":     a.tr(foreignPageLabel),
-			"back":     a.tr(foreignPageBack),
-			"minimise": a.tr(foreignMinimise),
-			"maximise": a.tr(foreignMaximise),
-			"restore":  a.tr(foreignRestore),
-			"close":    a.tr(foreignClose),
+			"blank":     a.tr(foreignPageBlank),
+			"error":     a.tr(foreignPageError),
+			"server":    a.tr(foreignPageServer),
+			"elsewhere": a.tr(foreignPageElsewhere),
+			"why":       a.tr(foreignPageWhy),
+			"back":      a.tr(foreignPageBack),
+			"minimise":  a.tr(foreignMinimise),
+			"maximise":  a.tr(foreignMaximise),
+			"restore":   a.tr(foreignRestore),
+			"close":     a.tr(foreignClose),
 		},
 		Gutter:      windowChrome.Gutter,
 		TitleBar:    windowChrome.TitleBar,

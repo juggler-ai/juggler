@@ -28,8 +28,11 @@ function config() {
   const colours = { bg: '#111', raised: '#222', border: '#333', text: '#eee', textSecondary: '#aaa', onAccent: '#fff' };
   return {
     token: 't1', prefix: 'juggler:foreign-page:', canGoBack: true, frameless: true,
-    fullscreen: false, maximised: false,
-    labels: { page: 'Not Juggler', back: 'Back', minimise: 'Min', maximise: 'Max', restore: 'Restore', close: 'Close' },
+    fullscreen: false, maximised: false, server: '', hostSlot: '{host}', statusSlot: '{status}',
+    labels: {
+      blank: 'BLANK', error: 'ERROR {host} {status}', server: 'SERVER {host}', elsewhere: 'ELSEWHERE {host}',
+      why: 'WHY', back: 'Back', minimise: 'Min', maximise: 'Max', restore: 'Restore', close: 'Close',
+    },
     gutter: '92px', titleBar: '52px', strip: '6px', closeHover: '#c42b1c', closeActive: '#b22a1b', colours,
     glyphs: { svg: { viewBox: '0 0 10 10' }, minimise: [], maximise: [], restore: [], close: [] },
   };
@@ -149,6 +152,51 @@ export async function runTests() {
     } finally {
       frame.remove();
     }
+  });
+
+  /**
+   * The bar laid over a page that has finished loading as body, its tooltip
+   * being what it says (the message, then why the bar is there).
+   * @param {string} body - The page's body.
+   * @param {Partial<import('../../js/utils/foreign-page-bar.js').ForeignBarConfig>} over - Changes to the configuration.
+   * @param {number} [status] - The status the page's navigation reports, if any.
+   * @returns {Promise<{said: string, host: string}>} What the bar says, and the page's host.
+   */
+  const barOver = async (body, over, status) => {
+    const { frame, win, doc } = loadingFrame();
+    try {
+      await finish(doc, body);
+      if (status !== undefined) {
+        Object.defineProperty(win, 'performance', {
+          configurable: true,
+          value: { getEntriesByType: () => [{ responseStatus: status }] },
+        });
+      }
+      const cfg = { ...config(), ...over };
+      offer(cfg.server === 'SELF' ? { ...cfg, server: win.location.origin } : cfg, win);
+      const bar = doc.getElementById(BAR_ID);
+      assert(bar !== null, 'the page was not given the bar');
+      return { said: (bar?.title ?? '').split('\n')[0] ?? '', host: win.location.host };
+    } finally {
+      frame.remove();
+    }
+  };
+
+  // The bar says what the window is showing instead of Juggler, from the page
+  // itself: what it holds, the status it was answered with, and where it is
+  // from — the window's own server, or anywhere else.
+  await run('the bar says what the window shows instead of Juggler', async () => {
+    const blank = await barOver('<body></body></html>', { server: 'SELF' });
+    assert(blank.said === 'BLANK', `over an empty page it says ${JSON.stringify(blank.said)}`);
+
+    const errored = await barOver(FOREIGN_BODY, { server: 'SELF' }, 503);
+    assert(errored.said === `ERROR ${errored.host} 503`, `over a 503 it says ${JSON.stringify(errored.said)}`);
+
+    const own = await barOver(FOREIGN_BODY, { server: 'SELF' }, 200);
+    assert(own.said === `SERVER ${own.host}`, `over its own server's page it says ${JSON.stringify(own.said)}`);
+
+    const away = await barOver(FOREIGN_BODY, { server: 'http://elsewhere.invalid:1' });
+    assert(away.said === `ELSEWHERE ${away.host}`, `over another site's page it says ${JSON.stringify(away.said)}`);
   });
 
   return { passed, failed, errors };

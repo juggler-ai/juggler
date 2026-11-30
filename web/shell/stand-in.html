@@ -37,13 +37,15 @@
                     {{range .Message}}<p>{{.}}</p>
                     {{end}}
                 </div>
-                <!-- Each button is a plain form post to this window's control
-                     endpoint, answered 204 so the page stays while the window
-                     that answers it is on its way. -->
+                <!-- Each button posts to this window's control endpoint by
+                     fetch, never by a form: whatever the reply, the page stays
+                     while the window that answers it is on its way. A form's
+                     reply would replace it — and a press the window had
+                     already moved past, answered 409 with no body, would leave
+                     the window on a blank page in place of the one it was
+                     loading. -->
                 <div class="notice__actions si-actions">
-                    {{range .Buttons}}<form method="post" action="{{.Action}}"{{if .Busy}} data-busy="{{.Busy}}"{{end}}>
-                        <button type="submit" class="btn btn-sm {{if .Primary}}btn-primary{{else}}btn-neutral{{end}}">{{.Label}}</button>
-                    </form>
+                    {{range .Buttons}}<button type="button" class="btn btn-sm {{if .Primary}}btn-primary{{else}}btn-neutral{{end}}" data-action="{{.Action}}"{{if .Busy}} data-busy="{{.Busy}}"{{end}}>{{.Label}}</button>
                     {{end}}
                 </div>
             </main>
@@ -51,13 +53,43 @@
     </app-container>
 
     <script nonce="{{.CSPNonce}}">
-        // A press says it is under way: the window that answers it replaces
-        // this one, and until it does, a second press would ask again.
-        document.querySelectorAll('form[data-busy]').forEach(function (form) {
-            form.addEventListener('submit', function () {
-                var button = form.querySelector('button');
-                button.disabled = true;
-                button.textContent = form.dataset.busy;
+        var buttons = Array.prototype.slice.call(document.querySelectorAll('.si-actions button[data-action]'));
+
+        // Once the window is on its way to what replaces this page, every
+        // button is spent: a press could only ask for what is already
+        // happening. Try again (the button with a busy label) says it is.
+        var handedOver = false;
+        var handOver = function () {
+            handedOver = true;
+            buttons.forEach(function (b) {
+                b.disabled = true;
+                if (b.dataset.busy) b.textContent = b.dataset.busy;
+            });
+        };
+
+        // A press with a busy label says it is under way, and until the window
+        // that answers it replaces this page, a second press would ask again.
+        // A press the app could not act on (409: this window has moved past
+        // this page) leaves the page as it is, waiting for the window's next
+        // page; one that never arrived gives the button back.
+        buttons.forEach(function (b) {
+            var label = b.textContent;
+            b.addEventListener('click', function () {
+                if (handedOver || b.disabled) return;
+                if (b.dataset.busy) {
+                    b.disabled = true;
+                    b.textContent = b.dataset.busy;
+                }
+                fetch(b.dataset.action, { method: 'POST' })
+                    .then(function (r) {
+                        if (r.status === 409) handOver();
+                        else if (!r.ok) throw new Error(String(r.status));
+                    })
+                    .catch(function () {
+                        if (handedOver) return;
+                        b.disabled = false;
+                        b.textContent = label;
+                    });
             });
         });
 
@@ -73,6 +105,7 @@
                     .then(function (r) { return r.ok ? r.json() : { answered: false, stop: r.status === 409 }; })
                     .catch(function () { return { answered: false }; })
                     .then(function (body) {
+                        if (body.answered) handOver();
                         if (body.answered || body.stop) return;
                         setTimeout(ask, pause);
                         pause = Math.min(pause * 1.5, 5000);

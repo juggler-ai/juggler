@@ -78,14 +78,6 @@ func (a *appState) kickWindowHolds() {
 	}
 }
 
-// syncWindowHolds brings the holds in line with the windows and returns once
-// it has.
-func (a *appState) syncWindowHolds() {
-	done := make(chan struct{})
-	a.holdSync <- done
-	<-done
-}
-
 // reconcileWindowHolds takes a hold for each window showing a session on the
 // server the app is attached to, and lets go of each hold whose window no
 // longer shows that project. It reports whether a hold failed, to be tried

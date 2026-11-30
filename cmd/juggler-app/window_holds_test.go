@@ -11,6 +11,14 @@ import (
 	"juggler/cmd/juggler/core"
 )
 
+// syncWindowHolds brings the holds in line with the windows and returns once
+// it has.
+func (a *appState) syncWindowHolds() {
+	done := make(chan struct{})
+	a.holdSync <- done
+	<-done
+}
+
 // TestEachWindowHoldsTheSessionItShows: every window showing a session on the
 // server the app is attached to holds that session's project there, so the
 // server does not retire it while the window's page goes without a socket — a

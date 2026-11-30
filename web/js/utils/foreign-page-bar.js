@@ -40,7 +40,12 @@
  * @property {boolean} frameless - Whether it carries minimise, maximise and close.
  * @property {boolean} fullscreen - Whether the window is fullscreen.
  * @property {boolean} maximised - Whether the window is maximised.
- * @property {Record<string, string>} labels - The bar's text, translated.
+ * @property {string} server - The origin of the window's server; empty for none.
+ * @property {string} hostSlot - Where a label takes the page's host.
+ * @property {string} statusSlot - Where a label takes the page's HTTP status.
+ * @property {Record<string, string>} labels - The bar's text, translated: what
+ *   the window shows (blank, error, server, elsewhere), why the bar is there
+ *   (why), and the buttons.
  * @property {string} gutter - The macOS traffic lights' gutter.
  * @property {string} titleBar - How tall the macOS title bar is, which the lights are centred in.
  * @property {string} strip - The resize strip along the top edge.
@@ -141,8 +146,26 @@ export function offerForeignPageBar(bar, win) {
     background: c.bg, color: c.text, borderBottom: '1px solid ' + c.border,
     font: '12px system-ui, sans-serif', lineHeight: height, userSelect: 'none', cursor: 'default',
   });
+  // What the window shows instead of Juggler, as the page tells it: nothing
+  // at all; an error status, where the webview reports one; a page from the
+  // window's own server; or one from anywhere else.
+  const nav = /** @type {{responseStatus?: number}[]} */ ((win.performance && win.performance.getEntriesByType)
+    ? win.performance.getEntriesByType('navigation') : []);
+  const status = nav[0]?.responseStatus ?? 0;
+  const body = document.body;
+  const blank = !location.host || !body ||
+    (!(body.textContent ?? '').trim() && !body.querySelector('img, svg, video, canvas, iframe, object, embed, input, button'));
+  const kind = blank ? 'blank'
+    : status >= 400 ? 'error'
+      : bar.server && location.origin === bar.server ? 'server' : 'elsewhere';
+  const said = (bar.labels[kind] ?? '')
+    .split(bar.hostSlot).join(location.host)
+    .split(bar.statusSlot).join(String(status));
   const text = document.createElement('span');
-  text.textContent = (bar.labels.page ?? '') + (location.host ? ' \u2014 ' + location.host : '');
+  text.textContent = said;
+  // The whole bar's tooltip says why it is there. Never the page's address: a
+  // path or query can hold a secret.
+  host.title = said + '\n' + (bar.labels.why ?? '');
   Object.assign(text.style, { flex: '1', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' });
   el.appendChild(text);
   /**

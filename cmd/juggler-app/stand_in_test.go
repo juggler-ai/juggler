@@ -413,11 +413,11 @@ func TestEachStandInOffersItsWayOn(t *testing.T) {
 	} {
 		registerStandIn(a, "w7", windowSpec{project: "/p"}, c.si)
 		_, doc := standInPageOf(t, a, "w7")
-		if n := strings.Count(doc, "<form "); n != len(c.want) {
+		if n := strings.Count(doc, " data-action="); n != len(c.want) {
 			t.Errorf("%s page has %d buttons, want %v", c.si.kind, n, c.want)
 		}
 		for _, action := range c.want {
-			if !strings.Contains(doc, `action="/`+controlSecretOf(a, "w7")+"/win/w7/"+action+`"`) {
+			if !strings.Contains(doc, `data-action="/`+controlSecretOf(a, "w7")+"/win/w7/"+action+`"`) {
 				t.Errorf("%s page does not post %s to its window", c.si.kind, action)
 			}
 		}

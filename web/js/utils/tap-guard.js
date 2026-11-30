@@ -33,7 +33,7 @@
 export const FRESH_TAP_MS = 400;
 
 /** How long an armed button waits for its confirming tap, in ms. */
-export const TAP_CONFIRM_WINDOW_MS = 3000;
+const TAP_CONFIRM_WINDOW_MS = 3000;
 
 /** Class on a button waiting for its confirming tap. */
 export const ARMED_CLASS = 'is-tap-armed';

@@ -139,7 +139,7 @@ func TestForeignPageBarOnABoardAndClosing(t *testing.T) {
 // colours, the caption glyphs, and the traffic-light gutter and resize strip.
 func TestForeignPageScriptCarriesTheWebUIsChrome(t *testing.T) {
 	a := newTestAppState(t)
-	js := a.foreignPageScript(`"tok</script>`, false, true, foreignBarLook{theme: "light", maximised: true})
+	js := a.foreignPageScript(`"tok</script>`, false, true, "http://devbox:3939", foreignBarLook{theme: "light", maximised: true})
 	const call, end = "\nofferForeignPageBar(", ", window);\n})();"
 	at := strings.LastIndex(js, call)
 	if at < 0 || !strings.HasSuffix(js, end) {
@@ -152,8 +152,13 @@ func TestForeignPageScriptCarriesTheWebUIsChrome(t *testing.T) {
 	if strings.Contains(js[at:], "</script>") {
 		t.Error("the configuration carries </script> unescaped")
 	}
-	if cfg.Token != `"tok</script>` || cfg.CanGoBack || !cfg.Frameless || !cfg.Maximised || cfg.Fullscreen {
-		t.Errorf("configuration = %+v; want the token, frameless and maximised, no Back", cfg)
+	if cfg.Token != `"tok</script>` || cfg.CanGoBack || !cfg.Frameless || !cfg.Maximised || cfg.Fullscreen || cfg.Server != "http://devbox:3939" {
+		t.Errorf("configuration = %+v; want the token, frameless and maximised, no Back, the server", cfg)
+	}
+	// Each message keeps the bar's slots, which the bar fills from the page.
+	if !strings.Contains(cfg.Labels["error"], cfg.HostSlot) || !strings.Contains(cfg.Labels["error"], cfg.StatusSlot) ||
+		!strings.Contains(cfg.Labels["server"], cfg.HostSlot) || !strings.Contains(cfg.Labels["elsewhere"], cfg.HostSlot) {
+		t.Errorf("labels = %q; want the host and status slots left for the bar", cfg.Labels)
 	}
 	if cfg.Colours != windowChrome.Themes["light"] {
 		t.Errorf("colours = %+v; want the light theme's %+v", cfg.Colours, windowChrome.Themes["light"])
@@ -165,7 +170,7 @@ func TestForeignPageScriptCarriesTheWebUIsChrome(t *testing.T) {
 	if cfg.Gutter != windowChrome.Gutter || cfg.TitleBar != windowChrome.TitleBar || cfg.Strip != windowChrome.Strip || string(cfg.Glyphs) != glyphs.String() {
 		t.Errorf("configuration = %+v; want the web UI's gutter, title bar, strip and glyphs", cfg)
 	}
-	if other := a.foreignPageScript("t", true, true, foreignBarLook{theme: "mauve"}); !strings.Contains(other, windowChrome.Themes["dark"].BG) {
+	if other := a.foreignPageScript("t", true, true, "", foreignBarLook{theme: "mauve"}); !strings.Contains(other, windowChrome.Themes["dark"].BG) {
 		t.Error("a window with no theme does not wear the dark one")
 	}
 }

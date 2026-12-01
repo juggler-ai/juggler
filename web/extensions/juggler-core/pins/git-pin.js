@@ -354,7 +354,8 @@ class GitPin extends PinboardItemType {
     name: 'Git',
     version: '1.0.0',
     description: 'Review changes, comment on diffs, commit and push',
-    order: 40,
+    // Where a project's work is reviewed and shipped, so a new board opens on it.
+    order: 10,
     icon: 'icon-git-branch',
     color: 'var(--pin-colour-git)',
     defaultPin: true,

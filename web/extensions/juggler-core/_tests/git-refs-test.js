@@ -147,7 +147,9 @@ export async function runTests(_ctx) {
       'mounted again from it, the section is still folded');
     /** @type {HTMLElement} */ (again.body.querySelector('[data-section="tags"] .git-refs__fold')).click();
     assert(Boolean(again.body.querySelector('[data-key="tg:v1"]')), 'and opens again on a click');
-    assert(!('sections' in (again.configWrites().at(-1)?.config || {})), 'with nothing folded, nothing is written');
+    const reopened = again.configWrites().at(-1)?.config.sections;
+    assert(JSON.stringify(reopened) === '{"tags":"open"}',
+      `tags start folded past ten, so opening them is written down: ${JSON.stringify(reopened)}`);
     again.teardown();
 
     const legacy = await mounted({ config: { place: 'refs', folded: ['tags'] } });

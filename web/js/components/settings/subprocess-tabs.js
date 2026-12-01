@@ -314,6 +314,7 @@ function mcpToolRow(f, name, ctrl) {
   const text = document.createElement('span');
   text.className = 'mcp-tool-filter-name';
   text.textContent = name;
+  text.title = name; // the cell ellipsises a long name
   row.appendChild(cb);
   row.appendChild(text);
   return row;

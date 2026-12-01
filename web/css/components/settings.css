@@ -1575,6 +1575,42 @@ settings-panel .mcp-add-row {
     align-self: flex-start;
 }
 
+/* Per-tool visibility checkboxes: a scrolling grid, one tool per cell. */
+settings-panel .mcp-tool-filter-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+    gap: var(--space-4) var(--space-16);
+    max-height: 16rem;
+    overflow-y: auto;
+    padding: var(--space-8) var(--space-12);
+    border: 0.0625rem solid var(--border-color);
+    border-radius: var(--radius-lg);
+}
+
+/* Also the pre-approve row, which stands alone. */
+settings-panel .mcp-tool-filter-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    min-width: 0;
+    cursor: pointer;
+}
+
+settings-panel .mcp-tool-filter-row input {
+    flex: none;
+    margin: 0;
+}
+
+settings-panel .mcp-tool-filter-name {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-primary);
+    font-family: var(--font-mono);
+    font-size: var(--font-size-sm);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 settings-panel .mcp-enabled-field {
     flex-direction: row;
     align-items: center;

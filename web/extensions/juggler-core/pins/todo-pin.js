@@ -33,7 +33,7 @@ class TodoPin extends PinboardItemType {
     name: 'Todos',
     version: '1.0.0',
     description: "This thread's checklist",
-    order: 20,
+    order: 50,
     icon: 'icon-checklist',
     color: 'var(--pin-colour-todo)',
     defaultPin: true,

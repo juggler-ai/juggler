@@ -295,10 +295,11 @@ export async function runTests(_ctx) {
 
   // --- narrow -------------------------------------------------------------
 
+  /** Enough files that the rail is a long list, which earns its own column. */
+  const manyFiles = Array.from({ length: 12 }, (_, i) => ({ path: `f${i}.js`, index: 'M', worktree: '.' }));
+
   await test('a docked Pinboard stacks the rail above the diff', async () => {
-    const m = await mounted({
-      manifest: manifestOf([{ path: 'a.js', index: 'M', worktree: '.' }]),
-    });
+    const m = await mounted({ manifest: manifestOf(manyFiles) });
     m.body.style.width = '20rem';
     const main = /** @type {HTMLElement} */ (m.body.querySelector('.review-panel__main'));
     const rail = /** @type {HTMLElement} */ (m.body.querySelector('.review-panel__rail'));
@@ -312,6 +313,20 @@ export async function runTests(_ctx) {
     m.body.style.width = '60rem';
     assert(rail.offsetWidth < diff.offsetWidth,
       `and give way to the diff when there is room: rail ${rail.offsetWidth}, diff ${diff.offsetWidth}`);
+    m.teardown();
+  });
+
+  await test('a short list stays above the diff however wide the panel is', async () => {
+    const m = await mounted({
+      manifest: manifestOf([{ path: 'a.js', index: 'M', worktree: '.' }, { path: 'b.js', index: 'M', worktree: '.' }]),
+    });
+    m.body.style.width = '60rem';
+    const rail = /** @type {HTMLElement} */ (m.body.querySelector('.review-panel__rail'));
+    const diff = /** @type {HTMLElement} */ (m.body.querySelector('.review-panel__diff'));
+    // A column of two rows beside the diff is a strip of empty rail the height
+    // of the diff, taken out of the diff's width.
+    assert(rail.offsetWidth > diff.offsetWidth * 0.5 && rail.getBoundingClientRect().bottom <= diff.getBoundingClientRect().top,
+      `two files should sit above the diff at 60rem, not beside it: rail ${rail.offsetWidth}, diff ${diff.offsetWidth}`);
     m.teardown();
   });
 

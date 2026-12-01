@@ -49,6 +49,12 @@ const t = translator('@juggler/core');
 const REPOS_OPEN_UP_TO = 4;
 
 /**
+ * The most tags the Tags section starts open for; with more, it starts
+ * folded, and the filter or a click opens it.
+ */
+const TAGS_OPEN_UP_TO = 10;
+
+/**
  * The most repositories inside one that it starts open for; with more, it
  * starts folded, and the filter or a click opens it.
  */
@@ -257,7 +263,8 @@ export { baseName };
  * The sections in their order: the tree's repositories when it holds more
  * than one, then the shown repository's worktrees, branches, each remote,
  * tags, stashes, and submodules when it has any. The repositories start open
- * when there are a few, up to {@link REPOS_OPEN_UP_TO}, and folded beyond.
+ * when there are a few, up to {@link REPOS_OPEN_UP_TO}, and folded beyond;
+ * the tags likewise up to {@link TAGS_OPEN_UP_TO}.
  *
  * Git counts the repository's own checkout as its main worktree. Alone, it is
  * only the tree in view, so the section lists it only beside a linked one,
@@ -302,6 +309,7 @@ export function sectionsOf(state) {
     id: 'tags',
     title: t('Tags'),
     rows: refs.tags.map((tag) => ({ key: `tg:${tag.name}`, ctx: /** @type {const} */ ('tag'), entity: tag })),
+    defaultFolded: refs.tags.length > TAGS_OPEN_UP_TO,
   });
   out.push({
     id: 'stashes',

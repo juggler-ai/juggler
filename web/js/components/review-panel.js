@@ -25,6 +25,14 @@ import { serverText, t, formatNumber } from '../../sdk/lib/i18n.js';
 import { createVirtualList, remHeight, WINDOWED_ABOVE } from '../../sdk/lib/virtual-list.js';
 
 /**
+ * The most files a review lists above its diff at any width. A list this short
+ * beside the diff is a column of empty rail as tall as the diff, taken out of the
+ * diff's width; above it, it costs a few rows. Past it, the list earns its
+ * column when the panel has the room (`diff-viewer.css`).
+ */
+const SHORT_LIST_UP_TO = 10;
+
+/**
  * Scroll one box just far enough to show something inside it, and scroll
  * nothing else. The movement is a clamped `scrollTop` on the scroller itself,
  * never `Element.scrollIntoView`, whose ancestor-walking would move whatever is
@@ -327,6 +335,7 @@ class ReviewPanel {
     this._renderWarnings();
 
     const files = this._files();
+    this.element.classList.toggle('is-short-list', files.length <= SHORT_LIST_UP_TO);
     const wanted = this._activeKey !== null && this._index.byKey.has(this._activeKey)
       ? this._activeKey
       : (files[0] ? fileKey(files[0].repo, files[0].path) : null);

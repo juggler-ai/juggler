@@ -37,8 +37,7 @@ class PlanPin extends PinboardItemType {
     name: 'Plan',
     version: '1.0.0',
     description: "This thread's plan and how far it has got",
-    // What the agent is about to do, which is the first thing worth a glance.
-    order: 10,
+    order: 40,
     icon: 'icon-list',
     color: 'var(--pin-colour-plan)',
     defaultPin: true,

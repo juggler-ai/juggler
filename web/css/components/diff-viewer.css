@@ -645,6 +645,19 @@ diff-viewer .diff-file-comment-list.stale .diff-comment {
     }
 }
 
+/* A short list (review-panel.js's SHORT_LIST_UP_TO) goes above the diff at any
+   width: beside it, it would leave a column of empty rail as tall as the diff.
+   It is short, so it is shown whole rather than scrolled. */
+.review-panel.is-short-list .review-panel__main {
+    flex-direction: column;
+}
+
+.review-panel.is-short-list .review-panel__rail {
+    flex: 0 0 auto;
+    max-width: none;
+    max-height: none;
+}
+
 .review-panel__group + .review-panel__group {
     margin-top: var(--section-gap);
 }

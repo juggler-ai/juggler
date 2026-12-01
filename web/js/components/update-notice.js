@@ -399,8 +399,10 @@ class UpdateNotice extends JugglerElement {
     }
 
     // The manifest's prose is written for a build that downloads its own
-    // updates, so a managed install gets the plain line and its package manager.
-    if (vm.notice && vm.notice.html && !vm.managedBy) {
+    // updates, so a managed install gets the plain line and its package manager,
+    // and a build from source the plain line and how to rebuild.
+    const fromSource = /-dev$/.test(vm.currentVersion || '');
+    if (vm.notice && vm.notice.html && !vm.managedBy && !fromSource) {
       body.appendChild(sanitizeHTML(vm.notice.html));
     } else {
       const p = document.createElement('p');
@@ -416,6 +418,12 @@ class UpdateNotice extends JugglerElement {
       managed.textContent = t('Juggler is updated through {packageManager}. Update it there to get this version.',
         { packageManager: vm.managedBy });
       body.appendChild(managed);
+    } else if (fromSource) {
+      const source = document.createElement('p');
+      source.className = 'update-notice__source';
+      source.textContent = t('This is a build from source ({version}). Pull the latest source and rebuild to update it, or download the release instead.',
+        { version: (vm.currentVersion || '').replace(/-dev$/, '') });
+      body.appendChild(source);
     }
 
     // Edge case 18: the viewed server was started outside the app, so an app

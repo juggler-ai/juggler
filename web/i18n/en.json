@@ -1733,6 +1733,7 @@
   "This conversation is still working. Deleting now stops it.": "This conversation is still working. Deleting now stops it.",
   "This extension declares no id, so it can't be switched on or off.": "This extension declares no id, so it can't be switched on or off.",
   "This file is too large to diff here.": "This file is too large to diff here.",
+  "This is a build from source ({version}). Pull the latest source and rebuild to update it, or download the release instead.": "This is a build from source ({version}). Pull the latest source and rebuild to update it, or download the release instead.",
   "This is the latest version ({version}).": "This is the latest version ({version}).",
   "This link is for a project this computer has not opened recently. Open the project here and its link will work again.": "This link is for a project this computer has not opened recently. Open the project here and its link will work again.",
   "This machine has no address on a network right now.": "This machine has no address on a network right now.",

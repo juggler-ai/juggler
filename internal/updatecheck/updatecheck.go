@@ -96,11 +96,12 @@ type Status struct {
 	UpdateAvailable bool    `json:"updateAvailable"`
 	Notice          *Notice `json:"notice,omitempty"`
 
-	// Unpublished reports that no comparison was made because this build is one
-	// nobody could have downloaded, so UpdateAvailable is false regardless of how
-	// the versions actually sort. LatestVersion is still filled in and is very
-	// often NEWER than CurrentVersion: a client that reads !UpdateAvailable as
-	// "current" will tell such a build it is running a release it has not got.
+	// Unpublished reports that no comparison was made because this build names
+	// no release to compare (a bare "dev", or a "-test" server), so
+	// UpdateAvailable is false regardless of how the versions actually sort.
+	// LatestVersion is still filled in and is very often NEWER than
+	// CurrentVersion: a client that reads !UpdateAvailable as "current" will
+	// tell such a build it is running a release it has not got.
 	Unpublished bool `json:"unpublished,omitempty"`
 
 	// ManagedBy names the package manager that installs this build's updates
@@ -132,11 +133,14 @@ func ComputeStatus(m *Manifest, currentVersion string) Status {
 		return st
 	}
 	st.LatestVersion = m.Latest
-	// An unpublished build is left alone even though it parses and is behind:
-	// what it runs is the tree it was built from, and a download cannot be an
-	// upgrade of that. A prerelease is not an unpublished build — it is
-	// published, and it is offered upgrades like any other release.
-	if IsUnpublishedBuild(currentVersion) {
+	// A build from source ("v0.8.4-dev") is compared on the release it was
+	// built from: VERSION changes only in a release commit, so an older one
+	// predates the latest release. It is told so, though nothing installs an
+	// update for it — the in-app updater turns itself off for any unpublished
+	// build. A bare "dev" names no release, and a "-test" server is the
+	// suites', so neither is compared. A prerelease is published, and is
+	// offered upgrades like any other release.
+	if IsUnpublishedBuild(currentVersion) && !strings.HasSuffix(strings.TrimSpace(currentVersion), "-dev") {
 		st.Unpublished = true
 		return st
 	}
@@ -150,7 +154,7 @@ func ComputeStatus(m *Manifest, currentVersion string) Status {
 // IsUnpublishedBuild reports whether v names a build nobody could have
 // downloaded: the bare word older builds report, the "-dev" suffix every build
 // outside release CI carries, or the "-test" suffix on a server built to be
-// driven by the suites. Such a build is never offered an update.
+// driven by the suites. Nothing installs an update over such a build.
 func IsUnpublishedBuild(v string) bool {
 	v = strings.TrimSpace(v)
 	return v == "dev" || strings.HasSuffix(v, "-dev") || strings.HasSuffix(v, "-test")

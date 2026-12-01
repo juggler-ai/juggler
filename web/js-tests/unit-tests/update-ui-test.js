@@ -78,6 +78,7 @@ const NOTICE_STATES = [
   { where: 'idle updater', vm: vmOf({ present: true, updaterState: 'idle' }) },
   // The package manager's name is data, so digits stand in for it here.
   { where: 'managed install', vm: vmOf({ managedBy: '42', targetVersion: '9.8.7', notice: { id: '6', actions: [LINK] } }) },
+  { where: 'build from source', vm: vmOf({ currentVersion: '9.8.6-dev', targetVersion: '9.8.7', notice: { id: '7', html: '<p>9</p>', actions: [LINK] } }) },
 ];
 
 /**

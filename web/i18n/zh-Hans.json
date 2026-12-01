@@ -1733,6 +1733,7 @@
   "This conversation is still working. Deleting now stops it.": "此对话仍在运行。现在删除会停止它。",
   "This extension declares no id, so it can't be switched on or off.": "此扩展未声明 id，因此无法开启或关闭。",
   "This file is too large to diff here.": "此文件太大，无法在这里比较差异。",
+  "This is a build from source ({version}). Pull the latest source and rebuild to update it, or download the release instead.": "这是从源代码构建的版本（{version}）。请拉取最新源代码并重新构建以更新，或改为下载该发行版。",
   "This is the latest version ({version}).": "这已是最新版本（{version}）。",
   "This link is for a project this computer has not opened recently. Open the project here and its link will work again.": "此链接对应的项目最近未在这台电脑上打开。在这里打开该项目后，链接即可再次使用。",
   "This machine has no address on a network right now.": "本机当前没有网络地址。",

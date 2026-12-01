@@ -82,7 +82,7 @@
  * @property {string} [latestVersion]
  * @property {boolean} updateAvailable
  * @property {Notice} [notice]
- * @property {boolean} [unpublished] - Unpublished reports that no comparison was made because this build is one nobody could have downloaded, so UpdateAvailable is false regardless of how the versions actually sort. LatestVersion is still filled in and is very often NEWER than CurrentVersion: a client that reads !UpdateAvailable as "current" will tell such a build it is running a release it has not got.
+ * @property {boolean} [unpublished] - Unpublished reports that no comparison was made because this build names no release to compare (a bare "dev", or a "-test" server), so UpdateAvailable is false regardless of how the versions actually sort. LatestVersion is still filled in and is very often NEWER than CurrentVersion: a client that reads !UpdateAvailable as "current" will tell such a build it is running a release it has not got.
  * @property {string} [managedBy] - ManagedBy names the package manager that installs this build's updates (Config.ManagedBy), or "" when the build updates itself. An available update is then something to get through that package manager: nothing may offer to download or install it.
  */
 

@@ -1733,6 +1733,7 @@
   "This conversation is still working. Deleting now stops it.": "Cette conversation est encore en cours. Supprimer maintenant l’arrêtera.",
   "This extension declares no id, so it can't be switched on or off.": "Cette extension ne déclare aucun identifiant ; elle ne peut donc pas être activée ou désactivée.",
   "This file is too large to diff here.": "Ce fichier est trop volumineux pour afficher son diff ici.",
+  "This is a build from source ({version}). Pull the latest source and rebuild to update it, or download the release instead.": "Ceci est un build compilé depuis les sources ({version}). Récupérez les dernières sources et recompilez pour le mettre à jour, ou téléchargez plutôt la version publiée.",
   "This is the latest version ({version}).": "Vous avez la dernière version ({version}).",
   "This link is for a project this computer has not opened recently. Open the project here and its link will work again.": "Ce lien mène à un projet que cet ordinateur n’a pas ouvert récemment. Ouvrez le projet ici et son lien fonctionnera de nouveau.",
   "This machine has no address on a network right now.": "Cette machine n’a actuellement aucune adresse sur un réseau.",

@@ -1733,6 +1733,7 @@
   "This conversation is still working. Deleting now stops it.": "이 대화는 아직 작업 중입니다. 지금 삭제하면 중지됩니다.",
   "This extension declares no id, so it can't be switched on or off.": "이 확장은 ID를 선언하지 않아 켜거나 끌 수 없습니다.",
   "This file is too large to diff here.": "이 파일은 너무 커서 여기서 차이를 표시할 수 없습니다.",
+  "This is a build from source ({version}). Pull the latest source and rebuild to update it, or download the release instead.": "소스로 만든 빌드({version})입니다. 업데이트하려면 최신 소스를 받아 다시 빌드하거나, 대신 릴리스를 다운로드하세요.",
   "This is the latest version ({version}).": "최신 버전({version})입니다.",
   "This link is for a project this computer has not opened recently. Open the project here and its link will work again.": "이 링크는 이 컴퓨터에서 최근에 열지 않은 프로젝트의 링크입니다. 여기에서 프로젝트를 열면 링크가 다시 작동합니다.",
   "This machine has no address on a network right now.": "이 컴퓨터에는 현재 네트워크 주소가 없습니다.",

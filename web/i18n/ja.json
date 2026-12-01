@@ -1733,6 +1733,7 @@
   "This conversation is still working. Deleting now stops it.": "この会話はまだ作業中です。今削除すると停止します。",
   "This extension declares no id, so it can't be switched on or off.": "この拡張機能は ID を宣言していないため、オン/オフを切り替えられません。",
   "This file is too large to diff here.": "このファイルは大きすぎて、ここでは差分を表示できません。",
+  "This is a build from source ({version}). Pull the latest source and rebuild to update it, or download the release instead.": "これはソースからビルドされたバージョン ({version}) です。更新するには最新のソースを取得してビルドし直すか、代わりにリリース版をダウンロードしてください。",
   "This is the latest version ({version}).": "これは最新バージョン（{version}）です。",
   "This link is for a project this computer has not opened recently. Open the project here and its link will work again.": "このリンクは、このコンピュータで最近開かれていないプロジェクトのものです。ここでプロジェクトを開くと、リンクは再び使えるようになります。",
   "This machine has no address on a network right now.": "このマシンには現在ネットワーク上のアドレスがありません。",

@@ -12,6 +12,10 @@
  * widget signals with a bubbling `restore-input-focus` and conversation-tab
  * decides where focus lands (Rule 20). Regression guard for that.
  *
+ * The answer is a refusal ("Discuss further" / "No"), the one after which the
+ * user types next, and its callback detaches the widget synchronously as the
+ * real owner's re-render does — the hand-back must be requested before that.
+ *
  * Covers both halves of the rule: that focus comes back at all, and that it is
  * reclaimed when the answer's re-render bounces it to <body> a beat later — a
  * hand-back that fires once has already spent itself by then.
@@ -108,21 +112,35 @@ export async function runTests() {
     );
     assert(!!host, 'tab should have a conversation-area message list');
 
+    // Wrapped in a stand-in for the tool item that owns it. The owner's answer
+    // callback writes to Yjs, and the item's observer re-renders synchronously
+    // inside that write (innerHTML = '') — so the widget is already detached
+    // when the callback returns. The stand-in callback does the same, which is
+    // what makes the hand-back's timing matter: requested after the callback,
+    // it would bubble from a detached node and reach no tab at all.
+    const owner = document.createElement('div');
+    host.appendChild(owner);
     const approval = /** @type {any} */ (document.createElement('action-confirmation'));
-    host.appendChild(approval);
+    owner.appendChild(approval);
 
     /** @type {string|null} */
     let answered = null;
     approval.setOptions(
-      { options: [{ label: 'Yes', value: 'yes', style: 'primary' }] },
-      (/** @type {string} */ value) => { answered = value; }
+      {
+        options: [
+          { label: 'Approve', value: 'yes', style: 'primary' },
+          { label: 'Discuss further', value: 'no', style: 'secondary' }
+        ]
+      },
+      (/** @type {string} */ value) => { answered = value; owner.innerHTML = ''; }
     );
 
-    // The widget takes the keyboard, as it does when engaged or clicked.
+    // The widget takes the keyboard, as it does when engaged or clicked. The
+    // refusal is the answer after which the user types next.
     const button = /** @type {HTMLButtonElement} */ (
-      approval.querySelector('.action-confirmation-button')
+      approval.querySelector('.action-confirmation-button[data-value="no"]')
     );
-    assert(!!button, 'approval should render its option button');
+    assert(!!button, 'approval should render its refusal button');
     button.focus();
     assert(
       document.activeElement === button,
@@ -131,7 +149,7 @@ export async function runTests() {
 
     // Answer it, as a click does.
     button.click();
-    assert(answered === 'yes', `approval should resolve with its value (got: ${answered})`);
+    assert(answered === 'no', `approval should resolve with its value (got: ${answered})`);
     assert(!approval.isConnected, 'answered approval should remove itself');
 
     // The behaviour under test: focus comes back to the box, so the next

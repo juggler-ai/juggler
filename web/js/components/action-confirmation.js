@@ -665,19 +665,23 @@ class ActionConfirmation extends JugglerElement {
       clearTimeout(this._debounceTimers[/** @type {any} */ (key)]);
     }
     this._debounceTimers = {};
-    if (this._resolveCallback) {
-      this._resolveCallback(value);
-      this._resolveCallback = null;
-    }
-    // Stop listening now rather than at the disconnect below: handing the
+    // Stop listening now rather than at the removal below: handing the
     // keyboard back blurs a button, and the focusout must not reach a widget
     // that has already answered.
     this._runCleanups();
-    // Hand the keyboard back before removing ourselves: one of these buttons
-    // holds focus, and taking it out of the DOM would strand focus on <body>.
-    // The owning tab decides where it lands (conversation-tab Rule 20), so
-    // dispatch while still connected — after removal this would reach nobody.
+    // Hand the keyboard back before answering: one of these buttons (or the
+    // widget itself) holds focus, and leaving the DOM strands it on <body>.
+    // The owning tab decides where it lands (conversation-tab Rule 20), so this
+    // must bubble while still connected — and the answer is what disconnects
+    // us. The owner's callback writes the answer to Yjs, whose observer
+    // re-renders the tool item synchronously and drops this widget with it, so
+    // a request made after the callback would bubble from a detached node and
+    // reach no tab. The hand-back itself is deferred, so asking first changes
+    // nothing the answer sees.
     this.dispatchEvent(new CustomEvent('restore-input-focus', { bubbles: true, composed: true }));
+    const callback = this._resolveCallback;
+    this._resolveCallback = null;
+    callback?.(value);
     this.remove();
   }
 }

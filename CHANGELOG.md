@@ -6,6 +6,8 @@ the current release). The project follows semantic versioning.
 
 ## [Unreleased]
 
+- Fixed approval buttons such as "Discuss further" taking focus from the message box
+
 ## [0.8.4] - 2026-11-30
 
 - LAN servers can be listed and opened from https://juggler.studio/sessions in any browser on your network

@@ -60,12 +60,15 @@
  * changes it saved, though not what was staged.
  *
  * **Rewrites** are the verbs of an interactive rebase, one at a time: reword
- * (the message asked for, prefilled), fix up with what is staged, drop, and —
- * from a marked pair — squash the run between them. One of a commit already
- * pushed asks first and goes again with `force`; local changes in the way are
- * offered a stash. Each toasts an Undo that resets the branch back to its old
- * tip: softly, since a reword, squash or fixup leaves the files as they were,
- * and for a drop keeping local changes, since it brings the dropped files back.
+ * (the message asked for, prefilled), fix up with what is staged, move up or
+ * down past the commit beside it, drop, and — from a marked pair — squash the
+ * run between them. Alt+↑/↓ (or Alt+K/J) moves the selected commit, and the
+ * selection follows it, so pressing again moves it further. One of a commit
+ * already pushed asks first and goes again with `force`; local changes in the
+ * way are offered a stash. Each toasts an Undo that resets the branch back to
+ * its old tip: softly, since a reword, squash, fixup or move leaves the files
+ * as they were, and for a drop keeping local changes, since it brings the
+ * dropped files back.
  *
  * **The reflog** is a scope: where the tree's HEAD has been, each row led by
  * git's words for the move, so every commit action — the resets above all — is
@@ -625,11 +628,24 @@ export function createHistoryPlace(host) {
     },
     refsFailed,
   );
+  /**
+   * Moves running, or not yet followed by the selection: a key that moves the
+   * selected commit waits for none of them, it does nothing.
+   */
+  let moving = 0;
+  /**
+   * Where the last move took the branch from and to, until the trees are read
+   * again: a move asked for before then names the HEAD that one left.
+   * @type {{from: string, to: string}|null}
+   */
+  let moved = null;
   const treesReader = createReader(
     (signal) => git().read('worktrees', { repo: host.repo(), ...ws(), signal }),
     (value) => {
       if (!live) return;
       trees = /** @type {any} */ (value).trees || [];
+      // The trees have caught up with the last move (or moved on past it).
+      if (moved && viewedTree(state())?.tree.head !== moved.from) moved = null;
       rechipSoon();
     },
     refsFailed,
@@ -689,12 +705,14 @@ export function createHistoryPlace(host) {
    * the rewrite left it to its old tip, which for a drop keeps local changes
    * (it brings the dropped files back) and otherwise is soft (the files are as
    * they were). A commit already pushed is rewritten only once the user says
-   * so; changes in the way can be stashed first.
+   * so; changes in the way can be stashed first. A move selects the commit it
+   * made again, and is held in `moving` until it has.
    * @param {Record<string, any>} op - The rewrite.
    * @param {Element} anchor - What asked, for the question.
    * @param {string} done - What the toast says once it has.
    */
   const rewrite = (op, anchor, done) => {
+    if (op.kind === 'move') moving++;
     void run(op, (e) => {
       if (e?.kind === 'published') {
         confirmAction(anchor, element, {
@@ -713,14 +731,42 @@ export function createHistoryPlace(host) {
         return true;
       }
       return false;
-    }).then((job) => {
+    }).then(async (job) => {
       if (!job) return;
       const from = job.result?.sha || op.expectHead;
       const to = job.result?.head || '';
       host.toast.show(done, to ? () => {
         void run({ kind: 'reset', rev: from, mode: op.kind === 'drop' ? 'keep' : 'soft', expectHead: to });
       } : undefined);
+      if (op.kind === 'move' && to) {
+        moved = { from: op.expectHead, to };
+        if (job.result?.moved && live) await list.selectSha(job.result.moved, true);
+      }
+    }).finally(() => {
+      if (op.kind === 'move') moving--;
     });
+  };
+
+  /**
+   * Alt+↑/↓ (Alt+K/J): move the selected commit up or down, as its menu would.
+   * @param {KeyboardEvent} event - The key.
+   * @returns {boolean} Whether it was the place's.
+   */
+  const moveKey = (event) => {
+    // Alt changes the letter a key types on a Mac, so the letters go by code.
+    const up = event.key === 'ArrowUp' || event.code === 'KeyK';
+    if (!up && event.key !== 'ArrowDown' && event.code !== 'KeyJ') return false;
+    if (event.repeat || moving > 0) return true;
+    const row = list.selected().row;
+    if (!row?.sha) return false;
+    const item = menuFor('commit', row.sha, state())
+      .find((i) => i.action?.type === 'rewrite' && i.action.op.kind === 'move' && i.action.op.mode === (up ? 'later' : 'earlier'));
+    if (!item?.action) return true;
+    const op = { ...item.action.op };
+    if (moved && op.expectHead === moved.from) op.expectHead = moved.to;
+    const anchor = list.element.querySelector(`.git-history__row[data-index="${list.selected().index}"]`) || list.element;
+    act({ ...item.action, op }, anchor);
+    return true;
   };
 
   /**
@@ -794,7 +840,10 @@ export function createHistoryPlace(host) {
       case 'reword': void reword(a.rev, a.expectHead, anchor); break;
       case 'rewrite': {
         const sha = String(a.op.rev).slice(0, 7);
-        rewrite(a.op, anchor, a.op.kind === 'drop' ? t('Dropped {sha}', { sha }) : t('Folded the staged changes into {sha}', { sha }));
+        let done = t('Folded the staged changes into {sha}', { sha });
+        if (a.op.kind === 'drop') done = t('Dropped {sha}', { sha });
+        else if (a.op.kind === 'move') done = a.op.mode === 'later' ? t('Moved {sha} up', { sha }) : t('Moved {sha} down', { sha });
+        rewrite(a.op, anchor, done);
         break;
       }
       case 'revert':
@@ -1354,10 +1403,11 @@ export function createHistoryPlace(host) {
       setLevel('list');
     },
     handleKey: (event) => {
-      if (event.metaKey || event.ctrlKey || event.altKey) return false;
+      if (event.metaKey || event.ctrlKey) return false;
       const target = event.target instanceof Element ? event.target : null;
       // The files panel reads its own keys; only Escape comes back out of it.
       if (target && panel?.element.contains(target) && event.key !== 'Escape') return false;
+      if (event.altKey) return moveKey(event);
       switch (event.key) {
         case 'j': case 'ArrowDown':
           holding = event.repeat;

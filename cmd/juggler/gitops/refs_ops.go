@@ -31,14 +31,17 @@ var englishGit = []string{"LANGUAGE=en"}
 
 // rawGit runs one git command that may be refused in a way the caller tells
 // apart, and hands back git's own error unexplained.
-func (r *runner) rawGit(args ...string) ([]byte, error) {
+func (r *runner) rawGit(args ...string) ([]byte, error) { return r.rawGitEnv(nil, args...) }
+
+// rawGitEnv is rawGit with env added to the command's environment.
+func (r *runner) rawGitEnv(env []string, args ...string) ([]byte, error) {
 	if r.hooks.Command != nil {
 		r.hooks.Command(args)
 	}
 	// A rebase redraws its "Rebasing (n/m)" line: only what stays on screen is
 	// output.
 	screen := newProgressSplitter(r.hooks.Output, r.hooks.Progress)
-	res, err := gitcmd.Exec(r.ctx, gitcmd.Request{Dir: r.dir, Args: args, Env: englishGit, OnOutput: screen.write})
+	res, err := gitcmd.Exec(r.ctx, gitcmd.Request{Dir: r.dir, Args: args, Env: append(env, englishGit...), OnOutput: screen.write})
 	screen.flush()
 	return res.Stdout, err
 }
@@ -409,6 +412,12 @@ func rebaseOnto(r *runner, op Op) (Result, error) {
 // repository was left holding is read as conflicts: a failure it answers with
 // an error it has cleaned up after, and the changes set aside are put back.
 func (r *runner) intoCurrent(op Op, aside string, refuse func(error) error, args ...string) (Result, error) {
+	return r.intoCurrentEnv(op, aside, refuse, nil, args...)
+}
+
+// intoCurrentEnv is intoCurrent with env added to the git command's
+// environment.
+func (r *runner) intoCurrentEnv(op Op, aside string, refuse func(error) error, env []string, args ...string) (Result, error) {
 	// A record left by an operation that ended without this client names a
 	// stash that is the user's now, not this write's.
 	r.forgetSetAside()
@@ -419,7 +428,7 @@ func (r *runner) intoCurrent(op Op, aside string, refuse func(error) error, args
 			return Result{}, err
 		}
 	}
-	if _, err := r.rawGit(args...); err != nil {
+	if _, err := r.rawGitEnv(env, args...); err != nil {
 		if refuse != nil {
 			if refusal := refuse(err); refusal != nil {
 				if stash != "" {

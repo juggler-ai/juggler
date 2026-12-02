@@ -84,6 +84,14 @@ const (
 	OpSquash OpKind = "squash" // the run of commits from Rev to Sha (either way round) into one, with their messages joined
 	OpFixup  OpKind = "fixup"  // what is staged into Rev, rebasing what follows; Dirty as for switch
 	OpDrop   OpKind = "drop"   // Rev out of the branch, rebasing what follows; Dirty as for switch
+	OpMove   OpKind = "move"   // Rev past the commit beside it, by Mode (MoveEarlier, MoveLater), rebasing what follows; Dirty as for switch. Result.Moved is Rev made again
+)
+
+// Which way OpMove moves a commit: past its parent, or past the commit after
+// it on the way to HEAD.
+const (
+	MoveEarlier = "earlier"
+	MoveLater   = "later"
 )
 
 // The writes of the Operation place (see operation_ops.go): the merge, rebase,
@@ -218,7 +226,8 @@ type Op struct {
 // removal or a hard reset left: what undoing the reset names in Discard, and
 // for a removal, which nothing undoes, what the user can still reach. Branch,
 // with Sha, is where a submodule update found the submodule's HEAD, which
-// switching it back to undoes the update.
+// switching it back to undoes the update. Moved is the commit a move made
+// again, which the client's selection follows.
 type Result struct {
 	Head    string `json:"head,omitempty"`
 	Discard string `json:"discard,omitempty"`
@@ -227,6 +236,7 @@ type Result struct {
 	Message string `json:"message,omitempty"`
 	Saved   string `json:"saved,omitempty"`
 	Branch  string `json:"branch,omitempty"`
+	Moved   string `json:"moved,omitempty"`
 }
 
 // Hooks watch a write as it runs. Command is told each git command before it
@@ -293,6 +303,7 @@ var opFuncs = map[OpKind]func(*runner, Op) (Result, error){
 	OpSquash: squash,
 	OpFixup:  fixup,
 	OpDrop:   drop,
+	OpMove:   move,
 
 	OpContinue:  operationContinue,
 	OpSkip:      operationSkip,

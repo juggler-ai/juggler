@@ -5,8 +5,8 @@
 
 /**
  * Git pin rewrite tests — the History place's interactive-rebase verbs without
- * the editor: reword, fix up with what is staged, drop, and squash a marked
- * run; a pushed commit is rewritten only once confirmed, changes in the way are
+ * the editor: reword, fix up with what is staged, move up or down (from the
+ * menu or Alt+↑/↓), drop, and squash a marked run; a pushed commit is rewritten only once confirmed, changes in the way are
  * stashed on request, and each rewrite toasts an Undo that resets back.
  * @module _tests/git-rewrite-test
  */
@@ -132,15 +132,73 @@ export async function runTests(_ctx) {
    * @returns {any} The op it sent.
    */
   const opAt = (m, index) => m.runs()[index]?.op;
+  /**
+   * @param {any} m - The mounted pin.
+   * @param {number} index - A row.
+   * @returns {boolean} Whether it is the selection.
+   */
+  const isSelected = (m, index) => rowAt(m, index)?.getAttribute('aria-selected') === 'true';
+  /**
+   * Press a key with Alt held, in the list.
+   * @param {any} m - The mounted pin.
+   * @param {string} key - What it types.
+   * @param {string} code - The key it is.
+   */
+  const altKey = (m, key, code) => {
+    m.body.querySelector('.git-history__scroll')?.dispatchEvent(new KeyboardEvent('keydown', { key, code, altKey: true, bubbles: true, cancelable: true }));
+  };
 
-  await test('the menu offers Edit commit message, Fix up and Drop between Revert and the resets', async () => {
+  await test('the menu offers Edit commit message, Fix up, the moves and Drop between Revert and the resets', async () => {
     const m = await mounted();
     openMore(m, 3);
     const labels = menuItems().map((el) => el.textContent || '');
     const at = labels.indexOf('Revert');
-    assert(JSON.stringify(labels.slice(at + 1, at + 4)) === JSON.stringify(['Edit commit message…', 'Fix up with staged changes', 'Drop commit']),
-      `after Revert: ${JSON.stringify(labels)}`);
-    assert((labels[at + 4] || '').startsWith('Reset main here'), `then the resets: ${JSON.stringify(labels)}`);
+    assert(JSON.stringify(labels.slice(at + 1, at + 6)) === JSON.stringify(
+      ['Edit commit message…', 'Fix up with staged changes', 'Move commit up', 'Move commit down', 'Drop commit']),
+    `after Revert: ${JSON.stringify(labels)}`);
+    assert((labels[at + 6] || '').startsWith('Reset main here'), `then the resets: ${JSON.stringify(labels)}`);
+    m.teardown();
+  });
+
+  await test('HEAD offers to move down only: nothing is newer to move it past', async () => {
+    const m = await mounted();
+    openMore(m, 0);
+    const labels = menuItems().map((el) => el.textContent || '');
+    assert(!labels.includes('Move commit up') && labels.includes('Move commit down'), `at HEAD: ${JSON.stringify(labels)}`);
+    m.teardown();
+  });
+
+  await test('Move commit up sends a move, selects the commit it made, and Undo resets back softly', async () => {
+    const m = await mounted();
+    choose(m, 3, 'Move commit up');
+    assert(same(opAt(m, 0), { repo: '', kind: 'move', rev: SHA, mode: 'later', expectHead: HEAD }), `move ${JSON.stringify(opAt(m, 0))}`);
+    m.finishRun(0, { result: { sha: HEAD, head: NEW, moved: shaOf(2) } });
+    await toastButton(m, 'undo');
+    assert(toastText(m) === `Moved ${SHA.slice(0, 7)} up`, `the toast: ${toastText(m)}`);
+    await waitFor(() => isSelected(m, 2), 'the selection on the commit the move made');
+    (await toastButton(m, 'undo')).click();
+    assert(same(opAt(m, 1), { repo: '', kind: 'reset', rev: HEAD, mode: 'soft', expectHead: NEW }), `undo ${JSON.stringify(opAt(m, 1))}`);
+    choose(m, 5, 'Move commit down');
+    assert(same(opAt(m, 2), { repo: '', kind: 'move', rev: shaOf(5), mode: 'earlier', expectHead: HEAD }), `down ${JSON.stringify(opAt(m, 2))}`);
+    m.teardown();
+  });
+
+  await test('Alt+↑/↓ moves the selected commit, one move at a time, from where the last one left the branch', async () => {
+    const m = await mounted();
+    /** @type {HTMLElement} */ (rowAt(m, 3)).click();
+    await waitFor(() => isSelected(m, 3), 'row 3 selected');
+    altKey(m, 'ArrowUp', 'ArrowUp');
+    assert(same(opAt(m, 0), { repo: '', kind: 'move', rev: SHA, mode: 'later', expectHead: HEAD }), `Alt+↑ ${JSON.stringify(opAt(m, 0))}`);
+    // Until it has finished and the selection has followed, another press is nothing.
+    altKey(m, 'ArrowDown', 'ArrowDown');
+    assert(m.runs().length === 1, `a press during a move: ${JSON.stringify(m.runs().map((/** @type {any} */ r) => r.op))}`);
+    m.finishRun(0, { result: { sha: HEAD, head: NEW, moved: shaOf(2) } });
+    await waitFor(() => isSelected(m, 2), 'the selection on the moved commit');
+    // Alt+K types another letter on a Mac: the key is read by its code.
+    altKey(m, '˚', 'KeyK');
+    await waitFor(() => m.runs().length === 2, 'a second move');
+    assert(same(opAt(m, 1), { repo: '', kind: 'move', rev: shaOf(2), mode: 'later', expectHead: NEW }),
+      `from where the first move left HEAD: ${JSON.stringify(opAt(m, 1))}`);
     m.teardown();
   });
 
@@ -210,7 +268,7 @@ export async function runTests(_ctx) {
 
   /** The pin's own words the case below draws, registered pseudo-localised. */
   const CORE_TEXT = [
-    'Edit commit message…', 'Fix up with staged changes', 'Drop commit', 'Rewrite anyway', 'Cancel', 'Undo', 'Save message',
+    'Edit commit message…', 'Fix up with staged changes', 'Move commit up', 'Move commit down', 'Drop commit', 'Rewrite anyway', 'Cancel', 'Undo', 'Save message',
     'Checkout (detached)', 'Branch here…', 'Tag here…', 'New worktree from here…', 'Cherry-pick onto {branch}', 'Revert',
     'Reset {branch} here — keep changes staged', 'Reset {branch} here — keep changes', 'Reset {branch} here — discard changes…', 'Copy SHA',
     'New message for {sha}',
@@ -236,7 +294,7 @@ export async function runTests(_ctx) {
       const shown = [...rows, ...question, ...toast];
       const data = /\bmain\b|\b[a-f0-9]{7}\b/g;
       const raw = shown.map((x) => x.trim()).filter((x) => x && !isPseudoLocalized(x) && /[A-Za-z]/.test(x.replace(data, '')));
-      assert(rows.length >= 12 && question.length >= 3 && toast.length >= 2, `expected text: ${JSON.stringify(shown)}`);
+      assert(rows.length >= 14 && question.length >= 3 && toast.length >= 2, `expected text: ${JSON.stringify(shown)}`);
       assert(raw.length === 0, `plain English under en-XA: ${JSON.stringify(raw)}`);
       m.teardown();
     }, { '@juggler/core': CORE_TEXT });

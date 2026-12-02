@@ -16,6 +16,7 @@ the current release). The project follows semantic versioning.
 - Fixed approval buttons such as "Discuss further" taking focus from the message box
 - Pinboard tab names get room to show in full; the kept-open list is resizable
 - A background command's row keeps pulsing until the command finishes
+- Git history can move a commit up or down, from its menu or Alt+↑/↓
 
 ## [0.8.4] - 2026-11-30
 

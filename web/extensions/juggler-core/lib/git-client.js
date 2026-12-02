@@ -1232,9 +1232,11 @@ export function __scriptGitClients(factory) {
  * - `reword`: `rev`'s message to `message`. `squash`: the run of commits from
  *   `rev` to `sha` (either way round, no merge in it) into one, with their
  *   messages joined. Neither touches the index or the working tree.
- * - `fixup`: what is staged folded into `rev`; `drop`: `rev` taken out. Both
- *   rebase what follows, so `dirty` is as for a merge, they may stop as
- *   'conflicts', and a merge after `rev` is refused.
+ * - `fixup`: what is staged folded into `rev`; `drop`: `rev` taken out;
+ *   `move`: `rev` swapped with the commit beside it, by `mode` — 'earlier'
+ *   past its parent, 'later' past the commit after it — and `result.moved` is
+ *   `rev` made again. Each rebases what follows, so `dirty` is as for a merge,
+ *   they may stop as 'conflicts', and a merge after `rev` is refused.
  *
  * The Operation place's writes act on the merge, rebase, cherry-pick or revert
  * in progress, named in `operation` as the client saw it ('stale' when another
@@ -1282,7 +1284,7 @@ export function __scriptGitClients(factory) {
  *   ('' for one not checked out): a `switch` of the submodule's own repository
  *   back to them undoes it. Refused as 'dirty' when local changes are in the way.
  * @typedef {object} GitOp
- * @property {'stage'|'unstage'|'stage-all'|'unstage-all'|'stage-lines'|'unstage-lines'|'discard'|'discard-lines'|'undo-discard'|'ignore'|'commit'|'undo-commit'|'branch-create'|'switch'|'branch-rename'|'branch-upstream'|'branch-delete'|'merge'|'rebase'|'fast-forward'|'ref-restore'|'stash-save'|'stash-apply'|'stash-pop'|'stash-drop'|'stash-store'|'stash-branch'|'tag-create'|'tag-delete'|'worktree-lock'|'worktree-unlock'|'worktree-remove'|'worktree-prune'|'remote-add'|'remote-remove'|'remote-rename'|'remote-set-url'|'fetch'|'pull'|'push'|'push-tag'|'push-tags'|'remote-branch-delete'|'submodule-update'|'cherry-pick'|'revert'|'reset'|'reword'|'squash'|'fixup'|'drop'|'operation-continue'|'operation-skip'|'operation-abort'|'operation-quit'|'resolve'|'unresolve'} kind - What to do
+ * @property {'stage'|'unstage'|'stage-all'|'unstage-all'|'stage-lines'|'unstage-lines'|'discard'|'discard-lines'|'undo-discard'|'ignore'|'commit'|'undo-commit'|'branch-create'|'switch'|'branch-rename'|'branch-upstream'|'branch-delete'|'merge'|'rebase'|'fast-forward'|'ref-restore'|'stash-save'|'stash-apply'|'stash-pop'|'stash-drop'|'stash-store'|'stash-branch'|'tag-create'|'tag-delete'|'worktree-lock'|'worktree-unlock'|'worktree-remove'|'worktree-prune'|'remote-add'|'remote-remove'|'remote-rename'|'remote-set-url'|'fetch'|'pull'|'push'|'push-tag'|'push-tags'|'remote-branch-delete'|'submodule-update'|'cherry-pick'|'revert'|'reset'|'reword'|'squash'|'fixup'|'drop'|'move'|'operation-continue'|'operation-skip'|'operation-abort'|'operation-quit'|'resolve'|'unresolve'} kind - What to do
  * @property {string} repo - The repository, '' for the root
  * @property {string[]} [paths] - The files
  * @property {string} [path] - The file, for the lines kinds
@@ -1313,7 +1315,7 @@ export function __scriptGitClients(factory) {
  * @property {boolean} [untracked] - Stash untracked files too
  * @property {string} [remote] - The remote a publish, a push with `name` or a tag goes to; the remote renamed, re-pointed or removed
  * @property {string} [url] - A remote's URL
- * @property {'merge'|'rebase'|'no-ff'|'squash'|'soft'|'mixed'|'hard'|'keep'|'ours'|'theirs'|'resolved'} [mode] - How a pull brings in what it can't fast-forward to; how a merge brings `rev` in; what a reset keeps; how a conflict is resolved
+ * @property {'merge'|'rebase'|'no-ff'|'squash'|'soft'|'mixed'|'hard'|'keep'|'ours'|'theirs'|'resolved'|'earlier'|'later'} [mode] - How a pull brings in what it can't fast-forward to; how a merge brings `rev` in; what a reset keeps; how a conflict is resolved; which way a move goes
  * @property {'merge'|'rebase'|'cherry-pick'|'revert'} [operation] - The operation in progress the client saw
  */
 
@@ -1358,9 +1360,10 @@ export function __scriptGitClients(factory) {
  *   ssh's own words in `text`: a username to type in the open ('text'), a
  *   password or passphrase to type masked ('secret'), or a yes or no
  *   ('confirm'). Answer it with `answer`. Gone once answered, from anywhere.
- * @property {{head?: string, discard?: string, sha?: string, stash?: string, message?: string, saved?: string, branch?: string}} result -
+ * @property {{head?: string, discard?: string, sha?: string, stash?: string, message?: string, saved?: string, branch?: string, moved?: string}} result -
  *   What it left to know: the commit HEAD names after a commit or undo, a
- *   discard's recovery point, and what undoing a delete, drop or stash needs
+ *   discard's recovery point, what undoing a delete, drop or stash needs, and
+ *   the commit a move made again
  */
 
 /**

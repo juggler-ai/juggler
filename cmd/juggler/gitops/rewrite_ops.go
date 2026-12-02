@@ -6,6 +6,8 @@ package gitops
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -24,7 +26,7 @@ import (
 // index and working tree are left alone — local changes included. A merge
 // after it is made again as a merge.
 //
-// A drop or a fixup changes the trees after it, so it is a rebase, which can
+// A drop, a fixup or a move changes the trees after it, so it is a rebase, which can
 // stop on conflicts into the Operation place like any other. A plain rebase
 // would flatten a merge after the commit, so one with a merge after it is
 // refused.
@@ -266,6 +268,107 @@ func drop(r *runner, op Op) (Result, error) {
 	}
 	res, err := r.intoCurrent(op, "Juggler: set aside to drop "+short(at), nil, "rebase", "--onto", c.parents[0], at)
 	res.Sha = op.ExpectHead
+	return res, err
+}
+
+// move swaps Rev with the commit beside it on the branch, its parent or the
+// commit after it, by an interactive rebase from below the older of the two
+// whose todo is the branch's own with the pair the other way round. The todo is
+// written here and copied over git's by its sequence editor, through git's own
+// shell, as it is on every platform git runs on.
+func move(r *runner, op Op) (Result, error) {
+	if op.Mode != MoveEarlier && op.Mode != MoveLater {
+		return Result{}, refused(msg.NewError("A move is earlier or later."))
+	}
+	branch, shas, err := r.rewriteBranch(op, op.Rev)
+	if err != nil {
+		return Result{}, err
+	}
+	at := shas[0]
+	c, err := r.readCommit(at)
+	if err != nil {
+		return Result{}, err
+	}
+	count, _, err := r.ask("rev-list", "--count", at+"..HEAD")
+	if err != nil {
+		return Result{}, err
+	}
+	after, _ := strconv.Atoi(count)
+	older, newer := at, ""
+	if op.Mode == MoveLater {
+		if after == 0 {
+			return Result{}, refused(msg.NewError("{sha} is the newest commit on {branch}: there is nothing to move it past.", "sha", short(at), "branch", branch))
+		}
+	} else {
+		if len(c.parents) == 0 {
+			return Result{}, refused(msg.NewError("{sha} is the first commit on {branch}: there is nothing to move it past.", "sha", short(at), "branch", branch))
+		}
+		older, newer = c.parents[0], at
+		// The parent is rewritten too, so it must not be published either.
+		if _, _, err := r.rewriteBranch(op, older); err != nil {
+			return Result{}, err
+		}
+	}
+	oc, err := r.readCommit(older)
+	if err != nil {
+		return Result{}, err
+	}
+	if err := r.refuseMerges(older, oc); err != nil {
+		return Result{}, err
+	}
+	if op.Mode == MoveLater {
+		// With no merge after it, the commit after it is the one that many
+		// steps back from HEAD.
+		if newer, err = r.rev("HEAD~" + strconv.Itoa(after-1)); err != nil {
+			return Result{}, err
+		}
+	}
+	if err := r.refuseTrackedChanges(op); err != nil {
+		return Result{}, err
+	}
+
+	onto, from := "--root", "HEAD"
+	if len(oc.parents) > 0 {
+		onto = oc.parents[0]
+		from = onto + "..HEAD"
+	}
+	out, err := r.run(call{args: []string{"rev-list", "--reverse", from}, quiet: true})
+	if err != nil {
+		return Result{}, err
+	}
+	var todo strings.Builder
+	for _, sha := range strings.Fields(string(out)) {
+		switch sha {
+		case older:
+			sha = newer
+		case newer:
+			sha = older
+		}
+		todo.WriteString("pick " + sha + "\n")
+	}
+	file, err := os.CreateTemp("", "juggler-move-*.todo")
+	if err != nil {
+		return Result{}, err
+	}
+	defer func() { _ = os.Remove(file.Name()) }()
+	_, err = file.WriteString(todo.String())
+	if cerr := file.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return Result{}, err
+	}
+	editor := "GIT_SEQUENCE_EDITOR=cp '" + strings.ReplaceAll(filepath.ToSlash(file.Name()), "'", `'\''`) + "'"
+	res, err := r.intoCurrentEnv(op, "Juggler: set aside to move "+short(at), nil, []string{editor}, "rebase", "-i", onto)
+	res.Sha = op.ExpectHead
+	if err != nil {
+		return res, err
+	}
+	place := after + 1
+	if op.Mode == MoveLater {
+		place = after - 1
+	}
+	res.Moved, err = r.rev("HEAD~" + strconv.Itoa(place))
 	return res, err
 }
 

@@ -115,6 +115,8 @@ func TestRewriteSquashRefusesAMerge(t *testing.T) {
 	mustFailAs[*RefusedError](t, err, "a squash of a run holding a merge")
 	_, err = op(t, r.dir, Op{Kind: OpDrop, Rev: r.sha(merge + "^1"), ExpectHead: head})
 	mustFailAs[*RefusedError](t, err, "a drop with a merge after it")
+	_, err = op(t, r.dir, Op{Kind: OpMove, Rev: r.sha(merge + "^1"), Mode: MoveLater, ExpectHead: head})
+	mustFailAs[*RefusedError](t, err, "a move with a merge after it")
 	if r.sha("HEAD") != head {
 		t.Fatal("a refused rewrite moved HEAD")
 	}
@@ -189,6 +191,66 @@ func TestRewriteFixup(t *testing.T) {
 	}
 }
 
+func TestRewriteMove(t *testing.T) {
+	t.Parallel()
+	r, shas := chain(t)
+	tip := r.sha("HEAD")
+	final := r.out("rev-parse", "HEAD^{tree}")
+
+	res := mustOp(t, r.dir, Op{Kind: OpMove, Rev: shas[1], Mode: MoveLater, ExpectHead: tip})
+	if res.Sha != tip || res.Head != r.sha("HEAD") || res.Moved != r.sha("HEAD") {
+		t.Fatalf("result %+v, head %s", res, r.sha("HEAD"))
+	}
+	if got := r.subjects(); got != "adds c\nadds d\nadds b\ninit" {
+		t.Fatalf("subjects %q", got)
+	}
+	if r.out("rev-parse", "HEAD^{tree}") != final {
+		t.Fatal("the move changed what the branch holds")
+	}
+
+	// Down past the first commit, which needs a rebase from the root.
+	head := r.sha("HEAD")
+	res = mustOp(t, r.dir, Op{Kind: OpMove, Rev: shas[0], Mode: MoveEarlier, ExpectHead: head})
+	if got := r.subjects(); got != "adds c\nadds d\ninit\nadds b" {
+		t.Fatalf("subjects %q", got)
+	}
+	if res.Moved != r.sha("HEAD~3") || res.Sha != head {
+		t.Fatalf("result %+v", res)
+	}
+	if got := r.out("log", "-1", "--format=%an <%ae> %at%n%B", "HEAD~3"); got != "Ann <ann@example.com> 981173106\nadds b\n\nwith a body" {
+		t.Fatalf("moved commit %q", got)
+	}
+
+	// Nothing is later than the tip, or earlier than the first commit.
+	head = r.sha("HEAD")
+	_, err := op(t, r.dir, Op{Kind: OpMove, Rev: head, Mode: MoveLater, ExpectHead: head})
+	mustFailAs[*RefusedError](t, err, "a move of the tip later")
+	_, err = op(t, r.dir, Op{Kind: OpMove, Rev: r.sha("HEAD~3"), Mode: MoveEarlier, ExpectHead: head})
+	mustFailAs[*RefusedError](t, err, "a move of the first commit earlier")
+	_, err = op(t, r.dir, Op{Kind: OpMove, Rev: head, Mode: "sideways", ExpectHead: head})
+	mustFailAs[*RefusedError](t, err, "a move with no direction")
+
+	// Local changes are in the way until set aside.
+	r.write("a.txt", "dirty\n")
+	_, err = op(t, r.dir, Op{Kind: OpMove, Rev: head, Mode: MoveEarlier, ExpectHead: head})
+	mustFailAs[*DirtyError](t, err, "a move over local changes")
+	mustOp(t, r.dir, Op{Kind: OpMove, Rev: head, Mode: MoveEarlier, ExpectHead: head, Dirty: DirtyStash})
+	if r.subjects() != "adds d\nadds c\ninit\nadds b" || r.read("a.txt") != "dirty\n" || r.out("stash", "list") != "" {
+		t.Fatalf("move with stash: subjects %q, a.txt %q", r.subjects(), r.read("a.txt"))
+	}
+	r.git("checkout", "--", "a.txt")
+
+	// A commit that depends on the one it is moved past stops on conflicts.
+	r.write("d.txt", "d, changed\n")
+	r.commit("changes d")
+	head = r.sha("HEAD")
+	_, err = op(t, r.dir, Op{Kind: OpMove, Rev: head, Mode: MoveEarlier, ExpectHead: head})
+	mustFailAs[*ConflictsError](t, err, "a move past what it depends on")
+	if r.inProgress() != "rebase" {
+		t.Fatalf("in progress: %q", r.inProgress())
+	}
+}
+
 func TestRewritePublished(t *testing.T) {
 	t.Parallel()
 	r, shas := chain(t)
@@ -206,6 +268,9 @@ func TestRewritePublished(t *testing.T) {
 		{Kind: OpSquash, Rev: shas[1], Sha: shas[2]},
 		{Kind: OpDrop, Rev: shas[1]},
 		{Kind: OpFixup, Rev: shas[1]},
+		{Kind: OpMove, Rev: shas[1], Mode: MoveLater},
+		// The commit is not pushed, but the one it would move past is.
+		{Kind: OpMove, Rev: head, Mode: MoveEarlier},
 	} {
 		o.ExpectHead = head
 		_, err := op(t, r.dir, o)

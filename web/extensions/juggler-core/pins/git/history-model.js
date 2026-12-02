@@ -60,7 +60,7 @@ function branchCheckouts(sha, state) {
 /**
  * The actions at one commit: the ⋯ menu's rows, and the detail pane's buttons.
  * A branch standing at the commit is offered for checkout ahead of the commit
- * itself, detached. A pick, the rewrites and the resets act on the branch in
+ * itself, detached. A pick, the rewrites (moving the commit among them) and the resets act on the branch in
  * view, so they are offered only while there is one; a rewrite or a reset
  * names the HEAD it moves from, so one the branch has moved past since is
  * refused.
@@ -85,11 +85,17 @@ export function menuFor(ctx, sha, state) {
   if (branch) items.push({ label: t('Cherry-pick onto {branch}', { branch }), action: { type: 'cherry-pick', rev: sha, branch } });
   items.push({ label: t('Revert'), action: { type: 'revert', rev: sha } });
   if (branch) {
-    const rewrite = (/** @type {string} */ kind) => ({ type: 'rewrite', op: { kind, rev: sha, expectHead: head } });
+    const rewrite = (/** @type {string} */ kind, /** @type {object} */ more = {}) => ({ type: 'rewrite', op: { kind, rev: sha, expectHead: head, ...more } });
     const reset = (/** @type {string} */ mode) => ({ type: 'reset', rev: sha, mode, branch, expectHead: head });
     items.push(
       { label: t('Edit commit message…'), action: { type: 'reword', rev: sha, expectHead: head } },
       { label: t('Fix up with staged changes'), hint: t('Fold what is staged into this commit'), action: rewrite('fixup') },
+    );
+    // HEAD has nothing newer to move past; the first commit, nothing older,
+    // which the server says.
+    if (sha !== head) items.push({ label: t('Move commit up'), hint: t('Swap it with the newer commit above it'), action: rewrite('move', { mode: 'later' }) });
+    items.push(
+      { label: t('Move commit down'), hint: t('Swap it with the older commit below it'), action: rewrite('move', { mode: 'earlier' }) },
       { label: t('Drop commit'), danger: true, hint: t('Take this commit out of the branch (undoable)'), action: rewrite('drop') },
       { separator: true },
       { label: t('Reset {branch} here — keep changes staged', { branch }), action: reset('soft') },

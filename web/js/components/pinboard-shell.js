@@ -274,7 +274,7 @@ class PinboardShell extends JugglerElement {
       direction: 'right',
       thresholdPx: 60,
       isActive: () => pinboardView.isOpen() && !this.isDocked() && !holdLifted(),
-      exclude: '.pinboard-resize-handle',
+      exclude: '.pinboard-resize-handle, .pinboard-rail__resize',
       yieldToScroll: true,
       onDismiss: () => pinboardView.close(),
     }));

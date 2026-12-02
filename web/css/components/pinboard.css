@@ -83,6 +83,11 @@ pinboard-shell.is-open .pinboard-scrim {
     visibility: hidden;
     pointer-events: auto;
 
+    /* What the rail's width is a share of (`cqi`, below): the board, however
+       wide it has been dragged. The pins that query a width set containers of
+       their own, nearer than this. */
+    container-type: inline-size;
+
     /* Deliberately no `touch-action`. The panel can be swiped away to the right
        (attachSwipeDismiss, in js/utils/swipe-dismiss.js), and the drawer buys
        its equivalent gesture with `touch-action: pan-y` — but that forbids
@@ -168,10 +173,35 @@ pinboard-shell.is-docked .pinboard-panel {
    full width once it is kept open — and the column inside it is what grows: on
    a resting pointer or keyboard focus it widens over the pin, with a shadow, and
    gives the slot back when it closes, so the pin never moves under the reader.
-   Kept open, the slot itself is wide and the pin is pushed over. */
+   Kept open, the slot itself is wide and the pin is pushed over.
+
+   Open, it is as wide as its longest name needs (`--pinboard-rail-names`,
+   measured by components/pinboard-rail.js) with the tab drawn round it, within
+   bounds that are shares of the board (`cqi`, .pinboard-panel's width):
+   - opened for a moment, it lies over the pin and gives the room back, so it
+     may take more of it: up to 60% of the board, never past 26rem, and never
+     narrower than 12rem;
+   - kept open, it costs the pin that room for as long as it stays, so it
+     takes less: up to 35% of the board, never past 20rem, and never narrower
+     than 12rem — or 40% of a board too narrow to spare 12rem, so the pin
+     always keeps most of it;
+   - kept open and dragged (.has-width), the width chosen, from 7rem to 60% of
+     the board.
+   A `clamp` whose floor passes its ceiling lays out at the floor. */
 pinboard-rail {
     --pinboard-rail-collapsed: 2.6rem;
-    --pinboard-rail-expanded: 12rem;
+    --pinboard-rail-floor: 12rem;
+
+    /* Around a tab's name: the inner column's side padding and border, the
+       button's padding, the glyph and its gap, and the close button and its
+       margin — the rules for each are below — with a little over for a
+       measurement rounded down. */
+    --pinboard-rail-chrome: calc(3 * var(--space-8) + 3 * var(--space-4) + 2.2rem + 0.0625rem + 0.125rem);
+
+    /* Until the names have been measured, the floor. */
+    --pinboard-rail-fit: calc(var(--pinboard-rail-names, 0rem) + var(--pinboard-rail-chrome));
+    --pinboard-rail-peek: clamp(var(--pinboard-rail-floor), var(--pinboard-rail-fit), min(26rem, 60cqi));
+    --pinboard-rail-kept: clamp(min(var(--pinboard-rail-floor), 40cqi), var(--pinboard-rail-fit), min(20rem, 35cqi));
 
     position: relative;
     flex: none;
@@ -180,7 +210,39 @@ pinboard-rail {
 }
 
 pinboard-rail.is-pinned {
-    width: var(--pinboard-rail-expanded);
+    width: var(--pinboard-rail-kept);
+}
+
+pinboard-rail.is-pinned.has-width {
+    width: clamp(7rem, var(--pinboard-rail-width), 60cqi);
+}
+
+/* The kept-open rail's right edge, dragged to set its width. It straddles the
+   edge as the board's own handle does, and is raised over the pin for the
+   same reason (.pinboard-resize-handle). It stays while a drag that has let
+   the names go is still under way, so the drag can bring them back. */
+.pinboard-rail__resize {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: var(--z-raised);
+    display: none;
+    width: 0.375rem;
+    transform: translateX(50%);
+    background: transparent;
+    cursor: var(--cursor-col-resize);
+    transition: background var(--transition-base);
+}
+
+pinboard-rail.is-pinned .pinboard-rail__resize,
+pinboard-rail.is-resizing .pinboard-rail__resize {
+    display: block;
+}
+
+.pinboard-rail__resize:hover,
+.pinboard-rail__resize.dragging {
+    background: var(--resize-handle-bg);
 }
 
 .pinboard-rail__inner {
@@ -202,7 +264,7 @@ pinboard-rail.is-pinned {
 }
 
 pinboard-rail.is-open .pinboard-rail__inner {
-    width: var(--pinboard-rail-expanded);
+    width: var(--pinboard-rail-peek);
     box-shadow: 0.5rem 0 1.5rem var(--overlay-dark-25);
 }
 
@@ -443,6 +505,29 @@ pinboard-tabbar[orientation="vertical"] .pinboard-tabbar__group--files {
 .pinboard-tab__label {
     flex: 1 1 auto;
     min-width: 0;
+}
+
+/* In the rail a name is only as wide as its text, so the text's width is what
+   the rail measures (scrollWidth) whatever room the row has. The button still
+   takes the room, so the close button stays at the far end. */
+pinboard-rail .pinboard-tab__label {
+    flex: 0 1 auto;
+}
+
+/* A file's name in two parts (pinboard-tabbar.js's splitName): the head gives
+   way to an ellipsis, the end — its extension — never does. */
+.pinboard-tab__label.is-split {
+    display: flex;
+}
+
+.pinboard-tab__name-head {
+    flex: 0 1 auto;
+    min-width: 0;
+}
+
+.pinboard-tab__name-tail {
+    flex: none;
+    white-space: pre;
 }
 
 .pinboard-tab__badge {

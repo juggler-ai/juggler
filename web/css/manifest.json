@@ -829,6 +829,8 @@
 		"--path-input-width",
 		"--popup-origin",
 		"--pinboard-width",
+		"--pinboard-rail-names",
+		"--pinboard-rail-width",
 		"--update-pct",
 		"--scrim-from",
 		"--spinner-angle",

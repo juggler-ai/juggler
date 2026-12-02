@@ -29,6 +29,7 @@ import { REGISTRIES_RELOADED } from '../../js/registries/reload-registries.js';
 import { __resetPopupManagerForTests, isAnyPopupOpen } from '../../js/utils/popup-manager.js';
 import PinboardItemType from 'juggler/pinboard-item-type';
 import '../../js/components/pinboard-shell.js';
+import { splitName } from '../../js/components/pinboard-tabbar.js';
 import '../../js/components/conversation-bar.js';
 import tooltipManager from '../../js/services/tooltip-manager.js';
 import { composeForThread } from '../../js/components/pinboard-content.js';
@@ -1143,6 +1144,139 @@ export async function runTests(_ctx) {
       } finally {
         last.teardown();
       }
+    });
+
+    // The rail's width is the stylesheet's sum of the names' measured width and
+    // shares of the board. Wrong, it either cuts names short on a board with
+    // room to spare or takes a narrow board's pin away, and both look like
+    // nothing more than a rail drawn a little off.
+    await run('the open rail fits its names within shares of the board', async () => {
+      // Sized frames: a lane may be under the phone breakpoint, where there is
+      // no rail at all. Plain elements wearing the classes, since a child
+      // document never upgrades the custom elements.
+      const { doc, frame } = await styledProbeFrame(1600, 600, budgetFor(4000));
+      try {
+        const rem = parseFloat(doc.defaultView?.getComputedStyle(doc.documentElement).fontSize || '16') || 16;
+        /**
+         * Lay out a rail on a board of this width, measured.
+         * @param {number} boardRem - The board's width in rem.
+         * @param {number} namesRem - The longest name's width in rem.
+         * @param {string} state - The rail's classes.
+         * @param {number} [draggedRem] - A dragged width, in rem.
+         * @returns {{rail: number, inner: number}} Their widths in rem.
+         */
+        const lay = (boardRem, namesRem, state, draggedRem) => {
+          const panel = doc.createElement('div');
+          panel.className = 'pinboard-panel';
+          panel.style.cssText = `position:relative;transform:none;visibility:visible;height:20rem;width:${boardRem}rem`;
+          panel.innerHTML = '<pinboard-rail><div class="pinboard-rail__inner" style="transition:none"></div></pinboard-rail>';
+          const rail = /** @type {HTMLElement} */ (panel.querySelector('pinboard-rail'));
+          rail.className = state;
+          rail.style.setProperty('--pinboard-rail-names', `${namesRem * rem}px`);
+          if (draggedRem !== undefined) rail.style.setProperty('--pinboard-rail-width', `${draggedRem}rem`);
+          doc.body.appendChild(panel);
+          const widths = {
+            rail: rail.getBoundingClientRect().width / rem,
+            inner: /** @type {HTMLElement} */ (rail.firstElementChild).getBoundingClientRect().width / rem,
+          };
+          panel.remove();
+          return widths;
+        };
+        const near = (/** @type {number} */ got, /** @type {number} */ want) => Math.abs(got - want) < 0.05;
+
+        // Opened for a moment: over the pin, so it takes what the names need.
+        assert(near(lay(34, 1, 'is-open is-expanded').inner, 12), 'short names open the rail to its 12rem floor');
+        const fitted = lay(60, 15, 'is-open is-expanded').inner;
+        assert(fitted > 15 && fitted < 26, `a 15rem name on a wide board gets its width and the tab round it, got ${fitted}rem`);
+        assert(near(lay(34, 40, 'is-open is-expanded').inner, 34 * 0.6), 'a long name takes no more than 60% of a default board');
+        assert(near(lay(80, 40, 'is-open is-expanded').inner, 26), 'nor more than 26rem of a wide one');
+        assert(near(lay(34, 40, 'is-open is-expanded').rail, 2.6), 'and the slot it opens over stays a glyph wide');
+
+        // Kept open: the pin pays for it all the time, so it takes less.
+        assert(near(lay(60, 40, 'is-pinned is-expanded').rail, 20), 'kept open, a long name gets at most 20rem');
+        assert(near(lay(50, 40, 'is-pinned is-expanded').rail, 50 * 0.35), 'and at most 35% of the board');
+        assert(near(lay(60, 1, 'is-pinned is-expanded').rail, 12), 'short names keep it at 12rem');
+        const narrow = lay(20, 40, 'is-pinned is-expanded').rail;
+        assert(near(narrow, 8), `a board too narrow to spare 12rem keeps 60% for the pin, got a ${narrow}rem rail`);
+
+        // Dragged: the width chosen, within its own bounds.
+        assert(near(lay(60, 1, 'is-pinned is-expanded has-width', 17).rail, 17), 'a dragged width is the width');
+        assert(near(lay(60, 1, 'is-pinned is-expanded has-width', 50).rail, 36), 'up to 60% of the board');
+        assert(near(lay(60, 1, 'is-pinned is-expanded has-width', 3).rail, 7), 'and down to 7rem');
+      } finally {
+        frame.remove();
+      }
+    });
+
+    await run('the rail measures its longest name, and lets a dragged width stand in for it', async () => {
+      // A rail of its own in a row, displayed whatever the lane's width: the
+      // measuring and the drag are under test, not the phone breakpoint.
+      const host = document.createElement('div');
+      host.style.cssText = 'position:relative;display:flex;width:60rem;height:30rem;container-type:inline-size';
+      const rail = /** @type {any} */ (document.createElement('pinboard-rail'));
+      rail.style.display = 'block';
+      host.appendChild(rail);
+      document.body.appendChild(host);
+      try {
+        rail._setPinned(true, false);
+        const names = () => parseFloat(rail.style.getPropertyValue('--pinboard-rail-names')) || 0;
+        const tabs = (/** @type {string} */ title) => [
+          { id: 'tool', title: 'Git', icon: 'icon-git', colour: '', section: '' },
+          { id: 'doc', title, icon: 'icon-file', colour: '', section: 'files' },
+        ];
+        rail.tabbar.setTabs(tabs('a.md'), 'tool');
+        const short = names();
+        assert(short > 0, 'kept open, the rail measures its names');
+        rail.tabbar.setTabs(tabs('a-very-long-name-for-a-mock-up-of-the-git-refs-panel.html'), 'tool');
+        const long = names();
+        const head = rail.querySelector('.pinboard-tab__name-head');
+        const tail = rail.querySelector('.pinboard-tab__name-tail');
+        assert(!!head && !!tail && long >= head.scrollWidth + tail.scrollWidth,
+          `the whole of a long file name is measured, cut or not, got ${long}px`);
+        rail.tabbar.setTabs(tabs('a.md'), 'tool');
+        assert(names() === short, `closing the long one gives the room back, got ${names()}px after ${short}px`);
+
+        // The handle: drag the edge, and the rail keeps the width it ended on.
+        const handle = rail.querySelector('.pinboard-rail__resize');
+        const remSize = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+        const left = rail.getBoundingClientRect().left;
+        const drag = (/** @type {number} */ toRem) => {
+          const at = { pointerId: 41, button: 0, bubbles: true };
+          handle.dispatchEvent(new PointerEvent('pointerdown', { ...at, clientX: rail.getBoundingClientRect().right }));
+          window.dispatchEvent(new PointerEvent('pointermove', { ...at, clientX: left + toRem * remSize }));
+          window.dispatchEvent(new PointerEvent('pointerup', { ...at, clientX: left + toRem * remSize }));
+        };
+        drag(16);
+        assert(Math.abs(rail.getBoundingClientRect().width / remSize - 16) < 0.05,
+          `the rail is as wide as it was dragged, got ${rail.getBoundingClientRect().width / remSize}rem`);
+        assert(rail._widthRem === 16, `and keeps that width, got ${rail._widthRem}`);
+        rail.tabbar.setTabs(tabs('a-very-long-name-for-a-mock-up-of-the-git-refs-panel.html'), 'tool');
+        assert(Math.abs(rail.getBoundingClientRect().width / remSize - 16) < 0.05, 'a dragged width does not follow the names');
+
+        drag(2);
+        assert(!rail.pinned && !rail.classList.contains('is-expanded'), 'a drag far past the narrowest lets the names go');
+        assert(rail._widthRem === 16, 'and keeps the width they had for when they come back');
+        rail._setPinned(true, false);
+        assert(Math.abs(rail.getBoundingClientRect().width / remSize - 16) < 0.05, 'which they come back to');
+
+        handle.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+        assert(rail._widthRem === null && !rail.classList.contains('has-width'), 'a double-click goes back to fitting the names');
+      } finally {
+        host.remove();
+        void setWindowPref('juggler-pinboard-rail-width', null);
+        void setWindowPref('juggler-pinboard-rail-pinned', false);
+      }
+    });
+
+    await run('a file name cut short keeps its end', async () => {
+      assert(JSON.stringify(splitName('git-refs-panel-mockup.html')) === JSON.stringify(['git-refs-panel-mo', 'ckup.html']),
+        `the extension and four characters before it are kept, got ${JSON.stringify(splitName('git-refs-panel-mockup.html'))}`);
+      assert(JSON.stringify(splitName('session-load-failures/')) === JSON.stringify(['session-load-fail', 'ures/']),
+        'a folder keeps its slash and the end of its name');
+      assert(JSON.stringify(splitName('MakefileTemplate')) === JSON.stringify(['MakefileTemp', 'late']), 'a name with no extension keeps its last four');
+      assert(splitName('Makefile')[1] === '', 'but not when that would leave a head no longer than the tail');
+      assert(splitName('a.md')[1] === '', 'a name too short to be worth cutting is not cut');
+      assert(splitName('.gitignore')[1] === 'nore', 'a leading dot is no extension');
     });
 
     // A docked board sits beside the conversation rather than in front of it.

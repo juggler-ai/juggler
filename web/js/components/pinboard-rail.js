@@ -23,6 +23,15 @@
  *   That one is a choice, so it is kept ({@link PINNED_PREF}), as the board's
  *   width is. On a touch screen, which has no hover, it is the way to open it.
  *
+ * Open, it is as wide as its longest name needs, within a share of the board
+ * (css/components/pinboard.css says how much). The rail measures the names
+ * ({@link PinboardRail#measureNames}) and the stylesheet turns that into a
+ * width, so a board dragged wider or narrower re-fits the rail with nothing
+ * here having to hear of it. Kept open, its right edge is a handle: a width
+ * dragged there is kept ({@link WIDTH_PREF}) in place of the fitted one,
+ * dragging it past {@link SNAP_REM} lets the names go as the chevron would,
+ * and a double-click goes back to fitting the names.
+ *
  * Like the list it holds, it renders and reports: Hide, Pop out, `+` and the
  * dock toggle are events for the panel or the shell to act on. Keeping the
  * names showing is the rail's own business, so that one it keeps itself; where
@@ -35,7 +44,8 @@ import JugglerElement from './juggler-element.js';
 import { cachedWindowPref, getWindowPref, setWindowPref } from '../services/prefs.js';
 import { escapeHtml } from '../../sdk/lib/html.js';
 import { t } from '../../sdk/lib/i18n.js';
-import './pinboard-tabbar.js';
+import { attachSplitDrag, remPx } from '../../sdk/lib/split-drag.js';
+import { TABS_DRAWN_EVENT } from './pinboard-tabbar.js';
 
 /**
  * How long the pointer rests on the collapsed rail before it opens. Long enough
@@ -46,6 +56,39 @@ const OPEN_DELAY_MS = 300;
 
 /** Whether the rail is kept open, as a preference of this window. */
 const PINNED_PREF = 'juggler-pinboard-rail-pinned';
+
+/** The width the kept-open rail was dragged to, in rem, as a preference of this window. */
+const WIDTH_PREF = 'juggler-pinboard-rail-width';
+
+/**
+ * A drag that would leave the kept-open rail narrower than this, in rem, lets
+ * the names go instead: below the stylesheet's floor for a dragged rail, so
+ * the rail first stops at that floor and only a drag well past it lets go.
+ */
+const SNAP_REM = 5;
+
+/**
+ * The width a label's name would take if nothing cut it short. A name split to
+ * keep its end (pinboard-tabbar.js) is its two parts; the head alone is the one
+ * an ellipsis cuts.
+ * @param {Element} label - A tab's or an action's label.
+ * @returns {number} The width in px.
+ */
+function nameWidth(label) {
+  if (!label.children.length) return label.scrollWidth;
+  let width = 0;
+  for (const part of Array.from(label.children)) width += part.scrollWidth;
+  return width;
+}
+
+/**
+ * @param {any} stored - A stored width preference.
+ * @returns {number|null} The width in rem, or null where none is usable.
+ */
+function storedRem(stored) {
+  const rem = parseFloat(stored);
+  return Number.isFinite(rem) && rem > 0 ? rem : null;
+}
 
 /**
  * A button of the rail's: its glyph, and the name it shows while the rail is open.
@@ -108,17 +151,35 @@ class PinboardRail extends JugglerElement {
     this._peeking = false;
     /** @type {ReturnType<typeof setTimeout>|null} @private */
     this._openTimer = null;
+    /** @type {number|null} @private The kept-open width chosen by dragging, in rem, or null to fit the names. */
+    this._widthRem = null;
+    /** @type {boolean} @private A drag has gone far enough to let the names go when it ends. */
+    this._snapped = false;
   }
 
   connectedCallback() {
     this._build();
     this._setPinned(cachedWindowPref(PINNED_PREF, null) === true, false);
+    this._showWidth(storedRem(cachedWindowPref(WIDTH_PREF, null)));
     // The cache answers at once, so the rail never draws at the wrong width
     // first; the session's copy, which may be another window's newer choice, is
     // what it then settles on.
-    void getWindowPref(PINNED_PREF, null).then((stored) => {
-      if (this.isConnected) this._setPinned(stored === true, false);
+    void Promise.all([getWindowPref(PINNED_PREF, null), getWindowPref(WIDTH_PREF, null)]).then(([pinned, width]) => {
+      if (!this.isConnected) return;
+      this._setPinned(pinned === true, false);
+      this._showWidth(storedRem(width));
     });
+    // The names have a width only while they are laid out, and a rail that
+    // was not — under the phone breakpoint, say, until the window widens —
+    // measured nothing. The board changing size is when that can change. The
+    // board, not the rail: the rail's own width follows what is measured, and
+    // an observer that resizes what it observes loops.
+    const board = this.parentElement;
+    if (board && typeof ResizeObserver === 'function') {
+      const resize = new ResizeObserver(() => this.measureNames());
+      resize.observe(board);
+      this.addCleanup(() => resize.disconnect());
+    }
   }
 
   disconnectedCallback() {
@@ -225,8 +286,18 @@ class PinboardRail extends JugglerElement {
     gap.setAttribute('aria-hidden', 'true');
 
     inner.append(top, tabbar, gap, add, foot);
-    this.append(inner);
+
+    // The kept-open rail's right edge. Pointer-only, as the board's own edge
+    // is, so it is hidden from assistive technology; the chevron is the
+    // control anything can reach.
+    const handle = document.createElement('div');
+    handle.className = 'pinboard-rail__resize';
+    handle.setAttribute('aria-hidden', 'true');
+    this.append(inner, handle);
     this._tabbar = tabbar;
+    this._attachResize(handle);
+    // A pin added or renamed while the names show may need more room, or less.
+    this.on(tabbar, TABS_DRAWN_EVENT, () => this.measureNames());
 
     // Pointer, not mouse: a pen hovers too. A finger does not, and a touch
     // arriving here is a tap that is about to select something — opening under
@@ -300,13 +371,116 @@ class PinboardRail extends JugglerElement {
     this._sync();
   }
 
+  /**
+   * Measure how wide the longest name is, for the stylesheet to fit the open
+   * rail to. Only while the names are laid out: collapsed, there is nothing to
+   * measure, and the last measurement stands for the next opening.
+   * @returns {void}
+   */
+  measureNames() {
+    if (!this.classList.contains('is-expanded')) return;
+    let names = 0;
+    for (const label of Array.from(this.querySelectorAll('.pinboard-tab__label, .pinboard-rail__label'))) {
+      names = Math.max(names, nameWidth(label));
+    }
+    // Nothing laid out at all — the rail is not displayed — measures nothing.
+    if (!names) return;
+    // A scrolling list of files with a scrollbar that takes room of its own.
+    const files = this.querySelector('.pinboard-tabbar__group--files');
+    if (files instanceof HTMLElement) names += files.offsetWidth - files.clientWidth;
+    const value = `${Math.ceil(names)}px`;
+    if (this.style.getPropertyValue('--pinboard-rail-names') !== value) {
+      this.style.setProperty('--pinboard-rail-names', value);
+    }
+  }
+
+  /**
+   * Make the kept-open rail's right edge drag its width.
+   * @param {HTMLElement} handle - The edge.
+   * @private
+   */
+  _attachResize(handle) {
+    /** Whether the pointer has moved since the press: a click is no choice of width. */
+    let moved = false;
+    this.addCleanup(attachSplitDrag(handle, {
+      // From the rail's left edge, which is the board's: the pointer is where
+      // the rail's right edge goes.
+      box: () => this.getBoundingClientRect(),
+      draggingClass: 'dragging',
+      onStart: () => {
+        moved = false;
+        this.classList.add('is-resizing');
+      },
+      onMove: (_share, px) => {
+        moved = true;
+        const rem = px / remPx();
+        const snapped = rem < SNAP_REM;
+        if (snapped !== this._snapped) {
+          this._snapped = snapped;
+          this._sync();
+        }
+        if (!snapped) this._layoutWidth(rem);
+      },
+      onEnd: () => {
+        this.classList.remove('is-resizing');
+        if (this._snapped) {
+          // Letting the names go keeps the width they had for when they are
+          // asked back.
+          this._snapped = false;
+          this._layoutWidth(this._widthRem);
+          this._setPinned(false, true);
+          return;
+        }
+        if (!moved) return;
+        // What the drag ended on is the width chosen, not however far past
+        // the limits the pointer went.
+        const rem = Math.round((this.getBoundingClientRect().width / remPx()) * 100) / 100;
+        this._showWidth(rem);
+        void setWindowPref(WIDTH_PREF, rem);
+      },
+      onReset: () => {
+        this._showWidth(null);
+        void setWindowPref(WIDTH_PREF, null);
+      },
+    }));
+  }
+
+  /**
+   * Take a kept-open width as the chosen one, and lay it out.
+   * @param {number|null} rem - The width in rem, or null to fit the names.
+   * @private
+   */
+  _showWidth(rem) {
+    this._widthRem = rem;
+    this._layoutWidth(rem);
+  }
+
+  /**
+   * Lay the kept-open rail out at a width, or fitted to its names. The
+   * stylesheet holds it within its bounds.
+   * @param {number|null} rem - The width in rem, or null to fit the names.
+   * @private
+   */
+  _layoutWidth(rem) {
+    if (rem === null) {
+      this.style.removeProperty('--pinboard-rail-width');
+    } else {
+      this.style.setProperty('--pinboard-rail-width', `${rem}rem`);
+    }
+    this.classList.toggle('has-width', rem !== null);
+  }
+
   /** @private */
   _sync() {
-    const expanded = this._pinned || this._peeking;
-    this.classList.toggle('is-pinned', this._pinned);
-    this.classList.toggle('is-open', this._peeking && !this._pinned);
+    // A drag past the snap point shows the names going before the release
+    // lets them go.
+    const pinned = this._pinned && !this._snapped;
+    const expanded = pinned || this._peeking;
+    this.classList.toggle('is-pinned', pinned);
+    this.classList.toggle('is-open', this._peeking && !pinned);
     this.classList.toggle('is-expanded', expanded);
     this._tabbar?.setLabelsShown?.(expanded);
+    this.measureNames();
     if (this._keepButton) {
       setToggle(this._keepButton, this._pinned, this._pinned
         ? { icon: 'icon-chevron-left', label: t('Hide names'), tooltip: t('Collapse to icons') }

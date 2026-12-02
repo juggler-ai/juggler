@@ -63,6 +63,68 @@ export const PINBOARD_BODY_ID = 'pinboard-body';
 /** Shared popup id for the folded tabs' menu. */
 const FOLD_POPUP_ID = 'pinboard-folded-tabs';
 
+/**
+ * Dispatched on the list (not bubbling) each time it has drawn its tabs, for
+ * the rail around it to fit its width to the names.
+ */
+export const TABS_DRAWN_EVENT = 'pinboard-tabs-drawn';
+
+/** How many characters before a file's extension stay with it when its name is cut short. */
+const KEPT_BEFORE_EXTENSION = 4;
+
+/** The longest ending counted as an extension (`.cmajorpatch` is twelve). */
+const MAX_EXTENSION = 12;
+
+/**
+ * Where to cut a file's name so that, cut short, it keeps its end: the
+ * extension and a few characters before it, which are what tell
+ * `report-draft.md` from `report-final.md` and a mock-up's `.html` from its
+ * notes' `.md`. The ellipsis then goes in the middle, at the end of the head.
+ * A name too short for that to leave much of a head is not cut.
+ * @param {string} name - The file's name; a folder's ends in `/`.
+ * @returns {[string, string]} The head, which shrinks, and the tail, which never
+ *   does; the tail is empty for a name not worth cutting.
+ */
+export function splitName(name) {
+  const chars = Array.from(name);
+  const folder = name.endsWith('/');
+  const stem = folder ? chars.slice(0, -1) : chars;
+  const dot = stem.lastIndexOf('.');
+  const extension = dot > 0 && stem.length - dot <= MAX_EXTENSION ? stem.length - dot : 0;
+  const keep = extension + KEPT_BEFORE_EXTENSION + (folder ? 1 : 0);
+  if (chars.length <= keep + KEPT_BEFORE_EXTENSION) return [name, ''];
+  return [chars.slice(0, -keep).join(''), chars.slice(-keep).join('')];
+}
+
+/**
+ * Write a tab's name into its label: as plain text, or for a file as the two
+ * parts {@link splitName} cuts it into, so an ellipsis lands in the middle and
+ * the end stays. Left alone when it already says this, so a redraw of an
+ * unchanged board touches no text.
+ * @param {HTMLElement} label - The tab's label.
+ * @param {string} name - What it should say.
+ * @param {boolean} file - Whether it names a file.
+ * @returns {void}
+ */
+function fillName(label, name, file) {
+  const [head, tail] = file ? splitName(name) : [name, ''];
+  const key = `${tail ? 'split' : 'plain'}:${name}`;
+  if (label.dataset.name === key) return;
+  label.dataset.name = key;
+  label.classList.toggle('is-split', !!tail);
+  if (!tail) {
+    label.textContent = name;
+    return;
+  }
+  const headEl = document.createElement('span');
+  headEl.className = 'pinboard-tab__name-head text-truncate';
+  headEl.textContent = head;
+  const tailEl = document.createElement('span');
+  tailEl.className = 'pinboard-tab__name-tail';
+  tailEl.textContent = tail;
+  label.replaceChildren(headEl, tailEl);
+}
+
 class PinboardTabbar extends JugglerElement {
   constructor() {
     super();
@@ -250,6 +312,7 @@ class PinboardTabbar extends JugglerElement {
     this._divider.hidden = !main.childElementCount || !files.childElementCount;
     files.hidden = !files.childElementCount;
     this._fold();
+    this.dispatchEvent(new CustomEvent(TABS_DRAWN_EVENT));
   }
 
   /**
@@ -501,7 +564,10 @@ class PinboardTabbar extends JugglerElement {
     // within it.
     button.tabIndex = active ? 0 : -1;
     icon.className = `pinboard-tab__icon ${tab.icon}`;
-    label.textContent = tab.title;
+    fillName(label, tab.title, tab.section === 'files');
+    // A name the tab has no room for offers itself under the pointer. Not a
+    // file's: its tooltip is its whole path, which says the name and more.
+    label.toggleAttribute('data-tooltip-overflow', !tab.path);
     badge.textContent = tab.badge || '';
     badge.hidden = !tab.badge;
     // A tooltip only where the tab is not already saying it: a file is given

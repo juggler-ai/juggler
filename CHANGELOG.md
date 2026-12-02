@@ -7,6 +7,7 @@ the current release). The project follows semantic versioning.
 ## [Unreleased]
 
 - Fixed approval buttons such as "Discuss further" taking focus from the message box
+- Pinboard tab names get room to show in full; the kept-open list is resizable
 
 ## [0.8.4] - 2026-11-30
 

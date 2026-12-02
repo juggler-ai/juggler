@@ -216,6 +216,15 @@ const (
 	keyNewRef = "newRef"
 )
 
+// Keys of a background task's record that the worker reads or writes itself
+// when it settles one whose task is gone (docKeys.backgroundTask); the rest of
+// the record is ops.BackgroundTaskSnapshot's JSON, stored as it arrives.
+// taskId and status are keyTaskID and keyStatus.
+const (
+	keyExitCode = "exitCode"
+	keyStopped  = "stopped"
+)
+
 // Keys of a model configuration map (docKeys.modelConfig).
 const (
 	keyModel       = "model"

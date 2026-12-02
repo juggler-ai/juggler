@@ -14,7 +14,7 @@ import {
   itemField
 } from '../../sdk/lib/message.js';
 import { wrapWithIcon, createErrorArticle } from '../utils/icon-message-renderer.js';
-import { iconOptionsForItem } from '../utils/item-badge.js';
+import { iconOptionsForItem, isBackgroundTaskRunning } from '../utils/item-badge.js';
 import { plain, yGet, yGetRecord } from '../model/item-accessor.js';
 import JugglerElement from './juggler-element.js';
 import { capabilityLabel } from '../utils/capability-label.js';
@@ -177,12 +177,21 @@ class ToolActionMessage extends JugglerElement {
     const resultMap = item.get('result');
     const isError = itemField(resultMap, 'isError');
     const reviewStatus = item.get('reviewStatus');
+    // A background task's record is rewritten as often as its output changes,
+    // but the row draws nothing from it beyond whether it still runs: compare
+    // that alone, so a chatty task does not rebuild the row (and restart the
+    // badge's pulse) several times a second.
+    // (A copy: plain() hands back a locally set object itself.)
+    let displayDataPlain = displayData ? /** @type {Record<string, any>} */ (plain(displayData)) : null;
+    if (displayDataPlain?.backgroundTask) {
+      displayDataPlain = { ...displayDataPlain, backgroundTask: { status: displayDataPlain.backgroundTask.status } };
+    }
     return {
       state: item.get('state'),
       hasResult: resultMap !== null && resultMap !== undefined,
       resultIsError: !!isError,
       hasApprovalOptions: !!item.get('approvalOptions'),
-      displayDataJson: displayData ? JSON.stringify(plain(displayData)) : '',
+      displayDataJson: displayDataPlain ? JSON.stringify(displayDataPlain) : '',
       reviewStatusJson: reviewStatus ? JSON.stringify(plain(reviewStatus)) : ''
     };
   }
@@ -684,6 +693,11 @@ class ToolActionMessage extends JugglerElement {
 
     // Create article wrapper
     const article = document.createElement('article');
+    // A background launch (bash run_in_background, Monitor) has its result the
+    // moment the task is spawned; its badge keeps pulsing while the task the
+    // worker records on the item still runs. getBusyState ignores this on
+    // purpose: a running background task never keeps the turn busy.
+    if (isBackgroundTaskRunning(item)) article.setAttribute('data-processing', 'true');
 
     // Determine state from result
     const state = result?.state || (result?.success !== undefined ? ACTION_STATES.COMPLETED : ACTION_STATES.RUNNING);

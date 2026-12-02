@@ -134,6 +134,7 @@
       "undoState": ["canUndo", "canRedo", "seq"],
       "displayData": ["backgroundTask", "diffData"],
       "diffData": ["oldRef", "newRef"],
+      "backgroundTask": ["taskId", "status", "exitCode", "stopped"],
       "droppedFile": ["hidden"],
       "systemPromptData": ["text", "selectedPresetId", "isModified"],
       "importedFrom": ["kind", "id", "digest"]

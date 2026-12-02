@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"juggler/cmd/juggler/ops"
 	"juggler/cmd/juggler/providers/provider"
 	"juggler/internal/jlog"
 	"juggler/internal/logpaths"
@@ -165,6 +166,12 @@ func (r *run) handleInit(payload json.RawMessage) {
 		// wide ("") deliberately: nothing is running anywhere yet, so every thread's
 		// leftovers are stale.
 		r.CancelStaleToolActions("")
+
+		// And background tasks whose end never reached the document: a record
+		// still reading running would pulse its row forever.
+		if n := r.settleOrphanedBackgroundTasks(ops.TaskState); n > 0 {
+			r.log.Info("Settled %d background task record(s) whose task is gone", n)
+		}
 	}
 
 	// Initialize the conversation-level DEFAULT model config in doc metadata for
@@ -1629,5 +1636,5 @@ func (w *ConversationWorker) handleBackgroundTaskSnapshot(payload json.RawMessag
 	if snapshot.Status != "running" && snapshot.Status != "completed" && snapshot.Status != "failed" {
 		return
 	}
-	w.doc.UpdateToolActionDisplayDataRecursive(snapshot.ToolUseID, keyBackgroundTask, displayData)
+	w.doc.UpdateToolActionDisplayDataInThread(snapshot.ThreadID, snapshot.ToolUseID, keyBackgroundTask, displayData)
 }

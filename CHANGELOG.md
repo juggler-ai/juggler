@@ -12,6 +12,7 @@ the current release). The project follows semantic versioning.
 - Fixed a skill loaded twice in one conversation adding its instructions twice
 - Fixed approval buttons such as "Discuss further" taking focus from the message box
 - Pinboard tab names get room to show in full; the kept-open list is resizable
+- A background command's row keeps pulsing until the command finishes
 
 ## [0.8.4] - 2026-11-30
 

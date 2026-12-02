@@ -398,6 +398,45 @@ func (cd *ConversationDocument) updateToolActionsWhere(match func(m *ycrdt.YMap,
 	return written
 }
 
+// UpdateToolActionDisplayDataInThread merges one durable display-data value
+// into the tool action toolUseID among the items of thread threadItemID ("" for
+// the root), not those of the threads under it: a tool-use id like `call_1`
+// recurs in every sub-thread, so the thread is what names the call. A root-level
+// id that matches nothing there falls back to the whole document, for a caller
+// that started its work without naming a thread. Reports whether it wrote.
+func (cd *ConversationDocument) UpdateToolActionDisplayDataInThread(threadItemID, toolUseID, key string, value any) bool {
+	wrote := false
+	withYDoc(func() {
+		arr := cd.threadItemsArrayLocked(threadItemID)
+		if arr == nil {
+			return
+		}
+		for i := range int(arr.GetLength()) {
+			if m, ok := arr.Get(ycrdt.Number(i)).(*ycrdt.YMap); ok && yMapString(m, keyToolUseID) == toolUseID {
+				cd.setDisplayDataKeyLocked(m, key, value)
+				wrote = true
+				return
+			}
+		}
+	})
+	if !wrote && threadItemID == "" {
+		return cd.UpdateToolActionDisplayDataRecursive(toolUseID, key, value)
+	}
+	return wrote
+}
+
+// setDisplayDataKeyLocked sets one key of m's displayData, creating it when
+// absent. Callers MUST hold ycrdtMu.
+func (cd *ConversationDocument) setDisplayDataKeyLocked(m *ycrdt.YMap, key string, value any) {
+	cd.doc.Transact(func(_ *ycrdt.Transaction) {
+		if displayData, ok := yMapMap(m, keyDisplayData); ok {
+			displayData.Set(key, convertToYcrdt(value))
+			return
+		}
+		m.Set(keyDisplayData, convertToYcrdt(map[string]any{key: value}))
+	}, docInternalOrigin)
+}
+
 // UpdateToolActionDisplayDataRecursive merges one durable display-data value
 // without discarding display fields owned by another part of the tool renderer.
 func (cd *ConversationDocument) UpdateToolActionDisplayDataRecursive(toolUseID, key string, value any) bool {
@@ -407,13 +446,7 @@ func (cd *ConversationDocument) UpdateToolActionDisplayDataRecursive(toolUseID, 
 		if id := yMapString(m, keyToolUseID); id != toolUseID {
 			return false
 		}
-		cd.doc.Transact(func(_ *ycrdt.Transaction) {
-			if displayData, ok := yMapMap(m, keyDisplayData); ok {
-				displayData.Set(key, convertToYcrdt(value))
-				return
-			}
-			m.Set(keyDisplayData, convertToYcrdt(map[string]any{key: value}))
-		}, docInternalOrigin)
+		cd.setDisplayDataKeyLocked(m, key, value)
 		return true
 	})
 }

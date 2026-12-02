@@ -607,5 +607,46 @@ export async function runTests() {
     passed++;
   } catch (e) { failed++; errors.push(`background task header: ${e.message}`); }
 
+  // I — the transcript row of a background launch keeps its badge pulsing while
+  // the task runs, though the call has its result; and the task's output churn
+  // is not a change to the row, so it never rebuilds (restarting the pulse).
+  try {
+    class Bare {}
+    contextItemRegistry.getByToolName = /** @type {any} */ (() => undefined);
+    contextItemRegistry.get = /** @type {any} */ ((/** @type {string} */ id) => (id === '1' ? Bare : undefined));
+    contextItemRegistry.getAll = /** @type {any} */ (() => []);
+    const launched = (/** @type {Record<string, any>} */ backgroundTask) => {
+      const r = /** @type {any} */ (document.createElement('tool-action-message'));
+      r._getConversation = () => ({ session: {} });
+      r._getMessageThread = () => ({ items: [] });
+      r._getItem = () => fakeItem({
+        state: 'completed', toolName: '5', toolUseId: '2',
+        result: { content: 'started', fullResult: { actionId: '1', success: true } },
+        displayData: { backgroundTask },
+      });
+      r.render();
+      return r;
+    };
+    const pulsing = (/** @type {any} */ r) => r.querySelector('article')?.getAttribute('data-processing') === 'true';
+
+    const running = launched({ taskId: 'bg-1', status: 'running', output: 'a' });
+    if (!pulsing(running)) throw new Error(`running task: badge not pulsing: ${running.innerHTML}`);
+    for (const status of ['completed', 'failed']) {
+      const settled = launched({ taskId: 'bg-1', status, output: 'a' });
+      if (pulsing(settled)) throw new Error(`${status} task: badge still pulsing`);
+    }
+    if (running.getBusyState() !== null) throw new Error(`a running background task made the row busy: ${JSON.stringify(running.getBusyState())}`);
+
+    const snap = (/** @type {Record<string, any>} */ backgroundTask) => running._snapshot(fakeItem({ state: 'completed', displayData: { backgroundTask } }));
+    const before = snap({ taskId: 'bg-1', status: 'running', output: 'a' });
+    running._lastSnapshot = before;
+    if (running._hasChanged(snap({ taskId: 'bg-1', status: 'running', output: 'ab', outputBytes: 2 })))
+      throw new Error('output churn on a running task counted as a row change');
+    if (!running._hasChanged(snap({ taskId: 'bg-1', status: 'completed', output: 'ab' })))
+      throw new Error('the task settling did not count as a row change');
+    passed++;
+  } catch (e) { failed++; errors.push(`background task row pulse: ${e.message}`); }
+  finally { Object.assign(contextItemRegistry, realRegistry); }
+
   return { passed, failed, errors };
 }

@@ -4,7 +4,7 @@
 
 import JugglerElement from './juggler-element.js';
 import { wrapWithIcon } from '../utils/icon-message-renderer.js';
-import { iconOptionsForItem } from '../utils/item-badge.js';
+import { iconOptionsForItem, isBackgroundTaskRunning } from '../utils/item-badge.js';
 import { paintThreadSummary, paintThreadStatusText } from '../utils/thread-display.js';
 import { countGroupRows, getGroupStatus } from '../utils/item-grouping.js';
 
@@ -219,8 +219,12 @@ class ToolGroupMessage extends JugglerElement {
     // Only LIVE work pulses the icon: a member is running, or one is parked on
     // an approval. 'errored' and 'idle' are both terminal — the run is over,
     // however it ended — so a finished run sits still. (A run that merely
-    // contains a failed tool is finished, and must not read as busy.)
-    const processing = !!status && (status.kind === 'running' || status.kind === 'paused');
+    // contains a failed tool is finished, and must not read as busy.) A member
+    // whose background task still runs pulses the tile too, as it does its row;
+    // the group's status stays what the calls say, so the task alone never
+    // reads as a running turn.
+    const processing = (!!status && (status.kind === 'running' || status.kind === 'paused'))
+      || members.some(isBackgroundTaskRunning);
 
     // Structural key: which elements the status block is made of — just the
     // status line, which a run with nothing to report omits entirely (a live run

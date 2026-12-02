@@ -25,6 +25,7 @@ import contextItemRegistry from '../registries/context-item-registry.js';
 import { yGet } from '../model/item-accessor.js';
 import { t, markForTranslation } from '../../sdk/lib/i18n.js';
 import { capabilityLabel } from './capability-label.js';
+import { itemField } from '../../sdk/lib/message.js';
 
 /**
  * The lozenge label every notice wears, in the row and the panel header alike.
@@ -34,6 +35,19 @@ import { capabilityLabel } from './capability-label.js';
  * @type {string}
  */
 export const NOTICE_TYPE_NAME = markForTranslation('Warning');
+
+/**
+ * Whether the background task a tool action launched — bash with
+ * run_in_background, or Monitor — still runs, by the record the worker keeps on
+ * the action under `displayData.backgroundTask`; its badge pulses while it
+ * does, in the row and in a group tile folding the row. The worker settles a
+ * record whose task did not survive a restart, so a stored "running" is live.
+ * @param {unknown} item - A tool-action Y.Map, or a plain object.
+ * @returns {boolean} True while its task runs
+ */
+export function isBackgroundTaskRunning(item) {
+  return itemField(itemField(itemField(item, 'displayData'), 'backgroundTask'), 'status') === 'running';
+}
 
 /**
  * One field of a Yjs message item, read through its `get`.

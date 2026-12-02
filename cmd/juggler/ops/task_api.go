@@ -58,11 +58,14 @@ type TaskSnapshot struct {
 // The live process handle remains in the shell registry; consumers persist this
 // bounded snapshot so its output and terminal result survive registry reaping.
 //
-// The embedded state flattens into the same JSON object as the three ids, so the
-// payload the worker decodes is one flat object.
+// The embedded state flattens into the same JSON object as the ids, so the
+// payload the worker decodes is one flat object. ThreadID ("" for the root) is
+// what finds the tool action again: a tool-use id like `call_1` recurs in every
+// sub-thread.
 type BackgroundTaskSnapshot struct {
 	TaskID    string `json:"taskId"`
 	ConvID    string `json:"-"`
+	ThreadID  string `json:"threadId,omitempty"`
 	ToolUseID string `json:"toolUseId"`
 	TaskOutputState
 }

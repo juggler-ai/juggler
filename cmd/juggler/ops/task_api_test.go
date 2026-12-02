@@ -19,6 +19,7 @@ func TestBackgroundTaskSnapshotWire(t *testing.T) {
 	full := BackgroundTaskSnapshot{
 		TaskID:    "task-1",
 		ConvID:    "conv-1",
+		ThreadID:  "thread-1",
 		ToolUseID: "tool-1",
 		TaskOutputState: TaskOutputState{
 			Status:          "completed",
@@ -31,7 +32,7 @@ func TestBackgroundTaskSnapshotWire(t *testing.T) {
 		},
 	}
 	want := map[string]any{
-		"taskId": "task-1", "toolUseId": "tool-1",
+		"taskId": "task-1", "threadId": "thread-1", "toolUseId": "tool-1",
 		"status": "completed", "output": "hello", "exitCode": float64(3),
 		"error": "boom", "outputFile": "/tmp/out.txt",
 		"outputBytes": float64(1234), "truncated": true,
@@ -40,8 +41,9 @@ func TestBackgroundTaskSnapshotWire(t *testing.T) {
 		t.Errorf("populated snapshot marshalled to %v, want %v", got, want)
 	}
 
-	// The optional tail drops out, and ConvID — which names the conversation the
-	// observer routes to — never crosses the wire at all.
+	// The optional tail drops out (a root thread's empty id with it), and ConvID —
+	// which names the conversation the observer routes to — never crosses the
+	// wire at all.
 	minimal := BackgroundTaskSnapshot{
 		TaskID: "task-2", ConvID: "conv-2", ToolUseID: "tool-2",
 		TaskOutputState: TaskOutputState{Status: "running"},
@@ -66,6 +68,24 @@ func marshalToMap(t *testing.T, v any) map[string]any {
 		t.Fatalf("unmarshal: %v", err)
 	}
 	return out
+}
+
+// TestBackgroundShellOwnerKeyNamesTheThread pins the key the registry keeps
+// "the newest task of this tool call" under. Only the newest publishes its
+// record, so a key that ignored the thread would let a sub-thread's `call_1`
+// task silence the root's `call_1` task, whose record would then stop updating.
+func TestBackgroundShellOwnerKeyNamesTheThread(t *testing.T) {
+	root, okRoot := (&BackgroundShell{ConvID: "c", ToolUseID: "call_1"}).ownerKey()
+	sub, okSub := (&BackgroundShell{ConvID: "c", ThreadID: "t-1", ToolUseID: "call_1"}).ownerKey()
+	if !okRoot || !okSub || root == sub {
+		t.Errorf("the root's and a sub-thread's call_1 must be different owners: %q (%v), %q (%v)", root, okRoot, sub, okSub)
+	}
+	if _, ok := (&BackgroundShell{ConvID: "c"}).ownerKey(); ok {
+		t.Error("a shell no tool call started has no owner")
+	}
+	if _, ok := (*BackgroundShell)(nil).ownerKey(); ok {
+		t.Error("a missing shell has no owner")
+	}
 }
 
 // TestTaskStateCarriesOutputState checks that the read accessor hands back the

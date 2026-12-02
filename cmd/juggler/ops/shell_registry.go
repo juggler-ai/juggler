@@ -28,6 +28,7 @@ type BackgroundShell struct {
 	// Immutable fields (safe to read from any goroutine)
 	ID        string
 	ConvID    string // Conversation that owns this shell
+	ThreadID  string // Thread within it whose tool call started it; "" for the root
 	ToolUseID string // Tool use ID for frontend correlation
 	Command   string
 	StartTime time.Time
@@ -68,6 +69,16 @@ type BackgroundShell struct {
 	// reads full snapshots via getState and keeps its own diff cursor, so it is
 	// unaffected by this field.
 	readOffset int
+}
+
+// ownerKey names the tool call that started the shell — conversation, thread
+// and tool-use id, since a tool-use id like `call_1` recurs in every sub-thread
+// — and reports false for a shell no tool call owns (or a nil one).
+func (shell *BackgroundShell) ownerKey() (string, bool) {
+	if shell == nil || shell.ConvID == "" || shell.ToolUseID == "" {
+		return "", false
+	}
+	return shell.ConvID + "\x00" + shell.ThreadID + "\x00" + shell.ToolUseID, true
 }
 
 // snapshot returns a copy of the mutable state. Only call from the registry goroutine.
@@ -189,8 +200,8 @@ func runShellRegistry() {
 		switch op.kind {
 		case regRegister:
 			shells[op.shell.ID] = op.shell
-			if op.shell.ConvID != "" && op.shell.ToolUseID != "" {
-				latestByOwner[op.shell.ConvID+"\x00"+op.shell.ToolUseID] = op.shell.ID
+			if owner, ok := op.shell.ownerKey(); ok {
+				latestByOwner[owner] = op.shell.ID
 			}
 
 		case regSetObserver:
@@ -199,8 +210,8 @@ func runShellRegistry() {
 		case regPersistenceState:
 			shell := shells[op.id]
 			current := shell != nil
-			if current && shell.ConvID != "" && shell.ToolUseID != "" {
-				current = latestByOwner[shell.ConvID+"\x00"+shell.ToolUseID] == shell.ID
+			if owner, ok := shell.ownerKey(); current && ok {
+				current = latestByOwner[owner] == shell.ID
 			}
 			op.resp <- registryResp{shell: shell, snapshot: func() TaskOutputState {
 				if shell == nil {
@@ -213,11 +224,8 @@ func runShellRegistry() {
 			op.resp <- registryResp{shell: shells[op.id]}
 
 		case regRemove:
-			if shell := shells[op.id]; shell != nil && shell.ConvID != "" && shell.ToolUseID != "" {
-				owner := shell.ConvID + "\x00" + shell.ToolUseID
-				if latestByOwner[owner] == shell.ID {
-					delete(latestByOwner, owner)
-				}
+			if owner, ok := shells[op.id].ownerKey(); ok && latestByOwner[owner] == op.id {
+				delete(latestByOwner, owner)
 			}
 			delete(shells, op.id)
 
@@ -469,7 +477,7 @@ func publishBackgroundTaskSnapshots(shellID string) {
 		state := resp.snapshot
 		if state != last && resp.observer != nil {
 			resp.observer(BackgroundTaskSnapshot{
-				TaskID: shellID, ConvID: resp.shell.ConvID, ToolUseID: resp.shell.ToolUseID,
+				TaskID: shellID, ConvID: resp.shell.ConvID, ThreadID: resp.shell.ThreadID, ToolUseID: resp.shell.ToolUseID,
 				TaskOutputState: state,
 			})
 			last = state

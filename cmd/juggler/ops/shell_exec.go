@@ -171,6 +171,7 @@ func (ops *ShellOperations) startBackground(params map[string]any) (any, error) 
 	shell := &BackgroundShell{
 		ID:          shellID,
 		ConvID:      convID,
+		ThreadID:    p.ThreadID,
 		ToolUseID:   toolUseID,
 		Command:     command,
 		StartTime:   time.Now(),

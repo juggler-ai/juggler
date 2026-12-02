@@ -4,9 +4,13 @@
 //   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   AGPL-3.0-or-later - see LICENSE
 
 /**
- * Generic permission storage with two scopes:
+ * Generic permission storage with three scopes:
  *
  *   - session:      project-wide, stored as JSON in session.metadata
+ *   - workspace:    every conversation bound to the conversation's workspace
+ *                   for as long as it is bound there, stored on the
+ *                   workspace's row; offered only where the workspace's
+ *                   provider offers settings ({@link isWorkspaceScopeAvailable})
  *   - conversation: this conversation tab, stored in the conversation Yjs doc
  *
  * Plugins consume a merged view via `messageThread.getRulesFor(...)` and
@@ -21,7 +25,8 @@
  */
 
 import { approvePermittedPendingApprovals } from './conversation-tool-actions.js';
-import { createScopedStore, SCOPE_SESSION, SCOPE_CONVERSATION } from './scoped-permission-store.js';
+import { createScopedStore, knownScope, SCOPE_SESSION, SCOPE_WORKSPACE, SCOPE_CONVERSATION } from './scoped-permission-store.js';
+import { settingsWordsFor } from '../services/workspace-settings-words.js';
 
 /**
  * @typedef {import('./scoped-permission-store.js').PermissionScope} PermissionScope
@@ -76,18 +81,84 @@ function textOf(value) {
   return typeof value === 'string' ? value : '';
 }
 
+/**
+ * Whether this conversation can be given a permission in its workspace's
+ * scope: it is bound to a workspace that is open, and whose provider offers
+ * settings. Entries already stored there apply whatever this says; this only
+ * decides whether one may be written.
+ * @param {MessageThread} mt @returns {boolean}
+ */
+export function isWorkspaceScopeAvailable(mt) {
+  const conversation = mt?.conversation;
+  return !!settingsWordsFor(conversation?.session, conversation?.workspaceId);
+}
+
+/**
+ * What a scope toggle calls the workspace scope: the words of the workspace's
+ * provider, or, where that provider is not loaded here, the workspace's own
+ * name. '' when the conversation is in no workspace.
+ * @param {MessageThread} mt @returns {string}
+ */
+export function workspaceScopeLabel(mt) {
+  const conversation = mt?.conversation;
+  const words = settingsWordsFor(conversation?.session, conversation?.workspaceId);
+  if (words) return words.scope;
+  return conversation?.workspaceId ? String(conversation.session?.getWorkspace?.(conversation.workspaceId)?.label ?? '') : '';
+}
+
+/**
+ * The scope a toggle moves an entry to next, widening one step at a time —
+ * this conversation, this workspace, every conversation, and round again —
+ * past any scope the entry cannot be written to here. Rules name their item
+ * type; allowed paths pass null, and are writable to any scope this
+ * conversation has.
+ * @param {MessageThread} mt @param {string|null} itemType @param {PermissionScope} current @returns {PermissionScope}
+ */
+export function nextPermissionScope(mt, itemType, current) {
+  const ring = /** @type {PermissionScope[]} */ ([SCOPE_CONVERSATION, SCOPE_WORKSPACE, SCOPE_SESSION]);
+  const at = ring.indexOf(knownScope(current));
+  for (let step = 1; step < ring.length; step++) {
+    const candidate = /** @type {PermissionScope} */ (ring[(at + step) % ring.length]);
+    const writable = itemType === null
+      ? candidate !== SCOPE_WORKSPACE || isWorkspaceScopeAvailable(mt)
+      : scopeWritable(mt, itemType, candidate);
+    if (writable) return candidate;
+  }
+  return knownScope(current);
+}
+
 /** @param {MessageThread} mt @param {string} itemType @param {PermissionScope|undefined} requested @returns {PermissionScope} */
 function defaultScopeFor(mt, itemType, requested) {
   const policy = mt.getPermissionScopePolicy?.(itemType);
-  if (requested && policy?.allowedScopes?.includes?.(requested)) return requested;
+  if (requested && scopeWritable(mt, itemType, requested)) return requested;
   if (policy?.allowedScopes && !policy.allowedScopes.includes(policy.defaultScope)) return policy.allowedScopes[0] || SCOPE_CONVERSATION;
   return policy?.defaultScope || SCOPE_CONVERSATION;
 }
 
-/** @param {MessageThread} mt @param {string} itemType @param {PermissionScope} scope @returns {boolean} */
+/**
+ * Whether an item type's scope policy admits a scope. A policy that admits the
+ * project-wide scope admits the workspace's too, whether or not it names it: a
+ * workspace is a narrower place than the project, so a grant safe for every
+ * conversation is safe for some of them, and a policy written before the
+ * workspace scope existed is read as it was meant.
+ * @param {MessageThread} mt @param {string} itemType @param {PermissionScope} scope @returns {boolean}
+ */
 function scopeAllowedFor(mt, itemType, scope) {
   const policy = mt.getPermissionScopePolicy?.(itemType);
-  return !policy?.allowedScopes || policy.allowedScopes.includes(scope);
+  if (!policy?.allowedScopes) return true;
+  if (policy.allowedScopes.includes(scope)) return true;
+  return scope === SCOPE_WORKSPACE && policy.allowedScopes.includes(SCOPE_SESSION);
+}
+
+/**
+ * Whether an entry of this item type may be written to this scope now: the
+ * item's policy allows the scope, and a workspace scope is one this
+ * conversation has ({@link isWorkspaceScopeAvailable}).
+ * @param {MessageThread} mt @param {string} itemType @param {PermissionScope} scope @returns {boolean}
+ */
+export function scopeWritable(mt, itemType, scope) {
+  if (!scopeAllowedFor(mt, itemType, scope)) return false;
+  return scope !== SCOPE_WORKSPACE || isWorkspaceScopeAvailable(mt);
 }
 
 /** @param {unknown} entry @param {PermissionScope} fallbackScope @returns {PermissionRule} */
@@ -98,7 +169,7 @@ function normalizeRule(entry, fallbackScope) {
     itemType: textOf(r.itemType),
     kind: textOf(r.kind),
     value: r.value,
-    scope: r.scope === SCOPE_SESSION ? SCOPE_SESSION : fallbackScope
+    scope: r.scope === SCOPE_SESSION || r.scope === SCOPE_WORKSPACE ? r.scope : fallbackScope
   };
 }
 
@@ -110,6 +181,8 @@ function sameRuleIdentity(a, b) {
 const rulesStore = createScopedStore({
   sessionKey: SESSION_RULES_KEY,
   conversationKey: CONVERSATION_RULES_KEY,
+  workspacePart: 'rules',
+  workspacePatchKey: 'permissionRules',
   normalize: normalizeRule,
   sameIdentity: sameRuleIdentity,
   matches: (rule, ruleId) => rule.id === ruleId,
@@ -124,6 +197,9 @@ const rulesStore = createScopedStore({
   // itemType with no loaded plugin keeps both scopes, so rules belonging to an
   // extension that hasn't registered yet are never discarded.
   sessionAllows: (mt, rule) => scopeAllowedFor(mt, rule.itemType, SCOPE_SESSION),
+  // The same reasoning for a workspace: a `write-file` rule there is inert,
+  // and must not stand in for the conversation's own switch.
+  workspaceAllows: (mt, rule) => scopeAllowedFor(mt, rule.itemType, SCOPE_WORKSPACE),
   afterConversationSave: (mt, rules) => approvePermittedPendingApprovals(mt.conversation, {
     allowViewer: true,
     itemTypes: [...new Set(rules.map(r => r.itemType))]
@@ -175,7 +251,7 @@ export function updateRule(mt, ruleId, patch) {
 /** @param {MessageThread} mt @param {string} ruleId @param {PermissionScope} targetScope @returns {boolean} */
 export function setRuleScope(mt, ruleId, targetScope) {
   return rulesStore.move(mt, ruleId, targetScope, {
-    canMoveTo: (m, rule) => scopeAllowedFor(m, rule.itemType, rule.scope ?? targetScope)
+    canMoveTo: (m, rule) => scopeWritable(m, rule.itemType, rule.scope ?? targetScope)
   });
 }
 
@@ -184,6 +260,11 @@ export function clearRules(mt, itemType) {
   for (const scope of /** @type {PermissionScope[]} */ ([SCOPE_CONVERSATION, SCOPE_SESSION])) {
     rulesStore.save(mt, scope, rulesStore.read(mt, scope).filter(r => r.itemType !== itemType));
   }
+  // The workspace's are written only when there is something to take out: the
+  // write goes to the server and to every other conversation in the workspace.
+  const inWorkspace = rulesStore.read(mt, SCOPE_WORKSPACE);
+  const kept = inWorkspace.filter(r => r.itemType !== itemType);
+  if (kept.length !== inWorkspace.length) rulesStore.save(mt, SCOPE_WORKSPACE, kept);
 }
 
 // ============================================================================
@@ -197,7 +278,7 @@ function normalizePathEntry(entry, fallbackScope) {
   return {
     id: textOf(p.id) || defaultPathId(textOf(p.path)),
     path: textOf(p.path) || textOf(p.value),
-    scope: p.scope === SCOPE_SESSION ? SCOPE_SESSION : fallbackScope
+    scope: p.scope === SCOPE_SESSION || p.scope === SCOPE_WORKSPACE ? p.scope : fallbackScope
   };
 }
 
@@ -207,6 +288,8 @@ function defaultPathId(path) { return `path:${path}`; }
 const pathsStore = createScopedStore({
   sessionKey: SESSION_PATHS_KEY,
   conversationKey: CONVERSATION_PATHS_KEY,
+  workspacePart: 'allowedPaths',
+  workspacePatchKey: 'allowedPaths',
   normalize: normalizePathEntry,
   sameIdentity: (a, b) => a.path === b.path,
   matches: (entry, idOrPath) => entry.id === idOrPath || entry.path === idOrPath,
@@ -333,7 +416,8 @@ export function addAllowedPath(mt, p, options = {}) {
   const normalized = (p || '').trim();
   if (!normalized) return false;
   if (getAllowedPathEntries(mt).some(entry => entry.path === normalized)) return false;
-  const scope = options.scope === SCOPE_SESSION ? SCOPE_SESSION : SCOPE_CONVERSATION;
+  const requested = knownScope(options.scope);
+  const scope = requested === SCOPE_WORKSPACE && !isWorkspaceScopeAvailable(mt) ? SCOPE_CONVERSATION : requested;
   pathsStore.append(mt, { id: newPathId(), path: normalized, scope }, scope);
   return true;
 }
@@ -352,7 +436,9 @@ export function updateAllowedPath(mt, idOrPath, newPath) {
 
 /** @param {MessageThread} mt @param {string} idOrPath @param {PermissionScope} targetScope @returns {boolean} */
 export function setAllowedPathScope(mt, idOrPath, targetScope) {
-  return pathsStore.move(mt, idOrPath, targetScope);
+  return pathsStore.move(mt, idOrPath, targetScope, {
+    canMoveTo: m => targetScope !== SCOPE_WORKSPACE || isWorkspaceScopeAvailable(m)
+  });
 }
 
 // ============================================================================

@@ -418,4 +418,81 @@ workspace-panel {
 .workspace-panel-action.danger .workspace-panel-action-name {
     color: var(--danger);
 }
+
+/* The settings a new conversation here begins with
+   (workspace-settings-section.js): a label column and a field column, under a
+   heading and the sentence saying they reach only new conversations. */
+.workspace-panel-settings-title {
+    margin: 0;
+    font-size: var(--font-size-md);
+    font-weight: var(--font-weight-semibold);
+    line-height: var(--leading-snug);
+    color: var(--text-primary);
+}
+
+.workspace-panel-settings-note {
+    margin: 0;
+    font-size: var(--font-size-sm);
+    line-height: var(--leading-tight);
+    color: var(--text-secondary);
+}
+
+.workspace-panel-settings-form {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: var(--space-12) var(--space-16);
+    align-items: baseline;
+    margin-top: var(--space-4);
+}
+
+.workspace-panel-settings-row {
+    display: contents;
+}
+
+.workspace-panel-settings-label {
+    color: var(--text-secondary);
+}
+
+.workspace-panel-settings-stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    min-width: 0;
+}
+
+.workspace-panel-settings-prompt-text {
+    resize: vertical;
+    font-family: var(--font-ui);
+}
+
+.workspace-panel-settings-skills {
+    max-height: 12rem;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+    border: 0.0625rem solid var(--border-color);
+    border-radius: var(--radius-lg);
+}
+
+/* Wrapping, so a long description goes under the name rather than squeezing
+   the name onto two lines. */
+.workspace-panel-settings-skill {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-2) var(--space-8);
+    padding: var(--space-6) var(--space-10);
+    cursor: pointer;
+}
+
+.workspace-panel-settings-hint {
+    font-size: var(--font-size-sm);
+    color: var(--text-tertiary);
+}
+
+/* "No skills installed." stands in a row of the list, so it is padded as one. */
+.workspace-panel-settings-skills > .workspace-panel-settings-hint {
+    padding: var(--space-6) var(--space-10);
+}
 }

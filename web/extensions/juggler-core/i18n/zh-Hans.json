@@ -1,6 +1,7 @@
 {
   "\"{name}\" is already a preset.": "“{name}”已经是一个预设了。",
   "(empty)": "(空)",
+  "(group default)": "(分组默认)",
   "(starting…)": "（正在启动……）",
   "(unknown skill)": "（未知技能）",
   "(unnamed)": "（未命名）",
@@ -421,6 +422,7 @@
   "Gone — reaped an hour after it ended, or lost to a server restart": "已消失——结束后一小时被清理，或因服务器重启而丢失",
   "Grep": "Grep",
   "Group": "分组",
+  "Group settings…": "分组设置…",
   "Group {n}": "分组 {n}",
   "HEAD": "HEAD",
   "HTML": "HTML",
@@ -972,6 +974,7 @@
   "This branch has no upstream: Publish pushes it to a remote": "此分支没有上游：“发布”会将它推送到远程",
   "This conversation": "此对话",
   "This folder wouldn't cover this command": "此文件夹不会覆盖此命令",
+  "This group": "此分组",
   "This image format can’t be displayed here.": "此图片格式无法在这里显示。",
   "This pattern wouldn't approve this command": "此模式不会批准此命令",
   "This project's {file} sets these variables. They are not used until you approve them, and a change to the file asks again.": "此项目的 {file} 设置了这些变量。在你批准之前不会使用它们；文件有改动时会再次询问。",

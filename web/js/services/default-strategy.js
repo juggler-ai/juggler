@@ -68,6 +68,8 @@ export function setDefaultStrategyId(session, strategyId) {
 /**
  * Resolve the strategy id a new task should actually be seeded with, honouring
  * what is currently registered:
+ *   0. the strategy of the workspace it is created in, if it names one that is
+ *      registered;
  *   1. the configured pin, if it's registered;
  *   2. else the built-in `default`, if it's registered;
  *   3. else the first strategy in display order (the registry's own ordering);
@@ -80,9 +82,11 @@ export function setDefaultStrategyId(session, strategyId) {
  * on the inert placeholder), the seed falls through to a strategy that is
  * actually enabled.
  * @param {{getMetadata?: (key: string) => any}|null|undefined} session - The active session.
+ * @param {string|null} [workspaceStrategyId] - The strategy its workspace's defaults name.
  * @returns {string} A strategy id to seed a new task with.
  */
-export function resolveDefaultStrategyId(session) {
+export function resolveDefaultStrategyId(session, workspaceStrategyId = null) {
+  if (workspaceStrategyId && strategyRegistry.has(workspaceStrategyId)) return workspaceStrategyId;
   const configured = getDefaultStrategyId(session);
   if (configured && strategyRegistry.has(configured)) return configured;
   if (strategyRegistry.has(BUILTIN_DEFAULT_STRATEGY_ID)) return BUILTIN_DEFAULT_STRATEGY_ID;

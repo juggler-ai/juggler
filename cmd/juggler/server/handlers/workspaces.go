@@ -5,7 +5,9 @@
 package handlers
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/gorilla/mux"
@@ -171,6 +173,63 @@ func (api *SessionAPI) HandleUpdateWorkspace(w http.ResponseWriter, r *http.Requ
 	ws, err := api.manager().UpdateWorkspace(id, patch)
 	if err != nil {
 		WriteErr(w, r, workspaceStatus(err), err)
+		return
+	}
+	WriteJSON(w, r, http.StatusOK, map[string]any{"workspace": describeOne(ws)})
+	api.broadcastWorkspaces()
+}
+
+// HandleSetWorkspaceSettings writes a workspace's settings a part at a time:
+// `defaults`, `permissionRules`, `allowedPaths`. A part the body names replaces
+// what is there (null clears it); a part it leaves out is left alone, so the
+// settings dialog and a permission popup in another window never undo each
+// other's edit.
+func (api *SessionAPI) HandleSetWorkspaceSettings(w http.ResponseWriter, r *http.Request) {
+	id, ok := workspaceID(w, r)
+	if !ok {
+		return
+	}
+	body, ok := DecodeJSON[map[string]json.RawMessage](w, r)
+	if !ok {
+		return
+	}
+	var patch core.WorkspaceSettingsPatch
+	decode := func(key string, into any) bool {
+		raw, present := body[key]
+		if !present {
+			return false
+		}
+		if err := json.Unmarshal(raw, into); err != nil {
+			WriteErr(w, r, http.StatusBadRequest, fmt.Errorf("invalid %s in workspace settings: %w", key, err))
+			return false
+		}
+		return true
+	}
+	if _, present := body["defaults"]; present {
+		if !decode("defaults", &patch.Defaults) {
+			return
+		}
+		patch.SetDefaults = true
+	}
+	if _, present := body["permissionRules"]; present {
+		if !decode("permissionRules", &patch.PermissionRules) {
+			return
+		}
+		patch.SetPermissionRules = true
+	}
+	if _, present := body["allowedPaths"]; present {
+		if !decode("allowedPaths", &patch.AllowedPaths) {
+			return
+		}
+		patch.SetAllowedPaths = true
+	}
+	ws, err := api.manager().SetWorkspaceSettings(id, patch)
+	if err != nil {
+		status := workspaceStatus(err)
+		if errors.Is(err, core.ErrWorkspaceClosed) {
+			status = http.StatusConflict
+		}
+		WriteErr(w, r, status, err)
 		return
 	}
 	WriteJSON(w, r, http.StatusOK, map[string]any{"workspace": describeOne(ws)})

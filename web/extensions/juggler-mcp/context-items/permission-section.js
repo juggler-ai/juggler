@@ -75,7 +75,9 @@ export function renderMcpPermissionSection(messageThread) {
       scopeBtn.className = 'btn btn-xs btn-secondary permission-scope-btn rule-scope-btn';
       scopeBtn.dataset.ruleId = r.id;
       scopeBtn.dataset.scope = scope;
-      scopeBtn.textContent = scope === 'session' ? t('All conversations') : t('This conversation');
+      scopeBtn.textContent = scope === 'session' ? t('All conversations')
+        : scope === 'workspace' ? messageThread.workspaceScopeLabel()
+          : t('This conversation');
       const del = document.createElement('button');
       del.className = 'btn btn-icon btn-danger-quiet pattern-delete-btn';
       del.dataset.ruleId = r.id;
@@ -93,7 +95,8 @@ export function renderMcpPermissionSection(messageThread) {
     const scopeBtn = /** @type {HTMLElement|null} */ (target.closest('.rule-scope-btn'));
     if (scopeBtn?.dataset.ruleId) {
       e.stopPropagation();
-      messageThread.setRuleScope(scopeBtn.dataset.ruleId, scopeBtn.dataset.scope === 'session' ? 'conversation' : 'session');
+      const current = /** @type {'session'|'workspace'|'conversation'} */ (scopeBtn.dataset.scope || 'conversation');
+      messageThread.setRuleScope(scopeBtn.dataset.ruleId, messageThread.nextPermissionScope(ITEM_TYPE, current));
       render();
       return;
     }
@@ -107,11 +110,15 @@ export function renderMcpPermissionSection(messageThread) {
 
   /** @param {{keysChanged: Set<string>}} event - The metadata map's change event */
   const observer = (event) => {
-    if (event.keysChanged.has('permissionRules') || event.keysChanged.has('conversationPermissionRules')) render();
+    // A move into or out of a workspace changes which of its rules apply.
+    if (event.keysChanged.has('permissionRules') || event.keysChanged.has('conversationPermissionRules')
+      || event.keysChanged.has('workspaceId')) render();
   };
   messageThread.conversation.observeMetadata(observer);
   const sessionUnsubscribe = messageThread.conversation.session?.subscribe?.((evt) => {
     if (evt.type === 'session:metadata-changed' && (evt.data?.keys || []).includes('sessionPermissionRules')) render();
+    // The workspace's own rules are on its row, which arrives with the table.
+    else if (evt.type === 'session:workspaces-changed' && messageThread.conversation.workspaceId) render();
   }) || null;
 
   render();

@@ -199,8 +199,10 @@ class NewConversationContextItem extends ContextItem {
       });
       // A send with skills and no text loads them and starts no turn, so the
       // message still waits for Continue — with the same layout a typed `$name`
-      // gives: the message, then its skill calls.
-      if (skills.length) await conv.sendMessage('', null, mt, { skills });
+      // gives: the message, then its skill calls. The start skills its
+      // workspace gave it ride the same send (Conversation.sendMessage), and
+      // need it even when this one names none: Continue never sends.
+      if (skills.length || conv.startSkills.length) await conv.sendMessage('', null, mt, { skills });
     }
 
     return {

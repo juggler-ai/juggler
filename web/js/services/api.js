@@ -193,7 +193,7 @@ class APIService {
    * returned name.
    * @param {string} name - Requested display name (server may append " (copy N)" on collision)
    * @param {string} [id] - Optional preallocated conversation id
-   * @param {{lane?: string, reason?: string, duplicateFrom?: string, origin?: string, focus?: boolean, focusFrom?: string, place?: string, after?: string, ephemeral?: boolean, agentRun?: string}} [options] - lane
+   * @param {{lane?: string, reason?: string, duplicateFrom?: string, origin?: string, focus?: boolean, focusFrom?: string, place?: string, after?: string, ephemeral?: boolean, agentRun?: string, workspaceId?: string}} [options] - lane
    *   identifies the creating test lane for the test-mode ownership ledger;
    *   reason tags the create with the current test's name so a suite-end leak
    *   dump names the culprit test; duplicateFrom makes the server clone that
@@ -243,7 +243,11 @@ class APIService {
         // order or cap, owned by the agent run agentRun names: the server tears
         // it down when that run ends, and refuses it (409) if it already has.
         ...(options.ephemeral ? { ephemeral: true } : {}),
-        ...(options.agentRun ? { agentRun: options.agentRun } : {})
+        ...(options.agentRun ? { agentRun: options.agentRun } : {}),
+        // workspaceId is where the conversation is created. The binding is ours
+        // to write; the server reads it only to seed the workspace's default
+        // model before the conversation is announced.
+        ...(options.workspaceId ? { workspaceId: options.workspaceId } : {})
       }
     });
   }

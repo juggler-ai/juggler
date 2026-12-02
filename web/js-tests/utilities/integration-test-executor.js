@@ -257,6 +257,7 @@ import { runTests as runConversationWorkspacePanelTests } from '../unit-tests/co
 import { runTests as runConversationWorkspaceMoveTests } from '../unit-tests/conversation-workspace-move-test.js';
 import { runTests as runWorkspaceFinishDialogTests } from '../unit-tests/workspace-finish-dialog-test.js';
 import { runTests as runWorkspaceGroupsTests } from '../unit-tests/workspace-groups-test.js';
+import { runTests as runWorkspaceDefaultsTests } from '../unit-tests/workspace-defaults-test.js';
 import { runTests as runWorkspaceBoxesTests } from '../unit-tests/workspace-boxes-test.js';
 import { runTests as runWorkspacePlaceSyncTests } from '../unit-tests/workspace-place-sync-test.js';
 import { runTests as runTruncatedNameTooltipTests } from '../unit-tests/truncated-name-tooltip-test.js';
@@ -938,6 +939,7 @@ const UNIT_TEST_SUITES = [
   { name: 'unit:workspace-finish-dialog', run: runWorkspaceFinishDialogTests },
   { name: 'unit:workspace-create-dialog', run: runWorkspaceCreateDialogTests, needsExclusiveRun: true },
   { name: 'unit:workspace-groups', run: runWorkspaceGroupsTests },
+  { name: 'unit:workspace-defaults', run: runWorkspaceDefaultsTests },
   { name: 'unit:workspace-boxes', run: runWorkspaceBoxesTests },
   { name: 'unit:workspace-place-sync', run: runWorkspacePlaceSyncTests },
   { name: 'unit:truncated-name-tooltip', run: runTruncatedNameTooltipTests },

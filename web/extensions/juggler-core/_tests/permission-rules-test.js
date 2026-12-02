@@ -24,6 +24,9 @@ import {
   assert
 } from '../../../js-tests/utilities/test-helpers.js';
 import { renderExecutePermissionSection } from '../context-items/execute/permission-section.js';
+import GroupWorkspaceProvider from '../workspaces/group-workspace-provider.js';
+import workspaceProviderRegistry from '../../../js/registries/workspace-provider-registry.js';
+import { registerWorkspace, unregisterWorkspace } from '../../../js/services/workspaces.js';
 
 /** @typedef {{passed: number, failed: number, errors: string[]}} TestResult */
 
@@ -276,6 +279,103 @@ export async function runTests() {
     assert(paths.length >= 1, 'at least one path');
     assert(paths[0] === session.projectPath, 'project root = session.projectPath');
   });
+
+  // ---- The workspace ("This group") scope ----
+  //
+  // Read through the conversation's binding on every call, so what a
+  // conversation is allowed to do follows it into and out of a group. Nothing
+  // on screen says which scope let a command through, so a lookup that
+  // remembered the group, or missed it, would go unnoticed.
+
+  if (!workspaceProviderRegistry.createProvider('group')) {
+    workspaceProviderRegistry.registerClass(GroupWorkspaceProvider, { extensionId: '@juggler/core', modulePath: '(test)' });
+  }
+  const group = await registerWorkspace({ kind: 'local', root: session.projectPath, label: 'Perm group', providerId: 'group', state: 'ready' });
+  /**
+   * Put the group's row in this window's table, as the broadcast would.
+   * @param {Record<string, unknown>} [patch] - Fields to change on it
+   */
+  function showGroup(patch = {}) {
+    const rows = (session.workspaces ?? []).filter((/** @type {any} */ r) => r.id !== group.id);
+    const current = (session.workspaces ?? []).find((/** @type {any} */ r) => r.id === group.id) ?? group;
+    session.workspaces = [...rows, { ...current, available: true, ...patch }];
+  }
+  showGroup();
+
+  try {
+    await t('a group\'s rules and paths apply to the conversations in it, and only while they are in it', async () => {
+      const inGroup = await createTestConversation(session);
+      const alsoInGroup = await createTestConversation(session);
+      const outside = await createTestConversation(session);
+      inGroup.workspaceId = group.id;
+      alsoInGroup.workspaceId = group.id;
+
+      const rule = inGroup.rootMessageThread.addRule('execute', { kind: 'glob', value: 'grp-only *', scope: 'workspace' });
+      assert(rule.scope === 'workspace', `rule landed in ${rule.scope}, want the group`);
+      inGroup.rootMessageThread.addAllowedPath('/tmp/grp-only', { scope: 'workspace' });
+
+      const has = (/** @type {any} */ c) => c.rootMessageThread.getRulesFor('execute').some((/** @type {any} */ r) => r.value === 'grp-only *');
+      const hasPath = (/** @type {any} */ c) => c.rootMessageThread.getExplicitAllowedPaths().includes('/tmp/grp-only');
+      assert(has(alsoInGroup) && hasPath(alsoInGroup), 'another conversation in the group does not hold its grants');
+      assert(!has(outside) && !hasPath(outside), 'a conversation outside the group holds its grants');
+
+      inGroup.workspaceId = '';
+      assert(!has(inGroup) && !hasPath(inGroup), 'a conversation moved out of the group kept its grants');
+      outside.workspaceId = group.id;
+      assert(has(outside) && hasPath(outside), 'a conversation moved into the group did not gain its grants');
+    });
+
+    await t('rules are listed project-wide, then the group\'s, then the conversation\'s', async () => {
+      const c = await createTestConversation(session);
+      c.workspaceId = group.id;
+      const mt = c.rootMessageThread;
+      mt.clearRules('execute');
+      mt.addRule('execute', { kind: 'glob', value: 'order-conv', scope: 'conversation' });
+      mt.addRule('execute', { kind: 'glob', value: 'order-group', scope: 'workspace' });
+      mt.addRule('execute', { kind: 'glob', value: 'order-session', scope: 'session' });
+      const order = mt.getRulesFor('execute').map((/** @type {any} */ r) => r.value).filter((/** @type {string} */ v) => v.startsWith('order-'));
+      assert(JSON.stringify(order) === '["order-session","order-group","order-conv"]', `order ${JSON.stringify(order)}`);
+      mt.clearRules('execute');
+      assert(!mt.getRulesFor('execute').some((/** @type {any} */ r) => String(r.value).startsWith('order-')), 'clearRules left the group\'s rule');
+    });
+
+    await t('file edits are never a group grant', async () => {
+      const c = await createTestConversation(session);
+      c.workspaceId = group.id;
+      const mt = c.rootMessageThread;
+      const rule = mt.addRule('write-file', { kind: 'boolean', value: true, scope: 'workspace' });
+      assert(rule.scope === 'conversation', `write-file landed in ${rule.scope}`);
+      assert(mt.setRuleScope(rule.id, 'workspace') === false, 'write-file moved into the group');
+      // One stored there anyway is not read: it would block the conversation's
+      // own switch through addRule's duplicate check.
+      await session.setWorkspaceSettings(group.id, { permissionRules: [{ id: 'stray', itemType: 'write-file', kind: 'boolean', value: false }] });
+      assert(!mt.getRulesFor('write-file').some((/** @type {any} */ r) => r.id === 'stray'), 'a stray group write-file rule was read');
+      await session.setWorkspaceSettings(group.id, { permissionRules: [] });
+    });
+
+    await t('outside a group, or in a closed one, the group scope is neither read nor written', async () => {
+      const c = await createTestConversation(session);
+      const mt = c.rootMessageThread;
+      mt.clearRules('execute');
+      const rule = mt.addRule('execute', { kind: 'glob', value: 'nowhere *', scope: 'workspace' });
+      assert(rule.scope === 'session', `with no group, a request for it landed in ${rule.scope}, want the default`);
+      assert(mt.setRuleScope(rule.id, 'workspace') === false, 'moved into a group it is not in');
+
+      const bound = await createTestConversation(session);
+      bound.workspaceId = group.id;
+      bound.rootMessageThread.addRule('execute', { kind: 'glob', value: 'closing *', scope: 'workspace' });
+      showGroup({ state: 'closed' });
+      try {
+        assert(!bound.rootMessageThread.getRulesFor('execute').some((/** @type {any} */ r) => r.value === 'closing *'),
+          'a closed group\'s rule still applies');
+      } finally {
+        showGroup({ state: 'ready' });
+      }
+    });
+  } finally {
+    await unregisterWorkspace(group.id).catch(() => {});
+    session.workspaces = (session.workspaces ?? []).filter((/** @type {any} */ r) => r.id !== group.id);
+  }
 
   return { passed, failed, errors };
 }

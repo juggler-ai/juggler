@@ -33,6 +33,23 @@ import { isPseudoLocalized } from '../../sdk/lib/i18n.js';
 import { MessageThread } from '../../js/model/message-thread.js';
 import { setFileEditingAllowed } from '../../js/services/file-editing-permission.js';
 import '../../js/components/permission-controls.js';
+import WorkspaceProvider from '../../sdk/workspace-provider.js';
+import workspaceProviderRegistry from '../../js/registries/workspace-provider-registry.js';
+import { registerWorkspace, unregisterWorkspace } from '../../js/services/workspaces.js';
+
+const PROBE_PROVIDER = 'settings-probe';
+
+/**
+ * A workspace provider that offers settings, in words of its own.
+ */
+class SettingsProbeProvider extends WorkspaceProvider {
+  static MANIFEST = { id: PROBE_PROVIDER, name: 'Settings probe', version: '1.0.0', description: 'probe' };
+
+  /** @returns {import('../../sdk/workspace-provider.js').WorkspaceSettingsWords} The probe's words */
+  settingsWords() {
+    return { menuItem: 'Probe settings…', scope: 'Probe group', defaultMark: '(probe default)' };
+  }
+}
 
 /**
  * @typedef {object} TestResult
@@ -211,6 +228,63 @@ export async function runTests(_ctx) {
       }
       document.querySelectorAll('.permissions-popup[data-permission-controls="true"]').forEach(e => e.remove());
       el.remove();
+    }
+  });
+
+  await run('in a group the scope button offers the group, and the rows follow the conversation out of it', async () => {
+    // Which scope a grant sits in decides who else it lets through, and the
+    // popup is the only place that says so: a row left showing a group the
+    // conversation has left describes a grant it no longer holds.
+    if (!workspaceProviderRegistry.createProvider(PROBE_PROVIDER)) {
+      workspaceProviderRegistry.registerClass(SettingsProbeProvider, { extensionId: 'test', modulePath: '(test)' });
+    }
+    const group = await registerWorkspace({ kind: 'local', root: session.projectPath, label: 'Probe', providerId: PROBE_PROVIDER, state: 'ready' });
+    session.workspaces = [...(session.workspaces ?? []).filter((/** @type {any} */ r) => r.id !== group.id), { ...group, available: true }];
+    const conversation = await createTestConversation(session);
+    conversation.workspaceId = group.id;
+    const mt = conversation.rootMessageThread;
+    mt.setAllowedPaths([]);
+    mt.addAllowedPath('~/probe-scope', { scope: 'conversation' });
+
+    const el = /** @type {any} */ (document.createElement('permission-controls'));
+    document.body.appendChild(el);
+    try {
+      el.setMessageThread(mt);
+      el.popupOpen = true;
+      el.render();
+      const popup = el.querySelector('.permissions-popup');
+      popup.setAttribute('data-permission-controls', 'true');
+      document.body.appendChild(popup);
+      el._menu = { surface: popup, close() {} };
+      const id = /** @type {string} */ (mt.getAllowedPathEntries().find((/** @type {any} */ e) => e.path === '~/probe-scope')?.id);
+      const button = () => /** @type {HTMLElement|null} */ (popup.querySelector(`.path-scope-btn[data-path-id="${id}"]`));
+      const scope = () => mt.getAllowedPathEntries().find((/** @type {any} */ e) => e.path === '~/probe-scope')?.scope;
+
+      button()?.click();
+      assert(scope() === 'workspace', `one click from this conversation went to ${scope()}, want the group`);
+      assert(button()?.textContent === 'Probe group', `the group row reads ${JSON.stringify(button()?.textContent)}`);
+
+      conversation.workspaceId = '';
+      assert(!button(), 'the group\'s path is still listed after the conversation left the group');
+
+      conversation.workspaceId = group.id;
+      assert(button()?.textContent === 'Probe group', 'the group\'s path did not come back with the conversation');
+      button()?.click();
+      assert(scope() === 'session', `the next click went to ${scope()}, want all conversations`);
+      button()?.click();
+      assert(scope() === 'conversation', `the last click went to ${scope()}, want this conversation`);
+
+      conversation.workspaceId = '';
+      button()?.click();
+      assert(scope() === 'session', `outside a group a click went to ${scope()}, want all conversations`);
+    } finally {
+      for (const e of mt.getAllowedPathEntries()) {
+        if (e.scope === 'session' && !e.implicit) mt.removeAllowedPath(e.id);
+      }
+      document.querySelectorAll('.permissions-popup[data-permission-controls="true"]').forEach(e => e.remove());
+      el.remove();
+      await unregisterWorkspace(group.id).catch(() => {});
+      session.workspaces = (session.workspaces ?? []).filter((/** @type {any} */ r) => r.id !== group.id);
     }
   });
 

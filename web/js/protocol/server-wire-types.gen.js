@@ -437,6 +437,8 @@
  * @property {boolean} available - Whether its root is there; recomputed on every read (see availableNow), never read back from disk
  * @property {boolean} [stale] - Provisioning, but no process is provisioning it (see verifyWorkspaces)
  * @property {string} [closedAt] - RFC3339, set when it was finished with; orders the tombstone cap
+ * @property {WorkspaceDefaults} [defaults] - Defaults are what a conversation started in this workspace is given, ahead of the project's and the user's own. Written only by SetWorkspaceSettings, and dropped when the row is closed.
+ * @property {WorkspacePermissions} [permissions] - Permissions are rules and allowed paths that apply to every conversation bound here, for as long as it is bound here. Written only by SetWorkspaceSettings, and dropped when the row is closed.
  * @property {boolean} hostsLocalProviders - HostsLocalProviders is whether a provider Juggler spawns as a subprocess — a CLI agent — can run in this workspace: whether it has a LocalDir. It is what lets the model picker refuse the pairing rather than let a user discover it through a turn that ran on the wrong machine. False for a row that opens to no workspace at all.
  */
 
@@ -561,6 +563,33 @@
  */
 
 /**
+ * WorkspaceDefaults are the settings a new conversation in a workspace starts
+ * with. Every field is optional, and an absent one leaves the choice to the
+ * project's default and then the user's. They are read once, at creation: a
+ * conversation keeps what it was given when the workspace's defaults change or
+ * the workspace is closed.
+ *
+ * The server reads only Model, to seed the conversation before it is announced.
+ * The rest is applied by the browser when it seeds the conversation, and is
+ * checked here only for shape.
+ * @typedef {object} WorkspaceDefaults
+ * @property {ModelRef} [model]
+ * @property {string} [strategyId]
+ * @property {WorkspacePromptDefault} [systemPrompt]
+ * @property {boolean} [fileEditing] - nil: the project's default
+ * @property {string[]} [startSkills] - loaded with the first message
+ */
+
+/**
+ * WorkspacePermissions are the "this workspace" scope of the permission store.
+ * The entries are the browser's, stored and returned verbatim, as the
+ * project-wide scope's are in session metadata.
+ * @typedef {object} WorkspacePermissions
+ * @property {unknown[]} [rules]
+ * @property {unknown[]} [allowedPaths]
+ */
+
+/**
  * ProviderSwitch is a provider's published suggestion that another provider
  * would serve the server it is pointed at better: the one the UI offers to
  * switch to, and the sentence that says why.
@@ -629,6 +658,24 @@
  * @property {string} kind
  * @property {string} message
  * @property {ServerText} [text]
+ */
+
+/**
+ * ModelRef points to a concrete (provider, model) pair.
+ * An empty Provider or Model means no model is resolvable.
+ * @typedef {object} ModelRef
+ * @property {string} provider
+ * @property {string} model
+ * @property {string} [thinking] - Thinking is the optional thinking/reasoning-effort level, named in the provider's own vocabulary; empty ⇒ the model's default level. Old persisted files without the field load as empty — no migration.
+ * @property {string} [serviceTier] - ServiceTier is the optional serving class, named by the id the model advertised (e.g. "priority"); empty ⇒ standard serving. Loads as empty from files written before it existed — no migration.
+ */
+
+/**
+ * WorkspacePromptDefault is a system prompt to start with: a preset by id, or
+ * text of its own when PresetID is empty.
+ * @typedef {object} WorkspacePromptDefault
+ * @property {string} [presetId]
+ * @property {string} [text]
  */
 
 /**

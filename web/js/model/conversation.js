@@ -93,6 +93,12 @@ const IMPORTED_FROM_KEY = 'importedFrom';
 const UNATTENDED_KEY = 'unattended';
 
 /**
+ * Doc-metadata key holding the skills a conversation is to load with its first
+ * message (see {@link Conversation#startSkills}).
+ */
+const START_SKILLS_KEY = 'startSkills';
+
+/**
  * How long the worker may say nothing while a cancel settles before the wait
  * fails — the engine's liveness window, as for an acked request. A worker
  * that keeps talking is still carrying the cancel out, however slow its core.
@@ -942,6 +948,29 @@ class Conversation {
   /** @returns {boolean} Whether nobody is attending this conversation (see setUnattended) */
   get unattended() {
     return this.getMetadata(UNATTENDED_KEY) === true;
+  }
+
+  /**
+   * The skills this conversation loads with its first message: its
+   * workspace's start skills, recorded when it was created
+   * (`conversation-seeder.js`). {@link sendMessage} adds them to the first
+   * send the worker takes, and they are forgotten once it has. Doc metadata,
+   * so a reload before that send keeps them, and whichever client sends first
+   * loads them.
+   * @returns {string[]} The skill names, empty once loaded
+   */
+  get startSkills() {
+    const names = this.getMetadata(START_SKILLS_KEY);
+    return Array.isArray(names) ? names.filter((n) => typeof n === 'string' && n) : [];
+  }
+
+  /**
+   * Set the skills this conversation loads with its first message (see
+   * {@link startSkills}); an empty list forgets them.
+   * @param {string[]} names - Skill names
+   */
+  setStartSkills(names) {
+    this.setMetadata(START_SKILLS_KEY, Array.isArray(names) && names.length ? [...names] : null);
   }
 
   // ========== APPROVAL MANAGEMENT ==========
@@ -2197,7 +2226,15 @@ class Conversation {
     // Route to worker - the worker owns the strategy loop. Turns are driven
     // exclusively by the Go worker; there is no viewer-side fallback loop.
     if (this._workerManager.isWorkerReady(this.id)) {
-      this._workerManager.sendMessage(this.id, outgoingMessage, messageThread?.threadItemId || threadItemId, options.attachments, options.skills, schedule, shellCommand);
+      // The start skills ride the first send into the root thread, after any
+      // the message names itself, and are forgotten only now the worker has
+      // it: a send refused above has loaded nothing.
+      const startSkills = this._targetThreadId(messageThread, threadItemId) ? [] : this.startSkills;
+      const skills = startSkills.length
+        ? [...new Set([...(options.skills ?? []), ...startSkills])]
+        : options.skills;
+      this._workerManager.sendMessage(this.id, outgoingMessage, messageThread?.threadItemId || threadItemId, options.attachments, skills, schedule, shellCommand);
+      if (startSkills.length) this.setStartSkills([]);
       const acceptedConfig = messageThread?.modelConfig || this.modelConfig;
       if (acceptedConfig?.provider && acceptedConfig?.model) {
         recentModels.record(acceptedConfig.provider, acceptedConfig.model, acceptedConfig.thinking, acceptedConfig.serviceTier);

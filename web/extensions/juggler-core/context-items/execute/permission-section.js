@@ -135,7 +135,9 @@ export function renderExecutePermissionSection(messageThread) {
     const scopeBtn = row.querySelector('.rule-scope-btn');
     if (scopeBtn) {
       const scope = d.scope || 'conversation';
-      const label = scope === 'session' ? t('All conversations') : t('This conversation');
+      const label = scope === 'session' ? t('All conversations')
+        : scope === 'workspace' ? messageThread.workspaceScopeLabel()
+          : t('This conversation');
       if (scopeBtn.getAttribute('data-scope') !== scope) scopeBtn.setAttribute('data-scope', scope);
       if (scopeBtn.textContent !== label) scopeBtn.textContent = label;
     }
@@ -242,8 +244,8 @@ export function renderExecutePermissionSection(messageThread) {
     if (scopeBtn) {
       e.stopPropagation();
       const id = scopeBtn.getAttribute('data-rule-id');
-      const scope = scopeBtn.getAttribute('data-scope') === 'session' ? 'conversation' : 'session';
-      if (id) messageThread.setRuleScope(id, scope);
+      const current = /** @type {'session'|'workspace'|'conversation'} */ (scopeBtn.getAttribute('data-scope') || 'conversation');
+      if (id) messageThread.setRuleScope(id, messageThread.nextPermissionScope(ITEM_TYPE, current));
       return;
     }
     const saveBtn = target.closest('.pattern-save-btn');
@@ -318,15 +320,21 @@ export function renderExecutePermissionSection(messageThread) {
   // Teardown is the host shell's responsibility via `dispose()` below.
   /** @param {any} event */
   const observer = (event) => {
-    if (!event.keysChanged.has('permissionRules') && !event.keysChanged.has('conversationPermissionRules')) return;
+    // A move into or out of a workspace changes which of its rules apply.
+    if (!event.keysChanged.has('permissionRules') && !event.keysChanged.has('conversationPermissionRules')
+      && !event.keysChanged.has('workspaceId')) return;
     if (isEditing()) return; // defer; endEditing() re-renders on close
     render();
   };
   messageThread.conversation.observeMetadata(observer);
   const sessionUnsubscribe = messageThread.conversation.session?.subscribe?.((/** @type {any} */ evt) => {
-    if (evt.type !== 'session:metadata-changed') return;
-    const keys = evt.data?.keys || [];
-    if (!keys.includes('sessionPermissionRules')) return;
+    // The workspace's own rules are on its row, which arrives with the table.
+    const workspaceRules = evt.type === 'session:workspaces-changed' && !!messageThread.conversation.workspaceId;
+    if (!workspaceRules) {
+      if (evt.type !== 'session:metadata-changed') return;
+      const keys = evt.data?.keys || [];
+      if (!keys.includes('sessionPermissionRules')) return;
+    }
     if (isEditing()) return; // defer; endEditing() re-renders on close
     render();
   }) || null;

@@ -232,7 +232,10 @@ export function setupYjsObservers(c) {
       });
     }
 
-    if (event.keysChanged.has('conversationPermissionRules') || event.keysChanged.has('conversationAllowedPaths')) {
+    // A move changes permissions too: the workspace scope is read through the
+    // binding, so a conversation moved into a workspace gains its grants.
+    if (event.keysChanged.has('conversationPermissionRules') || event.keysChanged.has('conversationAllowedPaths')
+      || event.keysChanged.has('workspaceId')) {
       approvePermittedPendingApprovals(c);
     }
 

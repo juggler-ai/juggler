@@ -7,11 +7,12 @@
  *
  * Two kinds of seed, applied at two different moments, and both live here:
  *
- * - **Creation defaults** ({@link seedCreationDefaults}) copy the session's
- *   preferences for new tasks (system prompt preset, file-editing permission,
- *   strategy) into the conversation once, at creation, so a later change to a
- *   default never retargets an existing conversation. They depend on nothing
- *   but the session's settings. The identity is the one exception, and only
+ * - **Creation defaults** ({@link seedCreationDefaults}) copy the preferences
+ *   for new tasks (system prompt preset, file-editing permission, strategy,
+ *   start skills) into the conversation once, at creation, so a later change
+ *   to a default never retargets an existing conversation. Each is the
+ *   workspace's, where the workspace it is created in sets one, else the
+ *   project's, else the user's. The identity is the one exception, and only
  *   until the conversation starts: switching strategy before the first
  *   message re-seeds it from the new strategy ({@link reseedIdentityForStrategy}).
  * - **Auto items** ({@link seedConversationAutoItems}) put the always-present
@@ -52,23 +53,41 @@ import { itemField, isConversationalItemType } from '../../sdk/lib/message.js';
  * nothing of the user's to write over.
  * @param {import('./session.js').default} session - The session whose preferences apply
  * @param {import('./conversation.js').default} conversation - The new conversation
- * @param {{strategyId?: string}} [opts] - The strategy the conversation starts
- *   on, when its creator already knows (an agent run's own); otherwise the
- *   user's default strategy
+ * @param {{strategyId?: string, workspaceId?: string}} [opts] - The strategy the
+ *   conversation starts on, when its creator already knows (an agent run's
+ *   own); otherwise the user's default strategy. The workspace it is created in
+ *   names the defaults that come first ({@link workspaceDefaultsFor}).
  * @returns {Promise<void>}
  */
 export async function seedCreationDefaults(session, conversation, opts = {}) {
+  const defaults = workspaceDefaultsFor(session, opts.workspaceId);
   let strategyId = opts.strategyId || null;
   if (!strategyId) {
     try {
-      strategyId = resolveDefaultStrategyId(session);
+      strategyId = resolveDefaultStrategyId(session, defaults?.strategyId);
     } catch (err) {
       console.warn('[ConversationSeeder] Could not resolve the default strategy:', err);
     }
   }
-  await seedDefaultSystemPrompt(conversation, strategyId);
-  seedDefaultFileEditing(session, conversation);
+  await seedDefaultSystemPrompt(conversation, strategyId, defaults?.systemPrompt);
+  seedDefaultFileEditing(session, conversation, defaults?.fileEditing);
   seedDefaultStrategy(conversation, strategyId);
+  seedStartSkills(conversation, defaults?.startSkills);
+}
+
+/**
+ * The defaults of the workspace a conversation is created in, which come
+ * ahead of the project's and the user's: field by field, whatever the
+ * workspace sets wins, and whatever it leaves unset falls through. A creator
+ * that already knows a value (an agent run's strategy, a copy from the
+ * conversation that opened this one) beats them all.
+ * @param {any} session - The session
+ * @param {string|null|undefined} workspaceId - The workspace, '' for the project
+ * @returns {import('./session.js').WorkspaceDefaults|null} Its defaults, or null for none
+ */
+function workspaceDefaultsFor(session, workspaceId) {
+  if (!workspaceId || typeof session?.workspaceSettings !== 'function') return null;
+  return session.workspaceSettings(workspaceId)?.defaults ?? null;
 }
 
 /**
@@ -94,16 +113,24 @@ function strategyPresetId(strategyId) {
 }
 
 /**
- * The preset a conversation on a strategy is seeded with: the strategy's
+ * The preset a conversation on a strategy is seeded with: its workspace's
+ * preset when it sets one that is registered, else the strategy's
  * `MANIFEST.defaultPreset` when it names a registered preset, else the user's
- * default. A `defaultPreset` that names nothing registered, once the
- * extensions' presets have been read, earns one console warning per strategy.
- * Read at creation, and again by {@link reseedIdentityForStrategy} when a
- * conversation that has not started switches strategy.
+ * default. The workspace's comes first because it is a choice made for this
+ * place, by the user, where the strategy's is the strategy author's. A
+ * `defaultPreset` that names nothing registered, once the extensions' presets
+ * have been read, earns one console warning per strategy. Read at creation,
+ * and again by {@link reseedIdentityForStrategy} when a conversation that has
+ * not started switches strategy.
  * @param {string|null} strategyId - The strategy the conversation starts on
+ * @param {string} [workspacePresetId] - The preset its workspace's defaults name
  * @returns {{id: string, content: string}} The chosen preset id and its content
  */
-export function presetSeedForStrategy(strategyId) {
+export function presetSeedForStrategy(strategyId, workspacePresetId = '') {
+  if (workspacePresetId) {
+    const chosen = getDefaultPresetSeed(workspacePresetId);
+    if (chosen.id === workspacePresetId) return chosen;
+  }
   const preferred = strategyId ? strategyPresetId(strategyId) : '';
   const seed = getDefaultPresetSeed(preferred);
   if (preferred && seed.id !== preferred && strategyId && extensionPresetsLoaded() && !warnedPresets.has(strategyId)) {
@@ -152,7 +179,8 @@ export async function reseedIdentityForStrategy(conversation) {
     if (!promptItem || !isSeededIdentity(promptItem.data)) return false;
     const stored = promptItem.data?.selectedPresetId;
     const currentId = typeof stored === 'string' && stored ? stored : BUILTIN_DEFAULT_ID;
-    const { id, content } = presetSeedForStrategy(mt.getEffectiveStrategyId?.() || BUILTIN_DEFAULT_STRATEGY_ID);
+    const workspacePresetId = workspaceDefaultsFor(conversation.session, conversation.workspaceId)?.systemPrompt?.presetId ?? '';
+    const { id, content } = presetSeedForStrategy(mt.getEffectiveStrategyId?.() || BUILTIN_DEFAULT_STRATEGY_ID, workspacePresetId);
     if (id === currentId) return false;
     // The built-in default is written as the pristine item holds it, empty
     // text, which the item resolves to that preset's body at build time.
@@ -236,13 +264,27 @@ export async function reseedInstructionsForStrategy(conversation, fromStrategyId
  * item's own built-in default fallback applies at build time, so nothing is
  * written. A write is marked `seeded`, so a strategy switch before the first
  * message may still replace it.
+ *
+ * A workspace's own prompt text is written as the user's edit of the built-in
+ * default (`isModified`), which is what it is: words chosen for this place,
+ * which no strategy switch may replace.
  * @param {import('./conversation.js').default} conversation
  * @param {string|null} strategyId - The strategy the conversation starts on
+ * @param {{presetId?: string, text?: string}|undefined} workspacePrompt - Its workspace's default prompt
  */
-async function seedDefaultSystemPrompt(conversation, strategyId) {
+async function seedDefaultSystemPrompt(conversation, strategyId, workspacePrompt) {
   try {
+    const targetPromptItem = conversation.rootMessageThread.contextItems.find(f => f.type === 'system-prompt');
+    if (!workspacePrompt?.presetId && workspacePrompt?.text) {
+      if (targetPromptItem) {
+        conversation.rootMessageThread.updateContextItem(targetPromptItem.id, {
+          data: { ...targetPromptItem.data, text: workspacePrompt.text, selectedPresetId: BUILTIN_DEFAULT_ID, isModified: true, seeded: false }
+        });
+      }
+      return;
+    }
     await ensureUserPresetsLoaded();
-    const { id, content } = presetSeedForStrategy(strategyId);
+    const { id, content } = presetSeedForStrategy(strategyId, workspacePrompt?.presetId ?? '');
     // The built-in default is exactly what the system-prompt item already
     // falls back to when its stored text is empty, so writing it would only
     // add doc churn. Write only when the chosen default is a different preset
@@ -250,7 +292,6 @@ async function seedDefaultSystemPrompt(conversation, strategyId) {
     // user presets aren't in the engine's registry, so the content can't be
     // resolved there from the id alone.
     if (!content || id === BUILTIN_DEFAULT_ID) return;
-    const targetPromptItem = conversation.rootMessageThread.contextItems.find(f => f.type === 'system-prompt');
     if (targetPromptItem) {
       conversation.rootMessageThread.updateContextItem(targetPromptItem.id, {
         data: { ...targetPromptItem.data, text: content, selectedPresetId: id, isModified: false, seeded: true }
@@ -268,12 +309,17 @@ async function seedDefaultSystemPrompt(conversation, strategyId) {
  * independently and a later change to the default never retargets an existing
  * conversation. When the preference is off (the default) nothing is written and
  * the task starts in the usual ask-before-editing state.
+ *
+ * A workspace that says on or off decides it in place of the project; one
+ * that says nothing leaves it to the project.
  * @param {import('./session.js').default} session - The session whose preferences and workspaces apply
  * @param {import('./conversation.js').default} conversation
+ * @param {boolean|undefined} workspaceFileEditing - Its workspace's choice, if any
  */
-function seedDefaultFileEditing(session, conversation) {
+function seedDefaultFileEditing(session, conversation, workspaceFileEditing) {
   try {
-    if (!isDefaultFileEditingOn(session)) return;
+    const on = typeof workspaceFileEditing === 'boolean' ? workspaceFileEditing : isDefaultFileEditingOn(session);
+    if (!on) return;
     const mt = conversation.rootMessageThread;
     if (mt) setFileEditingAllowed(mt, true);
   } catch (err) {
@@ -300,6 +346,23 @@ function seedDefaultStrategy(conversation, strategyId) {
     if (mt) mt.setStrategy(strategyId);
   } catch (err) {
     console.warn('[ConversationSeeder] Could not seed default strategy:', err);
+  }
+}
+
+/**
+ * Record the skills a new conversation's workspace starts it with. They are
+ * loaded with its first message (`Conversation.sendMessage`), by the same
+ * visible `skill` calls a typed `$name` makes, rather than now: a load needs a
+ * model and a ready worker, which a conversation just created may not have,
+ * and the conversation stays empty until somebody writes in it.
+ * @param {import('./conversation.js').default} conversation - The new conversation
+ * @param {string[]|undefined} names - The workspace's start skills
+ */
+function seedStartSkills(conversation, names) {
+  try {
+    if (Array.isArray(names) && names.length) conversation.setStartSkills(names);
+  } catch (err) {
+    console.warn('[ConversationSeeder] Could not seed start skills:', err);
   }
 }
 

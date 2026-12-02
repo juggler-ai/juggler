@@ -45,7 +45,7 @@
  * `itemType`.
  * @typedef {object} ApprovalSuggestion
  * @property {string} [itemType] - Permission itemType the rules belong to (owning plugin id). Omitted for a pure `allowedPaths` grant, which has no owning plugin rule.
- * @property {Array<{kind: string, value: unknown, scope?: 'session'|'conversation'}>} [rules] - Rules to add when this suggestion is chosen
+ * @property {Array<{kind: string, value: unknown, scope?: 'session'|'workspace'|'conversation'}>} [rules] - Rules to add when this suggestion is chosen
  * @property {string[]} [allowedPaths] - Framework-generic FS roots to add to the conversation's allowed-paths list when this suggestion is chosen. An alternative to `rules` for a command that is rejected only because it reads outside the allowed roots; granting the folders makes `isPermitted` true without wildcarding the command. A suggestion carries `rules` OR `allowedPaths`, never both.
  * @property {string} [label] - Display string summarising what gets approved (e.g. "git push *"); shown on the button when `patterns` is absent
  * @property {string[]} [patterns] - The individual pattern/path strings this suggestion covers. The framework renders each as its own `<code>` span joined by a plain-font "or", so a suggestion spanning several segments reads as distinct alternatives. Preferred over `label` whenever there is more than one.
@@ -63,7 +63,7 @@
  * returned `rules`/`allowedPaths` verbatim. The framework holds no glob or path
  * semantics; every match/broadness judgment lives in the plugin.
  * @typedef {object} RevisedApprovalSuggestion
- * @property {Array<{kind: string, value: unknown, scope?: 'session'|'conversation'}>} [rules] - Grant derived from the edited text (command-glob edits). Persisted verbatim on approval; same shape as the original suggestion's `rules`.
+ * @property {Array<{kind: string, value: unknown, scope?: 'session'|'workspace'|'conversation'}>} [rules] - Grant derived from the edited text (command-glob edits). Persisted verbatim on approval; same shape as the original suggestion's `rules`.
  * @property {string[]} [allowedPaths] - Grant derived from the edited text (folder-grant edits). Mutually exclusive with `rules`.
  * @property {string[]} patterns - Normalized display string(s) rendered back into the input (one element; the plugin may trim/canonicalize).
  * @property {boolean} valid - When false the framework disables the button and blocks Return. Set false when the edit is syntactically invalid or wouldn't approve the current command.

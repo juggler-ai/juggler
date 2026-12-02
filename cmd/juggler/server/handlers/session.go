@@ -601,12 +601,16 @@ func (api *SessionAPI) HandleCreateConversation(w http.ResponseWriter, r *http.R
 		// by AgentRun ends (createEphemeralConversation).
 		Ephemeral bool   `json:"ephemeral"`
 		AgentRun  string `json:"agentRun"`
+		// WorkspaceID is the workspace the conversation is created in. The
+		// binding itself is the browser's to write; the server reads it only to
+		// seed the workspace's default model (seedModelFor).
+		WorkspaceID string `json:"workspaceId"`
 	}](w, r)
 	if !ok {
 		return
 	}
 	if req.Ephemeral {
-		api.createEphemeralConversation(w, r, req.Name, req.ID, req.AgentRun)
+		api.createEphemeralConversation(w, r, req.Name, req.ID, req.AgentRun, req.WorkspaceID)
 		return
 	}
 
@@ -655,12 +659,7 @@ func (api *SessionAPI) HandleCreateConversation(w http.ResponseWriter, r *http.R
 
 	created := nowRFC3339()
 	if req.DuplicateFrom == "" && api.workerManager != nil {
-		var model *core.ModelRef
-		if api.resolveDefaultModel != nil {
-			if ref, _ := api.resolveDefaultModel(r.Context()); ref.Provider != "" && ref.Model != "" {
-				model = &ref
-			}
-		}
+		model := api.seedModelFor(r.Context(), req.WorkspaceID)
 		projectPath := ""
 		if mgr := api.manager(); mgr != nil {
 			projectPath = mgr.GetProjectPath()
@@ -695,7 +694,7 @@ func (api *SessionAPI) HandleCreateConversation(w http.ResponseWriter, r *http.R
 // It is bound to its run before its worker is seeded, so from the moment it
 // exists the run owns its teardown; a run that has already ended refuses it
 // and removes it. Nothing is broadcast: no viewer ever hears of it.
-func (api *SessionAPI) createEphemeralConversation(w http.ResponseWriter, r *http.Request, name, requestedID, runID string) {
+func (api *SessionAPI) createEphemeralConversation(w http.ResponseWriter, r *http.Request, name, requestedID, runID, workspaceID string) {
 	if api.bindAgentRun == nil || strings.TrimSpace(runID) == "" {
 		WriteMessageError(w, r, http.StatusBadRequest, msg.New("An ephemeral conversation must belong to an agent run."))
 		return
@@ -723,12 +722,7 @@ func (api *SessionAPI) createEphemeralConversation(w http.ResponseWriter, r *htt
 
 	created := nowRFC3339()
 	if api.workerManager != nil {
-		var model *core.ModelRef
-		if api.resolveDefaultModel != nil {
-			if ref, _ := api.resolveDefaultModel(r.Context()); ref.Provider != "" && ref.Model != "" {
-				model = &ref
-			}
-		}
+		model := api.seedModelFor(r.Context(), workspaceID)
 		if err := api.workerManager.SeedNewConversation(id, finalName, api.manager().GetProjectPath(), created, model); err != nil {
 			// Bound already: the run's end removes what was made.
 			jlog.Error("[session.Create] seed ephemeral conv=%s failed: %v", id, err)
@@ -737,6 +731,31 @@ func (api *SessionAPI) createEphemeralConversation(w http.ResponseWriter, r *htt
 		}
 	}
 	WriteJSON(w, r, http.StatusCreated, map[string]any{"id": id, "name": finalName, "created": created})
+}
+
+// seedModelFor is the model a new conversation in a workspace is seeded with:
+// the workspace's default model when it has one, otherwise the user's default.
+// There is no per-project model default to sit between the two. A workspace
+// that is unknown or closed seeds as the project does: where the conversation
+// goes was settled by the browser, and a stale id is no reason to refuse the
+// create.
+func (api *SessionAPI) seedModelFor(ctx context.Context, workspaceID string) *core.ModelRef {
+	if workspaceID != "" {
+		if mgr := api.manager(); mgr != nil {
+			if ws, ok := mgr.GetWorkspace(workspaceID); ok && ws.State != core.WorkspaceStateClosed &&
+				ws.Defaults != nil && ws.Defaults.Model != nil &&
+				ws.Defaults.Model.Provider != "" && ws.Defaults.Model.Model != "" {
+				ref := *ws.Defaults.Model
+				return &ref
+			}
+		}
+	}
+	if api.resolveDefaultModel != nil {
+		if ref, _ := api.resolveDefaultModel(ctx); ref.Provider != "" && ref.Model != "" {
+			return &ref
+		}
+	}
+	return nil
 }
 
 // duplicateConversationFiles clones a source conversation's persisted state

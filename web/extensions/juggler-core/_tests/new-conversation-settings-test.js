@@ -21,6 +21,7 @@
  */
 
 import NewConversationContextItem from '../context-items/new-conversation-context-item.js';
+import NewConversationCommandType from '../commands/new-conversation-command-type.js';
 import {
   initializeRegistries,
   createTestSession,
@@ -207,6 +208,29 @@ export async function runTests(_ctx) {
     assert(createOpts[0]?.strategyId === '', `no strategy should be asked for; got ${JSON.stringify(createOpts[0])}`);
     assert(dest.rootMessageThread.modelConfig?.thinking === undefined, 'the model must not be copied');
     assert(!sends[0]?.opts?.skills, `no skills should be loaded; got ${JSON.stringify(sends[0]?.opts)}`);
+  });
+
+  await test('a parked conversation still loads the start skills its group gave it', async () => {
+    // A parked conversation's turn starts from Continue, which never sends, so
+    // a group's start skills would otherwise never load in it.
+    const src = await sourceConversation();
+    const dest = await newConversation();
+    dest.setStartSkills(['tdd']);
+    const { sends } = await runTool(src, dest, { message: 'wait', autostart: false }, { [AGENT_CONVERSATIONS_START_FRESH_META_KEY]: true });
+    assert(sends.length === 1 && sends[0]?.text === '', `expected one skills-only send; got ${JSON.stringify(sends)}`);
+  });
+
+  await test('/new opens the conversation in the workspace it was typed in', async () => {
+    /** @type {any[]} */
+    const createOpts = [];
+    const stubSession = {
+      createConversation: async (/** @type {string} */ _name, /** @type {any} */ opts) => { createOpts.push(opts); return 'conv_x'; }
+    };
+    const command = new NewConversationCommandType(/** @type {any} */ ({
+      messageThread: { conversation: { session: stubSession, workspaceId: 'ws_group' } }
+    }));
+    await command.execute([]);
+    assert(createOpts[0]?.workspaceId === 'ws_group', `create asked for ${JSON.stringify(createOpts[0])}, want the group`);
   });
 
   for (const id of created) {

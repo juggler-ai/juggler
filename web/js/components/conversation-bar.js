@@ -40,6 +40,7 @@ import {
   finishWorkspace
 } from '../services/workspace-provisioning.js';
 import { openWorkspaceMove } from './workspace-move-dialog.js';
+import { workspaceSettingsWords } from '../services/workspace-settings-words.js';
 import { openWorkspaceCreate } from './workspace-create-dialog.js';
 import { openConversationRename } from './conversation-rename.js';
 import RecentTabSwitcher, { recentTabOrder } from './recent-tab-switcher.js';
@@ -2996,10 +2997,11 @@ registerContextMenuProvider({
   },
 });
 
-// Right-click menu for the workspace boxes. Rename, and the endings its provider
-// offers on the box (see _boxEndingItems). Everything else a workspace can be
-// asked — where it is, how it is doing, the endings that act on its tree — is
-// <workspace-panel>'s, where there is room to read it.
+// Right-click menu for the workspace boxes. Rename, a way to its settings, and
+// the endings its provider offers on the box (see _boxEndingItems). Everything
+// else a workspace can be asked — where it is, how it is doing, its settings,
+// the endings that act on its tree — is <workspace-panel>'s, where there is
+// room to read it.
 //
 // A tab inside a box is still a tab, and claimed here first so it cannot be:
 // the menus resolve in registration order, and a right-click that renamed the
@@ -3015,6 +3017,20 @@ registerContextMenuProvider({
     if (!bar || !workspaceId) return null;
     /** @type {import('../services/context-menu-service.js').ContextMenuItem[]} */
     const items = [{ label: t('Rename'), onClick: () => bar._enterWorkspaceRenameMode(workspaceId) }];
+    // A workspace whose provider offers settings (a group's "Group settings…")
+    // has a way to them here, in the provider's words: the settings live in
+    // its panel, so this selects the box and asks the panel to show them.
+    const session = bar._session;
+    const words = workspaceSettingsWords(session?.getWorkspace?.(workspaceId));
+    if (words) {
+      items.push({
+        label: words.menuItem,
+        onClick: () => {
+          if (!session?.selectWorkspace?.(workspaceId)) return;
+          document.dispatchEvent(new CustomEvent('juggler:show-workspace-settings', { detail: { workspaceId } }));
+        }
+      });
+    }
     const endings = bar._boxEndingItems(workspaceId);
     if (endings.length) items.push({ separator: true }, ...endings);
     return items;

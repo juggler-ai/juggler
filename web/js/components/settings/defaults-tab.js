@@ -22,8 +22,8 @@ import { agentConversationsCopySettings, setAgentConversationsCopySettings } fro
 import { setAutoNameEnabledCached } from '../../services/auto-name-setting.js';
 import defaultModelCache from '../../services/default-model-cache.js';
 import { setReplySuggestionsEnabledCached } from '../../services/reply-suggestions-setting.js';
-import strategyRegistry from '../../registries/strategy-registry.js';
-import { getDefaultStrategyId, setDefaultStrategyId, BUILTIN_DEFAULT_STRATEGY_ID } from '../../services/default-strategy.js';
+import { getDefaultStrategyId, setDefaultStrategyId } from '../../services/default-strategy.js';
+import { fillStrategySelect } from './strategy-options.js';
 import {
   CONTEXT_CHOICES, contextLabel, defaultDiffView, setDefaultDiffView,
   defaultDiffContext, setDefaultDiffContext,
@@ -359,39 +359,9 @@ export class DefaultsTab {
     select.className = 'settings-select field-input';
     select.id = 'default-strategy-select';
 
-    const configured = getDefaultStrategyId(getAppSession());
-    const manifests = strategyRegistry.getAllManifests();
-    // A configured pin whose strategy is no longer registered (disabled/removed)
-    // — surface it as a selected "unavailable" option so the state stays visible
-    // rather than silently snapping to the built-in Default.
-    const configuredIsRegistered = !configured
-      || manifests.some((/** @type {{id: string}} */ m) => m.id === configured);
-
-    for (const { id, manifest, extensionId } of manifests) {
-      const opt = document.createElement('option');
-      opt.value = id;
-      // The built-in Default is the "no pin" choice: label it so, and select it
-      // when nothing (or 'default') is configured. The name is the manifest's,
-      // translated by its own extension's catalogue first.
-      const name = t(manifest.name, undefined, { namespace: extensionId || undefined });
-      opt.textContent = id === BUILTIN_DEFAULT_STRATEGY_ID
-        ? t('{name} (built-in default)', { name })
-        : name;
-      if (configuredIsRegistered
-        ? (configured ? id === configured : id === BUILTIN_DEFAULT_STRATEGY_ID)
-        : false) {
-        opt.selected = true;
-      }
-      select.appendChild(opt);
-    }
-
-    if (!configuredIsRegistered && configured) {
-      const opt = document.createElement('option');
-      opt.value = configured;
-      opt.textContent = t('{id} — unavailable', { id: configured });
-      opt.selected = true;
-      select.insertBefore(opt, select.firstChild);
-    }
+    // The built-in Default is the "no pin" choice, selected when nothing (or
+    // 'default') is configured.
+    fillStrategySelect(select, { selected: getDefaultStrategyId(getAppSession()) });
 
     select.addEventListener('change', () => {
       setDefaultStrategyId(getAppSession(), select.value);

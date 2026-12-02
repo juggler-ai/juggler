@@ -1,6 +1,7 @@
 {
   "\"{name}\" is already a preset.": "\"{name}\"은(는) 이미 프리셋입니다.",
   "(empty)": "(비어 있음)",
+  "(group default)": "(그룹 기본값)",
   "(starting…)": "(시작 중…)",
   "(unknown skill)": "(알 수 없는 스킬)",
   "(unnamed)": "(이름 없음)",
@@ -421,6 +422,7 @@
   "Gone — reaped an hour after it ended, or lost to a server restart": "사라짐 — 종료 1시간 후 정리되었거나 서버 재시작으로 유실됨",
   "Grep": "Grep",
   "Group": "그룹",
+  "Group settings…": "그룹 설정…",
   "Group {n}": "그룹 {n}",
   "HEAD": "HEAD",
   "HTML": "HTML",
@@ -972,6 +974,7 @@
   "This branch has no upstream: Publish pushes it to a remote": "이 브랜치에는 업스트림이 없습니다. 게시하면 원격으로 푸시됩니다",
   "This conversation": "이 대화",
   "This folder wouldn't cover this command": "이 폴더는 이 명령을 포함하지 않습니다",
+  "This group": "이 그룹",
   "This image format can’t be displayed here.": "이 이미지 형식은 여기에 표시할 수 없습니다.",
   "This pattern wouldn't approve this command": "이 패턴은 이 명령을 승인하지 않습니다",
   "This project's {file} sets these variables. They are not used until you approve them, and a change to the file asks again.": "이 프로젝트의 {file}이(가) 이 변수를 설정합니다. 승인하기 전까지는 사용되지 않으며, 파일이 변경되면 다시 묻습니다.",

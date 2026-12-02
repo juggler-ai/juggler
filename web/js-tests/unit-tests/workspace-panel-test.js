@@ -77,7 +77,32 @@ function makeSession(workspaces) {
     /**
      * @returns {() => void} How to stop listening.
      */
-    subscribe() { return () => {}; }
+    subscribe() { return () => {}; },
+    /** @type {{id: string, patch: any}[]} Every settings write, in order. */
+    settingsWrites: [],
+    /**
+     * @param {string} id - Which workspace.
+     * @returns {any} Its settings, as the session reads them off the row.
+     */
+    workspaceSettings(id) {
+      const row = workspaces.find((r) => r.id === id);
+      return row && row.state !== 'closed' ? { defaults: row.defaults ?? null, permissions: { rules: [], allowedPaths: [] } } : null;
+    },
+    /**
+     * Recorded, and put on the row as the session does before the server answers.
+     * @param {string} id - Which workspace.
+     * @param {any} patch - The parts to replace.
+     * @returns {Promise<any>} The row.
+     */
+    async setWorkspaceSettings(id, patch) {
+      this.settingsWrites.push({ id, patch: JSON.parse(JSON.stringify(patch)) });
+      const row = workspaces.find((r) => r.id === id);
+      if (row && 'defaults' in patch) {
+        if (patch.defaults) row.defaults = patch.defaults;
+        else delete row.defaults;
+      }
+      return row;
+    }
   };
 }
 
@@ -120,6 +145,24 @@ class SaysLittle extends WorkspaceProvider {
       { id: 'keep', label: '1', description: '2', keepsWorkspace: true },
       { id: 'end', label: '3', description: '4', danger: true }
     ];
+  }
+}
+
+/**
+ * The same, offering settings, so the settings section is drawn around words
+ * that are all digits.
+ */
+class SaysLittleGrouped extends SaysLittle {
+  static MANIFEST = {
+    id: 'i18n-workspace-panel-grouped-provider',
+    name: 'Grouped place, for testing',
+    version: '1.0.0',
+    description: 'Says as little as a provider with settings can',
+  };
+
+  /** @returns {any} Digits. */
+  settingsWords() {
+    return { menuItem: '1', scope: '2', defaultMark: '3' };
   }
 }
 
@@ -184,6 +227,35 @@ class Tracks extends FixtureProvider {
     Tracks.ran = { actionId, input: ctx?.input };
     return { done: false, message: `ran ${actionId}` };
   }
+}
+
+const GROUPED_PROVIDER_ID = 'grouped-workspace-provider';
+
+/**
+ * The fixture provider offering settings, as a group does.
+ */
+class Grouped extends FixtureProvider {
+  static MANIFEST = {
+    id: GROUPED_PROVIDER_ID,
+    name: 'Grouped',
+    version: '1.0.0',
+    description: 'Offers settings'
+  };
+
+  /** @returns {any} The words. */
+  settingsWords() {
+    return { menuItem: 'Grouped settings…', scope: 'This grouping', defaultMark: '(grouping default)' };
+  }
+}
+
+/**
+ * A workspace row bound to the provider that offers settings.
+ * @param {string} id - The workspace id.
+ * @param {any} [defaults] - Its settings for new conversations.
+ * @returns {any} The row.
+ */
+function groupedWorkspace(id, defaults) {
+  return { ...workspace(id), providerId: GROUPED_PROVIDER_ID, ...(defaults ? { defaults } : {}) };
 }
 
 /**
@@ -325,6 +397,9 @@ export async function runTests() {
   // `registerClass` refuses a taken id rather than replacing it.
   if (!workspaceProviderRegistry.get(TRACK_PROVIDER_ID)) {
     workspaceProviderRegistry.registerClass(Tracks, { extensionId: 'test', modulePath: '(test)' });
+  }
+  if (!workspaceProviderRegistry.get(GROUPED_PROVIDER_ID)) {
+    workspaceProviderRegistry.registerClass(Grouped, { extensionId: 'test', modulePath: '(test)' });
   }
 
   let passed = 0;
@@ -941,6 +1016,83 @@ export async function runTests() {
     }
   });
 
+  check('a workspace whose provider offers no settings has no settings section', () => {
+    const session = makeSession([workspace('ws_a'), groupedWorkspace('ws_g')]);
+    const { panel, teardown } = mountPanel(session);
+    try {
+      session.selection = { kind: 'workspace', id: 'ws_a' };
+      panel._refresh();
+      assert(!panel.querySelector('.workspace-panel-settings'),
+        'the settings are offered only where the provider says they are');
+      session.selection = { kind: 'workspace', id: 'ws_g' };
+      panel._refresh();
+      assert(panel.querySelector('.workspace-panel-settings'), 'and one that offers them has the section');
+    } finally {
+      teardown();
+    }
+  });
+
+  await checkAsync('changing one setting writes it with every other setting kept', async () => {
+    // The server replaces a workspace's defaults whole, so a write that
+    // carried only the field that changed would silently drop the rest.
+    const model = { provider: 'p', model: 'm' };
+    const session = makeSession([groupedWorkspace('ws_g', { model, startSkills: ['one', 'two'], fileEditing: false })]);
+    const { panel, teardown } = mountPanel(session);
+    try {
+      session.selection = { kind: 'workspace', id: 'ws_g' };
+      panel._refresh();
+      const strategy = /** @type {HTMLSelectElement} */ (panel.querySelector('.workspace-panel-settings select[data-field="strategy"]'));
+      assert(strategy, 'the strategy field is drawn');
+      const pick = Array.from(strategy.options).find((o) => o.value)?.value ?? '';
+      assert(pick, 'a strategy is registered to choose');
+      strategy.value = pick;
+      strategy.dispatchEvent(new Event('change', { bubbles: true }));
+      await waitFor(() => session.settingsWrites.length === 1, { description: 'the change to be written' });
+
+      const defaults = session.settingsWrites[0].patch.defaults;
+      assert(defaults?.strategyId === pick, `the new strategy is written, got ${JSON.stringify(defaults)}`);
+      assert(defaults.model?.provider === 'p' && defaults.model?.model === 'm', `the model is kept, got ${JSON.stringify(defaults)}`);
+      assert(JSON.stringify(defaults.startSkills) === '["one","two"]', `the start skills are kept, even uninstalled ones, got ${JSON.stringify(defaults)}`);
+      assert(defaults.fileEditing === false, `the file-edit setting is kept, got ${JSON.stringify(defaults)}`);
+      assert(!('permissionRules' in session.settingsWrites[0].patch), 'and the permissions are not touched');
+    } finally {
+      teardown();
+    }
+  });
+
+  check('a redraw leaves the prompt being typed alone, and shows what changed elsewhere', () => {
+    const table = [groupedWorkspace('ws_g')];
+    const session = makeSession(table);
+    const { panel, teardown } = mountPanel(session);
+    try {
+      session.selection = { kind: 'workspace', id: 'ws_g' };
+      panel._refresh();
+      const prompt = /** @type {HTMLSelectElement} */ (panel.querySelector('.workspace-panel-settings select[data-field="prompt"]'));
+      const text = /** @type {HTMLTextAreaElement} */ (panel.querySelector('.workspace-panel-settings textarea[data-field="prompt-text"]'));
+      prompt.value = '__custom__';
+      prompt.dispatchEvent(new Event('change', { bubbles: true }));
+      text.value = 'half a thought';
+      text.dispatchEvent(new Event('input', { bubbles: true }));
+
+      // Another window chooses a strategy: the table changes, the panel redraws.
+      const pick = Array.from(/** @type {HTMLSelectElement} */ (panel.querySelector('select[data-field="strategy"]')).options)
+        .find((o) => o.value)?.value ?? '';
+      table[0] = { ...table[0], defaults: { strategyId: pick } };
+      panel._refresh();
+
+      const textNow = /** @type {HTMLTextAreaElement} */ (panel.querySelector('.workspace-panel-settings textarea[data-field="prompt-text"]'));
+      assert(textNow === text, 'the field being typed in is the same field, not a fresh copy of it');
+      assert(textNow.value === 'half a thought' && !textNow.hidden, `what was typed is still there, got ${JSON.stringify(textNow.value)}`);
+      assert(/** @type {HTMLSelectElement} */ (panel.querySelector('select[data-field="prompt"]')).value === '__custom__',
+        'and the prompt still says it is custom text');
+      assert(/** @type {HTMLSelectElement} */ (panel.querySelector('select[data-field="strategy"]')).value === pick,
+        'while the field nobody is editing shows the change made elsewhere');
+      assert(session.settingsWrites.length === 0, 'nothing was written: the text has not been finished with');
+    } finally {
+      teardown();
+    }
+  });
+
   await checkAsync('en-XA: the panel, its confirmation and its refusal draw no plain English in any state', async () => {
     // Pinned: only the stand-in provider is registered, under an extension id
     // whose catalogue the case supplies, so the kind and its note are proved to
@@ -952,8 +1104,10 @@ export async function runTests() {
     registry.items.clear();
     const added = registry.registerClass(SaysLittle, { extensionId: XA_EXTENSION, modulePath: '(test)' });
     const addedTrack = registry.registerClass(SaysLittleOnTrack, { extensionId: XA_EXTENSION, modulePath: '(test)' });
+    const addedGrouped = registry.registerClass(SaysLittleGrouped, { extensionId: XA_EXTENSION, modulePath: '(test)' });
     const { MANIFEST } = SaysLittle;
     const TRACK_MANIFEST = SaysLittleOnTrack.MANIFEST;
+    const GROUPED_MANIFEST = SaysLittleGrouped.MANIFEST;
     const originalShowModal = /** @type {any} */ (window).showModal;
     // Pinned too: the pin offers are whatever item types the lane has loaded,
     // which a suite run earlier in the lane decides, with labels in catalogues
@@ -973,7 +1127,8 @@ export async function runTests() {
       { id: 'ws_xb', root: '/1/3', label: '9', state: 'ready', available: true, providerId: XA_PROVIDER_ID },
       { id: 'ws_xc', root: '/1', label: '7', state: 'ready', available: true, providerId: XA_PROVIDER_ID },
       { id: 'ws_xd', root: '/1/4', label: '6', state: 'ready', available: true, providerId: 'i18n-nobody' },
-      { id: 'ws_xe', root: '/1/5', label: '5', state: 'ready', available: true, providerId: XA_TRACK_PROVIDER_ID, meta: { base: '5', repoDir: '/1/6' } }
+      { id: 'ws_xe', root: '/1/5', label: '5', state: 'ready', available: true, providerId: XA_TRACK_PROVIDER_ID, meta: { base: '5', repoDir: '/1/6' } },
+      { id: 'ws_xf', root: '/1', label: '4', state: 'ready', available: true, providerId: GROUPED_MANIFEST.id, defaults: { startSkills: ['1'] } }
     ];
     const session = makeSession(table);
     session.projectPath = '/1';
@@ -987,7 +1142,9 @@ export async function runTests() {
      */
     const collect = (where) => {
       // Digits are data; a step's ✓ and ! are glyphs, not words.
-      const texts = shownStrings(panel).filter((text) => !/^[\d/\s…✓!]+$/.test(text));
+      // The settings section's options and skill rows are judged on their own.
+      const texts = shownStrings(panel, '.workspace-panel-settings option, .workspace-panel-settings-skills li')
+        .filter((text) => !/^[\d/\s…✓!]+$/.test(text));
       assert(texts.length >= 3, `the panel drew something (${where}), got ${JSON.stringify(texts)}`);
       for (const text of texts) shown.push({ where, text });
     };
@@ -1006,7 +1163,8 @@ export async function runTests() {
     };
 
     try {
-      assert(added.registered && addedTrack.registered, `the stand-in providers registered, got ${JSON.stringify([added, addedTrack])}`);
+      assert(added.registered && addedTrack.registered && addedGrouped.registered,
+        `the stand-in providers registered, got ${JSON.stringify([added, addedTrack, addedGrouped])}`);
       await underPseudoLocale('workspace-panel-test', async () => {
         // A workspace made from another, holding work it does not describe.
         await select('ws_xa', { dirty: true });
@@ -1060,6 +1218,24 @@ export async function runTests() {
         await select('ws_xc', {});
         collect('ws_xc, in the project');
 
+        // A workspace with settings. Strategy and preset names, and the
+        // installed skills, are data (their extensions' catalogues, the user's
+        // own names), so the options are judged one by one: only those the
+        // section writes itself.
+        await select('ws_xf', {});
+        const settings = /** @type {HTMLElement} */ (panel.querySelector('.workspace-panel-settings'));
+        assert(settings, 'the settings section is drawn');
+        const dataRows = 'option, .workspace-panel-settings-skills li:not(.workspace-panel-settings-hint)';
+        for (const text of shownStrings(settings, dataRows)) shown.push({ where: 'settings', text });
+        for (const opt of settings.querySelectorAll('option[value=""], option[value="__custom__"], option[value="on"], option[value="off"]')) {
+          shown.push({ where: 'settings option', text: opt.textContent ?? '' });
+        }
+        // The start skill that is not installed is listed by name (drawn as
+        // the `$` menu draws it), with a sentence saying so.
+        const missing = settings.querySelector('.workspace-panel-settings-skills input[data-skill="1"]')?.closest('li');
+        assert(missing, 'the uninstalled start skill is listed');
+        for (const text of shownStrings(/** @type {HTMLElement} */ (missing)).filter((s) => !/^\$?1$/.test(s))) shown.push({ where: 'missing skill', text });
+
         // A workspace whose provider is gone: before its status read the
         // reason sits under the actions; after it, in the status lines.
         await select('ws_xd', {});
@@ -1082,7 +1258,8 @@ export async function runTests() {
         for (const text of shownStrings(menu).filter((text) => !/^[\d/\s…]+$/.test(text))) shown.push({ where: 'close menu', text });
         /** @type {HTMLElement} */ (panel.querySelector('.workspace-panel-close')).click();
         assert(!document.querySelector('.workspace-panel-close-menu'), 'a second press closes the menu');
-      }, { [XA_EXTENSION]: [MANIFEST.name, MANIFEST.description, TRACK_MANIFEST.name, TRACK_MANIFEST.description, OFFER_LABEL] });
+      }, { [XA_EXTENSION]: [MANIFEST.name, MANIFEST.description, TRACK_MANIFEST.name, TRACK_MANIFEST.description,
+        GROUPED_MANIFEST.name, GROUPED_MANIFEST.description, OFFER_LABEL] });
     } finally {
       pinboardView.offersFor = originalOffersFor;
       /** @type {any} */ (window).showModal = originalShowModal;

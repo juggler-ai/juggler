@@ -124,6 +124,29 @@ export async function patchWorkspace(id, patch) {
 }
 
 /**
+ * Replace parts of one workspace's settings: `defaults`, `permissionRules`,
+ * `allowedPaths`. A part named here replaces what is there, null clears it,
+ * and a part left out is left alone.
+ * @param {string} id - The workspace to change.
+ * @param {WorkspaceSettingsPatch} patch - The parts to replace.
+ * @returns {Promise<import('../model/session.js').Workspace>} The row as it now stands.
+ */
+export async function patchWorkspaceSettings(id, patch) {
+  const answer = await fetchJson(apiUrl(`/session/workspaces/${encodeURIComponent(id)}/settings`), {
+    method: 'PATCH',
+    body: patch
+  });
+  return answer.workspace;
+}
+
+/**
+ * @typedef {object} WorkspaceSettingsPatch
+ * @property {import('../model/session.js').WorkspaceDefaults|null} [defaults] - What a new conversation there starts with
+ * @property {object[]|null} [permissionRules] - The workspace scope's permission rules
+ * @property {object[]|null} [allowedPaths] - The workspace scope's allowed paths
+ */
+
+/**
  * Rewrite the order the table is held in.
  *
  * Two boxes with no conversation between them sit in the same place, and the

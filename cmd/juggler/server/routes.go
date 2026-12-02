@@ -218,6 +218,10 @@ func (s *Server) setupSessionRoutes(sessionAPI *handlers.SessionAPI) {
 	api.HandleFunc("/session/workspaces/{workspaceId}", sessionAPI.HandleUpdateWorkspace).Methods("PATCH")
 	api.HandleFunc("/session/workspaces/{workspaceId}", sessionAPI.HandleUnregisterWorkspace).Methods("DELETE")
 	api.HandleFunc("/session/workspaces/{workspaceId}/close", sessionAPI.HandleCloseWorkspace).Methods("POST")
+	// `settings` are what a conversation started in the workspace is given, and
+	// the permissions every conversation bound to it gains; see
+	// core.Workspace.Defaults.
+	api.HandleFunc("/session/workspaces/{workspaceId}/settings", sessionAPI.HandleSetWorkspaceSettings).Methods("PATCH")
 	// The viewer's UI preferences — hidden info cards, dragged column widths —
 	// live with the session too, so a reopened project window keeps them however
 	// its port (and so its localStorage) changed: one opaque map per realm (this

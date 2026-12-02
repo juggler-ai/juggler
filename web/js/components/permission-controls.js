@@ -136,7 +136,8 @@ class PermissionControls extends JugglerElement {
       if (event.keysChanged.has('conversationPermissionRules')) {
         this._renderButton();
       }
-      if (event.keysChanged.has('conversationAllowedPaths')) {
+      // A move into or out of a workspace changes which of its grants apply.
+      if (event.keysChanged.has('conversationAllowedPaths') || event.keysChanged.has('workspaceId')) {
         // conversationAllowedPaths affects both the button summary and the
         // generic "Allowed paths" section. Refresh the button
         // unconditionally; refresh the section only when no
@@ -154,6 +155,14 @@ class PermissionControls extends JugglerElement {
     };
     conversation.observeMetadata(metadataObserver);
     const unsub = conversation.session?.subscribe?.((evt) => {
+      // The workspace's own grants are on its row, which arrives with the table.
+      if (evt.type === 'session:workspaces-changed') {
+        if (!conversation.workspaceId) return;
+        this._renderButton();
+        if (this._isEditingPath()) this._pathRenderPending = true;
+        else this._renderAllowedPaths();
+        return;
+      }
       if (evt.type !== 'session:metadata-changed') return;
       const keys = evt.data?.keys || [];
       if (!keys.includes('sessionPermissionRules') && !keys.includes('sessionAllowedPaths')) return;
@@ -626,7 +635,9 @@ class PermissionControls extends JugglerElement {
     const scopeBtn = row.querySelector('.path-scope-btn');
     if (scopeBtn) {
       const scope = d.scope || 'conversation';
-      const label = scope === 'session' ? t('All conversations') : t('This conversation');
+      const label = scope === 'session' ? t('All conversations')
+        : scope === 'workspace' ? this.messageThread?.workspaceScopeLabel() ?? ''
+          : t('This conversation');
       if (scopeBtn.getAttribute('data-scope') !== scope) scopeBtn.setAttribute('data-scope', scope);
       if (scopeBtn.textContent !== label) scopeBtn.textContent = label;
     }
@@ -714,8 +725,8 @@ class PermissionControls extends JugglerElement {
     if (scopeBtn) {
       e.stopPropagation();
       const id = scopeBtn.getAttribute('data-path-id');
-      const scope = scopeBtn.getAttribute('data-scope') === 'session' ? 'conversation' : 'session';
-      if (id) mt.setAllowedPathScope(id, scope);
+      const current = /** @type {'session'|'workspace'|'conversation'} */ (scopeBtn.getAttribute('data-scope') || 'conversation');
+      if (id) mt.setAllowedPathScope(id, mt.nextPermissionScope(null, current));
       return;
     }
     const saveBtn = target.closest('.path-save-btn');

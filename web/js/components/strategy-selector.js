@@ -19,6 +19,7 @@ import { capabilityLabel } from '../utils/capability-label.js';
 import { guarded } from '../utils/fault-report.js';
 import { t } from '../../sdk/lib/i18n.js';
 import { escapeHtml } from '../../sdk/lib/html.js';
+import { settingsWordsFor } from '../services/workspace-settings-words.js';
 
 /**
  * Strategy Selector - Dropdown component for selecting conversation strategy
@@ -749,8 +750,17 @@ class StrategySelector extends JugglerElement {
             `;
     }
 
+    // The strategy the conversation's workspace starts new conversations on,
+    // marked in the provider's words ("(group default)").
+    const conversation = this._messageThread?.conversation;
+    const words = settingsWordsFor(conversation?.session, conversation?.workspaceId);
+    const workspaceStrategy = words ? conversation?.session?.workspaceSettings?.(conversation.workspaceId)?.defaults?.strategyId : '';
+
     return this._strategies.map(({ id, manifest }) => {
       const isActive = id === this._currentStrategyId;
+      const mark = words && id === workspaceStrategy
+        ? `<span class="strategy-item-default">${escapeHtml(words.defaultMark)}</span>`
+        : '';
       const colorStyle = manifest.color ? `style="--strategy-color: ${escapeHtml(manifest.color)}"` : '';
 
       const iconHtml = manifest.icon
@@ -769,6 +779,7 @@ class StrategySelector extends JugglerElement {
                             <span class="strategy-item-label">
                                 ${iconHtml}
                                 <span class="strategy-item-name">${escapeHtml(name)}</span>
+                                ${mark}
                             </span>
                         </header>
                         <p class="strategy-item-description">${escapeHtml(description)}</p>

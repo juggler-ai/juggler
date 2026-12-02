@@ -159,6 +159,13 @@ class ModelPicker extends JugglerElement {
      * @type {string} @private
      */
     this._note = '';
+    /**
+     * A model the host wants marked in the list with a note after its name —
+     * the composer marks the default of the group a conversation is in. Null
+     * marks nothing.
+     * @type {{provider: string, model: string, note: string}|null} @private
+     */
+    this._marked = null;
     /** @type {boolean} @private - Whether the first render has run. */
     this._rendered = false;
     /** @type {string|null} @private - Last row markup written, so an identical refresh leaves the scroll alone. */
@@ -227,6 +234,12 @@ class ModelPicker extends JugglerElement {
   }
 
   /** @param {string} label - Label for the bottom row that selects nothing. */
+  /** @param {{provider: string, model: string, note: string}|null} marked - The model to mark, and what to say after it */
+  set marked(marked) {
+    this._marked = marked && marked.provider && marked.model && marked.note ? marked : null;
+    if (this._rendered) this.refresh();
+  }
+
   set noneLabel(label) {
     if (label === this._noneLabel) return;
     this._noneLabel = label;
@@ -602,9 +615,12 @@ class ModelPicker extends JugglerElement {
       // The only hidden model that reaches here is the one already in effect. Say
       // so, rather than showing it as an ordinary choice the picker would
       // otherwise never offer.
-      const label = model.hidden
+      const marked = this._marked?.provider === provider.name && this._marked?.model === model.id
+        ? ` <span class="menu-item-note">${escapeHtml(this._marked.note)}</span>`
+        : '';
+      const label = (model.hidden
         ? `${escapeHtml(displayName)} <span class="menu-item-note">${escapeHtml(t('hidden'))}</span>`
-        : escapeHtml(displayName);
+        : escapeHtml(displayName)) + marked;
       return this._selectionItem({
         label,
         active: isCurrent,

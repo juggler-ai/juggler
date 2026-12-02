@@ -133,6 +133,57 @@ func TestWorkspaceRoutes_RegisterReadyCloseRoundTrip(t *testing.T) {
 	}
 }
 
+// A workspace's settings are written through their own route, a part at a time,
+// and broadcast whole like every other edit to the table: a second window's
+// permission lookup reads them from the broadcast, so one that missed it would
+// keep answering with the old rules.
+func TestWorkspaceRoutes_SettingsPatchBroadcasts(t *testing.T) {
+	s, bc, dir := newWorkspaceTestServer(t)
+
+	rec := pinboardRequest(t, s, http.MethodPost, "/api/session/workspaces",
+		fmt.Sprintf(`{"kind":"local","root":%q,"label":"Group 1","providerId":"group","state":"ready"}`, dir))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST workspaces: got %d (%s)", rec.Code, rec.Body.String())
+	}
+	ws := decodeWorkspace(t, rec)
+	path := "/api/session/workspaces/" + ws.ID + "/settings"
+
+	rec = pinboardRequest(t, s, http.MethodPatch, path,
+		`{"defaults":{"strategyId":"auto-approve","startSkills":["tdd"]},"permissionRules":[{"id":"r1","itemType":"execute"}]}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH settings: got %d (%s), want 200", rec.Code, rec.Body.String())
+	}
+	got := decodeWorkspace(t, rec)
+	if got.Defaults == nil || got.Defaults.StrategyID != "auto-approve" || got.Permissions == nil || len(got.Permissions.Rules) != 1 {
+		t.Fatalf("patched = %+v, want the defaults and the rule", got)
+	}
+	last := bc.workspaces[len(bc.workspaces)-1]
+	if len(last) != 1 || last[0].Defaults == nil || last[0].Permissions == nil {
+		t.Fatalf("broadcast = %+v, want the table carrying the settings", last)
+	}
+
+	// A part the body leaves out is left alone; one it names as null is cleared.
+	rec = pinboardRequest(t, s, http.MethodPatch, path, `{"allowedPaths":[{"id":"p1","path":"/x"}]}`)
+	if got = decodeWorkspace(t, rec); got.Defaults == nil || len(got.Permissions.Rules) != 1 || len(got.Permissions.AllowedPaths) != 1 {
+		t.Fatalf("after adding a path = %+v, want everything else kept", got)
+	}
+	rec = pinboardRequest(t, s, http.MethodPatch, path, `{"defaults":null}`)
+	if got = decodeWorkspace(t, rec); got.Defaults != nil || got.Permissions == nil {
+		t.Fatalf("after clearing defaults = %+v, want only the defaults gone", got)
+	}
+
+	if rec = pinboardRequest(t, s, http.MethodPatch, path, `{"defaults":{"startSkills":["Bad Name"]}}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("malformed defaults: got %d, want 400", rec.Code)
+	}
+	if rec = pinboardRequest(t, s, http.MethodPatch, "/api/session/workspaces/ws_nope/settings", `{"defaults":null}`); rec.Code != http.StatusNotFound {
+		t.Fatalf("unknown workspace: got %d, want 404", rec.Code)
+	}
+	pinboardRequest(t, s, http.MethodPost, "/api/session/workspaces/"+ws.ID+"/close", "")
+	if rec = pinboardRequest(t, s, http.MethodPatch, path, `{"defaults":null}`); rec.Code != http.StatusConflict {
+		t.Fatalf("closed workspace: got %d, want 409", rec.Code)
+	}
+}
+
 // Whether a workspace can host a provider Juggler spawns as a subprocess is the
 // workspace's own answer, and every row the browser is handed carries it: the
 // register and list responses, the broadcast, and the session load — which

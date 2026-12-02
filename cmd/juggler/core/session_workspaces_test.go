@@ -756,6 +756,134 @@ func TestCloseWorkspace_TombstonesAndIsFinal(t *testing.T) {
 	}
 }
 
+// A settings patch replaces only the parts it names: the dialog writes the
+// defaults and the permission popups write the rules and paths, from different
+// windows at different times, and neither may wipe out the other's edit.
+func TestSetWorkspaceSettings_ReplacesNamedPartsOnly(t *testing.T) {
+	m, dir := managerForWorkspaceTest(t)
+	ws, err := m.RegisterWorkspace(Workspace{Root: dir, State: WorkspaceStateReady, ProviderID: "group"})
+	if err != nil {
+		t.Fatalf("RegisterWorkspace: %v", err)
+	}
+
+	on := true
+	defaults := &WorkspaceDefaults{
+		Model:        &ModelRef{Provider: "anthropic", Model: "claude-x"},
+		StrategyID:   "auto-approve",
+		SystemPrompt: &WorkspacePromptDefault{PresetID: "terse"},
+		FileEditing:  &on,
+		StartSkills:  []string{"tdd", "code-review"},
+	}
+	if _, err := m.SetWorkspaceSettings(ws.ID, WorkspaceSettingsPatch{Defaults: defaults, SetDefaults: true}); err != nil {
+		t.Fatalf("SetWorkspaceSettings (defaults): %v", err)
+	}
+	rules := []any{map[string]any{"id": "r1", "itemType": "execute", "kind": "prefix", "value": "ls"}}
+	got, err := m.SetWorkspaceSettings(ws.ID, WorkspaceSettingsPatch{PermissionRules: rules, SetPermissionRules: true})
+	if err != nil {
+		t.Fatalf("SetWorkspaceSettings (rules): %v", err)
+	}
+	if got.Defaults == nil || got.Defaults.StrategyID != "auto-approve" || len(got.Defaults.StartSkills) != 2 {
+		t.Fatalf("defaults = %+v, want them left alone by a patch about the rules", got.Defaults)
+	}
+	if got.Permissions == nil || len(got.Permissions.Rules) != 1 {
+		t.Fatalf("permissions = %+v, want the one rule", got.Permissions)
+	}
+
+	paths := []any{map[string]any{"id": "p1", "path": "/tmp/x"}}
+	got, err = m.SetWorkspaceSettings(ws.ID, WorkspaceSettingsPatch{AllowedPaths: paths, SetAllowedPaths: true})
+	if err != nil {
+		t.Fatalf("SetWorkspaceSettings (paths): %v", err)
+	}
+	if len(got.Permissions.Rules) != 1 || len(got.Permissions.AllowedPaths) != 1 {
+		t.Fatalf("permissions = %+v, want the rule kept beside the new path", got.Permissions)
+	}
+
+	// Named with nothing in it clears that part, and only that part.
+	got, err = m.SetWorkspaceSettings(ws.ID, WorkspaceSettingsPatch{SetDefaults: true})
+	if err != nil {
+		t.Fatalf("SetWorkspaceSettings (clear defaults): %v", err)
+	}
+	if got.Defaults != nil {
+		t.Fatalf("defaults = %+v, want them cleared", got.Defaults)
+	}
+	if len(got.Permissions.Rules) != 1 {
+		t.Fatalf("permissions = %+v, want them untouched by clearing the defaults", got.Permissions)
+	}
+
+	// Stored, not just answered: a reload reads the same settings back.
+	stored, ok := m.GetWorkspace(ws.ID)
+	if !ok || stored.Permissions == nil || len(stored.Permissions.AllowedPaths) != 1 {
+		t.Fatalf("stored = %+v, want the paths on the table", stored)
+	}
+}
+
+func TestSetWorkspaceSettings_RefusesClosedUnknownAndMalformed(t *testing.T) {
+	m, dir := managerForWorkspaceTest(t)
+	ws, err := m.RegisterWorkspace(Workspace{Root: dir, State: WorkspaceStateReady})
+	if err != nil {
+		t.Fatalf("RegisterWorkspace: %v", err)
+	}
+
+	if _, err := m.SetWorkspaceSettings("ws_nope", WorkspaceSettingsPatch{SetDefaults: true}); err == nil {
+		t.Fatalf("settings on an unknown id were accepted")
+	}
+	bad := []*WorkspaceDefaults{
+		{StartSkills: []string{"Not A Skill"}},
+		{StrategyID: "has spaces"},
+		{StartSkills: make([]string, MaxWorkspaceStartSkills+1)},
+	}
+	for _, d := range bad {
+		if _, err := m.SetWorkspaceSettings(ws.ID, WorkspaceSettingsPatch{Defaults: d, SetDefaults: true}); err == nil {
+			t.Fatalf("defaults %+v were accepted", d)
+		}
+	}
+	huge := []any{strings.Repeat("x", MaxWorkspaceSettingsBytes)}
+	if _, err := m.SetWorkspaceSettings(ws.ID, WorkspaceSettingsPatch{AllowedPaths: huge, SetAllowedPaths: true}); err == nil {
+		t.Fatalf("an oversized settings block was accepted")
+	}
+
+	if _, err := m.CloseWorkspace(ws.ID); err != nil {
+		t.Fatalf("CloseWorkspace: %v", err)
+	}
+	if _, err := m.SetWorkspaceSettings(ws.ID, WorkspaceSettingsPatch{SetDefaults: true}); err == nil {
+		t.Fatalf("settings on a closed workspace were accepted")
+	}
+}
+
+// Ungrouping, deleting, or any other ending leaves a tombstone that carries no
+// settings: a conversation still bound to it must stop gaining its permissions,
+// and nothing may be revived from it later.
+func TestCloseWorkspace_DropsSettings(t *testing.T) {
+	m, dir := managerForWorkspaceTest(t)
+	for _, closeBy := range []string{"route", "patch"} {
+		ws, err := m.RegisterWorkspace(Workspace{Root: dir, State: WorkspaceStateReady})
+		if err != nil {
+			t.Fatalf("RegisterWorkspace: %v", err)
+		}
+		if _, err := m.SetWorkspaceSettings(ws.ID, WorkspaceSettingsPatch{
+			Defaults:           &WorkspaceDefaults{StrategyID: "default"},
+			SetDefaults:        true,
+			PermissionRules:    []any{map[string]any{"id": "r1"}},
+			SetPermissionRules: true,
+		}); err != nil {
+			t.Fatalf("SetWorkspaceSettings: %v", err)
+		}
+		if closeBy == "route" {
+			_, err = m.CloseWorkspace(ws.ID)
+		} else {
+			closed := WorkspaceStateClosed
+			_, err = m.UpdateWorkspace(ws.ID, WorkspacePatch{State: &closed})
+		}
+		if err != nil {
+			t.Fatalf("close by %s: %v", closeBy, err)
+		}
+		stored, _ := m.GetWorkspace(ws.ID)
+		if stored.Defaults != nil || stored.Permissions != nil {
+			t.Fatalf("closed by %s: tombstone = %+v, want no settings", closeBy, stored)
+		}
+	}
+}
+
 // Unregister is the rollback path: the workspace was never built, so there is
 // nothing anyone can have been bound to, and forgetting it is right.
 func TestUnregisterWorkspace_RemovesAndIsIdempotent(t *testing.T) {

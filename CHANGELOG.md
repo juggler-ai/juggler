@@ -7,6 +7,9 @@ the current release). The project follows semantic versioning.
 ## [Unreleased]
 
 - Conversations the agent opens start with the opener's strategy, model, permissions and loaded skills
+- A group's panel sets the model, strategy, prompt, file edits and start skills its new conversations get
+- Permissions can be granted for a whole group, besides one conversation or all of them
+- `/new` opens the new conversation in the group it was typed in
 - Copying or promoting to a new tab also carries the strategy and system prompt
 - Fixed the $ skill menu offering skills added after the conversation began
 - Fixed a skill loaded twice in one conversation adding its instructions twice

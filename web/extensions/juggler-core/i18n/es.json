@@ -1,6 +1,7 @@
 {
   "\"{name}\" is already a preset.": "«{name}» ya es un preajuste.",
   "(empty)": "(vacío)",
+  "(group default)": "(predeterminado del grupo)",
   "(starting…)": "(iniciando…)",
   "(unknown skill)": "(skill desconocida)",
   "(unnamed)": "(sin nombre)",
@@ -421,6 +422,7 @@
   "Gone — reaped an hour after it ended, or lost to a server restart": "Ya no está: se eliminó una hora después de terminar o se perdió al reiniciarse el servidor",
   "Grep": "Grep",
   "Group": "Grupo",
+  "Group settings…": "Ajustes del grupo…",
   "Group {n}": "Grupo {n}",
   "HEAD": "HEAD",
   "HTML": "HTML",
@@ -972,6 +974,7 @@
   "This branch has no upstream: Publish pushes it to a remote": "Esta rama no tiene upstream: Publicar la envía a un remoto",
   "This conversation": "Esta conversación",
   "This folder wouldn't cover this command": "Esta carpeta no cubriría este comando",
+  "This group": "Este grupo",
   "This image format can’t be displayed here.": "Este formato de imagen no se puede mostrar aquí.",
   "This pattern wouldn't approve this command": "Este patrón no aprobaría este comando",
   "This project's {file} sets these variables. They are not used until you approve them, and a change to the file asks again.": "El {file} de este proyecto establece estas variables. No se usan hasta que las apruebes, y un cambio en el archivo vuelve a preguntar.",

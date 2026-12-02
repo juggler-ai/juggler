@@ -118,6 +118,16 @@ import { t } from './lib/i18n.js';
  */
 
 /**
+ * @typedef {object} WorkspaceSettingsWords
+ * @property {string} menuItem - The box menu item that opens the settings,
+ *   ellipsis included, e.g. "Group settings…"
+ * @property {string} scope - The permission scope the workspace is, as a
+ *   scope toggle says it, e.g. "This group"
+ * @property {string} defaultMark - What a picker adds after a value that came
+ *   from these settings, e.g. "(group default)"
+ */
+
+/**
  * @typedef {object} FinishOption
  * @property {string} id - Passed back to {@link WorkspaceProvider#finish}
  * @property {string} label - What the menu says. An ending declaring a `prompt`
@@ -707,6 +717,27 @@ class WorkspaceProvider {
   async track(workspace, ctx) {
     void workspace;
     void ctx;
+    return null;
+  }
+
+  /**
+   * What this provider's workspaces call their settings, or null when it
+   * offers none.
+   *
+   * Any workspace row can carry settings — defaults a conversation started
+   * there is given, and a permission scope every conversation bound there
+   * gains — and they are honoured whatever the provider. This is what decides
+   * whether the user is offered them: a box menu item that opens them, the
+   * workspace as a scope to grant a permission in, and the mark on a picker's
+   * value that came from them. Each is a whole phrase in the provider's own
+   * words, translated by the provider.
+   *
+   * The default is null: no settings item, no scope, no mark.
+   * @param {import('../js/model/session.js').Workspace} workspace - The row
+   * @returns {WorkspaceSettingsWords|null} The words, or null for none
+   */
+  settingsWords(workspace) {
+    void workspace;
     return null;
   }
 

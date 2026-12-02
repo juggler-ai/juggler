@@ -1809,7 +1809,7 @@ export default class MessageThread {
 
   /**
    * @param {string} ruleId Rule id
-   * @param {'session'|'conversation'} scope Target permission scope
+   * @param {'session'|'workspace'|'conversation'} scope Target permission scope
    * @returns {boolean} true if moved or already in that scope
    */
   setRuleScope(ruleId, scope) { return permissionsHelpers.setRuleScope(this, ruleId, scope); }
@@ -1818,9 +1818,27 @@ export default class MessageThread {
   clearRules(itemType) { permissionsHelpers.clearRules(this, itemType); }
 
   /**
+   * The scope a scope toggle moves an entry to next, widening a step at a time
+   * past any scope it cannot be written to here.
+   * @param {string|null} itemType Owning context-item id of a rule; null for an allowed path
+   * @param {'session'|'workspace'|'conversation'} scope The entry's scope now
+   * @returns {'session'|'workspace'|'conversation'} Its next scope
+   */
+  nextPermissionScope(itemType, scope) { return permissionsHelpers.nextPermissionScope(this, itemType, scope); }
+
+  /**
+   * What a scope toggle calls the workspace scope ("This group"), in the
+   * words of the workspace's provider.
+   * @returns {string} The label, '' outside a workspace
+   */
+  workspaceScopeLabel() { return permissionsHelpers.workspaceScopeLabel(this); }
+
+  /**
    * Return the owning plugin's permission scope policy.
    * @param {string} itemType Owning permission item type
-   * @returns {{allowedScopes: Array<'session'|'conversation'>, defaultScope: 'session'|'conversation'}} Scope policy
+   * A policy that allows 'session' allows 'workspace' too (see
+   * message-thread-permissions.js, scopeAllowedFor).
+   * @returns {{allowedScopes: Array<'session'|'workspace'|'conversation'>, defaultScope: 'session'|'workspace'|'conversation'}} Scope policy
    */
   getPermissionScopePolicy(itemType) {
     for (const { class: Klass } of contextItemRegistry.getAll()) {
@@ -1867,7 +1885,7 @@ export default class MessageThread {
 
   /**
    * @param {string} p Path to add
-   * @param {{scope?: 'session'|'conversation'}} [options]
+   * @param {{scope?: 'session'|'workspace'|'conversation'}} [options]
    * @returns {boolean} true if added (false if already present)
    */
   addAllowedPath(p, options) { return permissionsHelpers.addAllowedPath(this, p, options); }
@@ -1887,7 +1905,7 @@ export default class MessageThread {
 
   /**
    * @param {string} idOrPath Path entry id or path string
-   * @param {'session'|'conversation'} scope Target permission scope
+   * @param {'session'|'workspace'|'conversation'} scope Target permission scope
    * @returns {boolean} true if moved or already in that scope
    */
   setAllowedPathScope(idOrPath, scope) { return permissionsHelpers.setAllowedPathScope(this, idOrPath, scope); }

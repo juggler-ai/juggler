@@ -133,6 +133,19 @@ class GroupWorkspaceProvider extends UnbuiltWorkspaceProvider {
   }
 
   /**
+   * A group is where a set of conversations share their settings, so it offers
+   * them.
+   * @returns {import('juggler/workspace-provider').WorkspaceSettingsWords} The words, as a group says them.
+   */
+  settingsWords() {
+    return {
+      menuItem: t('Group settings…'),
+      scope: t('This group'),
+      defaultMark: t('(group default)')
+    };
+  }
+
+  /**
    * Ungroup, or delete.
    * @returns {import('../lib/unbuilt-workspace-provider.js').UnbuiltEndingWords} The two endings, as a group says them.
    */

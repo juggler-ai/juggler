@@ -23,7 +23,7 @@ import { extractErrorMessage } from '../../sdk/lib/error-utils.js';
 import { recordTape } from '../utils/event-tape.js';
 import { isTabReorderEnabled } from '../utils/attention-manager.js';
 import { approvePermittedPendingApprovals } from './conversation-tool-actions.js';
-import { isWorkspaceUsable, patchWorkspace, reorderWorkspaces } from '../services/workspaces.js';
+import { isWorkspaceUsable, patchWorkspace, patchWorkspaceSettings, listWorkspaces, reorderWorkspaces } from '../services/workspaces.js';
 import { placeForNewConversation, placementForNewConversation, takesTheHead } from '../services/workspace-provisioning.js';
 import ConversationBin from './conversation-bin.js';
 import { busyState } from './processing-status.js';
@@ -51,7 +51,7 @@ const RENAME_ERROR_CODES = new Map(/** @type {const} */ ([
  * @property {function(): Promise<{active: boolean, conversationIds: string[]}>} getActiveConversations - Conversations actively running a turn (excludes approval-parked)
  * @property {function(string | null, HistoryMessage[]|undefined, Record<string, unknown>|undefined): Promise<{success: boolean}>} updateSession - Update session state
  * @property {function(Record<string, unknown>): Promise<{metadata: Record<string, unknown>}>} patchSessionMetadata - Patch session metadata keys
- * @property {function(string, string=, {lane?: string, duplicateFrom?: string, origin?: string, focus?: boolean, focusFrom?: string, place?: string, after?: string, ephemeral?: boolean, agentRun?: string}=): Promise<{id: string, name: string, created: string}>} createConversation - Atomically create a new conversation (POST /api/conversations); duplicateFrom clones that conversation's files server-side before announcing; origin is a gesture label logged for create attribution; focus broadcasts a "focus" op asking viewers to switch to the new conversation, attributed to focusFrom; place is 'head', 'after' or 'end' and after names the conversation to sit behind for 'after'
+ * @property {function(string, string=, {lane?: string, duplicateFrom?: string, origin?: string, focus?: boolean, focusFrom?: string, place?: string, after?: string, ephemeral?: boolean, agentRun?: string, workspaceId?: string}=): Promise<{id: string, name: string, created: string}>} createConversation - Atomically create a new conversation (POST /api/conversations); duplicateFrom clones that conversation's files server-side before announcing; origin is a gesture label logged for create attribution; focus broadcasts a "focus" op asking viewers to switch to the new conversation, attributed to focusFrom; place is 'head', 'after' or 'end' and after names the conversation to sit behind for 'after'; workspaceId is the workspace it is created in, whose default model the server seeds
  * @property {function(string, string): Promise<{name: string}>} renameConversation - Rename a conversation's on-disk folder
  * @property {function(string, object): Promise<{success: boolean}>} updateConversation - Update single conversation
  * @property {function(string, {permanent?: boolean, reason?: string}=): Promise<void>} deleteConversation - Delete single conversation
@@ -103,6 +103,20 @@ const RENAME_ERROR_CODES = new Map(/** @type {const} */ ([
  * @property {boolean} [available] - Whether its root was there when the server last looked
  * @property {boolean} [stale] - Provisioning, but nothing is provisioning it
  * @property {boolean} [hostsLocalProviders] - Whether a provider Juggler spawns as a subprocess can run there; computed by the server on every read
+ * @property {WorkspaceDefaults} [defaults] - What a conversation started there is given (see {@link Session#workspaceSettings})
+ * @property {{rules?: object[], allowedPaths?: object[]}} [permissions] - The permission store's workspace scope
+ */
+
+/**
+ * What a new conversation in a workspace starts with, ahead of the project's
+ * and the user's defaults. Every field is optional; an absent one leaves the
+ * choice to them. Read once, at creation.
+ * @typedef {object} WorkspaceDefaults
+ * @property {{provider: string, model: string, thinking?: string, serviceTier?: string}} [model] - Seeded by the server
+ * @property {string} [strategyId] - The strategy it starts on
+ * @property {{presetId?: string, text?: string}} [systemPrompt] - A preset by id, or text of its own
+ * @property {boolean} [fileEditing] - File edits on or off; absent is the project's default
+ * @property {string[]} [startSkills] - Skills loaded with its first message
  */
 
 /**
@@ -902,8 +916,36 @@ class Session {
    */
   _onWorkspacesChanged(data) {
     const list = /** @type {{workspaces?: Workspace[]}} */ (data)?.workspaces;
+    const before = this.workspaces;
     this.workspaces = Array.isArray(list) ? list : [];
     this.events.notify('session:workspaces-changed', this.workspaces);
+    this._recheckWorkspacePermissions(before);
+  }
+
+  /**
+   * Re-check the pending approvals of every conversation whose workspace's
+   * permissions changed, as a change to the project's does
+   * ({@link applySessionMetadataPatch}): a grant written from another window,
+   * or one this window just wrote, may be what a waiting call needs.
+   * @param {Workspace[]} before - The table as it was
+   * @private
+   */
+  _recheckWorkspacePermissions(before) {
+    /** @type {Set<string>} */
+    const changed = new Set();
+    const was = new Map((before ?? []).map(row => [row.id, JSON.stringify(row.permissions ?? null)]));
+    for (const row of this.workspaces) {
+      if (was.get(row.id) !== JSON.stringify(row.permissions ?? null)) changed.add(row.id);
+    }
+    for (const id of was.keys()) {
+      if (!this.workspaces.some(row => row.id === id)) changed.add(id);
+    }
+    if (!changed.size) return;
+    for (const conversation of this.conversations.values()) {
+      if (!changed.has(conversation.workspaceId)) continue;
+      try { approvePermittedPendingApprovals(conversation, { allowViewer: true }); }
+      catch (err) { console.error('[Session] permission re-check failed:', err); }
+    }
   }
 
   /**
@@ -946,6 +988,67 @@ class Session {
       this.events.notify('session:workspaces-changed', this.workspaces);
     }
     return stored;
+  }
+
+  /**
+   * A workspace's settings: the defaults a conversation started there is given,
+   * and the permissions every conversation bound there gains. Null for the
+   * project, and for a workspace that is unknown or closed — a closed one's
+   * settings ended with it.
+   * @param {string} workspaceId - Workspace id, '' for the project
+   * @returns {{defaults: WorkspaceDefaults|null, permissions: {rules: object[], allowedPaths: object[]}}|null} Its settings
+   */
+  workspaceSettings(workspaceId) {
+    const ws = this.getWorkspace(workspaceId);
+    if (!ws || ws.state === 'closed') return null;
+    return {
+      defaults: ws.defaults ?? null,
+      permissions: {
+        rules: Array.isArray(ws.permissions?.rules) ? ws.permissions.rules : [],
+        allowedPaths: Array.isArray(ws.permissions?.allowedPaths) ? ws.permissions.allowedPaths : []
+      }
+    };
+  }
+
+  /**
+   * Replace parts of a workspace's settings (see
+   * {@link import('../services/workspaces.js').patchWorkspaceSettings}).
+   *
+   * The table is changed here before the server answers, because the
+   * permission store reads it straight back: a rule added and then looked up
+   * in the same task must be found. The broadcast that follows the write
+   * replaces this copy whole, and a write the server refuses is undone by
+   * reading the table again.
+   * @param {string} workspaceId - The workspace to change.
+   * @param {import('../services/workspaces.js').WorkspaceSettingsPatch} patch - The parts to replace.
+   * @returns {Promise<Workspace>} The row as the server stored it.
+   */
+  async setWorkspaceSettings(workspaceId, patch) {
+    const rows = this.workspaces ?? [];
+    const at = rows.findIndex(row => row.id === workspaceId);
+    const current = rows[at];
+    if (current) {
+      const row = { ...current };
+      if ('defaults' in patch) {
+        if (patch.defaults) row.defaults = patch.defaults;
+        else delete row.defaults;
+      }
+      if ('permissionRules' in patch || 'allowedPaths' in patch) {
+        const permissions = { ...row.permissions };
+        if ('permissionRules' in patch) permissions.rules = patch.permissionRules ?? [];
+        if ('allowedPaths' in patch) permissions.allowedPaths = patch.allowedPaths ?? [];
+        row.permissions = permissions;
+      }
+      this.workspaces = rows.map((r, i) => (i === at ? row : r));
+      this.events.notify('session:workspaces-changed', this.workspaces);
+      this._recheckWorkspacePermissions(rows);
+    }
+    try {
+      return await patchWorkspaceSettings(workspaceId, patch);
+    } catch (err) {
+      this._onWorkspacesChanged({ workspaces: await listWorkspaces().catch(() => rows) });
+      throw err;
+    }
   }
 
   /**
@@ -1486,7 +1589,7 @@ class Session {
       // the server holds — so a placement the server was not told about is
       // undone in every other window, and lost here by the next launch.
       const { where: place, after } = placementForNewConversation(this, workspaceId);
-      response = await this._apiService.createConversation(requestedName, requestedId, { origin, focus, focusFrom, place, after });
+      response = await this._apiService.createConversation(requestedName, requestedId, { origin, focus, focusFrom, place, after, workspaceId });
       const { id, name: canonicalName } = response;
 
       // WorkerManager returns conversation ONLY when fully ready (worker spawned, Yjs active).
@@ -1565,7 +1668,8 @@ class Session {
       response = await this._apiService.createConversation(requestedName, requestedId, {
         origin: 'agent-run',
         ephemeral: true,
-        agentRun
+        agentRun,
+        workspaceId
       });
       conversation = await workerManager.loader.createNew(response.id, response.name, this, { workspaceId, unplaced: true });
     } finally {

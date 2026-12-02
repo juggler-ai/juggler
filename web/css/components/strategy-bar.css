@@ -101,6 +101,13 @@ strategy-selector {
     color: var(--text-primary);
 }
 
+/* "(group default)" after the name of the strategy the conversation's group
+   starts new conversations on: said, not shouted. */
+.strategy-item-default {
+    font-size: var(--font-size-sm);
+    color: var(--text-secondary);
+}
+
 /* The button is `btn btn-icon btn-ghost` (patterns/buttons.css); its own part
    is its corner of the row and a dimmer resting icon than the ghost colour,
    which its hover then restores. */

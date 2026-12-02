@@ -16,6 +16,12 @@
  * its endings behind "Close…". One without gets its status line and its finish
  * options as rows, each saying what it will do.
  *
+ * A workspace whose provider offers settings (`settingsWords()`; a group's)
+ * also has them here, in either layout: what a new conversation started there
+ * begins with (`workspace-settings-section.js`). That section is one element
+ * kept across redraws rather than drawn afresh with the rest, because its
+ * fields are being typed in.
+ *
  * What is NOT here is the one thing that belongs to a single conversation:
  * moving one to a different workspace. A workspace of three conversations
  * names none of them, so that lives on the tab.
@@ -47,7 +53,12 @@ import { applyMenuRoles, attachMenuKeyboard } from '../utils/menu-roles.js';
 import { showConfirm, showNotice } from './modal-dialog.js';
 import { carryOutWorkspaceFinish } from './workspace-finish-dialog.js';
 import { sameTree } from '../services/workspace-rebinding.js';
+import { workspaceSettingsWords } from '../services/workspace-settings-words.js';
 import pinboardView from '../services/pinboard-view.js';
+import { createWorkspaceSettingsSection } from './workspace-settings-section.js';
+
+/** Marks where a fresh draw puts the settings section it does not rebuild. */
+const SETTINGS_SLOT = 'data-settings-slot';
 
 /** How many rows of a file or commit list are drawn before the rest is counted. */
 const LIST_ROWS = 8;
@@ -116,6 +127,12 @@ class WorkspacePanel extends JugglerElement {
 
     /** @type {(() => void)|null} Closes the Close… menu, while it is open. */
     this._closeMenu = null;
+
+    /**
+     * The settings section of the workspace drawn, while it offers settings.
+     * @type {(import('./workspace-settings-section.js').WorkspaceSettingsSection & {id: string})|null}
+     */
+    this._settings = null;
   }
 
   connectedCallback() {
@@ -134,6 +151,7 @@ class WorkspacePanel extends JugglerElement {
     // field rather than an addCleanup registration.
     this._stopListening();
     this._closeMenu?.();
+    this._dropSettings();
     this._probe?.abort();
     this._probe = null;
   }
@@ -186,13 +204,20 @@ class WorkspacePanel extends JugglerElement {
       if (document.visibilityState === 'visible') this._rereadIfIdle();
     };
     const onFocus = () => this._rereadIfIdle();
+    // The box menu's settings item selects the workspace, then asks for this.
+    const onShowSettings = (/** @type {Event} */ event) => {
+      const id = /** @type {CustomEvent} */ (event).detail?.workspaceId;
+      if (id && id === this._workspace?.id) this.focusSettings();
+    };
     document.addEventListener('visibilitychange', onVisible);
+    document.addEventListener('juggler:show-workspace-settings', onShowSettings);
     window.addEventListener('focus', onFocus);
 
     this._unsubscribe = () => {
       offSession();
       offStatus();
       document.removeEventListener('visibilitychange', onVisible);
+      document.removeEventListener('juggler:show-workspace-settings', onShowSettings);
       window.removeEventListener('focus', onFocus);
     };
   }
@@ -241,6 +266,7 @@ class WorkspacePanel extends JugglerElement {
 
     if (changed) {
       this._closeMenu?.();
+      this._dropSettings();
       this._drafts.clear();
       this._busy.clear();
     }
@@ -356,12 +382,15 @@ class WorkspacePanel extends JugglerElement {
     const keeps = unavailableReason ? [] : options.filter(option => option.keepsWorkspace);
     const endings = unavailableReason ? [] : options.filter(option => !option.keepsWorkspace);
 
+    const settings = this._settingsSlot();
     if (this._tracked()) {
       body.appendChild(this._trackSection());
+      if (settings) body.appendChild(settings);
       body.appendChild(this._more(keeps, endings, unavailableReason ?? ''));
     } else {
       body.appendChild(this._state());
       body.appendChild(this._starting());
+      if (settings) body.appendChild(settings);
       if (keeps.length || unavailableReason) body.appendChild(this._doing(keeps, unavailableReason ?? ''));
       if (endings.length) body.appendChild(this._endings(endings));
     }
@@ -381,13 +410,26 @@ class WorkspacePanel extends JugglerElement {
    * under a pointer swallows the click whose press landed on the old one, and
    * takes focus and hover with it. So only a section that differs is replaced;
    * the rest stay the nodes they were.
+   *
+   * The settings section is never compared: the draw holds a slot where it
+   * goes, and the one long-lived section is put there, or left there.
    * @param {HTMLElement} body - The fresh draw.
    * @returns {void}
    * @private
    */
   _settle(body) {
+    const kept = this._settings?.element ?? null;
+    /**
+     * @param {Element} section - A section of the fresh draw
+     * @returns {Element} What goes on screen for it
+     */
+    const shown = (section) => (kept && section.hasAttribute(SETTINGS_SLOT) ? kept : section);
     const current = /** @type {HTMLElement|null} */ (this.querySelector(':scope > .workspace-panel-body'));
     if (!current) {
+      for (const section of Array.from(body.children)) {
+        const put = shown(section);
+        if (put !== section) section.replaceWith(put);
+      }
       this.replaceChildren(body, this._columnHandle());
       return;
     }
@@ -396,10 +438,54 @@ class WorkspacePanel extends JugglerElement {
     const fresh = Array.from(body.children);
     fresh.forEach((section, i) => {
       const was = current.children[i];
-      if (!was) current.appendChild(section);
-      else if (!was.isEqualNode(section)) was.replaceWith(section);
+      const put = shown(section);
+      if (!was) current.appendChild(put);
+      else if (was === kept ? put !== kept : !was.isEqualNode(section)) was.replaceWith(put);
     });
     while (current.children.length > fresh.length) current.lastElementChild?.remove();
+  }
+
+  /**
+   * Where the settings section goes in a fresh draw, made the first time the
+   * workspace is drawn and brought up to date on each draw after.
+   * @returns {HTMLElement|null} The slot, or null when its provider offers none.
+   * @private
+   */
+  _settingsSlot() {
+    const workspace = this._workspace;
+    if (!workspace || !this._session || !workspaceSettingsWords(workspace)) {
+      this._dropSettings();
+      return null;
+    }
+    const settings = this._settings;
+    if (settings && settings.id === workspace.id) {
+      settings.sync();
+    } else {
+      this._dropSettings();
+      this._settings = { id: workspace.id, ...createWorkspaceSettingsSection(this._session, workspace.id) };
+    }
+    const slot = document.createElement('div');
+    slot.setAttribute(SETTINGS_SLOT, '');
+    return slot;
+  }
+
+  /**
+   * Let the settings section go: another workspace is drawn, or none.
+   * @returns {void}
+   * @private
+   */
+  _dropSettings() {
+    this._settings?.dispose();
+    this._settings?.element.remove();
+    this._settings = null;
+  }
+
+  /**
+   * Bring the settings section into view and put the caret in its first field.
+   * @returns {void}
+   */
+  focusSettings() {
+    this._settings?.focusFirst();
   }
 
   /**

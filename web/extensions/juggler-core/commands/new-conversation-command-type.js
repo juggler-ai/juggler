@@ -35,16 +35,22 @@ class NewConversationCommandType extends CommandType {
    * @returns {Promise<import('juggler/command-type').CommandResult>} Command result
    */
   async execute(_args) {
-    const session = this.messageThread?.conversation?.session;
+    const conversation = this.messageThread?.conversation;
+    const session = conversation?.session;
     if (!session) {
       return { handled: true, message: t("Can't create a conversation: this conversation has no session."), error: true };
     }
 
     try {
       // Empty name → session assigns the canonical "Untitled N". activate switches
-      // the new conversation into view immediately. It works in the project
-      // folder, like the "+" button's blank tab.
-      await session.createConversation('', { activate: true, origin: 'slash-command' });
+      // the new conversation into view immediately. It is created where it was
+      // typed, as the "+" on that workspace's box would create it — in the
+      // group or workspace, with its defaults — or in the project.
+      await session.createConversation('', {
+        activate: true,
+        origin: 'slash-command',
+        workspaceId: conversation?.workspaceId || ''
+      });
       return { handled: true };
     } catch (error) {
       return {

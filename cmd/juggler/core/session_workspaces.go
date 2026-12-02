@@ -40,6 +40,9 @@ type WorkspacePatch struct {
 // where it is used, not quietly run somewhere else.
 var ErrWorkspaceNotFound = fmt.Errorf("workspace not found")
 
+// ErrWorkspaceClosed refuses a change to a workspace somebody finished with.
+var ErrWorkspaceClosed = fmt.Errorf("workspace is closed")
+
 // errNoSession refuses a write to the table before the session is loaded,
 // when there is no session.json to keep a row in.
 var errNoSession = fmt.Errorf("no session is loaded")
@@ -257,6 +260,76 @@ func (m *SessionManager) UpdateWorkspace(id string, patch WorkspacePatch) (Works
 	})
 }
 
+// WorkspaceSettingsPatch names the parts of a workspace's settings to replace.
+// Each part is replaced whole when its Set flag is true, and cleared when it is
+// set with nothing in it; an unnamed part is left alone. The parts are written
+// from different places — the settings dialog writes the defaults, the
+// permission popups the rules and paths — so naming them separately is what
+// keeps one window's edit from undoing another's.
+type WorkspaceSettingsPatch struct {
+	Defaults           *WorkspaceDefaults
+	SetDefaults        bool
+	PermissionRules    []any
+	SetPermissionRules bool
+	AllowedPaths       []any
+	SetAllowedPaths    bool
+}
+
+// SetWorkspaceSettings applies a settings patch to one workspace and returns it
+// as stored. A closed workspace has no settings and takes none.
+func (m *SessionManager) SetWorkspaceSettings(id string, patch WorkspaceSettingsPatch) (Workspace, error) {
+	return runWrite(m, func(s *sessionState) (Workspace, error) {
+		if s.session == nil {
+			return Workspace{}, errNoSession
+		}
+		idx := -1
+		for i, ws := range s.session.Workspaces {
+			if ws.ID == id {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			return Workspace{}, fmt.Errorf("%w: %s", ErrWorkspaceNotFound, id)
+		}
+		ws := s.session.Workspaces[idx].Clone()
+		if ws.State == WorkspaceStateClosed {
+			return Workspace{}, fmt.Errorf("%w: %s", ErrWorkspaceClosed, id)
+		}
+		if patch.SetDefaults {
+			ws.Defaults = nil
+			if patch.Defaults != nil {
+				d := *patch.Defaults
+				ws.Defaults = &d
+			}
+		}
+		if patch.SetPermissionRules || patch.SetAllowedPaths {
+			p := WorkspacePermissions{}
+			if ws.Permissions != nil {
+				p = *ws.Permissions
+			}
+			if patch.SetPermissionRules {
+				p.Rules = patch.PermissionRules
+			}
+			if patch.SetAllowedPaths {
+				p.AllowedPaths = patch.AllowedPaths
+			}
+			ws.Permissions = nil
+			if len(p.Rules) > 0 || len(p.AllowedPaths) > 0 {
+				ws.Permissions = &p
+			}
+		}
+		if err := ws.Validate(); err != nil {
+			return Workspace{}, err
+		}
+		s.session.Workspaces[idx] = ws
+		if err := s.store.Save(s.session); err != nil {
+			return Workspace{}, err
+		}
+		return ws.availableNow(), nil
+	})
+}
+
 // ReorderWorkspaces rewrites the order the table is held in, which is the order
 // the boxes sharing a place are drawn in.
 //
@@ -372,6 +445,11 @@ func closeWorkspaceAt(session *Session, i int) {
 	ws := session.Workspaces[i]
 	ws.State = WorkspaceStateClosed
 	ws.Stale = false
+	// Its settings end with it. Permissions are looked up live, so a
+	// conversation still bound to the tombstone would otherwise keep gaining
+	// them; and what a conversation was given at creation is already its own.
+	ws.Defaults = nil
+	ws.Permissions = nil
 	if ws.ClosedAt == "" {
 		ws.ClosedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	}

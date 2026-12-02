@@ -76,6 +76,95 @@ type Workspace struct {
 	Available       bool           `json:"available"`                 // Whether its root is there; recomputed on every read (see availableNow), never read back from disk
 	Stale           bool           `json:"stale,omitempty"`           // Provisioning, but no process is provisioning it (see verifyWorkspaces)
 	ClosedAt        string         `json:"closedAt,omitempty"`        // RFC3339, set when it was finished with; orders the tombstone cap
+
+	// Defaults are what a conversation started in this workspace is given,
+	// ahead of the project's and the user's own. Written only by
+	// SetWorkspaceSettings, and dropped when the row is closed.
+	Defaults *WorkspaceDefaults `json:"defaults,omitempty"`
+	// Permissions are rules and allowed paths that apply to every conversation
+	// bound here, for as long as it is bound here. Written only by
+	// SetWorkspaceSettings, and dropped when the row is closed.
+	Permissions *WorkspacePermissions `json:"permissions,omitempty"`
+}
+
+// WorkspaceDefaults are the settings a new conversation in a workspace starts
+// with. Every field is optional, and an absent one leaves the choice to the
+// project's default and then the user's. They are read once, at creation: a
+// conversation keeps what it was given when the workspace's defaults change or
+// the workspace is closed.
+//
+// The server reads only Model, to seed the conversation before it is announced.
+// The rest is applied by the browser when it seeds the conversation, and is
+// checked here only for shape.
+type WorkspaceDefaults struct {
+	Model        *ModelRef               `json:"model,omitempty"`
+	StrategyID   string                  `json:"strategyId,omitempty"`
+	SystemPrompt *WorkspacePromptDefault `json:"systemPrompt,omitempty"`
+	FileEditing  *bool                   `json:"fileEditing,omitempty"` // nil: the project's default
+	StartSkills  []string                `json:"startSkills,omitempty"` // loaded with the first message
+}
+
+// WorkspacePromptDefault is a system prompt to start with: a preset by id, or
+// text of its own when PresetID is empty.
+type WorkspacePromptDefault struct {
+	PresetID string `json:"presetId,omitempty"`
+	Text     string `json:"text,omitempty"`
+}
+
+// WorkspacePermissions are the "this workspace" scope of the permission store.
+// The entries are the browser's, stored and returned verbatim, as the
+// project-wide scope's are in session metadata.
+type WorkspacePermissions struct {
+	Rules        []any `json:"rules,omitempty"`
+	AllowedPaths []any `json:"allowedPaths,omitempty"`
+}
+
+// strategyIDRe is the shape of a strategy id: an extension-relative name such
+// as "auto-approve", or a scoped one such as "@acme/review".
+var strategyIDRe = regexp.MustCompile(`^[A-Za-z0-9@][A-Za-z0-9@/._-]{0,127}$`)
+
+// validate checks the shape of a workspace's defaults. Whether the strategy or
+// the skills are installed is the browser's question, asked when a
+// conversation is seeded: one that has gone since is skipped there, not
+// refused here.
+func (d *WorkspaceDefaults) validate() error {
+	if d == nil {
+		return nil
+	}
+	if d.StrategyID != "" && !strategyIDRe.MatchString(d.StrategyID) {
+		return fmt.Errorf("invalid strategy id: %q", d.StrategyID)
+	}
+	if len(d.StartSkills) > MaxWorkspaceStartSkills {
+		return fmt.Errorf("too many start skills (%d, max %d)", len(d.StartSkills), MaxWorkspaceStartSkills)
+	}
+	for _, name := range d.StartSkills {
+		if !ValidSkillName(name) {
+			return fmt.Errorf("invalid skill name: %q", name)
+		}
+	}
+	return nil
+}
+
+// validateWorkspaceSettings checks a row's defaults and permissions together
+// against the one size cap they share.
+func validateWorkspaceSettings(d *WorkspaceDefaults, p *WorkspacePermissions) error {
+	if err := d.validate(); err != nil {
+		return err
+	}
+	if d == nil && p == nil {
+		return nil
+	}
+	encoded, err := json.Marshal(struct {
+		D *WorkspaceDefaults
+		P *WorkspacePermissions
+	}{d, p})
+	if err != nil {
+		return fmt.Errorf("workspace settings are not serialisable: %w", err)
+	}
+	if len(encoded) > MaxWorkspaceSettingsBytes {
+		return fmt.Errorf("workspace settings are too large (%d bytes, max %d)", len(encoded), MaxWorkspaceSettingsBytes)
+	}
+	return nil
 }
 
 // DefaultWorkspaceID is the id of the workspace that is the project itself. It
@@ -119,10 +208,15 @@ const (
 //
 // Sixty-four workspaces is far past the point of being useful: the heaviest
 // worktree habit runs to a handful of pooled trees.
+//
+// Settings get more room than meta because they hold the user's permission
+// rules and paths, which accumulate one approval at a time.
 const (
-	MaxWorkspaces         = 64
-	MaxWorkspaceMetaBytes = 16 * 1024
-	MaxWorkspaceLabelLen  = 256
+	MaxWorkspaces             = 64
+	MaxWorkspaceMetaBytes     = 16 * 1024
+	MaxWorkspaceLabelLen      = 256
+	MaxWorkspaceSettingsBytes = 64 * 1024
+	MaxWorkspaceStartSkills   = 32
 )
 
 // MaxClosedWorkspaces is how many tombstones are kept before the oldest are
@@ -238,7 +332,10 @@ func (w Workspace) Validate() error {
 	default:
 		return fmt.Errorf("invalid workspace state: %q", w.State)
 	}
-	return validateWorkspaceMeta(w.Meta)
+	if err := validateWorkspaceMeta(w.Meta); err != nil {
+		return err
+	}
+	return validateWorkspaceSettings(w.Defaults, w.Permissions)
 }
 
 // validateWorkspaceMeta checks that a provider's private blob is JSON the

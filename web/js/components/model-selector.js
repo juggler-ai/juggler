@@ -36,6 +36,7 @@ import { t, markForTranslation } from '../../sdk/lib/i18n.js';
 import { providerAuthHint } from '../utils/provider-text.js';
 import './model-picker/model-chip.js';
 import './model-picker/model-picker.js';
+import { settingsWordsFor } from '../services/workspace-settings-words.js';
 
 /**
  * @typedef {import('./model-picker/model-picker.js').PickerProvider} Provider
@@ -387,6 +388,24 @@ class ModelSelector extends JugglerElement {
     return running ? t(RUNNING_TURN_NOTE) : '';
   }
 
+  /**
+   * The model the conversation's workspace starts new conversations on, marked
+   * in the list in the provider's words ("(group default)"), so a conversation
+   * moved off it can find its way back. Null outside a workspace that offers
+   * settings, or one that sets no model.
+   * @returns {{provider: string, model: string, note: string}|null} The model to mark
+   * @private
+   */
+  _workspaceDefaultMark() {
+    const conversation = this.conversation;
+    const session = conversation?.session;
+    const workspaceId = conversation?.workspaceId;
+    const words = settingsWordsFor(session, workspaceId);
+    if (!words || !workspaceId) return null;
+    const model = session?.workspaceSettings?.(workspaceId)?.defaults?.model;
+    return model?.provider && model?.model ? { provider: model.provider, model: model.model, note: words.defaultMark } : null;
+  }
+
   /** @private */
   toggleDropdown() {
     if (this.dropdownOpen) {
@@ -401,6 +420,7 @@ class ModelSelector extends JugglerElement {
     picker.noneLabel = this._noneLabel();
     picker.loading = this.loadingProviders;
     picker.note = this._turnNote();
+    picker.marked = this._workspaceDefaultMark();
     picker.footerActions = [
       { id: 'providers', label: t('Manage LLM providers…'), iconClass: 'menu-settings-icon' },
       { id: 'defaults', label: t('Manage default models…'), iconClass: 'menu-settings-icon' },

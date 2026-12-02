@@ -30,7 +30,7 @@
 
 import { posixNormalize } from 'juggler/utils/path-containment';
 import { t } from '../../sdk/lib/i18n.js';
-import { SCOPE_SESSION } from '../model/scoped-permission-store.js';
+import { SCOPE_SESSION, SCOPE_WORKSPACE } from '../model/scoped-permission-store.js';
 
 /**
  * Why this move would be refused, or '' if nothing stands in its way.
@@ -170,7 +170,7 @@ export async function rebindConversation(conversation, workspaceId) {
  * is left exactly as it is: it was granted for somewhere else, and somewhere
  * else has not moved.
  *
- * The two scopes are treated differently because they belong to different
+ * The scopes are treated differently because they belong to different
  * things. A conversation-scoped grant is this conversation's and is rewritten in
  * place. A SESSION-scoped one is the project's — every other conversation in it
  * holds the same grant and none of them have moved — so it is copied down to
@@ -190,8 +190,12 @@ function reRootGrants(conversation, leaving) {
 
   for (const entry of messageThread.getAllowedPathEntries()) {
     // The implicit root is the tree itself and is derived per call, so it has
-    // already moved; it is not stored and cannot be rewritten.
-    if (entry.implicit) continue;
+    // already moved; it is not stored and cannot be rewritten. A
+    // workspace-scoped grant read here is the workspace being entered's, which
+    // belongs to it and already names its tree; the one being left's are no
+    // longer read at all, which is how a conversation that leaves a workspace
+    // stops holding them.
+    if (entry.implicit || entry.scope === SCOPE_WORKSPACE) continue;
     const moved = underRoot(entry.path, from, to);
     if (!moved) continue;
 

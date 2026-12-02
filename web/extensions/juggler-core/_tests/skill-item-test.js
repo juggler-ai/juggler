@@ -32,6 +32,7 @@ import {
 import { underPseudoLocale, assertPseudoLocalized } from '../../../js-tests/utilities/pseudo-locale.js';
 import { isPseudoLocalized } from '../../../sdk/lib/i18n.js';
 import { HttpError } from '../../../js/services/http.js';
+import { createToolActionMessage, TOOL_STATES } from '../../../sdk/lib/message.js';
 
 /**
  * @typedef {object} TestResult
@@ -116,14 +117,53 @@ export async function runTests(_ctx) {
   /**
    * @param {any[]} skills - Fixture skills
    * @param {Record<string, any>} [bodies] - Fixture bodies
+   * @param {any} [messageThread] - Thread to bind to (default: the shared conversation's root)
    * @returns {FakeSkillItem} Item bound to the test conversation
    */
-  function makeItem(skills, bodies = {}) {
+  function makeItem(skills, bodies = {}, messageThread = conversation.rootMessageThread) {
     return new FakeSkillItem(
-      { id: `SKILL_${Math.random().toString(36).slice(2)}`, session, conversation, messageThread: conversation.rootMessageThread },
+      { id: `SKILL_${Math.random().toString(36).slice(2)}`, session, conversation: messageThread.conversation, messageThread },
       skills,
       bodies
     );
+  }
+
+  let loadSeq = 0;
+
+  /**
+   * Record a finished `skill` call in a thread, as the engine leaves it: a
+   * completed tool-action whose result carries what `execute` returned.
+   * @param {any} thread - Message thread
+   * @param {string} name - Skill name
+   * @param {{alreadyLoaded?: boolean, isError?: boolean}} [opts] - Outcome
+   */
+  function recordLoad(thread, name, { alreadyLoaded = false, isError = false } = {}) {
+    thread.addEvent(createToolActionMessage({
+      toolUseId: `tu-load-${++loadSeq}`,
+      toolName: 'skill',
+      toolInput: { name },
+      state: TOOL_STATES.COMPLETED,
+      result: {
+        content: isError ? 'boom' : `Skill: ${name}`,
+        isError,
+        fullResult: { success: !isError, result: isError ? { error: 'boom' } : { name, alreadyLoaded } }
+      }
+    }));
+  }
+
+  /**
+   * Run one `skill` call the way the engine does — on a fresh instance — and
+   * record it in the thread, so a later call sees it.
+   * @param {any} thread - Message thread
+   * @param {any[]} skills - Fixture skills
+   * @param {Record<string, any>} bodies - Fixture bodies
+   * @param {string} name - Skill to load
+   * @returns {Promise<any>} What `execute` returned
+   */
+  async function loadInThread(thread, skills, bodies, name) {
+    const res = await makeItem(skills, bodies, thread).execute({ name });
+    recordLoad(thread, name, { alreadyLoaded: res.alreadyLoaded });
+    return res;
   }
 
   // ---- system-prompt block (_buildBlock) ---------------------------------
@@ -216,14 +256,45 @@ export async function runTests(_ctx) {
     assert(!summary.includes('SKILL.md'), 'SKILL.md itself must not be listed as a resource');
   });
 
+  // The engine builds a fresh instance for every `skill` call, so what a call
+  // knows about the thread has to come from the document, never from memory.
   await test('re-loading the same skill in a thread returns an already-loaded notice', async () => {
-    const item = makeItem(oneSkill, oneBody);
-    await item.execute({ name: 'pdf-tools' });
+    const thread = (await createTestConversation(session)).rootMessageThread;
+    await loadInThread(thread, oneSkill, oneBody, 'pdf-tools');
+    const item = makeItem(oneSkill, oneBody, thread);
     const res2 = await item.execute({ name: 'pdf-tools' });
-    assert(res2.alreadyLoaded === true, 'second load should be flagged already-loaded');
+    assert(res2.alreadyLoaded === true, 'a fresh instance must see the earlier load in the thread');
     const summary = item.getSummary({ success: true, result: res2 }).summary;
     assert(summary.includes('already loaded'), `expected already-loaded notice; got:\n${summary}`);
     assert(!summary.includes('# PDF tools'), 'already-loaded notice must not re-inject the body');
+  });
+
+  await test('a failed load or a repeat notice does not count as loaded', async () => {
+    const thread = (await createTestConversation(session)).rootMessageThread;
+    recordLoad(thread, 'pdf-tools', { isError: true });
+    recordLoad(thread, 'pdf-tools', { alreadyLoaded: true });
+    const res = await makeItem(oneSkill, oneBody, thread).execute({ name: 'pdf-tools' });
+    assert(res.alreadyLoaded === false && res.body === '# PDF tools\n\nStep one.',
+      `neither a failure nor a repeat put the body in context; got: ${JSON.stringify(res)}`);
+  });
+
+  await test('a call resolves names against the thread\'s frozen snapshot, not the live catalog', async () => {
+    const thread = (await createTestConversation(session)).rootMessageThread;
+    const standing = makeItem([{ name: 'a-skill', description: 'first', scope: 'project', source: 'juggler' }], {}, thread);
+    await standing.handleToolCall('skill', {}, { session, conversation: thread.conversation });
+    thread.addContextItem(standing);
+    // The catalog on disk has moved on since the conversation was seeded.
+    const live = [{ name: 'b-skill', description: 'second', scope: 'project', source: 'juggler' }];
+    const bodies = { 'a-skill': { body: '# A', files: [] }, 'b-skill': { body: '# B', files: [] } };
+    const res = await makeItem(live, bodies, thread).execute({ name: 'a-skill' });
+    assert(res.body === '# A', `a skill in the frozen snapshot must load; got: ${JSON.stringify(res)}`);
+    let threw = false;
+    try {
+      await makeItem(live, bodies, thread).execute({ name: 'b-skill' });
+    } catch {
+      threw = true;
+    }
+    assert(threw, 'a skill added to disk after seeding must not load in this conversation');
   });
 
   await test('an unknown skill name is rejected', async () => {
@@ -326,11 +397,12 @@ export async function runTests(_ctx) {
   });
 
   await test('properties panel marks a skill loaded once activated in this thread', async () => {
-    const item = makeItem(oneSkill, oneBody);
-    await item.execute({ name: 'pdf-tools' });
+    const thread = (await createTestConversation(session)).rootMessageThread;
+    await loadInThread(thread, oneSkill, oneBody, 'pdf-tools');
+    const item = makeItem(oneSkill, oneBody, thread);
     const container = document.createElement('div');
     await item.__renderPanelForTests(container);
-    assert(/loaded/i.test(container.textContent || ''), 'an activated skill should be marked loaded in the panel');
+    assert(container.querySelector('.skills-badge.tint-green') !== null, 'an activated skill should carry the loaded badge in the panel');
   });
 
   await test('properties panel shows an empty state when no skills exist', async () => {
@@ -498,9 +570,10 @@ export async function runTests(_ctx) {
       shown['type name error'] = String(errorRow.typeName);
 
       // Standing card, with one skill loaded so both badges show.
-      await item.execute({ name: '1' });
+      const loadedThread = (await createTestConversation(session)).rootMessageThread;
+      await loadInThread(loadedThread, skills, bodies, '1');
       const panel = document.createElement('div');
-      await item.__renderPanelForTests(panel);
+      await makeItem(skills, bodies, loadedThread).__renderPanelForTests(panel);
       check('standing card', () => assertPseudoLocalized(panel, { skip: DATA, atLeast: 10, where: 'standing card' }));
       check('standing card badges', () => assert(panel.querySelectorAll('.skills-badge').length === 3, 'expected the scripts, loaded and user-only badges'));
       const empty = document.createElement('div');
@@ -528,8 +601,9 @@ export async function runTests(_ctx) {
       if (raw.length) failures.push(`plain English under en-XA: ${JSON.stringify(raw)}`);
 
       // What the model reads is English under any UI language.
-      const fresh = makeItem(skills, bodies);
-      const summary = fresh.getSummary({ success: true, result: await fresh.execute({ name: '1' }) }).summary;
+      const repeatThread = (await createTestConversation(session)).rootMessageThread;
+      const fresh = makeItem(skills, bodies, repeatThread);
+      const summary = fresh.getSummary({ success: true, result: await loadInThread(repeatThread, skills, bodies, '1') }).summary;
       check('model result', () => assert(summary.startsWith('Skill: 1 (project/juggler)\n\n3\n\nResources bundled with this skill'), `the model's result changed: ${JSON.stringify(summary)}`));
       const again = fresh.getSummary({ success: true, result: await fresh.execute({ name: '1' }) }).summary;
       check('model repeat', () => assert(again === 'Skill "1" is already loaded in this conversation — its instructions are already in context.', `repeat notice changed: ${JSON.stringify(again)}`));

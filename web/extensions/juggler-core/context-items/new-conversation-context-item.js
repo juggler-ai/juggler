@@ -8,6 +8,8 @@ import { translator, markUntranslated, markForTranslation } from 'juggler/i18n';
 import { createUserMessage } from 'juggler/model';
 import { decodeHtmlEntities } from 'juggler/utils/html';
 import { toolActionResultData } from '../lib/tool-action-result.js';
+import { loadedSkillNames } from '../lib/thread-skills.js';
+import { agentConversationsCopySettings } from '../../../js/services/agent-conversation-settings.js';
 
 const t = translator('@juggler/core');
 
@@ -34,6 +36,13 @@ const t = translator('@juggler/core');
  * it never yanks the user out of unrelated work: a viewer follows only when it
  * is showing the conversation that asked and its composer is empty (see
  * `Session.shouldFollowRequest`). Anyone else just gains a new tab.
+ *
+ * Unless the user has turned it off (Settings → Defaults), the new conversation
+ * starts with the settings of the thread that called the tool: its strategy,
+ * model, system prompt and conversation-scoped permissions
+ * (`Conversation.copySettingsTo`), and the skills loaded in it, loaded again
+ * by visible `skill` calls. The tool takes no parameter to choose any of them,
+ * so the model can open a conversation with only the permissions it already has.
  *
  * The initial message is then seeded into the new conversation:
  *  - `autostart` (default): `sendMessage` posts the message AND starts the turn,
@@ -141,6 +150,10 @@ class NewConversationContextItem extends ContextItem {
       throw new Error('No session available to create a conversation');
     }
 
+    // The thread the tool was called from: the one whose settings a copy takes.
+    const sourceThread = this.messageThread || this.conversation?.rootMessageThread || null;
+    const copySettings = !!(sourceThread && this.conversation && agentConversationsCopySettings(session));
+
     // focus:true → the server broadcasts a "focus" op after "created" asking
     // viewers to switch to the new tab (the engine can't move viewer focus
     // itself). focusFrom attributes the request to the conversation the tool ran
@@ -151,7 +164,10 @@ class NewConversationContextItem extends ContextItem {
       focusFrom: this.conversation?.id || '',
       // The new conversation is spawned to carry on work that is about the
       // files in this one's workspace, so it is born working there too.
-      workspaceId: this.conversation?.workspaceId || ''
+      workspaceId: this.conversation?.workspaceId || '',
+      // Seeded for the strategy it starts on, so the copy goes in here rather
+      // than after (Conversation.copySettingsTo).
+      strategyId: copySettings ? sourceThread.getEffectiveStrategyId() : ''
     });
 
     const conv = session.getConversation(newId);
@@ -163,16 +179,28 @@ class NewConversationContextItem extends ContextItem {
       throw new Error('New conversation has no root thread to seed');
     }
 
+    // Model, system prompt and permissions, before the first message, so its
+    // turn runs under them.
+    if (copySettings) this.conversation.copySettingsTo(conv, sourceThread);
+    // The skills whose instructions are in the opening thread's context, loaded
+    // again in the new one by the same visible `skill` calls a `$name` makes.
+    const skills = copySettings ? loadedSkillNames(sourceThread) : [];
+
     if (autostart) {
       // sendMessage posts the user message AND starts the turn in the new
-      // conversation's worker (its model was seeded server-side on create).
-      await conv.sendMessage(message, null, mt);
+      // conversation's worker. The skill calls land right after the message and
+      // run before the reply, as for a typed `$name`.
+      await conv.sendMessage(message, null, mt, skills.length ? { skills } : undefined);
     } else {
       // Parked: inserting a user item never starts a turn (only sendMessage /
       // needsStrategyRun do), so the new conversation waits for the user.
       mt.transact(() => {
         mt.insertItem(mt.items.length, createUserMessage(message));
       });
+      // A send with skills and no text loads them and starts no turn, so the
+      // message still waits for Continue — with the same layout a typed `$name`
+      // gives: the message, then its skill calls.
+      if (skills.length) await conv.sendMessage('', null, mt, { skills });
     }
 
     return {

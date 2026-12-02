@@ -37,7 +37,7 @@ function mountComposer(columnHeight) {
   /** @type {any} */ (box).setupListeners();
   /** @type {any} */ (box).setupListeners = () => {};
   /** @type {any} */ (box)._messageThread = {
-    getContextItems: () => [],
+    contextItems: [],
     hasBusyItems: () => false,
     draft: null,
   };

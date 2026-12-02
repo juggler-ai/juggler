@@ -18,6 +18,7 @@ import { buildToggleRow } from './notifications-tab.js';
 import '../model-picker/model-chip.js';
 import { MODEL_PICKER_OFF } from '../model-picker/model-picker.js';
 import { isDefaultFileEditingOn, setDefaultFileEditingOn } from '../../services/file-editing-permission.js';
+import { agentConversationsCopySettings, setAgentConversationsCopySettings } from '../../services/agent-conversation-settings.js';
 import { setAutoNameEnabledCached } from '../../services/auto-name-setting.js';
 import defaultModelCache from '../../services/default-model-cache.js';
 import { setReplySuggestionsEnabledCached } from '../../services/reply-suggestions-setting.js';
@@ -124,8 +125,9 @@ export class DefaultsTab {
 
   /**
    * Render the "New conversation defaults" section's per-project fields: the strategy
-   * a conversation starts on, and whether it starts with edits allowed instead of
-   * asking. Persisted to session metadata, so they survive restarts and are shared
+   * a conversation starts on, whether it starts with edits allowed instead of
+   * asking, and whether a conversation the agent opens copies the settings of the
+   * one that opened it rather than taking these defaults. Persisted to session metadata, so they survive restarts and are shared
    * across windows on the same project. The section's other field, the default model,
    * is rendered separately by renderDefaultModelField() into a sibling container, since
    * it's a global setting rather than a per-project one.
@@ -148,6 +150,16 @@ export class DefaultsTab {
       (on) => setDefaultFileEditingOn(getAppSession(), on),
     );
     container.appendChild(row);
+
+    const { row: copyRow } = buildToggleRow(
+      t('Copy settings into conversations the agent opens'),
+      t('When the agent opens a new conversation, it starts on the strategy, model, system prompt ' +
+      'and permissions of the conversation that opened it, with the same skills loaded. Turn this ' +
+      'off to start them from the defaults above instead.'),
+      agentConversationsCopySettings(getAppSession()),
+      (on) => setAgentConversationsCopySettings(getAppSession(), on),
+    );
+    container.appendChild(copyRow);
   }
 
   /**

@@ -1712,15 +1712,30 @@ class Conversation {
   }
 
   /**
-   * Copy tab-level state that should follow promoted/copied content into a new
-   * root conversation.
-   * @param {Conversation} destConversation - Destination conversation.
-   * @param {import('./message-thread.js').default} sourceThread - Source thread for effective model config.
+   * Give a conversation started from one of this conversation's threads the
+   * settings that thread works under:
+   *   - the thread's effective model config, thinking level and service tier
+   *     included;
+   *   - its system prompt as it stands, edits included;
+   *   - this conversation's own permission rules and allowed paths, the
+   *     file-editing toggle among them. Project-scoped ones belong to the
+   *     project, so the new conversation has them already.
+   *
+   * The strategy is not written here: it goes to `createConversation` as
+   * `strategyId` (the thread's `getEffectiveStrategyId()`), which seeds a
+   * conversation for the strategy it starts on — its instruction files
+   * included. This runs after that seeding, so what it copies wins over the
+   * defaults.
+   * @param {Conversation} destConversation - The new conversation.
+   * @param {import('./message-thread.js').default} sourceThread - The thread it was started from.
    * @returns {void}
-   * @private
    */
-  _copyNewTabState(destConversation, sourceThread) {
-    if (sourceThread.modelConfig) destConversation.setModelConfig({ ...sourceThread.modelConfig });
+  copySettingsTo(destConversation, sourceThread) {
+    const destRoot = destConversation.rootMessageThread;
+    // Written whole, not through setModelConfig, which skips a config naming
+    // the same model — and with it a different thinking level.
+    const modelConfig = sourceThread.modelConfig;
+    if (modelConfig) destRoot.modelConfig = { ...modelConfig };
     const convRules = this.getMetadata(CONVERSATION_RULES_KEY);
     const convPaths = this.getMetadata(CONVERSATION_PATHS_KEY);
     if (convRules !== undefined) {
@@ -1728,6 +1743,11 @@ class Conversation {
     }
     if (convPaths !== undefined) {
       destConversation.setMetadata(CONVERSATION_PATHS_KEY, plain(convPaths));
+    }
+    const sourcePrompt = (sourceThread.contextItems || []).find(item => item.type === 'system-prompt');
+    const destPrompt = (destRoot.contextItems || []).find(item => item.type === 'system-prompt');
+    if (sourcePrompt && destPrompt) {
+      destRoot.updateContextItem(destPrompt.id, { data: { ...plainRecord(sourcePrompt.data) } });
     }
   }
 
@@ -1752,7 +1772,8 @@ class Conversation {
       origin: 'copy-items',
       // The copied items are about the tree this conversation works in, so the
       // tab they land in works there too.
-      workspaceId: this.workspaceId
+      workspaceId: this.workspaceId,
+      strategyId: source.getEffectiveStrategyId()
     });
     const newConv = this.session.getConversation(newId);
     if (!newConv) return null;
@@ -1763,7 +1784,7 @@ class Conversation {
       arr.insert(arr.length, snapshots.map(s => plainToYMap(s)));
     });
 
-    this._copyNewTabState(newConv, source);
+    this.copySettingsTo(newConv, source);
     if (options.activate) this.session.switchConversation?.(newId);
     return newId;
   }
@@ -1798,10 +1819,10 @@ class Conversation {
    *   - Items: copied into the new root, fresh itemIds recursively. Every thread
    *     is isolated and carries everything it needs in its own items.
    *   - SYSTEM_1: new conversation owns its root context; promoted SYSTEM_1
-   *     placeholders are dropped — the new root seeds its own system prompt.
-   *   - modelConfig: source thread's effective modelConfig becomes new root config.
-   *   - permissionRules/allowedPaths: conversation-scoped metadata is copied.
-   *     Session-scoped permissions already belong to the project and remain shared.
+   *     placeholders are dropped, and the thread's system prompt is copied into
+   *     the new root's own.
+   *   - Settings: the thread's strategy, effective model config and the
+   *     conversation-scoped permissions ({@link copySettingsTo}).
    * @param {string} threadItemId - Thread item ID to promote.
    * @param {{activate?: boolean, name?: string}} [options]
    * @returns {Promise<string|null>} New conversation ID, or null if not promoted.
@@ -1827,7 +1848,8 @@ class Conversation {
       origin: 'promote-thread',
       // A promoted thread carries on the work it was already doing, in the
       // tree it was already doing it in.
-      workspaceId: this.workspaceId
+      workspaceId: this.workspaceId,
+      strategyId: sourceThread?.getEffectiveStrategyId()
     });
     const newConv = this.session.getConversation(newId);
     if (!newConv) return null;
@@ -1840,7 +1862,7 @@ class Conversation {
       arr.insert(arr.length, snapshots.map(s => plainToYMap(s)));
     });
 
-    this._copyNewTabState(newConv, sourceThread);
+    if (sourceThread) this.copySettingsTo(newConv, sourceThread);
 
     if (options.activate) this.session.switchConversation?.(newId);
     return newId;

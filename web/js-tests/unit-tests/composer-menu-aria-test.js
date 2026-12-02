@@ -66,7 +66,7 @@ function makeStubThread(skills) {
     conversationId: 'c-test',
     threadItemId: null,
     hasBusyItems: () => false,
-    getContextItems: () => [skillItem],
+    contextItems: [skillItem],
   };
 }
 

@@ -81,7 +81,8 @@ function makeStubThread(skills = FIXTURE) {
     // Never queued; the real placement, so a stubbed writer below is the one it calls.
     sendWillQueue: false,
     addSendContext(/** @type {any} */ reads) { return MessageThread.prototype.addSendContext.call(this, reads); },
-    getContextItems: () => [skillItem],
+    // A getter, as on MessageThread.
+    get contextItems() { return [skillItem]; },
     executeContextItem: async (/** @type {string} */ type, /** @type {any} */ params) => {
       calls.push({ type, params, pending: false });
     },

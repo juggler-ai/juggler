@@ -83,7 +83,8 @@ function mountGatedComposer() {
   // rejects.
   /** @type {any} */
   const thread = {
-    getContextItems: () => [new FakeSkillItem(gate)],
+    // A getter, as on MessageThread.
+    get contextItems() { return [new FakeSkillItem(gate)]; },
     // Never queued; the real placement, so a stubbed writer below is the one it calls.
     sendWillQueue: false,
     addSendContext(/** @type {any} */ reads) { return MessageThread.prototype.addSendContext.call(this, reads); },

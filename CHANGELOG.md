@@ -6,6 +6,10 @@ the current release). The project follows semantic versioning.
 
 ## [Unreleased]
 
+- Conversations the agent opens start with the opener's strategy, model, permissions and loaded skills
+- Copying or promoting to a new tab also carries the strategy and system prompt
+- Fixed the $ skill menu offering skills added after the conversation began
+- Fixed a skill loaded twice in one conversation adding its instructions twice
 - Fixed approval buttons such as "Discuss further" taking focus from the message box
 - Pinboard tab names get room to show in full; the kept-open list is resizable
 

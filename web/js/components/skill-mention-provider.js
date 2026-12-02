@@ -57,7 +57,7 @@ function isMentionBoundary(textBefore, atIdx) {
  */
 export async function getThreadSkillSnapshot(messageThread) {
   try {
-    const items = /** @type {any} */ (messageThread)?.getContextItems?.() || [];
+    const items = /** @type {any} */ (messageThread)?.contextItems || [];
     const skillItem = items.find(
       (/** @type {any} */ ci) => /** @type {any} */ (ci?.constructor)?.MANIFEST?.id === 'skill'
     );

@@ -50,7 +50,7 @@ function mountComposer() {
 
   // The minimum MessageThread surface the input path touches.
   /** @type {any} */ (box)._messageThread = {
-    getContextItems: () => [],
+    contextItems: [],
     hasBusyItems: () => false,
   };
 

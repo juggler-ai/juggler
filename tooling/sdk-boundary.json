@@ -72,6 +72,10 @@
       "why": "the host's file-editing permission toggle",
       "imports": ["web/js/services/file-editing-permission.js"]
     },
+    "web/extensions/juggler-core/context-items/new-conversation-context-item.js": {
+      "why": "reads the host's per-project choice whether a conversation it opens copies the opener's settings",
+      "imports": ["web/js/services/agent-conversation-settings.js"]
+    },
     "web/extensions/juggler-core/context-items/skill-context-item.js": {
       "why": "reads the host's skill store and opens its settings preview",
       "imports": ["web/js/components/settings/skill-preview.js", "web/js/services/skills.js"]

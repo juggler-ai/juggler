@@ -91,7 +91,7 @@ function mount(modelConfig, providers) {
   box.showWarning = (/** @type {string} */ m) => { warnings.push(m); };
   box._conversation = { id: 'conv-1', modelConfig, isTurnActive: () => false, unobserveMetadata() {} };
   box._messageThread = {
-    getContextItems: () => [],
+    contextItems: [],
     getEffectiveModelConfig: () => modelConfig,
     sendWillQueue: false,
     executeContextItem: async () => {},

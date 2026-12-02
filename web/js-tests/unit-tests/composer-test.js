@@ -243,7 +243,7 @@ export async function runTests() {
         collect('controls', box, `${HOSTED}, .skill-glyph`);
         assert(shown.length - before >= 15, `the controls drew too little: ${shown.length - before}`);
         // Bound after the render, which reads the thread for its placeholder.
-        box._messageThread = { getContextItems: () => [new SkillStandIn()] };
+        box._messageThread = { contextItems: [new SkillStandIn()] };
 
         // The commands menu.
         await box._commandsPopup.open();

@@ -9,6 +9,7 @@ import { smartTruncate, createElement, renderMarkdown, decorateCodeBlocks } from
 import { translator, markUntranslated } from 'juggler/i18n';
 import { getAvailableSkills, fetchSkillBody, isUserOnlySkill } from '../../../js/services/skills.js';
 import { toolActionResult, toolActionResultValue } from '../lib/tool-action-result.js';
+import { frozenSkillSnapshot, loadedSkillNames } from '../lib/thread-skills.js';
 
 const t = translator('@juggler/core');
 
@@ -112,8 +113,8 @@ class SkillContextItem extends ContextItem {
   }
 
   /**
-   * Singleton: one skills item per thread. Reuse the existing instance so the
-   * per-thread "already loaded" set persists across `skill` calls.
+   * Singleton: one skills item per thread, so the thread keeps one frozen
+   * snapshot.
    * @param {Record<string, any>} _newParams - Parameters for the new request
    * @param {ContextItem[]} existingItems - All existing items of this type
    * @returns {import('juggler/context-item').MergeOrReplaceResult|null} Merge result or null to create
@@ -190,18 +191,24 @@ class SkillContextItem extends ContextItem {
   }
 
   /**
-   * The skills this item advertises: the FROZEN snapshot captured at seed time
-   * (`this.data.skills`), so the system-prompt block, the `skill` tool's name
-   * resolution, and the properties panel all reflect exactly what was injected
-   * into THIS conversation — never the live catalog. Falls back to a live scan
-   * only when no snapshot was recorded (a direct call that skipped seeding, e.g.
-   * a unit test), so those paths still work without a doc round-trip.
+   * The skills this item advertises: the FROZEN snapshot captured at seed time,
+   * so the system-prompt block, the `skill` tool's name resolution, and the
+   * properties panel all reflect exactly what was injected into THIS
+   * conversation — never the live catalog. The standing item holds it in
+   * `this.data.skills`; the instance a `skill` call runs on is built fresh, so
+   * it reads the standing item's from the thread. Falls back to a live scan
+   * only when the thread has no snapshot (a brand-new conversation, where the
+   * two are equal by construction, or a unit test).
    * @returns {Promise<import('../../../js/services/skills.js').SkillMeta[]>} Advertised skills
    * @private
    */
   async _effectiveSkills() {
     if (Array.isArray(this.data.skills)) {
       return /** @type {any} */ (this.data.skills);
+    }
+    const frozen = frozenSkillSnapshot(this.messageThread);
+    if (frozen) {
+      return /** @type {any} */ (frozen);
     }
     try {
       return await this._listSkills();
@@ -254,16 +261,14 @@ class SkillContextItem extends ContextItem {
   }
 
   /**
-   * Per-thread set of skill names already loaded, so a repeat `skill` call
-   * returns a short notice instead of re-injecting the whole body.
-   * @returns {Set<string>} Loaded-name set
+   * The skills already loaded into this thread, read from its `skill` calls
+   * (leaving out the call this instance is running), so a repeat call returns
+   * a short notice instead of re-injecting the whole body.
+   * @returns {Set<string>} Loaded skill names
    * @private
    */
   _loadedSet() {
-    if (!this.__loaded) {
-      this.__loaded = new Set();
-    }
-    return this.__loaded;
+    return new Set(loadedSkillNames(this.messageThread, { exceptToolUseId: this.toolUseId || undefined }));
   }
 
   /**
@@ -329,7 +334,6 @@ class SkillContextItem extends ContextItem {
         ? `Failed to load skill "${name}": ${failure.detail}`
         : `Failed to load skill "${name}" (HTTP ${failure.status})`), { cause: err });
     }
-    this._loadedSet().add(name);
     return {
       name,
       scope: skill.scope,

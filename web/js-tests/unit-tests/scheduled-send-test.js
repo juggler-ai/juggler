@@ -38,7 +38,7 @@ function makeStubThread() {
   const thread = {
     conversationId: 'conv-1',
     threadItemId: null,
-    getContextItems: () => [],
+    contextItems: [],
     // Never queued; the real placement, so a stubbed writer below is the one it calls.
     sendWillQueue: false,
     addSendContext(/** @type {any} */ reads) { return MessageThread.prototype.addSendContext.call(this, reads); },

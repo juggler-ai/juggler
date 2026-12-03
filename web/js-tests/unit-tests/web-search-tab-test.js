@@ -11,6 +11,9 @@
  * not ready now keeps its place in the setting rather than being dropped.
  * Switching off the last one stores an empty order, not the default.
  *
+ * A key entered in Extensions does not switch its backend on, so the settings
+ * there say when web search isn't using it, and offer to put it first.
+ *
  * The real registry supplies the installed backends. The server is stubbed:
  * the settings PUT is answered by echoing the order it was sent (a real one
  * would change the shared test server's search order under every other lane),
@@ -20,6 +23,7 @@
 
 import { assert, waitFor } from '../utilities/test-helpers.js';
 import { WebSearchTab } from '../../js/components/settings/web-search-tab.js';
+import { ExtensionSettingsEditor } from '../../js/components/settings/extensions-settings.js';
 import searchBackendRegistry from '../../js/registries/search-backend-registry.js';
 
 // The keys the setting stores the backends under.
@@ -35,13 +39,15 @@ const BRAVE = '@juggler/search-backends/brave';
  */
 
 /**
- * Answer the settings PUT by echoing its order (recording each), and the
- * extension settings read with `values`; everything else goes to the server.
+ * Answer the settings PUT by echoing its order (recording each), the settings
+ * GET with the last order PUT (`stored` before any), and the extension settings
+ * read with `values`; everything else goes to the server.
  * @param {Record<string, unknown>} values - What `extconfig get` returns for `@juggler/search-backends`
  * @param {string[][]} puts - Collects each order PUT
+ * @param {string[]} [stored] - The order stored to begin with
  * @returns {() => void} Restores fetch.
  */
-function stubServer(values, puts) {
+function stubServer(values, puts, stored = [DDG]) {
   const originalFetch = window.fetch;
   const json = (/** @type {unknown} */ body) => new window.Response(JSON.stringify(body),
     { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -51,6 +57,9 @@ function stubServer(values, puts) {
       const body = JSON.parse(String(init.body));
       puts.push(body.webSearch.order);
       return json({ webSearch: body.webSearch });
+    }
+    if (href.endsWith('/api/settings') && (!init?.method || init.method === 'GET')) {
+      return json({ webSearch: { order: puts.at(-1) ?? stored } });
     }
     if (href.includes('/api/ops/call') && typeof init?.body === 'string') {
       const request = JSON.parse(init.body);
@@ -231,6 +240,51 @@ export async function runTests(_ctx) {
       restore();
       tab.dispose();
       host.remove();
+    }
+  });
+
+  await run('a key saved for a backend not in use says so, and can put it first', async () => {
+    /** @type {string[][]} */
+    const puts = [];
+    /** @type {Record<string, unknown>} */
+    const values = { tavily_api_key: { __present: false }, brave_api_key: { __present: true } };
+    const restore = stubServer(values, puts, [BRAVE, DDG]);
+    const manifest = {
+      id: '@juggler/search-backends', name: 'Web Search Services', version: '1.0.0',
+      settings: [
+        { key: 'tavily_api_key', type: 'secret', label: 'Tavily API key', capability: 'search-backend:tavily' },
+        { key: 'brave_api_key', type: 'secret', label: 'Brave Search API key', capability: 'search-backend:brave' },
+      ],
+    };
+    const editor = new ExtensionSettingsEditor(/** @type {any} */ (manifest), {
+      get: async () => values,
+      set: async () => {
+        values.tavily_api_key = { __present: true };
+        return values;
+      },
+    });
+    const root = editor.render();
+    document.body.appendChild(root);
+    const notices = () => Array.from(root.querySelectorAll('.extension-search-notice'))
+      .map((el) => el.closest('.extension-setting-field')?.getAttribute('data-setting-key'));
+    try {
+      await editor.refreshSearchNotices();
+      assert(notices().length === 0, `no key is set and unused yet, but: ${JSON.stringify(notices())}`);
+
+      const row = /** @type {HTMLElement} */ (root.querySelector('[data-setting-key="tavily_api_key"]'));
+      /** @type {HTMLInputElement} */ (row.querySelector('input')).value = 'tvly-key';
+      /** @type {HTMLButtonElement} */ (row.querySelector('.extension-secret-actions button')).click();
+      await waitFor(() => JSON.stringify(notices()) === '["tavily_api_key"]',
+        () => `the saved key to be shown as unused, got ${JSON.stringify(notices())}`);
+      assert(puts.length === 0, `saving a key changed the order: ${JSON.stringify(puts)}`);
+
+      /** @type {HTMLButtonElement} */ (row.querySelector('.extension-search-notice button')).click();
+      await waitFor(() => puts.length === 1, 'the order to be saved');
+      assert(JSON.stringify(puts[0]) === JSON.stringify([TAVILY, BRAVE, DDG]), `saved ${JSON.stringify(puts[0])}`);
+      await waitFor(() => notices().length === 0, 'the notice to go once the backend is in use');
+    } finally {
+      restore();
+      root.remove();
     }
   });
 

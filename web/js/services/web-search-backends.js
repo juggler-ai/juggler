@@ -108,6 +108,36 @@ export async function saveSearchOrder(order) {
 }
 
 /**
+ * Put a backend first in the stored order, ahead of the ones already there.
+ * @param {string} key - The backend's key
+ * @returns {Promise<void>}
+ * @throws {Error} When the order cannot be read or saved
+ */
+export async function putSearchBackendFirst(key) {
+  const doc = await fetchJson(apiUrl('/settings'));
+  const order = effectiveSearchOrder(doc?.webSearch?.order);
+  await saveSearchOrder([key, ...order.filter((other) => other !== key)]);
+}
+
+/**
+ * An extension's backends that could search but are not in the order, so
+ * WebSearch never asks them: switched on in Extensions, with every setting they
+ * require filled in.
+ * @param {string} extensionId - The providing extension's id
+ * @returns {Promise<Array<{id: string, key: string, name: string}>>} Their
+ *   MANIFEST ids, keys and (English) names
+ * @throws {Error} When the order cannot be read
+ */
+export async function readUnusedSearchBackends(extensionId) {
+  const [doc, { needsSetup }] = await Promise.all([fetchJson(apiUrl('/settings')), readBackendSetup()]);
+  const order = effectiveSearchOrder(doc?.webSearch?.order);
+  return searchBackendRegistry.getCatalogManifests()
+    .filter((entry) => entry.extensionId === extensionId && !entry.disabled)
+    .map(({ id, manifest }) => ({ id, key: backendKey(extensionId, id), name: manifest.name }))
+    .filter(({ key }) => !needsSetup.has(key) && !order.includes(key));
+}
+
+/**
  * The backends the WebSearch tool should ask, in order: every key in the
  * setting whose backend is installed, switched on and provided by the
  * extension the key names, each a fresh instance.

@@ -3,6 +3,7 @@
 //   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   AGPL-3.0-or-later - see LICENSE
 
 import { extensionConfigGet, extensionConfigSet } from '../../services/ops-api.js';
+import { putSearchBackendFirst, readUnusedSearchBackends } from '../../services/web-search-backends.js';
 import { showConfirm } from '../modal-dialog.js';
 import { t, htmlSlots, withHtml } from '../../../sdk/lib/i18n.js';
 import { errorText } from '../../../sdk/lib/error-utils.js';
@@ -102,6 +103,8 @@ export class ExtensionSettingsEditor {
     this.controls = {};
     /** @type {Record<string, boolean>} */
     this.secretPresence = {};
+    /** @type {number} - The latest read of unused search backends; an older one is dropped. */
+    this.searchNoticeRead = 0;
   }
 
   /**
@@ -326,6 +329,7 @@ export class ExtensionSettingsEditor {
       const values = await this.getConfig({ extId: this.manifest.id });
       this._applyValues(values || {});
       this._message('');
+      void this.refreshSearchNotices();
     } catch (error) {
       this._message(this._errorMessage(error, t('Failed to load extension settings.')), true);
     } finally {
@@ -485,11 +489,67 @@ export class ExtensionSettingsEditor {
       const result = await this.setConfig({ extId: this.manifest.id, values, scope: 'global' });
       this._applyValues(result || {});
       this._message(successMessage);
+      void this.refreshSearchNotices();
     } catch (error) {
       this._message(this._errorMessage(error, t('Failed to save extension settings.')), true);
     } finally {
       this._setBusy(false);
     }
+  }
+
+  /**
+   * Under the settings of each web-search backend that is set up but not in the
+   * Web search order, say so and offer to put it first. A key alone does not
+   * switch a backend on: that would send searches to a service the user had not
+   * chosen. When the order cannot be read, nothing is said.
+   * @returns {Promise<void>} Settles once drawn
+   */
+  async refreshSearchNotices() {
+    if (!this.settings.some((setting) => setting.capability?.startsWith('search-backend:'))) return;
+    const read = ++this.searchNoticeRead;
+    /** @type {Awaited<ReturnType<typeof readUnusedSearchBackends>>} */
+    let unused = [];
+    try {
+      unused = await readUnusedSearchBackends(this.manifest.id);
+    } catch (error) {
+      console.warn('[extension-settings] reading the web search order failed:', error);
+    }
+    if (read !== this.searchNoticeRead) return;
+    this.root?.querySelectorAll('.extension-search-notice').forEach((el) => el.remove());
+    for (const backend of unused) {
+      const setting = this.settings.find((s) => s.capability === `search-backend:${backend.id}`);
+      if (!setting) continue;
+      this.controls[setting.key]?.parentElement?.appendChild(this._searchNotice(backend));
+    }
+  }
+
+  /**
+   * @param {{key: string, name: string}} backend - A backend web search is not using
+   * @returns {HTMLElement} The line saying so, with its button
+   */
+  _searchNotice({ key, name: englishName }) {
+    const name = this._text(englishName);
+    const notice = document.createElement('div');
+    notice.className = 'extension-search-notice';
+    const text = document.createElement('span');
+    text.textContent = t("Web search isn't using {name}.", { name });
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn btn-sm';
+    button.textContent = t('Use {name} first', { name });
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      try {
+        await putSearchBackendFirst(key);
+        this._message(t('Web search now tries {name} first.', { name }));
+        await this.refreshSearchNotices();
+      } catch (error) {
+        button.disabled = false;
+        this._message(t("Couldn't save the web search order. {error}", { error: errorText(error) }), true);
+      }
+    });
+    notice.append(text, button);
+    return notice;
   }
 
   /** @param {boolean} busy */

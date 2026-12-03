@@ -836,6 +836,17 @@ plugin-catalog {
   font-weight: var(--font-weight-semibold);
 }
 
+/* A set-up search service that web search isn't using: its own line under the key. */
+.extension-search-notice {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+
 .extension-secret-actions,
 .extension-settings-actions {
   display: flex;

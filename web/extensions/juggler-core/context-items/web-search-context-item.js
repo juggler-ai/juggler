@@ -100,9 +100,10 @@ class WebSearchContextItem extends ContextItem {
       required: ['query']
     };
 
-    // Backend-neutral on purpose: the tool list is part of the cached prompt,
-    // and the result names the service that answered.
-    const description = markUntranslated('Searches the web. Returns up to 10 results with titles, URLs, and descriptions. Supports domain filtering.');
+    // The same whatever the user's order is: the tool list is part of the cached
+    // prompt, and the result names the service that answered. The examples are
+    // there so that instructions to "use Exa" lead the model here.
+    const description = markUntranslated('Searches the web with the search services the user has set up (e.g. Exa, Tavily, Brave, DuckDuckGo); there is no separate tool for each. Returns up to 10 results with titles, URLs, and descriptions. Supports domain filtering.');
 
     return [
       {

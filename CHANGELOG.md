@@ -9,21 +9,23 @@ the current release). The project follows semantic versioning.
 - Conversations the agent opens start with the opener's strategy, model, permissions and loaded skills
 - A group's panel sets the model, strategy, prompt, file edits and start skills its new conversations get
 - Permissions can be granted for a whole group, besides one conversation or all of them
-- `/new` opens the new conversation in the group it was typed in
+- Hooks can hold a finishing agent for one more turn
+- Sub-agents and `juggler run` can recheck unsure decisions: Settings → Extensions → Juggler Core → Hooks → Second look
+- Git pin's changed files are grouped by folder
+- Git history can move a commit up or down, from its menu or Alt+↑/↓
 - Copying or promoting to a new tab also carries the strategy and system prompt
+- A background command's row keeps pulsing until the command finishes
 - Fixed the $ skill menu offering skills added after the conversation began
 - Fixed a skill loaded twice in one conversation adding its instructions twice
 - Fixed approval buttons such as "Discuss further" taking focus from the message box
 - Pinboard tab names get room to show in full; the kept-open list is resizable
+- `/new` opens the new conversation in the group it was typed in
 - New projects' pinboards also start with the Project files and Environment tabs
-- A background command's row keeps pulsing until the command finishes
-- Git history can move a commit up or down, from its menu or Alt+↑/↓
-- Git pin's changed files are grouped by folder
-- Hooks can hold a finishing agent for one more turn; optional Second look hook included
 - Fixed zooming in letting a wide pinboard cover the whole window
 - Compaction summaries keep your requests in your own words, and what was already ruled out
 - Automatic compaction prefers to run between todo items or plan steps
 - Fixed long conversations with many sub-threads slowing the whole app down
+- Extension settings say when web search isn't using a service you've set up
 
 ## [0.8.4] - 2026-11-30
 

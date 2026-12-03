@@ -51,6 +51,7 @@ import { attachSwipeDismiss } from '../utils/swipe-dismiss.js';
 import { holdLifted } from '../utils/reorder-drag.js';
 import { errorText } from '../../sdk/lib/error-utils.js';
 import { isPinboardView } from '../utils/view-mode.js';
+import { ZOOM_APPLIED } from '../utils/zoom-manager.js';
 import { t } from '../../sdk/lib/i18n.js';
 import findBar from './find-bar.js';
 import { cachedWindowPref, getWindowPref, setWindowPref } from '../services/prefs.js';
@@ -148,9 +149,10 @@ class PinboardShell extends JugglerElement {
     // item type, or takes its last one away.
     this.onDocument(REGISTRIES_RELOADED, () => this._syncVisibility());
     this.onDocument('keydown', (e) => this._onKeyDown(/** @type {KeyboardEvent} */ (e)));
-    // The room for a docked board is the window's, so it is measured again
-    // whenever the window changes size.
+    // The board's width is in rem and its room is the window's, so it is laid
+    // out again whenever either changes size.
     this.onWindow('resize', () => this._syncDock());
+    this.onDocument(ZOOM_APPLIED, () => this._syncDock());
     this._setupRecentTabs();
     this._syncDock();
     this._syncVisibility();

@@ -54,6 +54,12 @@ export const SESSIONS_PAGE_ZOOM_PREF = 'juggler-sessions-page-zoom';
 const SESSIONS_PAGE_ZOOM_DEFAULT = 100;
 /** Announces that this window's stored zoom was learned late (see prefs.reconcilePref). */
 const ZOOM_PREF_EVENT = 'juggler-window-zoom-pref-changed';
+/**
+ * Raised on the document once a zoom level has been applied. A zoom changes the
+ * size of a rem and not of the window, so no resize event reports it: layout
+ * that weighs one against the other measures again on this.
+ */
+export const ZOOM_APPLIED = 'juggler:zoom-applied';
 const ZOOM_STEP = 10;
 const ZOOM_MIN = 60;
 const ZOOM_MAX = 160;
@@ -111,6 +117,7 @@ function seedZoom() {
  */
 function applyZoom(level) {
   document.documentElement.style.fontSize = level + '%';
+  document.dispatchEvent(new CustomEvent(ZOOM_APPLIED));
 }
 
 /**

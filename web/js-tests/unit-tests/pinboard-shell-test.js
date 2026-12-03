@@ -38,6 +38,7 @@ import { budgetFor } from '../utilities/test-deadline.js';
 import { underPseudoLocale, shownStrings } from '../utilities/pseudo-locale.js';
 import { t, isPseudoLocalized } from '../../sdk/lib/i18n.js';
 import { setWindowPref } from '../../js/services/prefs.js';
+import { getCurrentZoom, setZoomLevel } from '../../js/utils/zoom-manager.js';
 
 /**
  * @typedef {object} TestResult
@@ -1352,6 +1353,32 @@ export async function runTests(_ctx) {
         }
       } finally {
         void setWindowPref('juggler-pinboard-docked', false);
+      }
+    });
+
+    // The board's width is in rem and its bounds are the window's, so zooming
+    // moves one against the other with no resize event to say so.
+    await run('zooming keeps the board within the room it has, and gives its width back', async () => {
+      const zoom = getCurrentZoom();
+      const { shell, teardown } = await mountShell([], { rowPx: 1600 });
+      const widthRem = () => parseFloat(shell.style.getPropertyValue('--pinboard-width'));
+      const rowRem = () => 1600 / parseFloat(getComputedStyle(document.documentElement).fontSize);
+      try {
+        setZoomLevel(60);
+        shell._setDocked(true, false);
+        shell._applyWidth(100);
+        assert(widthRem() === 100, `zoomed out, the row has room for the width asked for, got ${widthRem()}rem`);
+
+        setZoomLevel(150);
+        assert(shell.isDocked(), 'the row still has room to dock the board');
+        assert(widthRem() <= rowRem() - 40 + 0.01,
+          `zoomed in, the board leaves the conversation its room, got ${widthRem()}rem of ${rowRem()}rem`);
+
+        setZoomLevel(60);
+        assert(widthRem() === 100, `zoomed out again, the board has its width back, got ${widthRem()}rem`);
+      } finally {
+        setZoomLevel(zoom);
+        teardown();
       }
     });
 

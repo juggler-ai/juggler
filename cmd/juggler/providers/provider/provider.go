@@ -153,7 +153,8 @@ type MessageRequest struct {
 	// while a turn is still running rather than after the provider rejects it.
 	// 1.0 asks for the hard window instead: the caller wants every request that
 	// genuinely fits to dispatch, and accepts reaching the wall (set when the
-	// user has disabled automatic compaction).
+	// user has disabled automatic compaction). A fraction below the default asks
+	// for the advisory sooner, at a point where compacting would interrupt less.
 	ContextCeilingFraction float64
 
 	// ExplicitContinuation marks a provider request initiated by the human's

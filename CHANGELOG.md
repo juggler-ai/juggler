@@ -21,6 +21,7 @@ the current release). The project follows semantic versioning.
 - Git pin's changed files are grouped by folder
 - Fixed zooming in letting a wide pinboard cover the whole window
 - Compaction summaries keep your requests in your own words, and what was already ruled out
+- Automatic compaction prefers to run between todo items or plan steps
 
 ## [0.8.4] - 2026-11-30
 

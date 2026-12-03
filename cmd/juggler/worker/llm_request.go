@@ -184,8 +184,13 @@ func (r *run) buildLLMRequestWithIntent(ctxResult *ContextResult, tools []ToolDe
 	// admission for the hard window instead, so the conversation runs to the real
 	// wall and the user meets it with the "/compact" hint rather than having
 	// history summarized behind their back.
+	//
+	// Left on, a request at a natural break asks for a lower ceiling
+	// (compaction_break.go).
 	if !r.autoCompactEnabled() {
 		request["contextCeilingFraction"] = 1.0
+	} else if !bypassContextGuard && r.atCompactionBreak() {
+		request["contextCeilingFraction"] = breakCeilingFraction
 	}
 
 	// A plugin may force a specific tool for this thread's turns. Honour it

@@ -155,6 +155,11 @@ provider's own input count anchors everything up to that point, and only the
 messages appended since are estimated. Crossing 85% of the window with an
 anchored number is the compaction trigger.
 
+When the agent has just completed a todo item or plan step and has others still
+to do, the trigger is 75% instead, so that compaction tends to fall between
+steps rather than in the middle of one. It happens that early only if it would
+free at least 15% of the window, and never against an assumed window.
+
 An **unanchored** size — the first turn, or the turn after anything rewrote
 earlier messages — is a character-heuristic estimate that deliberately
 over-counts dense text (hashes, base64, CJK, emoji), often by a factor of two

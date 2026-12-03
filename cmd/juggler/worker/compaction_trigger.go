@@ -14,7 +14,8 @@
 // dispatch happens between every pair of tool calls, compaction lands in the
 // middle of a turn — while a smaller transcript can still help the work in
 // progress, rather than after it has finished and a summary is of no use to
-// anyone.
+// anyone. A request that follows a completed todo item or plan step asks for a
+// lower ceiling, so that a fold lands there when it can (compaction_break.go).
 //
 // Which overflows are believed is the trigger discipline. A provider rejection
 // is authoritative. An advisory counts only when its number is anchored to a
@@ -300,6 +301,15 @@ func (r *run) handleContextOverflow(o contextOverflow, recovery *compactionAttem
 		return true, nil
 	}
 
+	// Under the ordinary ceiling the request fits as it is, and compacting is
+	// only worth it for what it frees. Asked before the steps below, which speak
+	// to the user about an overflow this is not.
+	early := belowOrdinaryCeiling(o)
+	if early && !r.earlyFoldWorthwhile(limit) {
+		r.logContextGuardDecision("a step was completed but a fold would free too little; dispatching as is", limit)
+		return true, nil
+	}
+
 	// Ordinary root / subthread turn: summarize or shrink durable history, then
 	// rebuild and retry only when its objective shape changed.
 	if !recovery.canAttempt() {
@@ -325,7 +335,10 @@ func (r *run) handleContextOverflow(o contextOverflow, recovery *compactionAttem
 	// always worth a line saying what triggered it — never deduplicated like the
 	// guard decisions above.
 	trigger := "provider rejection"
-	if o.advisory {
+	switch {
+	case early:
+		trigger = "a completed step"
+	case o.advisory:
 		trigger = "admission ceiling"
 	}
 	r.log.Info("[context guard] compacting on %s (%s=%d reserve=%d window=%d assumed=%v)",
@@ -340,6 +353,10 @@ func (r *run) handleContextOverflow(o contextOverflow, recovery *compactionAttem
 	result, recErr := r.compactToFit(limit, modelConfig)
 	if errors.Is(recErr, errBoundedCompactionCancelled) {
 		return false, nil
+	}
+	if recErr != nil && early {
+		r.log.Info("[compaction] early fold failed, dispatching without it: %s", recErr.Error())
+		return true, nil
 	}
 	if recErr != nil {
 		// A concrete recovery failure (reducer call, concurrent source change,

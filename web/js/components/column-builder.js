@@ -129,13 +129,14 @@ export class ColumnBuilder {
     // and a re-entrant rebuild.
     col.presetSelectedItemId(selectedItemId || null);
 
+    let rendered;
     if (entry.groupId) {
       // Group column: the folded rows, in order. No thread context (it isn't a
       // thread) and no header — the rows carry their own identity.
       col.setThreadContext(null);
       col.hideThreadHeader();
       const groupItems = entry.groupItems || [];
-      this._renderIfChanged(col, groupRenderKey(entry.groupId, groupItems), () => [...groupItems]);
+      rendered = this._renderIfChanged(col, groupRenderKey(entry.groupId, groupItems), () => [...groupItems]);
     } else {
       // The root column has no thread context; a thread column's is its thread.
       if (index === 0) {
@@ -146,7 +147,7 @@ export class ColumnBuilder {
       }
 
       const { items, key } = messageThread.renderSnapshot();
-      this._renderIfChanged(col, key, () => items);
+      rendered = this._renderIfChanged(col, key, () => items);
 
       // Show thread header with parent message thread for delete operations
       if (index > 0 && entry.threadYMap) {
@@ -157,6 +158,10 @@ export class ColumnBuilder {
         col.showThreadHeader(goal, entry.threadYMap, parentMessageThread, entry.viewItemId);
       }
     }
+
+    // One footer update per build, since each scans every row: a render ends
+    // with its own.
+    if (!rendered) col.updateFooter();
 
     // Restore scroll after render
     const area = col;
@@ -183,12 +188,14 @@ export class ColumnBuilder {
    * @param {ConversationArea} col - The column.
    * @param {string} key - What the items are a function of.
    * @param {() => any[]} getItems - The items to render.
+   * @returns {boolean} True when the column was rendered.
    * @private
    */
   _renderIfChanged(col, key, getItems) {
-    if (this._renderedKeys.get(col) === key) return;
+    if (this._renderedKeys.get(col) === key) return false;
     this._renderedKeys.set(col, key);
     col.renderFromItems(getItems());
+    return true;
   }
 
   /**

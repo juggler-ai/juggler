@@ -333,7 +333,8 @@ class ConversationArea extends JugglerElement {
   }
 
   /**
-   * Set the message thread for this column.
+   * Set the message thread for this column. The footer's content is left to the
+   * caller's next {@link updateFooter}.
    * @param {import('../model/message-thread.js').MessageThread} messageThread
    */
   setMessageThread(messageThread) {
@@ -356,9 +357,9 @@ class ConversationArea extends JugglerElement {
     }
 
     // The next-steps (`<plan>`) indicator is thread-scoped; columns are reused
-    // across thread navigations, so re-evaluate it against this column's
-    // (possibly new) thread.
-    this._refreshNextStepsIndicator();
+    // across thread navigations, so re-read it for this column's (possibly new)
+    // thread.
+    this._readNextSteps();
   }
 
   /**
@@ -433,7 +434,8 @@ class ConversationArea extends JugglerElement {
   }
 
   /**
-   * Set the thread context for this column.
+   * Set the thread context for this column. The footer's content is left to the
+   * caller's next {@link updateFooter}.
    * @param {*} threadYMap - The thread Y.Map, or null for root column behavior
    */
   setThreadContext(threadYMap) {
@@ -448,10 +450,10 @@ class ConversationArea extends JugglerElement {
     this._threadYMap = threadYMap;
     if (this.isConnected) this._observeThreadContext();
 
-    // Re-evaluate the plan indicator for this column's (possibly new) thread:
-    // columns are reused across thread navigations, and root vs sub-thread read
-    // the plan from different sources.
-    this._refreshNextStepsIndicator();
+    // Re-read the plan for this column's (possibly new) thread: columns are
+    // reused across thread navigations, and root vs sub-thread read the plan
+    // from different sources.
+    this._readNextSteps();
   }
 
   /**
@@ -476,8 +478,8 @@ class ConversationArea extends JugglerElement {
     // matches: Yjs calls this mid-transaction, so a throw here would abandon
     // the observers queued behind it rather than reaching a caller.
     this._threadStatusObserver = guarded('conversation-area:thread-status', () => {
+      this._readNextSteps();
       this._refreshThreadFooter(threadYMap);
-      this._refreshNextStepsIndicator();
     });
     threadYMap.observe(this._threadStatusObserver);
   }
@@ -945,9 +947,6 @@ class ConversationArea extends JugglerElement {
       const badge = badgeForItem(threadYMap, { fallbackType: 'thread' });
       iconPlaceholder.replaceWith(createIconBadge(badge, createTypeBadge(badge.typeName)));
     }
-
-    // Update status badge
-    this._refreshThreadFooter(threadYMap);
 
     // Expand: splice this thread's items back into the parent and drop the tile.
     // Clone to clear listeners from a prior show.
@@ -1525,6 +1524,7 @@ class ConversationArea extends JugglerElement {
     if (!items || items.length === 0) {
       this._memberToGroup = new Map();
       removeAllElements(content);
+      this.updateFooter();
       this._updateEmptyHint(items);
       return;
     }
@@ -2027,40 +2027,28 @@ class ConversationArea extends JugglerElement {
   }
 
   /**
-   * Show or hide the next-steps (`<plan>`) indicator for THIS column. The plan
-   * is per-thread state: a sub-thread column reads it from its own thread Y.Map
-   * (like goal/result/resultSpec), the root column from conversation metadata
-   * (root has no Y.Map). So a sub-thread's plan surfaces only on its own
-   * column's footer — never on the root or a sibling — and concurrent threads
-   * never share one slot.
+   * Read the next-steps (`<plan>`) text for THIS column, which the footer shows
+   * from its next {@link updateFooter}. The plan is per-thread state: a
+   * sub-thread column reads it from its own thread Y.Map (like
+   * goal/result/resultSpec), the root column from conversation metadata (root
+   * has no Y.Map). So a sub-thread's plan surfaces only on its own column's
+   * footer — never on the root or a sibling — and concurrent threads never share
+   * one slot.
+   * @private
+   */
+  _readNextSteps() {
+    if (!this._conversation) return;
+    this._nextSteps = (this._threadYMap
+      ? this._threadYMap.get('nextSteps')
+      : this._conversation.getMetadata('nextSteps')) || '';
+  }
+
+  /**
+   * Re-read the next-steps text and draw it.
    * @private
    */
   _refreshNextStepsIndicator() {
-    if (!this._conversation) return;
-    const plan = this._threadYMap
-      ? (this._threadYMap.get('nextSteps') || '')
-      : (this._conversation.getMetadata('nextSteps') || '');
-    if (plan) {
-      this.showNextStepsIndicator(plan);
-    } else {
-      this.clearNextStepsIndicator();
-    }
-  }
-
-  /**
-   * Show next steps indicator
-   * @param {string} text - Next steps text
-   */
-  showNextStepsIndicator(text) {
-    this._nextSteps = text;
-    this.updateFooter();
-  }
-
-  /**
-   * Clear next steps indicator
-   */
-  clearNextStepsIndicator() {
-    this._nextSteps = '';
+    this._readNextSteps();
     this.updateFooter();
   }
 

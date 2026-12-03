@@ -48,12 +48,9 @@ func pushRequestedEntryForThread(t *testing.T, w *ConversationWorker, threadItem
 // findEntryStatus looks up an entry by id across every thread's queue (root +
 // sub-threads) and returns its status string. Returns "" if the entry is missing.
 func findEntryStatus(w *ConversationWorker, id string) string {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
-	for _, threadID := range w.pendingRequestThreadIDsLocked() {
-		if _, ymap, ok := w.pendingEntryByIDLocked(threadID, id); ok {
-			s, _ := ymap.Get("status").(string)
-			return s
+	for _, e := range w.snapshotPendingEntries() {
+		if e.id == id {
+			return string(e.status)
 		}
 	}
 	return ""

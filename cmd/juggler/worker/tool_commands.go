@@ -397,21 +397,9 @@ func (w *ConversationWorker) reevaluatePendingToolsOnStrategyChangeExcept(liveTh
 	// thread keeps its old baseline until its owner retires, so a strategy change
 	// made mid-run is still observed on the first safe pass.
 	current := w.baselines.recordedStrategies()
-	if !liveThreads[""] {
-		current[""] = w.doc.ResolveEffectiveStrategyID("")
-	}
-	var threadIDs []string
-	withYDoc(func() {
-		walkThreads(w.doc.getItems(), func(m *ycrdt.YMap, _ *ycrdt.YArray, _ string) bool {
-			if id := yMapString(m, keyItemID); id != "" {
-				threadIDs = append(threadIDs, id)
-			}
-			return false
-		})
-	})
-	for _, id := range threadIDs {
+	for id, strategyID := range w.doc.effectiveStrategyIDs() {
 		if !liveThreads[id] {
-			current[id] = w.doc.ResolveEffectiveStrategyID(id)
+			current[id] = strategyID
 		}
 	}
 

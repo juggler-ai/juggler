@@ -548,6 +548,28 @@ func (cd *ConversationDocument) resolveEffectiveStrategyID(threadItemID string) 
 	return defaultStrategyID
 }
 
+// effectiveStrategyIDs resolves every thread's effective strategy, keyed by
+// threadItemID ("" = root): what ResolveEffectiveStrategyID answers for each, in
+// one walk. The walk is depth-first, so a thread's parent is resolved before it.
+func (cd *ConversationDocument) effectiveStrategyIDs() map[string]string {
+	ycrdtMu.Lock()
+	defer ycrdtMu.Unlock()
+	out := map[string]string{"": cd.resolveEffectiveStrategyID("")}
+	walkThreads(cd.getItems(), func(m *ycrdt.YMap, _ *ycrdt.YArray, parentID string) bool {
+		id := yMapString(m, keyItemID)
+		if id == "" {
+			return false
+		}
+		strategyID := yMapString(m, keyCurrentStrategyID)
+		if strategyID == "" {
+			strategyID = out[parentID]
+		}
+		out[id] = strategyID
+		return false
+	})
+	return out
+}
+
 // GetActivatedStrategyID returns the strategy id whose onActivate hook has
 // already run for this thread — the per-thread activation marker. Root uses doc
 // metadata (it has no Y.Map of its own); a sub-thread uses its own Y.Map. The

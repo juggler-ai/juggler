@@ -23,6 +23,7 @@ the current release). The project follows semantic versioning.
 - Fixed zooming in letting a wide pinboard cover the whole window
 - Compaction summaries keep your requests in your own words, and what was already ruled out
 - Automatic compaction prefers to run between todo items or plan steps
+- Fixed long conversations with many sub-threads slowing the whole app down
 
 ## [0.8.4] - 2026-11-30
 

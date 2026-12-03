@@ -54,6 +54,45 @@ func TestStrategySwitch_ResetsParkedToolsAndOnlyThem(t *testing.T) {
 	}
 }
 
+// TestStrategySwitch_ReachesAThreadBelowALiveOne: a live thread keeps its old
+// baseline, but an idle thread below it inherits the strategy as it now stands,
+// not the one its parent is remembered with.
+func TestStrategySwitch_ReachesAThreadBelowALiveOne(t *testing.T) {
+	w := NewConversationWorker("conv-strategy-below-live", "user:test")
+	t.Cleanup(func() { w.doc.Destroy() })
+	initPayload, _ := json.Marshal(InitMessage{
+		Type:         "init",
+		Conversation: SerializedConversation{ID: "conv-strategy-below-live"},
+		Config:       WorkerConfig{ProjectPath: t.TempDir()},
+	})
+	w.currentRun().handleInit(initPayload)
+
+	nest := func(item ConversationItem) json.RawMessage {
+		raw, err := json.Marshal([]ConversationItem{item})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	child := ConversationItem{Type: ItemTypeThread, ItemID: "t-child", Items: nest(ConversationItem{
+		Type: ItemTypeToolAction, ItemID: "ta-parked", ToolUseID: "tu-parked",
+		ToolName: "bash", State: StatePending,
+	})}
+	w.doc.AppendMessage(ConversationItem{Type: ItemTypeThread, ItemID: "t-parent", Items: nest(child)})
+
+	w.reevaluatePendingToolsOnStrategyChangeExcept(nil)
+	w.doc.SetMetadata("currentStrategyId", "yolo")
+	w.reevaluatePendingToolsOnStrategyChangeExcept(map[string]bool{"": true, "t-parent": true})
+
+	items := w.doc.GetThreadItems("t-child")
+	if len(items) != 1 {
+		t.Fatalf("the child thread holds %d items, want 1", len(items))
+	}
+	if items[0].State != StateUnevaluated {
+		t.Errorf("parked tool below a live thread after the switch: state=%q, want unevaluated", items[0].State)
+	}
+}
+
 func toolByID(t *testing.T, w *ConversationWorker, toolUseID string) ConversationItem {
 	t.Helper()
 	for _, item := range w.doc.GetItems() {

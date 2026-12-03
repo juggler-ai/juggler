@@ -98,32 +98,22 @@ func (r *run) scanPendingRequests() {
 	}
 }
 
-// pendingRequestThreadIDsLocked returns the owner threads to scan: root ("")
-// plus every sub-thread. MUST be called with ycrdtMu held.
-func (w *ConversationWorker) pendingRequestThreadIDsLocked() []string {
-	ids := []string{""}
-	walkThreads(w.doc.getItems(), func(m *ycrdt.YMap, _ *ycrdt.YArray, _ string) bool {
-		if id := yMapString(m, keyItemID); id != "" {
-			ids = append(ids, id)
-		}
-		return false
-	})
-	return ids
-}
-
 // snapshotPendingEntries copies the current state of every thread's
 // pendingRequests array under the y-crdt lock. The scan loop iterates this
 // snapshot rather than the live Y.Arrays so it can re-enter Yjs without nested
 // locking. Each entry is tagged with its owner thread so the per-entry writers
 // re-resolve it in the correct thread's array.
+//
+// It runs on every document update, so it is one walk: each queue is read off
+// the thread's own map as the walk reaches it, never looked up by id.
 func (w *ConversationWorker) snapshotPendingEntries() []pendingEntrySnapshot {
 	ycrdtMu.Lock()
 	defer ycrdtMu.Unlock()
 	var out []pendingEntrySnapshot
-	for _, threadID := range w.pendingRequestThreadIDsLocked() {
-		arr := w.pendingRequestsArrayLocked(threadID)
-		if arr == nil {
-			continue
+	collect := func(threadID string, parent *ycrdt.YMap) {
+		arr, ok := yMapArray(parent, keyPendingRequests)
+		if !ok {
+			return
 		}
 		n := int(arr.GetLength())
 		for i := 0; i < n; i++ {
@@ -160,6 +150,13 @@ func (w *ConversationWorker) snapshotPendingEntries() []pendingEntrySnapshot {
 			out = append(out, snap)
 		}
 	}
+	collect("", w.doc.root)
+	walkThreads(w.doc.getItems(), func(m *ycrdt.YMap, _ *ycrdt.YArray, _ string) bool {
+		if id := yMapString(m, keyItemID); id != "" {
+			collect(id, m)
+		}
+		return false
+	})
 	return out
 }
 

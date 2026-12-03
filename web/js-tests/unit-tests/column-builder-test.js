@@ -116,6 +116,28 @@ export async function runTests() {
       await waitFor(() => renders >= 1, 'a new item to reach the column');
     });
 
+    await run('a rebuild updates a column\'s footer once, whether or not it repaints', async () => {
+      // Each update scans every row in the column, and a rebuild follows every
+      // document change.
+      let updates = 0;
+      col.updateFooter = () => { updates++; };
+      try {
+        tab._rebuildColumns();
+        assert(updates === 1, `a rebuild that repaints nothing updated the footer ${updates} time(s)`);
+        updates = 0;
+        tab._builder.invalidate(col);
+        tab._rebuildColumns();
+        assert(updates === 1, `a rebuild that repaints updated the footer ${updates} time(s)`);
+        updates = 0;
+        col.renderFromItems([]);
+        assert(updates === 1, `rendering an empty thread updated the footer ${updates} time(s)`);
+      } finally {
+        delete col.updateFooter;
+        tab._builder.invalidate(col);
+        tab._rebuildColumns();
+      }
+    });
+
     await run('a tool-grouping change repaints a column whose items did not change', async () => {
       // The event alone, without writing the shared preference: the tab
       // re-renders under whatever rule is current, which is the repaint under test.

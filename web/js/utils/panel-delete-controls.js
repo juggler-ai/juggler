@@ -13,10 +13,11 @@ import { uiPort } from '../services/ui-port.js';
  * Shared by every button {@link appendDeleteControls} makes, so a delete asks
  * the same question whichever one was clicked. Work counts as running when a
  * turn holds the worker or a frontend action is live (`turnActive`), or when
- * the document still holds a tool approved or running, or a sub-thread whose
- * run is open (`outstandingItems`): a tool can be left running in the document
- * with no turn claimed, and deleting its item does not stop it — the tool
- * finishes into an item that is gone.
+ * the document still holds a tool approved or running (`liveTools`): a tool can
+ * be left running in the document with no turn claimed, and deleting its item
+ * does not stop it — the tool finishes into an item that is gone. A sub-thread
+ * at work holds a turn, so one whose run is open with no turn is at rest, and
+ * there is nothing to stop.
  *
  * A held turn is cancelled and waited out, so the delete never races items the
  * worker is still writing. Work with no turn behind it is cancelled without a
@@ -29,7 +30,7 @@ import { uiPort } from '../services/ui-port.js';
 async function stopRunningWorkForDelete(conversation) {
   const busy = busyState(conversation);
   const turnActive = busy.turnActive;
-  if (!turnActive && !busy.outstandingItems) return true;
+  if (!turnActive && !busy.liveTools) return true;
 
   const dialogs = uiPort();
   if (dialogs) {

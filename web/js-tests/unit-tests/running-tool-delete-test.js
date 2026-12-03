@@ -16,8 +16,8 @@
  * button, so it asks too. With nothing running, a delete asks nothing.
  *
  * The fixture's tool is RUNNING in the document with no turn held by the
- * worker — the shape `MessageThread.hasBusyItems` exists for — so the
- * confirmation must key on outstanding items, not on the turn alone.
+ * worker, so the confirmation must key on the tools in the document, not on the
+ * turn alone.
  * @module unit-tests/running-tool-delete-test
  */
 
@@ -31,6 +31,7 @@ import {
 } from '../utilities/test-helpers.js';
 import {
   createUserMessage,
+  createThreadMessage,
   createToolActionMessage,
   TOOL_STATES
 } from '../../sdk/lib/message.js';
@@ -247,6 +248,35 @@ export async function runTests() {
       assert(asked.length === 0, 'an idle delete must not ask');
       assert(stops.length === 0, 'an idle delete must not stop anything');
       assert(root.findIndexByItemId(idleId) < 0, 'an idle delete must remove the item');
+    });
+
+    // A sub-thread stopped mid-run, or copied from a conversation that was still
+    // running, keeps its run open with nothing driving it.
+    await run('a sub-thread at rest with its run open asks nothing', async () => {
+      const idleUseId = 'call_beside_open_run';
+      root.addEvent({
+        ...createThreadMessage({ goal: 'Stopped mid-run' }),
+        items: [{ ...createUserMessage('Look into it'), itemId: 'open_run_message', runToolUseId: 'call_open_run' }]
+      });
+      root.addEvent(createToolActionMessage({
+        toolUseId: idleUseId,
+        toolName: 'bash',
+        toolInput: { command: 'true' },
+        state: TOOL_STATES.COMPLETED,
+        result: { state: 'completed', content: 'ok' }
+      }));
+      assert(root.hasBusyItems(), 'the fixture\'s sub-thread run should be open');
+      const idleId = root.getToolAction(idleUseId).get('itemId');
+      await waitFor(() => col.querySelector(`[message-id="${idleId}"]`), 'the row beside the thread to paint');
+      col.selectItem(idleId);
+      await panelShowing(tab, idleId);
+      asked.length = 0;
+      stops.length = 0;
+      answer = true;
+      dangerButton(tab, /^\s*Delete\s*$/).click();
+      await waitFor(() => root.findIndexByItemId(idleId) < 0, 'the delete to remove the item');
+      assert(asked.length === 0, 'an open run nothing is driving must not ask');
+      assert(stops.length === 0, 'an open run nothing is driving must not be stopped');
     });
 
     // A held turn is the worker's, which this harness cannot start. A live

@@ -6,7 +6,7 @@
  * Unit tests: `busyState(conv)` names each of a conversation's busy answers.
  *
  * A conversation has four sources that say it is busy — the worker's frame, a
- * frontend tool action, LLMState's run, outstanding work in the document — and a
+ * frontend tool action, LLMState's run, a live tool in the document — and a
  * fifth that subtracts (parked on an approval). Callers combine different ones,
  * and a caller reading a raw predicate cannot tell from the call which it got.
  * Each case sets one source on a stand-in built on the real prototype and
@@ -26,11 +26,11 @@ import { isConversationBusy } from '../../js/registries/reload-registries.js';
  * @param {string} [sources.status] - processingState.status
  * @param {boolean} [sources.localActions] - a frontend action of it is running
  * @param {boolean} [sources.running] - LLMState reports a run
- * @param {boolean} [sources.outstandingItems] - the root thread has busy items
+ * @param {any[]} [sources.items] - the root thread's items
  * @param {boolean} [sources.awaitingApproval] - parked on an approval
  * @returns {any} The stand-in, id 'c1'
  */
-function conversation({ status, localActions = false, running = false, outstandingItems = false, awaitingApproval = false }) {
+function conversation({ status, localActions = false, running = false, items = [], awaitingApproval = false }) {
   const conv = Object.create(Conversation.prototype);
   const pin = (/** @type {string} */ key, /** @type {any} */ value) =>
     Object.defineProperty(conv, key, { value, configurable: true });
@@ -38,13 +38,23 @@ function conversation({ status, localActions = false, running = false, outstandi
   pin('processingState', status === undefined ? undefined : { status });
   pin('_actionExecutor', { hasRunningActionsFor: (/** @type {string} */ id) => localActions && id === 'c1' });
   pin('_llmState', { isConversationProcessing: (/** @type {string} */ id) => running && id === 'c1' });
-  pin('rootMessageThread', { hasBusyItems: () => outstandingItems, items: [] });
+  pin('rootMessageThread', { items });
   pin('isAwaitingApproval', () => awaitingApproval);
   return conv;
 }
 
+/**
+ * A sub-thread holding one tool action.
+ * @param {string} state - The tool action's state
+ * @returns {any} The thread item
+ */
+const threadWithTool = (state) => new Map(/** @type {[string, any][]} */ ([
+  ['type', 'thread'],
+  ['items', [new Map([['type', 'tool-action'], ['state', state]])]],
+]));
+
 /** The fields busyState reports, in order. */
-const FIELDS = /** @type {const} */ (['turn', 'localActions', 'turnActive', 'running', 'outstandingItems', 'awaitingApproval']);
+const FIELDS = /** @type {const} */ (['turn', 'localActions', 'turnActive', 'running', 'liveTools', 'awaitingApproval']);
 
 /**
  * @param {any} state - A busyState answer.
@@ -83,7 +93,9 @@ export async function runTests() {
     ['a streaming frame', { status: 'streaming' }, { turn: true, turnActive: true }],
     ['a frontend action', { localActions: true }, { localActions: true, turnActive: true }],
     ['an LLMState run', { running: true }, { running: true }],
-    ['outstanding document work', { outstandingItems: true }, { outstandingItems: true }],
+    ['a tool running in a sub-thread', { items: [threadWithTool('running')] }, { liveTools: true }],
+    ['a tool approved in a sub-thread', { items: [threadWithTool('approved')] }, { liveTools: true }],
+    ['a sub-thread whose tools have finished', { items: [threadWithTool('completed')] }, {}],
     ['a parked approval', { status: 'processing_tools', awaitingApproval: true }, { turn: true, turnActive: true, awaitingApproval: true }],
   ];
 

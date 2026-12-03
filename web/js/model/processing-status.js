@@ -30,6 +30,8 @@
  * @module model/processing-status
  */
 
+import { hasLiveToolInTree } from './thread-navigation.js';
+
 /** The statuses the worker rests at. */
 const RESTING_STATUSES = new Set(['idle', 'validation-error']);
 
@@ -56,7 +58,7 @@ export function statusHoldsTurn(status) {
  * Every answer to "is this conversation busy?", each by name.
  *
  * The fields are read when asked for, not when the answer is made, so a caller
- * pays only for the ones it reads (`outstandingItems` and `awaitingApproval`
+ * pays only for the ones it reads (`liveTools` and `awaitingApproval`
  * walk the document tree).
  * @typedef {object} BusyState
  * @property {string|undefined} status - The worker's processingState status, as written.
@@ -64,7 +66,7 @@ export function statusHoldsTurn(status) {
  * @property {boolean} localActions - A frontend tool action of this conversation is running.
  * @property {boolean} turnActive - `turn` or `localActions`: what a refusal ("not while a turn runs") and a cancel-and-settle wait on (`Conversation.isTurnActive`).
  * @property {boolean} running - LLMState reports a run anywhere in the conversation: what the spinner and badge show (`Conversation.isProcessing`).
- * @property {boolean} outstandingItems - The document holds work not yet settled: tool actions approved or running, sub-threads whose run is open (`MessageThread.hasBusyItems` on the root).
+ * @property {boolean} liveTools - The document holds a tool action approved or running, anywhere in the tree. Unlike `MessageThread.hasBusyItems`, a sub-thread's open run does not count: one stopped mid-run stays open with nothing driving it.
  * @property {boolean} awaitingApproval - Parked on a tool approval anywhere in the tree — a turn that is doing nothing until the user answers.
  */
 
@@ -82,7 +84,7 @@ export function busyState(conv) {
     get localActions() { return c.hasLocalActionsRunning?.() === true; },
     get turnActive() { return this.turn || this.localActions; },
     get running() { return c.isProcessing === true; },
-    get outstandingItems() { return c.rootMessageThread?.hasBusyItems?.() === true; },
+    get liveTools() { return hasLiveToolInTree(c.rootMessageThread?.items); },
     get awaitingApproval() { return c.isAwaitingApproval?.() === true; },
   };
 }

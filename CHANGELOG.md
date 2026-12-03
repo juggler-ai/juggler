@@ -26,6 +26,7 @@ the current release). The project follows semantic versioning.
 - Automatic compaction prefers to run between todo items or plan steps
 - Fixed long conversations with many sub-threads slowing the whole app down
 - Extension settings say when web search isn't using a service you've set up
+- Fixed deleting from a stopped conversation asking to stop the current turn
 
 ## [0.8.4] - 2026-11-30
 

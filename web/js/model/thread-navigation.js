@@ -266,6 +266,29 @@ export function hasUnsettledToolInTree(items) {
 }
 
 /**
+ * Whether a subtree contains a tool-action the machine is running or about to
+ * run (`approved` or `running`), searching recursively through nested threads.
+ * One still waiting on an approval does not count, and neither does a sub-thread
+ * whose run is merely open: nothing executes until something drives it.
+ * @param {unknown} items - Items to
+ *   search (plain JS array or Y.Array).
+ * @returns {boolean} True if any descendant tool-action is approved or running.
+ */
+export function hasLiveToolInTree(items) {
+  for (const item of arrayItems(items)) {
+    if (!isItemView(item)) continue;
+    const type = item.get('type');
+    if (type === 'tool-action') {
+      const state = item.get('state');
+      if (state === TOOL_STATES.APPROVED || state === TOOL_STATES.RUNNING) return true;
+    } else if (type === 'thread') {
+      if (hasLiveToolInTree(item.get('items'))) return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Survey the tool-actions actually EXECUTING in a subtree, searching
  * recursively through nested threads.
  *

@@ -263,13 +263,16 @@ whose frontmatter sets disable-model-invocation: true is yours to start: type
 $name in the message box. It is not listed for the model, and the skill tool
 refuses it unless you asked for it.
 
-## Tool hooks
+## Hooks
 
-A hook applies around every tool call whatever the strategy: beforeTool (deny
-the call, make it ask you, or add a note) or afterTool (add a note to the
-result). Hook files are no-code markdown in ~/.juggler/hooks/ — user scope only,
+A hook applies whatever the strategy: beforeTool (deny the call, make it ask you,
+or add a note), afterTool (add a note to the result) or beforeFinish (hold the
+agent for one more turn when it is about to finish, at most once per run). A
+built-in beforeFinish hook, Second look, has juggler run and sub-agents revisit
+decisions they were unsure about. It is off by default; turn it on for a project
+in Settings → Extensions. Hook files are no-code markdown in ~/.juggler/hooks/ — user scope only,
 never from a project — with frontmatter for description, event, and optional
-tool, input/result patterns, isError, verdict (deny or ask) and repeat. A hook
+tool, runs, input/result patterns, isError, verdict (deny or ask) and repeat. A hook
 file can never allow a call. Extensions can provide code hooks. Deny beats ask
 beats allow, and a hook's ask overrides even YOLO. A call's properties show the
 hooks that acted on it.
@@ -417,7 +420,7 @@ files named with a type suffix, which the manifest's globs match:
 - viewers/*-file-viewer.js — how a file type is shown ("juggler/file-viewer")
 - workspaces/*-workspace-provider.js — places to work
   ("juggler/workspace-provider")
-- hooks/*-hook.js — tool hooks ("juggler/hook-type")
+- hooks/*-hook.js — hooks ("juggler/hook-type")
 - search-backends/*-backend.js — services WebSearch can search with
   ("juggler/search-backend")
 

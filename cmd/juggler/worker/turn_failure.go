@@ -77,6 +77,7 @@ func (r *run) runFoldedCompactionTurn() (verdict turnVerdict, handled bool) {
 //
 // The failures are tried in this order, and the order matters:
 //   - cancellation ends the turn silently;
+//   - a turn a finished run was held open for ends it on its first answer;
 //   - an unusable provider (Guard B), an authentication refusal, and a
 //     provider that can't run here (a missing CLI) are user-fixable setup
 //     problems, terminal and never retried, and are
@@ -93,6 +94,12 @@ func (r *run) handleTurnFailure(st *strategyRunState, err error, llmRequest json
 	// is no error of the conversation's (finishStrategyRun).
 	if errors.Is(err, ErrCancelled) || r.stopping() {
 		return turnDone
+	}
+	// The run had its answer before this call; a failed second look costs it
+	// nothing, and is not the conversation's error.
+	if r.withdrawFinishHold() {
+		r.log.Info("[worker] the held turn failed: %v", err)
+		return r.endRun()
 	}
 	if errors.Is(err, ErrProviderUnavailable) {
 		r.reportProviderUnavailable(err, duration)

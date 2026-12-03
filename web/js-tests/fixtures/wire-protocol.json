@@ -11,7 +11,7 @@
     "inbound": [
       "init", "send-message", "inject-thread-message", "delivery-ended", "cancel", "pause", "unpause",
       "provider-turn", "render-context-items-response", "tools-result", "strategy-hook-response",
-      "build-subthread-spec-response", "yjs-sync", "undo", "redo", "clear-history", "stop-undo-capturing",
+      "build-subthread-spec-response", "finish-hooks-response", "yjs-sync", "undo", "redo", "clear-history", "stop-undo-capturing",
       "begin-undo-coalesce", "end-undo-coalesce", "retry-tool-approval", "retry-tool-action",
       "retry-truncated-turn", "update-tool-action-for-retry", "background-task-snapshot", "create-thread",
       "resummarize-compaction-thread", "request-full-state", "resync-request", "resync-to-origin",
@@ -29,6 +29,7 @@
       { "type": "build-subthread-spec", "goEmits": true, "jsHandler": true },
       { "type": "run-strategy-hook", "goEmits": true, "jsHandler": true },
       { "type": "run-context-hook", "goEmits": true, "jsHandler": true },
+      { "type": "run-finish-hooks", "goEmits": true, "jsHandler": true },
       { "type": "evaluate-tool", "goEmits": true, "jsHandler": true },
       { "type": "execute-tool", "goEmits": true, "jsHandler": true },
       { "type": "cancel-tool", "goEmits": true, "jsHandler": true },
@@ -105,7 +106,7 @@
       "modelConfig": ["model", "provider", "serviceTier", "thinking"],
       "metadata": [
         "activatedStrategyId", "completedTurns", "created", "currentStrategyId", "defaultModelConfig", "forkParked",
-        "hasAutoNamed", "importedFrom", "isProvisionalName", "modelConfig", "nextSteps", "pendingItems", "pendingRequests",
+        "hasAutoNamed", "importedFrom", "isProvisionalName", "modelConfig", "nextSteps", "noFinishHooks", "pendingItems", "pendingRequests",
         "processingState", "spendNewInputTokens", "spendOutputTokens", "unattended", "undoState", "workspaceId"
       ],
       "pendingItem": [

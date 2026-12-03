@@ -3,20 +3,24 @@
 //   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   AGPL-3.0-or-later - see LICENSE
 
 /**
- * Hook runtime — runs the registered tool hooks (see `juggler/hook-type`) around
- * one tool call, and turns what they said into a record for the call.
+ * Hook runtime — runs the registered hooks (see `juggler/hook-type`) around one
+ * tool call, turning what they said into a record for the call, and as a run is
+ * about to finish.
  *
- * Two entry points, one per event, each called from exactly one place:
+ * One entry point per event, each called from exactly one place:
  * - {@link runBeforeToolHooks} from `handleNewToolAction`, between `prepare()`
  *   and the approval decision.
  * - {@link runAfterToolHooks} from `ActionExecutor.execute`, after the tool has
  *   run and before the execution leaves the executing set — so the hooks run
  *   while the call still reads as running, and the await-free region between
  *   that and the result write (INV-C) is untouched.
+ * - {@link runBeforeFinishHooks} from `handleRunFinishHooks`, when the worker asks
+ *   whether a run may end. The worker decides whether it asks at all, and what a
+ *   hold may do (finish_hold.go).
  *
- * Both are engine-only by construction: their callers run only in the engine.
+ * All are engine-only by construction: their callers run only in the engine.
  *
- * Every hook that matched leaves a {@link HookRecord}. The records are written to
+ * Every tool hook that matched leaves a {@link HookRecord}. The records are written to
  * the tool-action's `hooks` field; a record's `note` is sent to the model inside
  * the call's own tool_result (the worker's `toolResultHookNotes`), never as a
  * message of its own.
@@ -33,6 +37,8 @@ import {
   MAX_BEFORE_TOOL_TIMEOUT_MS,
   DEFAULT_AFTER_TOOL_TIMEOUT_MS,
   MAX_AFTER_TOOL_TIMEOUT_MS,
+  DEFAULT_BEFORE_FINISH_TIMEOUT_MS,
+  MAX_BEFORE_FINISH_TIMEOUT_MS,
 } from 'juggler/hook-type';
 
 /**
@@ -101,6 +107,18 @@ function instanceOf(HookClass) {
 }
 
 /**
+ * Whether any of the tools called is one `match` names (or it names none).
+ * @param {import('juggler/hook-type').HookMatch} match - The hook's match
+ * @param {string[]} called - Tool names as the model wrote them
+ * @returns {boolean} True when the tools are covered
+ */
+function matchesTools(match, called) {
+  if (!Array.isArray(match.tools) || !match.tools.length) return true;
+  const names = new Set(called.flatMap(name => [name, resolveToolName(name)]));
+  return match.tools.some(t => names.has(t) || names.has(resolveToolName(t)));
+}
+
+/**
  * Whether a hook's `match` covers a call. Every present field narrows; tool
  * names are compared both as the model wrote them and as resolved (so `Bash`
  * and `bash` are one tool); patterns are case-insensitive. A pattern that does
@@ -112,10 +130,7 @@ function instanceOf(HookClass) {
  */
 function matchesCall(match, call) {
   if (!match) return true;
-  if (Array.isArray(match.tools) && match.tools.length) {
-    const names = new Set([call.toolName, resolveToolName(call.toolName)]);
-    if (!match.tools.some(t => names.has(t) || names.has(resolveToolName(t)))) return false;
-  }
+  if (!matchesTools(match, [call.toolName])) return false;
   if (match.input !== undefined && !testPattern(match.input, safeJSON(call.toolInput))) return false;
   if (match.result !== undefined && !testPattern(match.result, call.result?.content ?? '')) return false;
   if (match.isError !== undefined && (call.result?.isError ?? false) !== match.isError) return false;
@@ -163,7 +178,7 @@ function safeJSON(value) {
 
 /**
  * The hooks registered for an event, in registry order, with their provenance.
- * @param {'beforeTool'|'afterTool'} event
+ * @param {import('juggler/hook-type').HookEvent} event
  * @returns {Promise<Array<{HookClass: any, manifest: any, source: 'extension'|'user'}>>} Candidate hooks
  */
 async function hooksFor(event) {
@@ -180,7 +195,7 @@ async function hooksFor(event) {
 /**
  * Run one hook method, bounded by a timeout and by the caller's signal.
  * @param {any} instance - The hook instance
- * @param {'beforeTool'|'afterTool'} method - The method to call
+ * @param {import('juggler/hook-type').HookEvent} method - The method to call
  * @param {object} ctx - Its context (a signal is added)
  * @param {number} timeoutMs - How long to wait
  * @param {AbortSignal} [outerSignal] - Aborts the wait (the call was cancelled)
@@ -379,4 +394,35 @@ export async function runAfterToolHooks(call) {
     }
   }));
   return { records, markError: records.some(r => r.markError) };
+}
+
+/**
+ * Whether any `beforeFinish` hook is registered, so the worker need not ask about
+ * a finish nothing could hold.
+ * @returns {Promise<boolean>} True when there is one
+ */
+export async function hasFinishHooks() {
+  return (await hooksFor('beforeFinish')).length > 0;
+}
+
+/**
+ * Ask every matching `beforeFinish` hook whether a run may end. A hook that
+ * throws or times out lets it.
+ * @param {{conversationId: string, threadId: string, run: import('juggler/hook-type').HookRunKind, toolsUsed: string[], finalText: string}} run - The run about to finish
+ * @returns {Promise<Array<{source: string, text: string}>>} What each hook that held it said, in registry order
+ */
+export async function runBeforeFinishHooks(run) {
+  const hooks = (await hooksFor('beforeFinish')).filter(({ manifest: { match } }) =>
+    !match || ((!match.runs || match.runs.includes(run.run)) && matchesTools(match, run.toolsUsed)));
+  const answers = await Promise.all(hooks.map(async (hook) => {
+    try {
+      const outcome = await callBounded(instanceOf(hook.HookClass), 'beforeFinish', { ...run, toolsUsed: [...run.toolsUsed] },
+        timeoutFor(hook.manifest, DEFAULT_BEFORE_FINISH_TIMEOUT_MS, MAX_BEFORE_FINISH_TIMEOUT_MS));
+      return { source: String(hook.manifest.name), text: boundedText(outcome?.hold, MAX_NOTE_CHARS) || '' };
+    } catch (err) {
+      console.warn(`[hooks] beforeFinish hook "${hook.manifest.id}" failed: ${extractErrorMessage(err)}`);
+      return { source: '', text: '' };
+    }
+  }));
+  return answers.filter(a => a.text);
 }

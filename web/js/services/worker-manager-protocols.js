@@ -21,6 +21,7 @@ import contextItemRegistry from '../registries/context-item-registry.js';
 import strategyRegistry from '../registries/strategy-registry.js';
 import { whenRegistriesRebuilt } from '../registries/registry-ready.js';
 import actionExecutor from './action-executor.js';
+import { runBeforeFinishHooks } from './hook-runtime.js';
 import { heldDelivery } from './held-calls.js';
 import wsService from './websocket.js';
 import * as Y from '../vendor/yjs.mjs';
@@ -343,12 +344,14 @@ export async function handleRequestTools(wm, conversationId, data) {
  * @param {string} conversationId
  * @param {string} requestId
  * @param {Array<object>} tools
+ * @param {boolean} [finishHooks] - Whether any beforeFinish hook is registered
  */
-export function sendToolsResult(wm, conversationId, requestId, tools) {
+export function sendToolsResult(wm, conversationId, requestId, tools, finishHooks = false) {
   wm.sendToWorker(conversationId, {
     type: 'tools-result',
     requestId,
     tools,
+    finishHooks,
     ...finishRoundTrip(wm, requestId)
   });
 }
@@ -528,6 +531,37 @@ async function runStrategyHookGuarded(strategy, hook, previousStrategyId, conver
   } catch (err) {
     console.error(`[worker-manager] strategy ${hook} threw for ${conversationId}:`, err);
   }
+}
+
+// ── run-finish-hooks (worker-driven; engine-only) ────────────────────
+
+/**
+ * Ask the beforeFinish hooks whether a run may end, and tell the worker what
+ * those that hold it said. Always answers: the run is waiting on it.
+ * @param {any} wm - WorkerManager instance
+ * @param {string} conversationId
+ * @param {import('./worker-manager-inbound.js').RunFinishHooksMessage} data - Worker message payload
+ * @returns {Promise<void>}
+ */
+export async function handleRunFinishHooks(wm, conversationId, data) {
+  if (!isEngine()) {
+    throw new Error('run-finish-hooks received in a viewer — hooks run only in the engine');
+  }
+  /** @type {Array<{source: string, text: string}>} */
+  let holds = [];
+  try {
+    await whenRegistriesRebuilt();
+    holds = await runBeforeFinishHooks({
+      conversationId,
+      threadId: data.threadItemId || conversationId,
+      run: /** @type {import('juggler/hook-type').HookRunKind} */ (data.run),
+      toolsUsed: data.toolsUsed || [],
+      finalText: data.finalText
+    });
+  } catch (err) {
+    console.error(`[worker-manager] finish hooks failed for ${conversationId}:`, err);
+  }
+  wm.sendToWorker(conversationId, { type: 'finish-hooks-response', requestId: data.requestId, holds });
 }
 
 // ── run-context-hook (worker-driven; engine-only) ────────────────────

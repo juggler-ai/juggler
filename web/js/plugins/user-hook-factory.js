@@ -26,6 +26,8 @@ export function matchFromFrontmatter(fm) {
   const match = {};
   const tools = (typeof fm.tool === 'string' ? fm.tool : '').split(',').map(t => t.trim()).filter(Boolean);
   if (tools.length) match.tools = tools;
+  const runs = (typeof fm.runs === 'string' ? fm.runs : '').split(',').map(r => r.trim()).filter(Boolean);
+  if (runs.length) match.runs = runs;
   if (fm.input) match.input = fm.input;
   if (fm.result) match.result = fm.result;
   if (fm.isError === 'true') match.isError = true;
@@ -63,6 +65,10 @@ export function makeUserHookClass(def) {
         return { verdict: fm.verdict, reason: text || undefined };
       }
       return { note: text };
+    };
+  } else if (event === 'beforeFinish') {
+    UserHook.prototype.beforeFinish = function () {
+      return { hold: text };
     };
   } else {
     UserHook.prototype.afterTool = function () {

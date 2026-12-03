@@ -26,7 +26,7 @@ An extension bundles any mix of nine capability types — each a class you
 | **Pinboard Item** | A pin on the Pinboard, the workbench behind the right edge | `juggler/pinboard-item-type` | `file` |
 | **File Viewer** | How a file type is shown to you and extracted for the model | `juggler/file-viewer` | `text`, `pdf`, `image` |
 | **Workspace Provider** | Makes and looks after a place a conversation works in | `juggler/workspace-provider` | — |
-| **Hook** | Policy and notes around every tool call, whatever the strategy — deny, ask, allow, or tell the model something | `juggler/hook-type` | — |
+| **Hook** | Policy and notes around every tool call, and before the agent finishes, whatever the strategy — deny, ask, allow, or tell the model something | `juggler/hook-type` | — |
 | **Search Backend** | A service the `WebSearch` tool can search with — an API, a self-hosted server | `juggler/search-backend` | `duckduckgo`, `tavily`, `searxng` |
 
 An extension may **also** contribute a **system-prompt contribution** — not a
@@ -1184,7 +1184,7 @@ command.
 
 ### Hook — policy and notes around every tool call
 
-A hook runs around every tool call, whichever strategy is active and alongside
+A hook runs around every tool call, or before the agent finishes, whichever strategy is active and alongside
 every other hook. A strategy decides how autonomous the agent is; a hook says
 what is true regardless. Use one for a guard ("never `git push --force`"), an
 approval rule ("ask before anything touches `migrations/`, even in YOLO"), or
@@ -1223,8 +1223,9 @@ for, and the catalog can show exactly what each hook fires on.
 |--------|----------|------------|
 | `beforeTool(ctx)` | `toolName`, `toolInput` (a copy), `toolUseId`, `conversationId`, `threadId`, `signal` | `{ verdict: 'deny' \| 'ask' \| 'allow', reason }`, and/or `{ note }` |
 | `afterTool(ctx)` | the same, plus `result: { content, isError }` | `{ note }`, and/or `{ markError: true }` |
+| `beforeFinish(ctx)` | `run`, `toolsUsed`, `finalText`, `conversationId`, `threadId`, `signal` | `{ hold }` |
 
-Either method may be async. Returning nothing means no opinion.
+Any of them may be async. Returning nothing means no opinion.
 
 - **`deny`** ends the call as a failed tool. Its result reads `Blocked by hook
   "<name>": <reason>`, and the model sees it.
@@ -1246,8 +1247,39 @@ Either method may be async. Returning nothing means no opinion.
 - **`repeat: 'once-per-thread'`** drops your note when an earlier call in the
   same thread already carries one from you. Verdicts are never deduplicated.
 
-**Where and when it runs.** Hooks run only in the engine, once per call, never
-in a viewer tab.
+**Holding a finish** (needs `engineApi` `^1.5.0`). `beforeFinish` runs when the
+agent is about to end a run on its answer. Return `{ hold: 'text' }` to give it
+one more turn with that text, or nothing to let it finish:
+
+```javascript
+// hooks/lint-hook.js
+import HookType from 'juggler/hook-type';
+
+export default class LintHook extends HookType {
+  static MANIFEST = {
+    id: 'lint-before-finish',
+    name: 'Lint before finishing',
+    version: '1.0.0',
+    description: 'Has the agent lint what it changed before it finishes',
+    events: ['beforeFinish'],
+    match: { tools: ['edit', 'write'], runs: ['unattended', 'subagent'] }
+  };
+
+  beforeFinish() {
+    return { hold: 'Run the linter and fix what it reports. Then give your final answer again in full.' };
+  }
+}
+```
+
+For this event `match.tools` means the run used one of those tools, and
+`match.runs` picks the kinds of run: `chat`, `unattended` (`juggler run`) or
+`subagent`. Juggler holds a run at most once, whatever hooks are installed, and
+never against a stop, a pause, a queued message or a spending limit. See
+[Holding the agent before it finishes](hooks.md#holding-the-agent-before-it-finishes).
+`web/extensions/juggler-core/hooks/second-look-hook.js` is a complete example.
+
+**Where and when it runs.** Hooks run only in the engine, once per call or
+finish, never in a viewer tab.
 
 - `beforeTool` runs between `prepare()` and the approval decision. It gets
   `timeoutMs` (default 2000, at most 3000), which stays under the worker's
@@ -1255,6 +1287,8 @@ in a viewer tab.
 - `afterTool` runs after the tool returns and before its result is written,
   while the call still reads as running. It gets `timeoutMs` (default 5000, at
   most 30000), and its `signal` aborts if the call is cancelled.
+- `beforeFinish` runs before the run ends, with the same `timeoutMs` limits as
+  `afterTool`.
 - A hook that throws or times out fails open: the call goes ahead as if the
   hook hadn't run, and the failure is recorded. A `beforeTool` hook can set
   `onError: 'closed'` to hold the call for the user instead.
@@ -1262,12 +1296,12 @@ in a viewer tab.
 One instance of each hook class is kept for the life of the registry, so a hook
 may keep state between calls.
 
-Hooks do not run on sub-threads (`create_thread`) or on the meta tools the
+Tool hooks do not run on sub-threads (`create_thread`) or on the meta tools the
 worker handles itself.
 
 Full reference: **`web/sdk/hook-type.js`**. Example:
 `examples/extensions/nono-denials`. For the no-code version (a markdown file in
-`~/.juggler/hooks/`), see [Tool hooks](hooks.md). For running Juggler under
+`~/.juggler/hooks/`), see [Hooks](hooks.md). For running Juggler under
 nono, see [Sandboxing with nono](sandboxing.md).
 
 ### Search Backend — a service WebSearch can search with

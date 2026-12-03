@@ -14,7 +14,7 @@
 // Messages TO worker:
 //   - lifecycle: init, send-message, cancel
 //   - turns/context: provider-turn, render-context-items-response, tools-result,
-//     strategy-hook-response, build-subthread-spec-response
+//     strategy-hook-response, build-subthread-spec-response, finish-hooks-response
 //   - threads: inject-thread-message, delivery-ended, create-thread,
 //     resummarize-compaction-thread
 //   - tool retry: retry-tool-approval, retry-tool-action, update-tool-action-for-retry
@@ -569,6 +569,9 @@ type ToolsResultMessage struct {
 	Type      wireMsgType      `json:"type"` // "tools-result"
 	RequestID string           `json:"requestId"`
 	Tools     []ToolDefinition `json:"tools"`
+	// FinishHooks says a beforeFinish hook is registered, so a run that ends on
+	// this turn has something to ask (finish_hold.go).
+	FinishHooks bool `json:"finishHooks,omitempty"`
 }
 
 // ToolDefinition represents a tool that the LLM can use
@@ -747,6 +750,41 @@ type StrategyHookResponse struct {
 type GuidanceItem struct {
 	Content string `json:"content"`
 	Source  string `json:"source,omitempty"`
+}
+
+// runKind is who a run is for, as a beforeFinish hook is told it (HookRunKind,
+// web/sdk/hook-type.js).
+type runKind string
+
+const (
+	runKindChat       runKind = "chat"
+	runKindUnattended runKind = "unattended"
+	runKindSubagent   runKind = "subagent"
+)
+
+// RunFinishHooksRequest asks the engine whether any beforeFinish hook holds a run
+// that is about to end (finish_hold.go).
+type RunFinishHooksRequest struct {
+	Type         wireMsgType `json:"type"` // "run-finish-hooks"
+	RequestID    string      `json:"requestId"`
+	ThreadItemID string      `json:"threadItemId,omitempty"`
+	Run          runKind     `json:"run"`
+	ToolsUsed    []string    `json:"toolsUsed"`
+	FinalText    string      `json:"finalText"`
+}
+
+// FinishHooksResponse returns what each hook that held the run wants the model
+// told. Empty lets it finish.
+type FinishHooksResponse struct {
+	Type      wireMsgType  `json:"type"` // "finish-hooks-response"
+	RequestID string       `json:"requestId"`
+	Holds     []FinishHold `json:"holds"`
+}
+
+// FinishHold is one hook's hold: the hook's name, and its text for the model.
+type FinishHold struct {
+	Source string `json:"source"`
+	Text   string `json:"text"`
 }
 
 // RunContextHookRequest asks the engine to run a context-item lifecycle hook

@@ -31,6 +31,7 @@ var workerOutboundTypedefs = []wireschema.Entry{
 	{Value: BuildSubthreadSpecRequest{}, Types: wireTypes(msgBuildSubthreadSpec)},
 	{Value: RunStrategyHookRequest{}, Types: wireTypes(msgRunStrategyHook)},
 	{Value: RunContextHookRequest{}, Types: wireTypes(msgRunContextHook)},
+	{Value: RunFinishHooksRequest{}, Types: wireTypes(msgRunFinishHooks)},
 	{Name: "EvaluateToolMessage", Value: ToolCommand{}, Types: wireTypes(msgEvaluateTool)},
 	{Name: "ExecuteToolMessage", Value: ToolCommand{}, Types: wireTypes(msgExecuteTool)},
 	{Name: "CancelToolMessage", Value: ToolCommand{}, Types: wireTypes(msgCancelTool)},

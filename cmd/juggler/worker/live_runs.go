@@ -148,6 +148,7 @@ type turnBoundary struct {
 	lastCacheMissNotice   string
 	lastProviderNotice    string
 	runBudget             runBudgetState
+	finishHold            finishHoldState
 }
 
 func boundaryFromTurn(t *turnState) turnBoundary {
@@ -159,5 +160,6 @@ func boundaryFromTurn(t *turnState) turnBoundary {
 		lastCacheMissNotice:   t.lastCacheMissNotice,
 		lastProviderNotice:    t.lastProviderNotice,
 		runBudget:             t.runBudget,
+		finishHold:            t.finishHold,
 	}
 }

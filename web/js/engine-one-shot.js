@@ -239,6 +239,7 @@ export async function runAgentRun(session, request, ready) {
     const conversation = await session.createEphemeralConversation({ name, agentRun: runId, workspaceId, strategyId });
     run.conversation = conversation;
     result.conversationId = conversation.id;
+    conversation.skipFinishHooks();
     if (run.controller.signal.aborted) throw new Error(markUntranslated('the run was stopped before it started'));
 
     stopWatching = watchAgentRun(conversation, {

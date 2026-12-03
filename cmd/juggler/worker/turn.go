@@ -68,6 +68,13 @@ type turnState struct {
 	// message that started it (see run_budget.go).
 	runBudget runBudgetState
 
+	// finishHooks is whether the engine has a beforeFinish hook to ask, as of this
+	// turn's tools reply.
+	finishHooks bool
+	// finishHold is the run's hold (finish_hold.go), carried between its
+	// dispatches by turnBoundary.
+	finishHold finishHoldState
+
 	// lastProgressWriteMs throttles processing-state progress writes.
 	lastProgressWriteMs int64
 	// lastCacheMissNotice deduplicates cache-miss notices within this turn.

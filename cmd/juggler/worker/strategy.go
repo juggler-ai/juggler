@@ -123,6 +123,7 @@ func (r *run) runStrategyLoopWithIntent(userText string, isContinuation, explici
 		r.batcher.Flush() // Show user message in UI immediately
 	}
 
+	r.bindFinishHold(explicitContinuation)
 	st := strategyRunState{}
 
 	for {
@@ -185,8 +186,7 @@ func (r *run) runOneTurn(st *strategyRunState, explicitContinuation bool) turnVe
 	// handles the between-turn (async-tool) case; this handles the case where the
 	// run never returned to the reducer at all.
 	if r.politeStopCovers(r.t.thread.itemID) {
-		r.restPolitely()
-		return turnDone
+		return r.restAtPause()
 	}
 
 	// A browser-folded /compact (or /handoff) thread is summarized by the
@@ -216,7 +216,10 @@ func (r *run) runOneTurn(st *strategyRunState, explicitContinuation bool) turnVe
 	// run's end stays queued. Where the run ends, settleTurn and the last look
 	// in finishStrategyRun promote that send themselves, before the turn that
 	// answers it; this one then finds it already in the thread.
-	r.promotePendingItems(r.t.thread.itemID, midRunDrain(r.clock.Now()))
+	if r.promotePendingItems(r.t.thread.itemID, midRunDrain(r.clock.Now())) > 0 {
+		// The user's message is what this turn answers.
+		r.withdrawFinishHold()
+	}
 
 	// Bind the turn budget to the run this turn belongs to before anything reads
 	// it: a boundary carrying a count from a run that has since ended starts over
@@ -284,6 +287,9 @@ func (r *run) runOneTurn(st *strategyRunState, explicitContinuation bool) turnVe
 		if errors.Is(err, ErrCancelled) || r.stopping() {
 			return turnDone
 		}
+		if r.withdrawFinishHold() {
+			return r.endRun()
+		}
 		r.sendError(msg.New("Failed to get context/tools: {detail}", "detail", err.Error()))
 		return turnDone
 	}
@@ -334,8 +340,7 @@ func (r *run) runOneTurn(st *strategyRunState, explicitContinuation bool) turnVe
 	// above this leaves no transaction to save — the attempt that failed already
 	// saved its own — so the turn simply ends and finishStrategyRun settles it.
 	if errors.Is(err, ErrPolitelyStopped) {
-		r.restPolitely()
-		return turnDone
+		return r.restAtPause()
 	}
 
 	duration := time.Since(startTime)
@@ -369,6 +374,10 @@ func (r *run) runOneTurn(st *strategyRunState, explicitContinuation bool) turnVe
 	// a provider, and counting after processLLMResponse would miss the turns that
 	// end in one.
 	r.noteRunTurn(response)
+
+	if r.finishHoldCameToNothing(response) {
+		return r.endRun()
+	}
 
 	shouldContinue, err := r.processLLMResponse(response)
 	r.t.txnID = ""
@@ -501,12 +510,13 @@ func (r *run) settleTurn(st *strategyRunState, response *LLMResponse, shouldCont
 	// going idle. The move happens here rather than at the next turn's top,
 	// because only here is the run known to have ended: a send held for the
 	// run's end is promoted at this drain and at no mid-run one. A send whose
-	// hold has not lifted promotes nothing, so the run rests.
+	// hold has not lifted promotes nothing, so the run rests — unless a
+	// beforeFinish hook holds it open for one more turn (finish_hold.go).
 	if !shouldContinue || (response.StopReason == provider.StopReasonEndTurn && hasAssistantText(response)) {
-		if r.promoteAtRest(r.t.thread.itemID) > 0 {
+		if r.holdFinish(response) {
 			return turnContinue
 		}
-		return turnDone
+		return r.endRun()
 	}
 	return turnContinue
 }
@@ -608,6 +618,7 @@ func (r *run) finishStrategyRun() {
 	r.t.approvalWaitStartedAt.Store(0)
 	r.t.lastProgressWriteMs = 0
 	r.t.lastCacheMissNotice = ""
+	r.t.finishHold = finishHoldState{}
 	r.resetThreadContext()
 
 	if wasCancelled {
@@ -1261,6 +1272,7 @@ func (r *run) processLLMResponse(response *LLMResponse) (bool, error) {
 			r.addMetaToolResult(block.ID, block.Name, block.Input, content, true)
 			continue
 		}
+		r.noteToolUsed(block.Name)
 
 		if isMetaTool(block.Name) {
 			if err := r.executeMetaTool(block.ID, block.Name, block.Input); err != nil {

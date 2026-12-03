@@ -92,6 +92,9 @@ const IMPORTED_FROM_KEY = 'importedFrom';
  */
 const UNATTENDED_KEY = 'unattended';
 
+/** Metadata key marking a conversation whose runs skip beforeFinish hooks (see Conversation.skipFinishHooks). */
+const NO_FINISH_HOOKS_KEY = 'noFinishHooks';
+
 /**
  * Doc-metadata key holding the skills a conversation is to load with its first
  * message (see {@link Conversation#startSkills}).
@@ -943,6 +946,15 @@ class Conversation {
    */
   setUnattended(enabled) {
     this.setMetadata(UNATTENDED_KEY, !!enabled);
+  }
+
+  /**
+   * End this conversation's runs without asking any beforeFinish hook. For an
+   * agent run, whose caller limits how many model responses it may take. The
+   * worker reads the marker (cmd/juggler/worker/unattended.go, metaNoFinishHooks).
+   */
+  skipFinishHooks() {
+    this.setMetadata(NO_FINISH_HOOKS_KEY, true);
   }
 
   /** @returns {boolean} Whether nobody is attending this conversation (see setUnattended) */

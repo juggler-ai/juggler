@@ -300,7 +300,7 @@ func (c *Config) GetTokenBudget() int {
 // ResolvedDisabledPlugins. Switching such a plugin on is recorded as a
 // countermand in Plugins.Enabled; a countermand for a plugin that does not
 // ship off is dropped at the next write.
-var defaultDisabledPlugins []string
+var defaultDisabledPlugins = []string{"second-look"}
 
 // ResolvedDisabledPlugins is the set of ids actually switched off for this
 // project: the build's defaults plus the project's own disabled entries, minus

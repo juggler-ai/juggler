@@ -42,7 +42,11 @@ import (
 // (web/js/services/hook-runtime.js), which is the one place they are applied.
 
 // validHookEvents are the events a hook file may declare.
-var validHookEvents = map[string]bool{"beforeTool": true, "afterTool": true}
+var validHookEvents = map[string]bool{"beforeTool": true, "afterTool": true, "beforeFinish": true}
+
+// validHookRuns are the kinds of run a beforeFinish hook file may narrow itself
+// to (HookRunKind, web/sdk/hook-type.js).
+var validHookRuns = map[string]bool{"chat": true, "unattended": true, "subagent": true}
 
 // validHookVerdicts are the verdicts a beforeTool hook file may declare. A file
 // with no verdict adds its body as a note instead of ruling on the call. There is
@@ -59,9 +63,10 @@ var validHookRepeats = map[string]bool{"always": true, "once-per-thread": true}
 // UserHook, never a silent drop.
 type UserHookFrontmatter struct {
 	Description string `json:"description,omitempty"`
-	Event       string `json:"event,omitempty"`   // beforeTool | afterTool
+	Event       string `json:"event,omitempty"`   // beforeTool | afterTool | beforeFinish
 	Tool        string `json:"tool,omitempty"`    // comma-separated tool names; empty = every tool
-	Input       string `json:"input,omitempty"`   // regex tested against the call's JSON input
+	Runs        string `json:"runs,omitempty"`    // comma-separated kinds of run (beforeFinish only); empty = every kind
+	Input       string `json:"input,omitempty"`   // regex tested against the call's JSON input (tool events only)
 	Result      string `json:"result,omitempty"`  // regex tested against the result text (afterTool only)
 	IsError     string `json:"isError,omitempty"` // "true" | "false" — match failed or succeeded calls only (afterTool only)
 	Verdict     string `json:"verdict,omitempty"` // deny | ask (beforeTool only); empty = add a note
@@ -141,6 +146,8 @@ func assignHookField(fm *UserHookFrontmatter, key, value string) {
 		fm.Event = value
 	case "tool":
 		fm.Tool = value
+	case "runs":
+		fm.Runs = value
 	case "input":
 		fm.Input = value
 	case "result":
@@ -163,23 +170,45 @@ func validateUserHook(fm UserHookFrontmatter, body string) string {
 	case strings.TrimSpace(fm.Description) == "":
 		return "missing required frontmatter field: description"
 	case fm.Event == "":
-		return `missing required frontmatter field: event ("beforeTool" or "afterTool")`
+		return `missing required frontmatter field: event ("beforeTool", "afterTool" or "beforeFinish")`
 	case !validHookEvents[fm.Event]:
-		return fmt.Sprintf(`event must be "beforeTool" or "afterTool", not %q`, fm.Event)
+		return fmt.Sprintf(`event must be "beforeTool", "afterTool" or "beforeFinish", not %q`, fm.Event)
 	case fm.Verdict != "" && fm.Event != "beforeTool":
-		return "verdict applies only to a beforeTool hook — an afterTool hook runs after the call has happened"
+		return "verdict applies only to a beforeTool hook — it rules on a call before it happens"
 	case fm.Verdict != "" && !validHookVerdicts[fm.Verdict]:
 		return fmt.Sprintf(`verdict must be "deny" or "ask", not %q`, fm.Verdict)
 	case fm.Result != "" && fm.Event != "afterTool":
-		return "result applies only to an afterTool hook — there is no result before the call"
+		return "result applies only to an afterTool hook — it is the call's result"
 	case fm.IsError != "" && fm.Event != "afterTool":
-		return "isError applies only to an afterTool hook — there is no result before the call"
+		return "isError applies only to an afterTool hook — it is the call's result"
 	case fm.IsError != "" && fm.IsError != "true" && fm.IsError != "false":
 		return fmt.Sprintf(`isError must be "true" or "false", not %q`, fm.IsError)
+	case fm.Runs != "" && fm.Event != "beforeFinish":
+		return "runs applies only to a beforeFinish hook"
+	case !validHookRunList(fm.Runs):
+		return fmt.Sprintf(`runs must list "chat", "unattended" or "subagent", not %q`, fm.Runs)
+	case fm.Input != "" && fm.Event == "beforeFinish":
+		return "input does not apply to a beforeFinish hook — there is no call"
+	case fm.Repeat != "" && fm.Event == "beforeFinish":
+		return "repeat does not apply to a beforeFinish hook — a run is held at most once"
 	case fm.Repeat != "" && !validHookRepeats[fm.Repeat]:
 		return fmt.Sprintf(`repeat must be "always" or "once-per-thread", not %q`, fm.Repeat)
 	case fm.Verdict != "ask" && strings.TrimSpace(body) == "":
 		return "the body is empty — it is the note (or, for deny, the reason) the hook adds"
 	}
 	return ""
+}
+
+// validHookRunList reports whether runs is empty or a comma-separated list of
+// known kinds.
+func validHookRunList(runs string) bool {
+	if runs == "" {
+		return true
+	}
+	for kind := range strings.SplitSeq(runs, ",") {
+		if !validHookRuns[strings.TrimSpace(kind)] {
+			return false
+		}
+	}
+	return true
 }

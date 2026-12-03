@@ -35,6 +35,7 @@ type engineSession struct {
 	// The subthread-delegation round-trip is engine-targeted: the worker asks
 	// the engine to build a SubthreadSpec for a delegating tool.
 	subthreadSpecReply *replySlot
+	finishHooksReply   *replySlot
 
 	// lastReport and prevReport are the two most recent ACCEPTED tool-execution
 	// reports. The finalize rule needs a wedge absent from BOTH (the
@@ -87,6 +88,7 @@ func newEngineSession(done <-chan struct{}) engineSession {
 	e.toolsReply = slot("request-tools")
 	e.strategyHookReply = slot("run-strategy-hook")
 	e.subthreadSpecReply = slot("build-subthread-spec")
+	e.finishHooksReply = slot("run-finish-hooks")
 	return e
 }
 

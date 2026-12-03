@@ -1013,6 +1013,7 @@ var workerInbound = map[wireMsgType]inboundHandler{
 	msgToolsResult:                func(r *run, m workerMessage) { r.handleToolsResult(m.Payload) },
 	msgStrategyHookResponse:       func(r *run, m workerMessage) { r.handleStrategyHookResponse(m.Payload) },
 	msgBuildSubthreadSpecResponse: func(r *run, m workerMessage) { r.handleBuildSubthreadSpecResponse(m.Payload) },
+	msgFinishHooksResponse:        func(r *run, m workerMessage) { r.handleFinishHooksResponse(m.Payload) },
 
 	msgYjsSync:         func(r *run, m workerMessage) { r.handleYjsSync(m.Payload) },
 	msgUndo:            func(r *run, m workerMessage) { r.handleUndo(m.Payload) },

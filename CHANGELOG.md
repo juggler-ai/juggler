@@ -19,6 +19,7 @@ the current release). The project follows semantic versioning.
 - A background command's row keeps pulsing until the command finishes
 - Git history can move a commit up or down, from its menu or Alt+↑/↓
 - Git pin's changed files are grouped by folder
+- Hooks can hold a finishing agent for one more turn; optional Second look hook included
 - Fixed zooming in letting a wide pinboard cover the whole window
 - Compaction summaries keep your requests in your own words, and what was already ruled out
 - Automatic compaction prefers to run between todo items or plan steps

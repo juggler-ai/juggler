@@ -34,6 +34,10 @@
  *   9. The manifest validator rejects a hook that declares an event it does not
  *      implement, or a result match on a hook that never sees a result.
  *  10. The properties panel describes every record.
+ *  11. A beforeFinish hook is offered only the runs its match covers, every
+ *      hook that holds is returned in registry order, and one that throws lets
+ *      the run finish.
+ *  12. The second-look hook ships with Juggler, switched off.
  * @module unit-tests/tool-hooks-test
  */
 
@@ -46,7 +50,7 @@ import {
 import { handleNewToolAction, claimRunning, executeToolAction } from '../../js/model/conversation-tool-actions.js';
 import { createToolActionMessage, TOOL_STATES } from '../../sdk/lib/message.js';
 import hookRegistry from '../../js/registries/hook-registry.js';
-import { runAfterToolHooks } from '../../js/services/hook-runtime.js';
+import { runAfterToolHooks, runBeforeFinishHooks, hasFinishHooks } from '../../js/services/hook-runtime.js';
 import { makeUserHookClass, matchFromFrontmatter } from '../../js/plugins/user-hook-factory.js';
 import { describeHookRecords } from '../../js/services/renderers/item-renderers.js';
 import HookType, { validateHookManifest } from 'juggler/hook-type';
@@ -376,6 +380,56 @@ export async function runTests(_ctx) {
         'nono (hook file), after the call: added a note for the model\nRun nono why.',
       `unexpected panel text: ${JSON.stringify(text)}`);
       assert(describeHookRecords(undefined) === '', 'no records, no section');
+    });
+
+    // 11. beforeFinish
+    await test('beforeFinish', async () => {
+      /** @type {any[]} */
+      const seen = [];
+      /**
+       * @param {string} id - Hook id
+       * @param {any} match - Its match
+       * @param {(ctx: any) => any} answer - What beforeFinish returns
+       * @returns {typeof HookType} The class
+       */
+      const finishHook = (id, match, answer) => class extends HookType {
+        static MANIFEST = { id, name: id, version: '1.0.0', description: 'test', events: ['beforeFinish'], match };
+        beforeFinish(/** @type {any} */ ctx) { return answer(ctx); }
+      };
+      const run = { conversationId: 'c', threadId: 'c', run: 'unattended', toolsUsed: ['Edit'], finalText: 'done' };
+      await withHooks([
+        finishHook('edits', { runs: ['unattended'], tools: ['edit'] }, (ctx) => { seen.push(ctx); return { hold: ' check the edits ' }; }),
+        finishHook('chats', { runs: ['chat'] }, () => ({ hold: 'never for this run' })),
+        finishHook('throws', undefined, () => { throw new Error('boom'); }),
+        finishHook('silent', undefined, () => undefined),
+        finishHook('any', undefined, () => ({ hold: 'run the linter' }))
+      ], async () => {
+        assert(await hasFinishHooks() === true, 'a registered beforeFinish hook is reported');
+        const holds = await runBeforeFinishHooks(run);
+        assert(JSON.stringify(holds) === JSON.stringify([
+          { source: 'edits', text: 'check the edits' }, { source: 'any', text: 'run the linter' }
+        ]), `unexpected holds: ${JSON.stringify(holds)}`);
+        assert(seen[0]?.finalText === 'done' && seen[0].run === 'unattended', 'the hook is told about the run');
+        const readOnly = await runBeforeFinishHooks({ ...run, toolsUsed: ['grep'] });
+        assert(readOnly.map(h => h.source).join() === 'any', 'a run that used none of the matched tools is not offered');
+      });
+
+      const File = makeUserHookClass({ name: 'lint', scope: 'user', path: '/h/lint.md', body: 'Run the linter.\n',
+        frontmatter: { description: 'd', event: 'beforeFinish', tool: 'edit', runs: 'chat, subagent' } });
+      validateHookManifest(File);
+      assert(/** @type {any} */ (new File()).beforeFinish({}).hold === 'Run the linter.', 'a beforeFinish file holds with its body');
+      assert(JSON.stringify(File.MANIFEST.match) === JSON.stringify({ tools: ['edit'], runs: ['chat', 'subagent'] }), 'runs carries over');
+
+      let threw = '';
+      try { validateHookManifest(finishHook('bad', { runs: ['robots'] }, () => undefined)); } catch (e) { threw = String(e); }
+      assert(/match\.runs/.test(threw), `an unknown kind of run must be refused, got ${threw}`);
+    });
+
+    // 12. the second look ships off
+    await test('second look is off by default', async () => {
+      await hookRegistry.init();
+      assert(hookRegistry.getIncludingDisabled('second-look'), 'the second-look hook should be in the catalog');
+      assert(!hookRegistry.get('second-look'), 'it should ship switched off');
     });
   } finally {
     /** @type {any} */ (globalThis).JUGGLER_ENGINE = prevEngine;

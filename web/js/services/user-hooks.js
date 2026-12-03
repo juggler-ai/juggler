@@ -17,8 +17,9 @@ import { apiUrl } from '../utils/api-url.js';
 /**
  * @typedef {object} UserHookFrontmatter
  * @property {string} [description] - What the hook does
- * @property {'beforeTool'|'afterTool'} [event] - When it runs
+ * @property {'beforeTool'|'afterTool'|'beforeFinish'} [event] - When it runs
  * @property {string} [tool] - Comma-separated tool names; empty = every tool
+ * @property {string} [runs] - Comma-separated kinds of run (beforeFinish); empty = every kind
  * @property {string} [input] - Regex tested against the call's input JSON
  * @property {string} [result] - Regex tested against the result text (afterTool)
  * @property {'true'|'false'} [isError] - Failed or successful calls only (afterTool)

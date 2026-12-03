@@ -15,17 +15,30 @@ import { validateManifest } from './lib/manifest.js';
  *   decision. May rule on the call, or add a note.
  * - `afterTool` — after the tool has run, before its result is written. May
  *   add a note for the model, or mark the call failed.
- * @typedef {'beforeTool'|'afterTool'} HookEvent
+ * - `beforeFinish` — when a run is about to end on the agent's answer. May hold
+ *   it open for one more turn.
+ * @typedef {'beforeTool'|'afterTool'|'beforeFinish'} HookEvent
  */
 
 /**
- * Which calls a hook is offered. Every field narrows; an absent field matches
+ * What kind of run is finishing.
+ * - `chat` — one the user is driving: the conversation itself, or a thread they
+ *   have written in.
+ * - `unattended` — a headless run (`juggler run`), with nobody to ask.
+ * - `subagent` — any other sub-thread: work an agent or a command handed off.
+ * @typedef {'chat'|'unattended'|'subagent'} HookRunKind
+ */
+
+/**
+ * Which calls (or, for `beforeFinish`, which runs) a hook is offered. Every field narrows; an absent field matches
  * everything. The runtime applies it before calling the hook, so a hook never
  * pays for, or sees, a call it did not ask for — and the catalog can show
  * exactly what each hook fires on.
  * @typedef {object} HookMatch
  * @property {string[]} [tools] - Tool names (as the model calls them, e.g. `bash`). Absent = every tool.
- * @property {string} [input] - JavaScript regular expression (source, case-insensitive) tested against the call's input as JSON.
+ *   For `beforeFinish`, the run must have called at least one of them.
+ * @property {string[]} [runs] - Kinds of run, each a {@link HookRunKind}. Absent = every kind. `beforeFinish` only.
+ * @property {string} [input] - JavaScript regular expression (source, case-insensitive) tested against the call's input as JSON. Tool events only.
  * @property {string} [result] - Regular expression tested against the result text the model would see. `afterTool` only.
  * @property {boolean} [isError] - Only failed (`true`) or only successful (`false`) calls. `afterTool` only.
  */
@@ -45,14 +58,15 @@ import { validateManifest } from './lib/manifest.js';
  * @property {string} [repeat] - `'always'` or `'once-per-thread'`. `once-per-thread` drops the
  *   hook's note when an earlier call in the same thread already carries one from
  *   it, so standing guidance is said once rather than after every matching call.
- *   Verdicts are never deduplicated. Default `always`.
+ *   Verdicts and holds are never deduplicated. Default `always`.
  * @property {number} [timeoutMs] - How long the runtime waits for the hook.
- *   Defaults: 2000 before a tool, 5000 after. Capped at {@link MAX_BEFORE_TOOL_TIMEOUT_MS}
- *   and {@link MAX_AFTER_TOOL_TIMEOUT_MS}.
+ *   Defaults: 2000 before a tool, 5000 after one or before a finish. Capped at
+ *   {@link MAX_BEFORE_TOOL_TIMEOUT_MS}, {@link MAX_AFTER_TOOL_TIMEOUT_MS} and
+ *   {@link MAX_BEFORE_FINISH_TIMEOUT_MS}.
  * @property {string} [onError] - `'open'` or `'closed'`: what a `beforeTool` hook that throws or
  *   times out means: `open` (default) lets the call proceed as if the hook had not
- *   run; `closed` parks it for the user, as an `ask` would. An `afterTool` hook
- *   always fails open — the call has already happened.
+ *   run; `closed` parks it for the user, as an `ask` would. The other events
+ *   always fail open: a call that has happened stands, and a run finishes.
  */
 
 /**
@@ -104,8 +118,31 @@ import { validateManifest } from './lib/manifest.js';
  * @property {boolean} [markError] - Report the call as failed (e.g. a linter rejected what was just written)
  */
 
+/**
+ * What a `beforeFinish` hook is told.
+ * @typedef {object} BeforeFinishContext
+ * @property {HookRunKind} run - What kind of run is finishing
+ * @property {string[]} toolsUsed - The tools it called, by name
+ * @property {string} finalText - The answer it is about to finish with
+ * @property {string} conversationId - The conversation it belongs to
+ * @property {string} threadId - The thread it ran in (the conversation id for the root thread)
+ * @property {AbortSignal} signal - Aborted when the runtime stops waiting
+ */
+
+/**
+ * What a `beforeFinish` hook may answer. Anything else (including nothing) lets
+ * the run finish.
+ * @typedef {object} BeforeFinishOutcome
+ * @property {string} [hold] - Text for the model, which gets one more turn to act
+ *   on it. A run is held at most once, whatever hooks are installed; when several
+ *   hold it, the model is sent all their texts together.
+ */
+
 /** @type {readonly HookEvent[]} */
-export const HOOK_EVENTS = Object.freeze(['beforeTool', 'afterTool']);
+export const HOOK_EVENTS = Object.freeze(['beforeTool', 'afterTool', 'beforeFinish']);
+
+/** @type {readonly HookRunKind[]} */
+export const HOOK_RUN_KINDS = Object.freeze(['chat', 'unattended', 'subagent']);
 
 /** @type {readonly string[]} */
 export const HOOK_VERDICTS = Object.freeze(['deny', 'ask', 'allow']);
@@ -124,6 +161,10 @@ export const MAX_BEFORE_TOOL_TIMEOUT_MS = 3000;
  */
 export const DEFAULT_AFTER_TOOL_TIMEOUT_MS = 5000;
 export const MAX_AFTER_TOOL_TIMEOUT_MS = 30000;
+
+/** Default and ceiling for how long a `beforeFinish` hook is waited for. */
+export const DEFAULT_BEFORE_FINISH_TIMEOUT_MS = 5000;
+export const MAX_BEFORE_FINISH_TIMEOUT_MS = 30000;
 
 /**
  * Check the hook-specific parts of a manifest, beyond the fields every
@@ -164,6 +205,17 @@ export function validateHookManifest(ctor) {
   if ((match.result !== undefined || match.isError !== undefined) && !events.includes('afterTool')) {
     throw new Error(`${className}.MANIFEST.match.result and match.isError apply only to the afterTool event`);
   }
+  if (match.runs !== undefined) {
+    if (!events.includes('beforeFinish')) {
+      throw new Error(`${className}.MANIFEST.match.runs applies only to the beforeFinish event`);
+    }
+    if (!Array.isArray(match.runs) || match.runs.some(r => !HOOK_RUN_KINDS.includes(/** @type {HookRunKind} */ (r)))) {
+      throw new Error(`${className}.MANIFEST.match.runs must be an array of: ${HOOK_RUN_KINDS.join(', ')}`);
+    }
+  }
+  if (match.input !== undefined && events.every(e => e === 'beforeFinish')) {
+    throw new Error(`${className}.MANIFEST.match.input does not apply to the beforeFinish event`);
+  }
   if (manifest.repeat !== undefined && manifest.repeat !== 'always' && manifest.repeat !== 'once-per-thread') {
     throw new Error(`${className}.MANIFEST.repeat must be "always" or "once-per-thread"`);
   }
@@ -180,16 +232,16 @@ export function validateHookManifest(ctor) {
 // ============================================================================
 
 /**
- * HookType - base class for tool hooks.
+ * HookType - base class for hooks.
  *
- * A hook is policy or observation that runs around every tool call, whichever
- * strategy is active and however many other hooks are installed. Strategies set
+ * A hook is policy or observation that runs around every tool call, or as a run
+ * is about to finish, whichever strategy is active and however many other hooks are installed. Strategies set
  * how autonomous the agent is; hooks say what is true regardless — "never touch
  * `migrations/` without asking", "when the sandbox refuses something, say how to
  * diagnose it".
  *
  * Hooks run only in the engine, where tools run — never in a viewer tab — once
- * per call. Everything a hook does is recorded on the call itself and shown in
+ * per call. Everything a tool hook does is recorded on the call itself and shown in
  * its card, and a note it adds is sent inside that call's result, so the
  * transcript always holds exactly what the model was told.
  *
@@ -221,6 +273,7 @@ export function validateHookManifest(ctor) {
  * Method reference:
  * - `beforeTool(ctx: BeforeToolContext) → BeforeToolOutcome|void` (may be async)
  * - `afterTool(ctx: AfterToolContext) → AfterToolOutcome|void` (may be async)
+ * - `beforeFinish(ctx: BeforeFinishContext) → BeforeFinishOutcome|void` (may be async)
  * @class
  * @abstract
  */
@@ -254,6 +307,14 @@ class HookType {
    * @returns {AfterToolOutcome|void|Promise<AfterToolOutcome|void>} A note, a failure mark, or nothing
    */
   afterTool(_ctx) {}
+
+  /**
+   * Called when a matching run is about to end on the agent's answer. Override
+   * when `events` includes `beforeFinish`.
+   * @param {BeforeFinishContext} _ctx - The run
+   * @returns {BeforeFinishOutcome|void|Promise<BeforeFinishOutcome|void>} A hold, or nothing
+   */
+  beforeFinish(_ctx) {}
 }
 
 export default HookType;

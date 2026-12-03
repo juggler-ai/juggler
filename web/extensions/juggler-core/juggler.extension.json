@@ -5,7 +5,7 @@
   "author": "Juggler Team",
   "homepage": "https://juggler.studio",
   "license": "Apache-2.0",
-  "engineApi": "^1.3.0",
+  "engineApi": "^1.5.0",
   "permissions": [
     "filesystem.read",
     "filesystem.write",
@@ -35,6 +35,7 @@
     "contextItems": ["context-items/*-context-item.js"],
     "strategies": ["strategies/*-strategy-type.js"],
     "commands": ["commands/*-command-type.js"],
+    "hooks": ["hooks/*-hook.js"],
     "infoCards": ["cards/*-card.js"],
     "pinboardItems": ["pins/*-pin.js"],
     "pinboardItemMeta": ["pins/*-pin.meta.js"],

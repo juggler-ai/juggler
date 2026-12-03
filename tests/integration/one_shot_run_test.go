@@ -40,6 +40,8 @@ const (
 	oneShotFileName = "hello.txt"
 	oneShotContent  = "potato\n"
 	oneShotSentinel = "POTATO-PLANTED"
+	// What it says when asked, with the file written, to look again.
+	oneShotSecondAnswer = "POTATO-INSPECTED"
 )
 
 // TestOneShotRunWritesAFileUnattended is the `juggler run` conformance test: one
@@ -125,6 +127,33 @@ func TestOneShotRunWritesAFileUnattended(t *testing.T) {
 		t.Error(report("the turn carried no tools, so the model was offered nothing to do"))
 	}
 	t.Logf("transaction blob: system prompt %d chars, %d tools", prompt, tools)
+}
+
+// TestOneShotRunTakesASecondLook switches the second-look hook on in the project
+// and checks that a run which wrote a file is held for one more turn, and that
+// the answer it gives then is the run's. It is the one test of the whole path:
+// the config, the engine's hook, the worker's hold and what the CLI prints.
+func TestOneShotRunTakesASecondLook(t *testing.T) {
+	binary := oneShotBinary(t)
+
+	proj := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(proj, ".juggler"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(proj, ".juggler", "config.json"),
+		[]byte(`{"plugins":{"disabled":[],"enabled":["second-look"]}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gateway := startFakeGateway(t, filepath.Join(proj, oneShotFileName))
+	cfgDir := writeOneShotConfig(t, gateway.URL+"/v1")
+
+	stdout, stderr, code := runOneShot(t, binary, proj, cfgDir, 3*time.Minute,
+		"Create "+oneShotFileName+" in the project containing the word potato.")
+	outcome := decodeOnlyJSONObject(t, stdout, stderr)
+	if code != 0 || outcome.FinalText != oneShotSecondAnswer {
+		t.Errorf("exited %d with %q (error %q), want 0 with the second answer, %q",
+			code, outcome.FinalText, outcome.ErrorText, oneShotSecondAnswer)
+	}
 }
 
 // TestOneShotRunReportsATimeoutInItsExitStatus holds `juggler run` to its
@@ -464,7 +493,8 @@ func environWithoutJuggler() []string {
 
 // startFakeGateway stands up an OpenAI-compatible gateway with a two-step
 // script: the turn that is offered tools and has no tool result yet gets a call
-// to the `write` tool; the turn carrying that result gets the final answer.
+// to the `write` tool; the turn carrying that result gets the final answer, and
+// one asked to look again gets a second.
 //
 // The script is keyed on the request's own shape rather than on a call counter,
 // because the server also makes unrelated completion calls (naming the
@@ -511,6 +541,9 @@ func startFakeGateway(t *testing.T, wantPath string) *httptest.Server {
 		}
 
 		switch {
+		case carriesToolResult && bytes.Contains(body, []byte("Before you finish: nobody is available")):
+			finals.Add(1)
+			writeSSE(t, w, textChunk(oneShotSecondAnswer), stopChunk("stop"))
 		case carriesToolResult:
 			finals.Add(1)
 			writeSSE(t, w, textChunk("The file is planted. "+oneShotSentinel), stopChunk("stop"))

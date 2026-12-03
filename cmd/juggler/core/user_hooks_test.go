@@ -60,10 +60,13 @@ func TestListUserHooksReportsBrokenFiles(t *testing.T) {
 		name, file, wantErr string
 	}{
 		{"no-event.md", "---\ndescription: d\n---\nnote\n", "missing required frontmatter field: event"},
-		{"bad-event.md", "---\ndescription: d\nevent: onStop\n---\nnote\n", `event must be "beforeTool" or "afterTool"`},
+		{"bad-event.md", "---\ndescription: d\nevent: onStop\n---\nnote\n", `event must be "beforeTool", "afterTool" or "beforeFinish"`},
 		{"allow.md", "---\ndescription: d\nevent: beforeTool\nverdict: allow\n---\nx\n", `verdict must be "deny" or "ask"`},
 		{"late-verdict.md", "---\ndescription: d\nevent: afterTool\nverdict: deny\n---\nx\n", "verdict applies only to a beforeTool hook"},
 		{"early-result.md", "---\ndescription: d\nevent: beforeTool\nresult: EPERM\n---\nx\n", "result applies only to an afterTool hook"},
+		{"tool-runs.md", "---\ndescription: d\nevent: afterTool\nruns: chat\n---\nx\n", "runs applies only to a beforeFinish hook"},
+		{"bad-runs.md", "---\ndescription: d\nevent: beforeFinish\nruns: robots\n---\nx\n", "runs must list"},
+		{"finish-input.md", "---\ndescription: d\nevent: beforeFinish\ninput: x\n---\nx\n", "input does not apply to a beforeFinish hook"},
 		{"empty-body.md", "---\ndescription: d\nevent: afterTool\n---\n\n", "the body is empty"},
 		{"no-frontmatter.md", "just text\n", "missing YAML frontmatter"},
 		{"Bad_Name.md", "---\ndescription: d\nevent: afterTool\n---\nx\n", "invalid hook name"},

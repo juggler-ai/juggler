@@ -37,6 +37,7 @@ const CONTEXT_SYNC_CEILING_MS = 2 * 60_000;
 import contextItemRegistry from '../registries/context-item-registry.js';
 import { FormattingHelpers } from '../../sdk/lib/formatting-helpers.js';
 import { resolveToolName } from '../services/tool-generator.js';
+import { hasFinishHooks } from '../services/hook-runtime.js';
 import { buildToolInventory } from '../services/thread-tool-inventory.js';
 import { extractErrorMessage } from '../../sdk/lib/error-utils.js';
 import { assembleSystemPrompt, systemPositionItems as systemPositionItemsOf, contextPositionOf } from '../services/system-prompt-builder.js';
@@ -238,7 +239,9 @@ export function setupWorkerCallbacks(session) {
         : conv?.rootMessageThread;
       const { offered } = await buildToolInventory(thread || conv?.rootMessageThread);
 
-      workerManager.sendToolsResult(conversationId, req.requestId, offered);
+      // A hook registry that can't load must not cost the turn its tools.
+      const finishHooks = await hasFinishHooks().catch(() => false);
+      workerManager.sendToolsResult(conversationId, req.requestId, offered, finishHooks);
     } catch (error) {
       console.error(`[Session] Error generating tools for ${conversationId}:`, error);
       workerManager.sendToolsResult(conversationId, req.requestId, []);

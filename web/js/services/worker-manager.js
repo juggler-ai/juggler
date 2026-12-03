@@ -581,9 +581,10 @@ export class WorkerManager {
    * @param {string} conversationId - Conversation ID
    * @param {string} requestId - Request ID
    * @param {Array<object>} tools - Tool definitions
+   * @param {boolean} [finishHooks] - Whether any beforeFinish hook is registered
    */
-  sendToolsResult(conversationId, requestId, tools) {
-    protocols.sendToolsResult(this, conversationId, requestId, tools);
+  sendToolsResult(conversationId, requestId, tools, finishHooks = false) {
+    protocols.sendToolsResult(this, conversationId, requestId, tools, finishHooks);
   }
 
 

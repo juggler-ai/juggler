@@ -888,6 +888,10 @@ func (w *ConversationWorker) handleBuildSubthreadSpecResponse(payload json.RawMe
 	w.engine.subthreadSpecReply.deliver(payload)
 }
 
+func (w *ConversationWorker) handleFinishHooksResponse(payload json.RawMessage) {
+	w.engine.finishHooksReply.deliver(payload)
+}
+
 func (r *run) handleYjsSync(payload json.RawMessage) {
 	var msg YjsSyncMessage
 	if !r.decodePayload("yjs-sync", payload, &msg) {

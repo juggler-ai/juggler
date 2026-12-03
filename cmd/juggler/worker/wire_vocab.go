@@ -30,6 +30,7 @@ const (
 	msgToolsResult                 wireMsgType = "tools-result"
 	msgStrategyHookResponse        wireMsgType = "strategy-hook-response"
 	msgBuildSubthreadSpecResponse  wireMsgType = "build-subthread-spec-response"
+	msgFinishHooksResponse         wireMsgType = "finish-hooks-response"
 	msgYjsSync                     wireMsgType = "yjs-sync"
 	msgUndo                        wireMsgType = "undo"
 	msgRedo                        wireMsgType = "redo"
@@ -69,6 +70,7 @@ const (
 	msgBuildSubthreadSpec        wireMsgType = "build-subthread-spec"
 	msgRunStrategyHook           wireMsgType = "run-strategy-hook"
 	msgRunContextHook            wireMsgType = "run-context-hook"
+	msgRunFinishHooks            wireMsgType = "run-finish-hooks"
 	msgEvaluateTool              wireMsgType = "evaluate-tool"
 	msgExecuteTool               wireMsgType = "execute-tool"
 	msgCancelTool                wireMsgType = "cancel-tool"
@@ -85,7 +87,7 @@ const (
 var allWorkerInbound = []wireMsgType{
 	msgInit, msgSendMessage, msgInjectThreadMessage, msgDeliveryEnded, msgCancel, msgPause, msgUnpause,
 	msgProviderTurn, msgRenderContextItemsResponse, msgToolsResult, msgStrategyHookResponse,
-	msgBuildSubthreadSpecResponse, msgYjsSync, msgUndo, msgRedo, msgClearHistory, msgStopUndoCapturing,
+	msgBuildSubthreadSpecResponse, msgFinishHooksResponse, msgYjsSync, msgUndo, msgRedo, msgClearHistory, msgStopUndoCapturing,
 	msgBeginUndoCoalesce, msgEndUndoCoalesce, msgRetryToolApproval, msgRetryToolAction, msgRetryTruncatedTurn,
 	msgUpdateToolActionForRetry, msgBackgroundTaskSnapshot, msgCreateThread,
 	msgResummarizeCompactionThread, msgRequestFullState, msgResyncRequest, msgResyncToOrigin,
@@ -96,7 +98,7 @@ var allWorkerInbound = []wireMsgType{
 // allWorkerOutbound is every message type the worker sends.
 var allWorkerOutbound = []wireMsgType{
 	msgReady, msgYjsSync, msgResyncOffer, msgResyncResponse, msgRenderContextItemsRequest,
-	msgRequestTools, msgBuildSubthreadSpec, msgRunStrategyHook, msgRunContextHook, msgEvaluateTool,
+	msgRequestTools, msgBuildSubthreadSpec, msgRunStrategyHook, msgRunContextHook, msgRunFinishHooks, msgEvaluateTool,
 	msgExecuteTool, msgCancelTool, msgCancelStrategyExecution, msgCreateThreadResponse, msgError,
 	msgStatus, msgAck, msgPong, msgWorking,
 }

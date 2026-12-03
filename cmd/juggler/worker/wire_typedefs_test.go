@@ -22,6 +22,7 @@ var workerInboundTypedefs = []wireschema.Entry{
 	{Value: ToolsResultMessage{}, Types: wireTypes(msgToolsResult)},
 	{Value: StrategyHookResponse{}, Types: wireTypes(msgStrategyHookResponse)},
 	{Value: BuildSubthreadSpecResponse{}, Types: wireTypes(msgBuildSubthreadSpecResponse)},
+	{Value: FinishHooksResponse{}, Types: wireTypes(msgFinishHooksResponse)},
 	{Value: YjsSyncMessage{}, Types: wireTypes(msgYjsSync)},
 	{Value: ResyncRequestMessage{}, Types: wireTypes(msgResyncRequest)},
 	{Value: ResummarizeCompactionThreadMessage{}, Types: wireTypes(msgResummarizeCompactionThread)},

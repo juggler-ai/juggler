@@ -20,6 +20,7 @@ juggler-core/
     edit/  execute/  rules/   private helpers for specific context items
   strategies/              how the agent loop runs (default, plan, research)
   commands/                slash commands (/clear, /compact, /thread, …)
+  hooks/                   hooks, switched off unless the user wants them
 ```
 
 The manifest's `provides` block globs the capability files by kebab-case suffix

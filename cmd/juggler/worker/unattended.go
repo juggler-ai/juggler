@@ -15,6 +15,11 @@ import "time"
 // conversation mid-run.
 const metaUnattended = "unattended"
 
+// metaNoFinishHooks marks a conversation whose runs end when they end, with no
+// beforeFinish hook asked: a server agent run, whose caller counts its model
+// responses against a limit. Written by the engine (Conversation.skipFinishHooks).
+const metaNoFinishHooks = "noFinishHooks"
+
 // maxUnattendedTruncationContinues bounds how many times one unattended run
 // goes on past a turn cut off at its output limit before it acted. A model
 // that spirals every time is not asked again forever; past the bound the run

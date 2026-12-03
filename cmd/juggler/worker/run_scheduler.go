@@ -408,4 +408,5 @@ func (s *runScheduler) seedBoundary(threadItemID string, t *turnState) {
 	t.lastCacheMissNotice = boundary.lastCacheMissNotice
 	t.lastProviderNotice = boundary.lastProviderNotice
 	t.runBudget = boundary.runBudget
+	t.finishHold = boundary.finishHold
 }

@@ -116,6 +116,7 @@ func (r *run) requestContextAndToolsFor(itemIDs []string, notice bool) (*Context
 	if err := json.Unmarshal(toolsRaw, &toolsMsg); err != nil {
 		return nil, nil, fmt.Errorf("tools response: %w", err)
 	}
+	r.t.finishHooks = toolsMsg.FinishHooks
 
 	return ctxResult, toolsMsg.Tools, nil
 }

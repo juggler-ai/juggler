@@ -155,6 +155,18 @@
  */
 
 /**
+ * RunFinishHooksRequest asks the engine whether any beforeFinish hook holds a run
+ * that is about to end (finish_hold.go).
+ * @typedef {object} RunFinishHooksRequest
+ * @property {'run-finish-hooks'} type
+ * @property {string} requestId
+ * @property {string} [threadItemId]
+ * @property {'chat'|'unattended'|'subagent'} run
+ * @property {string[]} toolsUsed
+ * @property {string} finalText
+ */
+
+/**
  * ToolCommand is a worker→engine instruction to drive one tool-action through a
  * specific lifecycle transition, identified by toolUseId. It is the
  * command-driven counterpart to the engine's reactive reducer: rather than the
@@ -338,6 +350,7 @@
  * @property {'tools-result'} type
  * @property {string} requestId
  * @property {ToolDefinition[]} tools
+ * @property {boolean} [finishHooks] - FinishHooks says a beforeFinish hook is registered, so a run that ends on this turn has something to ask (finish_hold.go).
  */
 
 /**
@@ -361,6 +374,15 @@
  * @property {string} requestId
  * @property {SubthreadSpec|null} spec
  * @property {string} [error]
+ */
+
+/**
+ * FinishHooksResponse returns what each hook that held the run wants the model
+ * told. Empty lets it finish.
+ * @typedef {object} FinishHooksResponse
+ * @property {'finish-hooks-response'} type
+ * @property {string} requestId
+ * @property {FinishHold[]} holds
  */
 
 /**
@@ -583,6 +605,13 @@
  * @property {string} [sessionName]
  * @property {string} [strategyId]
  * @property {unknown} [modelConfig]
+ */
+
+/**
+ * FinishHold is one hook's hold: the hook's name, and its text for the model.
+ * @typedef {object} FinishHold
+ * @property {string} source
+ * @property {string} text
  */
 
 /**

@@ -312,6 +312,6 @@ func (ops *ShellOperations) ExecuteStreamingFor(
 		Cancelled:   outcome.kind == runCancelled,
 		OutputFile:  fwd.spillPath(),
 		OutputBytes: fwd.spillBytes(),
-		Truncated:   fwd.spilled(),
+		Truncated:   fwd.middleDropped(),
 	}
 }

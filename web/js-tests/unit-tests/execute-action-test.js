@@ -341,5 +341,27 @@ export async function runTests(ctx) {
     errors.push(`special characters: ${e instanceof Error ? e.message : String(e)}`);
   }
 
+  // Test 9: Output cut to the model's budget can be read back.
+  // ~79KB is past that budget but inside the shell's own cap, so the model's
+  // cut is the only one made and has to name the file itself.
+  try {
+    const conversation = await createTestConversation(session);
+    const seq = createToolCall('bash', { command: 'seq 1 15000' });
+    const { outcomes } = await executeToolsAndGetContext(conversation, session, [seq]);
+    const shown = String(outcomes[0].result);
+    assert(!/^7500$/m.test(shown), 'the middle should be cut from what the model sees');
+
+    const saved = /Full output: (.+)\)/.exec(shown)?.[1];
+    assert(saved, `the cut should name the saved output: ${shown.slice(-200)}`);
+
+    const grep = createToolCall('bash', { command: `grep -x 7500 '${saved}'` });
+    const { outcomes: found } = await executeToolsAndGetContext(conversation, session, [grep]);
+    assert(String(found[0].result).trim() === '7500', `the saved output should hold the middle: ${found[0].result}`);
+    passed++;
+  } catch (e) {
+    failed++;
+    errors.push(`cut output recoverable: ${e instanceof Error ? e.message : String(e)}`);
+  }
+
   return { passed, failed, errors };
 }

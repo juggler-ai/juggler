@@ -93,7 +93,7 @@ class TaskOutputContextItem extends ContextItem {
     if (!outcome.success) {
       return this.failureSummary(outcome.error || 'Failed to read task output');
     }
-    const result = /** @type {{task_id?: string, status?: string, output?: string, exitCode?: number, error?: string}} */ (outcome.result);
+    const result = /** @type {{task_id?: string, status?: string, output?: string, exitCode?: number, error?: string, outputFile?: string}} */ (outcome.result);
 
     if (result.status === 'not_found') {
       return this.failureSummary(`Task ${result.task_id || ''} not found (it may have already finished and been reaped).`);
@@ -104,7 +104,7 @@ class TaskOutputContextItem extends ContextItem {
     summary += '\n\n' + (result.output || '(no new output since last read)');
     if (result.error) summary += `\n\n${result.error}`;
 
-    return this.successSummary(this.truncateForLLM(summary));
+    return this.successSummary(this.truncateForLLM(summary, { savedTo: result.outputFile }));
   }
 
   /**

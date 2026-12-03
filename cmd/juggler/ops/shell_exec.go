@@ -418,7 +418,7 @@ func (ops *ShellOperations) execute(ctx context.Context, params map[string]any) 
 	if output.spilled() {
 		result["outputFile"] = output.spillPath()
 		result["outputBytes"] = output.spillBytes()
-		result["truncated"] = true
+		result["truncated"] = output.middleDropped()
 	}
 	return result, nil
 }
@@ -478,7 +478,7 @@ func (ops *ShellOperations) executePythonCode(ctx context.Context, code string, 
 	if output.spilled() {
 		result["outputFile"] = output.spillPath()
 		result["outputBytes"] = output.spillBytes()
-		result["truncated"] = true
+		result["truncated"] = output.middleDropped()
 	}
 	return result, nil
 }

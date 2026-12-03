@@ -171,9 +171,10 @@ func TestSpill_CreateFailureDegrades(t *testing.T) {
 	}
 }
 
-// TestSpill_BandNoMarkerNoFile: output in the (headLimit, spillThreshold] band
-// carries no marker, writes no file, and reconstructs byte-exactly.
-func TestSpill_BandNoMarkerNoFile(t *testing.T) {
+// TestSpill_BandSavedWithoutMarker: output past spillThreshold that head+tail
+// still cover is returned byte-exactly with no marker, and is saved too, since
+// the model's own budget may cut it further. It is not reported as truncated.
+func TestSpill_BandSavedWithoutMarker(t *testing.T) {
 	dir := t.TempDir()
 	sf := newSpillFile(dir, "exec-g")
 	b := newCappedBuffer(outputHeadLimit, outputTailLimit).withSpill(dir, sf)
@@ -185,8 +186,11 @@ func TestSpill_BandNoMarkerNoFile(t *testing.T) {
 	if strings.Contains(s, "truncated") {
 		t.Fatalf("band output must not carry a marker: %.60q", s)
 	}
-	if b.spilled() {
-		t.Fatalf("band output must not spill to disk")
+	if data := readSpill(t, b.spillPath()); !bytes.Equal(data, input) {
+		t.Fatalf("saved output differs: got %d bytes, want %d", len(data), len(input))
+	}
+	if b.spillInfo().truncated {
+		t.Fatalf("output returned whole must not be reported as truncated")
 	}
 	if s != string(input) {
 		t.Fatalf("band output not reconstructed byte-exact: got %d, want %d", len(s), len(input))

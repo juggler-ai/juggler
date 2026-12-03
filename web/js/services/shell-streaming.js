@@ -37,7 +37,7 @@ import { MAX_EXEC_TIMEOUT_MS } from './ops-api.js';
  * @property {string} [hint] - Human-readable explanation accompanying status
  * @property {string} [outputFile] - Absolute path to the full-output spill file (only when output was spilled, on the done chunk)
  * @property {number} [outputBytes] - Complete output byte count (only when spilled)
- * @property {boolean} [truncated] - Whether output was truncated and spilled to outputFile
+ * @property {boolean} [truncated] - Whether the output here dropped its middle (outputFile holds it all)
  */
 
 /**
@@ -53,7 +53,7 @@ import { MAX_EXEC_TIMEOUT_MS } from './ops-api.js';
  *   server ending the command because its tool call was cancelled
  * @property {string} [outputFile] - Absolute path to the full-output spill file (only when output was spilled)
  * @property {number} [outputBytes] - Complete output byte count (only when spilled)
- * @property {boolean} [truncated] - Whether output was truncated and spilled to outputFile
+ * @property {boolean} [truncated] - Whether the output here dropped its middle (outputFile holds it all)
  */
 
 /**

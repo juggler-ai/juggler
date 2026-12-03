@@ -1061,7 +1061,7 @@ class ExecuteContextItem extends ContextItem {
     }
 
     // Success case - format command result
-    const result = /** @type {{command?: string, exitCode: number, stdout?: string, stderr?: string, error?: string, blocked?: boolean}} */ (outcome.result);
+    const result = /** @type {{command?: string, exitCode: number, stdout?: string, stderr?: string, error?: string, blocked?: boolean, outputFile?: string}} */ (outcome.result);
     const command = result.command || '';
     const exitCode = result.exitCode;
     const stdout = result.stdout || '';
@@ -1090,7 +1090,7 @@ class ExecuteContextItem extends ContextItem {
       summary = stdout || markUntranslated('(no output)');
       if (!cmdSuccess) summary += `\n\nexit code: ${exitCode}`;
     }
-    summary = this.truncateForLLM(summary);
+    summary = this.truncateForLLM(summary, { savedTo: result.outputFile });
 
     // Details for UI display
     let details = `$ ${command}\n\n`;

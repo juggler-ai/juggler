@@ -823,7 +823,7 @@ class ContextItem {
    * "(Output truncated from X to Y chars)" note when truncation bit. Returns
    * the content unchanged when it already fits.
    * @param {string} content - Full output
-   * @param {{keywords?: string[], note?: boolean}} [options] - `keywords`: keep windows around lines matching these; `note`: false to omit the truncation note (for output embedded in a larger message)
+   * @param {{keywords?: string[], note?: boolean, savedTo?: string}} [options] - `keywords`: keep windows around lines matching these; `note`: false to omit the truncation note (for output embedded in a larger message); `savedTo`: file holding the full output, named in the note so the model can read the rest
    * @returns {string} Output within budget
    */
   truncateForLLM(content, options = {}) {
@@ -834,7 +834,8 @@ class ContextItem {
     });
     if (!wasTruncated) return text;
     if (options.note === false) return truncated;
-    return markUntranslated(`${truncated}\n\n(Output truncated from ${text.length} to ${truncated.length} chars)`);
+    const saved = options.savedTo ? `. Full output: ${options.savedTo}` : '';
+    return markUntranslated(`${truncated}\n\n(Output truncated from ${text.length} to ${truncated.length} chars${saved})`);
   }
 
   /**

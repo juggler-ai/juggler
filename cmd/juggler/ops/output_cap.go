@@ -21,19 +21,24 @@ import (
 // important parts (initial context, final errors/summary) both survive within a
 // small in-context budget. Head+tail mirrors the JS smartTruncate policy.
 //
-// When output grows past spillThreshold the retained head+tail can no longer
-// reconstruct it, so the COMPLETE output is additionally written to a spill file
-// under the project's .juggler/ directory (see spillFile) and the middle marker
-// names that file. The model reads the dropped part back on demand with the
-// `read` tool or bash grep/sed; the retained head+tail keep the result small.
+// Two cuts can drop part of the output: this one, and the tool's own cut to the
+// model's budget (ContextItem.truncateForLLM), which for most models is the
+// smaller. So output past spillThreshold is additionally written COMPLETE to a
+// spill file under the project's .juggler/ directory (see spillFile), and
+// whichever cut is made names that file. The model reads the dropped part back
+// on demand with the `read` tool or bash grep/sed.
 const (
 	outputHeadLimit = 32 * 1024
 	outputTailLimit = 64 * 1024
 )
 
 const (
-	spillFileLimit = 64 << 20                          // 64 MiB on-disk cap per spill file
-	spillThreshold = outputHeadLimit + outputTailLimit // bytes past which a middle is genuinely dropped
+	spillFileLimit = 64 << 20 // 64 MiB on-disk cap per spill file
+
+	// spillThreshold sits just under the smallest model budget, the 30000
+	// characters of DEFAULT_TRUNCATION_BUDGET in web/sdk/context-item.js. The
+	// margin is for what the tool adds before cutting (exit code, error text).
+	spillThreshold = 28 * 1024
 )
 
 // truncationMarker is the inline notice stitched between the retained head and
@@ -60,10 +65,9 @@ func truncationMarker(omitted, total int64, relPath string, fileTruncated bool) 
 }
 
 // spillFile lazily writes the COMPLETE output of one command to disk, but only
-// once the output crosses spillThreshold (i.e. once head+tail can no longer
-// reconstruct it). Below the threshold nothing touches disk. A spill I/O error
-// is swallowed (failed=true) and never propagates — the command still succeeds
-// and degrades to the plain head+tail marker.
+// once the output crosses spillThreshold. Below the threshold nothing touches
+// disk. A spill I/O error is swallowed (failed=true) and never propagates — the
+// command still succeeds and degrades to the plain head+tail marker.
 type spillFile struct {
 	dir, id  string
 	pending  []byte // buffered prefix held until spillThreshold is crossed
@@ -95,8 +99,8 @@ func (s *spillFile) write(p []byte) {
 		if s.total <= spillThreshold {
 			return
 		}
-		// Crossing the threshold: a middle is now genuinely dropped, so
-		// materialize the file and flush the buffered prefix.
+		// Crossing the threshold: materialize the file and flush the buffered
+		// prefix.
 		if err := os.MkdirAll(s.dir, 0o755); err != nil {
 			s.fail()
 			return
@@ -211,6 +215,12 @@ func (s *spillState) spilled() bool { s.closeSpill(); return s.spillPathAbs != "
 // spillPath returns the absolute spill-file path, or "" when nothing spilled.
 func (s *spillState) spillPath() string { s.closeSpill(); return s.spillPathAbs }
 
+// middleDropped reports whether the output was saved because head+tail could not
+// hold it, rather than only because the model's budget might cut it.
+func (s *spillState) middleDropped() bool {
+	return s.spillBytes() > outputHeadLimit+outputTailLimit
+}
+
 // spillBytes returns the complete output byte count when spilled, else 0.
 func (s *spillState) spillBytes() int64 { s.closeSpill(); return s.spillBytesN }
 
@@ -225,7 +235,7 @@ type spillInfo struct {
 
 // spillInfo returns the spill's accounting, closing it first.
 func (s *spillState) spillInfo() spillInfo {
-	return spillInfo{file: s.spillPath(), bytes: s.spillBytes(), truncated: s.spilled()}
+	return spillInfo{file: s.spillPath(), bytes: s.spillBytes(), truncated: s.middleDropped()}
 }
 
 // relSpillPath renders the spill path relative to the working directory for the
@@ -349,9 +359,9 @@ func (b *cappedBuffer) Write(p []byte) (int, error) {
 }
 
 // String returns the retained output, with a marker in place of the dropped
-// middle when bytes were genuinely dropped. In the (headLimit, spillThreshold]
-// band the head+tail reconstruct the whole stream (omitted == 0), so no marker
-// is emitted. When a spill file exists the marker names it and a trailer repeats
+// middle when bytes were genuinely dropped. Up to headLimit+tailLimit the
+// head+tail reconstruct the whole stream (omitted == 0), so no marker is
+// emitted. When a spill file exists the marker names it and a trailer repeats
 // the path after the tail (so it survives head eviction downstream).
 func (b *cappedBuffer) String() string {
 	b.closeSpill()
@@ -464,11 +474,11 @@ func (f *cappedForwarder) drain(r io.Reader, onFirstByte func()) {
 }
 
 // suffix returns the dropped-middle marker plus the retained tail, or "" when
-// the head alone covered the stream. In the (headLimit, spillThreshold] band
-// nothing is dropped (omitted == 0): the streamed head plus this retained tail
-// reconstruct the whole stream, so no marker is emitted. When a spill file
-// exists the marker names it and a trailer repeats the path after the tail. Call
-// only after drain() has returned (see the concurrency note on cappedForwarder).
+// the head alone covered the stream. Up to headLimit+tailLimit nothing is
+// dropped (omitted == 0): the streamed head plus this retained tail reconstruct
+// the whole stream, so no marker is emitted. When a spill file exists the marker
+// names it and a trailer repeats the path after the tail. Call only after
+// drain() has returned (see the concurrency note on cappedForwarder).
 func (f *cappedForwarder) suffix() string {
 	f.closeSpill()
 	if !f.truncated {

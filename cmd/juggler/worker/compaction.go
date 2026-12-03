@@ -274,11 +274,14 @@ func validateCompactionModel(modelConfig *ModelConfig, label string) (ModelConfi
 // between the folded, recovery, and shrink orchestrators.
 func (r *run) newBoundedReducer(kind string, pinnedModel ModelConfig, budget boundedCompactionBudget) *boundedReducer {
 	// The folded /compact orchestrator produces a user-facing handoff summary, so
-	// its final call uses the rich DefaultSummarizationPrompt. Recovery and shrink
-	// keep the terse final prompt.
+	// its final call uses the rich DefaultSummarizationPrompt. Shrink condenses a
+	// tool result, not a conversation. The automatic fold keeps the reducer's own.
 	finalPrompt := ""
-	if kind == compactionKindFolded {
+	switch kind {
+	case compactionKindFolded:
 		finalPrompt = DefaultSummarizationPrompt
+	case compactionKindShrink:
+		finalPrompt = boundedCompactionToolResultPrompt
 	}
 	return &boundedReducer{
 		conversationID: r.conversationID,

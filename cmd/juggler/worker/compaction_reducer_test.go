@@ -51,6 +51,15 @@ func newStubBoundedReducer(_ []string, window, reserve, initialSpend int64, stub
 	}
 }
 
+// windowBesidePrompts is a window with the given room beside the longer of the
+// reducer's two prompts, so a test's chunk and pass counts follow its transcript
+// and not the prompts' wording.
+func windowBesidePrompts(room int64) int64 {
+	var budget boundedCompactionBudget
+	r := &boundedReducer{}
+	return room + max(budget.estimate(r.hiddenCompactionRequest(0, 0, "")), budget.estimate(r.finalRequest(0, "")))
+}
+
 // isCompactionFinalRequest reports whether a hidden call is the final-summary
 // call rather than a map pass. Every compaction call is tool-free, so the
 // system prompt is what tells them apart.
@@ -244,12 +253,13 @@ func TestBoundedReducerOneCallFinalization(t *testing.T) {
 
 func TestBoundedReducerMultiChunkMapAndMultiPassReduce(t *testing.T) {
 	records := reducerTestRecords(t, strings.Repeat("abcdefghij", 457))
+	window := windowBesidePrompts(1_900)
 	stub := &stubCompactionDispatcher{}
 	sawMap, sawFinal := 0, 0
 	stub.handle = func(_ int, req hiddenLLMRequest) (*LLMResponse, error) {
 		estimate := provider.EstimateMessageRequestTokenBreakdown(providerRequest(req), 0).Total
-		if estimate+200 > 2000 {
-			t.Fatalf("hidden request does not fit: %d + 200 > 2000", estimate)
+		if estimate+200 > window {
+			t.Fatalf("hidden request does not fit: %d + 200 > %d", estimate, window)
 		}
 		if isCompactionFinalRequest(req) {
 			sawFinal++
@@ -259,7 +269,7 @@ func TestBoundedReducerMultiChunkMapAndMultiPassReduce(t *testing.T) {
 		runes := []rune(req.Messages[0].Content)
 		return compactionTextResponse(string(runes[:len(runes)*9/20]), 50, 20), nil
 	}
-	reducer := newStubBoundedReducer(records, 2_000, 200, 500, stub)
+	reducer := newStubBoundedReducer(records, window, 200, 500, stub)
 	result, err := reducer.run(records)
 	if err != nil {
 		t.Fatal(err)
@@ -517,7 +527,7 @@ func TestBoundedReducerHooksReportProgress(t *testing.T) {
 		runes := []rune(req.Messages[0].Content)
 		return compactionTextResponse(string(runes[:len(runes)*9/20]), 5, 1), nil
 	}
-	reducer := newStubBoundedReducer(records, 2_000, 200, 500, stub)
+	reducer := newStubBoundedReducer(records, windowBesidePrompts(1_900), 200, 500, stub)
 	var events []string
 	reducer.hooks = compactionHooks{
 		passPlanned: func(pass, chunks int, layerEstimate int64) {

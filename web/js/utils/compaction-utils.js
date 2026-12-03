@@ -53,15 +53,22 @@ First, in <analysis> tags, walk the conversation chronologically: note each user
 
 Then write the summary with these sections:
 
-1. Intent & explicit requests — the user's goals and EVERY explicit instruction or constraint, quoted or closely paraphrased. Do not summarize these away.
+1. Intent & explicit requests — the user's goals and EVERY explicit instruction or constraint. Do not summarize these away.
 2. Files modified — each path, what changed, and why. Include key signatures, identifiers, and snippets verbatim where they matter.
 3. Key technical decisions — what was decided and the reasoning, so the choice isn't relitigated.
-4. Errors & fixes — problems encountered and their resolutions, so they aren't repeated.
+4. Findings, errors & fixes — what was established or ruled out, and problems encountered with their resolutions.
 5. Current state — what is done, what is in progress right now.
 6. Next step — the immediate next action, which must follow directly from the most recent work above. If continuing an interrupted task, quote the relevant request verbatim. Do not introduce new direction the user didn't ask for.
 7. Open issues — anything unresolved or uncertain.
 
-Be precise and technical within each section; compress prose, never facts. Reply with the <analysis> block followed by sections 1–7 and nothing else: no preamble, no sign-off, no tool call. That reply text is the summary.`;
+Preserve exactly, where present:
+- the user's requests and constraints, quoted in their own words, the original task first; shorten only long pasted material
+- file paths, identifiers and numbers, telling apart names that are easily confused
+- findings, with the evidence for each
+- what has already been investigated, tried or ruled out, so it isn't repeated
+- which files hold recorded findings, plans or notes
+
+Be precise and technical within each section; compress prose, never facts. State each fact once, in the section it fits best, and leave out detail that can be re-read from the files you name. Reply with the <analysis> block followed by sections 1–7 and nothing else: no preamble, no sign-off, no tool call. That reply text is the summary.`;
 }
 
 /**

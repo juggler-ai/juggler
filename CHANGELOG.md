@@ -15,6 +15,7 @@ the current release). The project follows semantic versioning.
 - Fixed a skill loaded twice in one conversation adding its instructions twice
 - Fixed approval buttons such as "Discuss further" taking focus from the message box
 - Pinboard tab names get room to show in full; the kept-open list is resizable
+- New projects' pinboards also start with the Project files and Environment tabs
 - A background command's row keeps pulsing until the command finishes
 - Git history can move a commit up or down, from its menu or Alt+↑/↓
 

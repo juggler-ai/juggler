@@ -197,6 +197,7 @@ class EnvPin extends PinboardItemType {
     order: 70,
     icon: 'icon-braces',
     color: 'var(--pin-colour-env)',
+    defaultPin: true,
   };
 
   /**

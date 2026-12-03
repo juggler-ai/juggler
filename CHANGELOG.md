@@ -18,6 +18,7 @@ the current release). The project follows semantic versioning.
 - New projects' pinboards also start with the Project files and Environment tabs
 - A background command's row keeps pulsing until the command finishes
 - Git history can move a commit up or down, from its menu or Alt+↑/↓
+- Git pin's changed files are grouped by folder
 
 ## [0.8.4] - 2026-11-30
 

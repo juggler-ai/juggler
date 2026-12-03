@@ -40,6 +40,10 @@
  * repository (a module-level map), so it survives switching places, switching
  * repositories and back, and a remount; not a reload.
  *
+ * **Folders.** Each group's files are drawn under the folder they are in. The
+ * folder a group's shown files all share is named once, in the group's header,
+ * and the others relative to it. A folder's header is not a row: j/k pass it by.
+ *
  * **The filter** (`/`, pins/git/list-filter) narrows the list to the files
  * whose path or old path holds its text; a group with none left loses its
  * header, j/k walk only the rows shown, and the selection stays put. The group
@@ -55,6 +59,7 @@ import { wrapBody } from '../../lib/commit-message.js';
 import { repoLabel } from '../../lib/git-status.js';
 import {
   applyOp,
+  foldersOf,
   groupsOf,
   isPartlyStaged,
   isToggleable,
@@ -136,6 +141,21 @@ const drafts = new Map();
 function letterWords(letter) {
   return t('{status, select, modified {Modified} added {Added} deleted {Deleted} renamed {Renamed} copied {Copied} typechange {Type changed} untracked {Untracked} other {Conflicted}}',
     { status: LETTER_IDS[letter] || 'conflicted' });
+}
+
+/**
+ * A folder's path, which gives up its parents' width before its own name's.
+ * @param {string} dir - The folder.
+ * @param {string} className - The element's class.
+ * @returns {HTMLElement} The path.
+ */
+function folderPath(dir, className) {
+  const { name, dir: parents } = splitPath(dir);
+  const el = createElement('span', `git-changes__folder-name ${className}`);
+  el.title = dir;
+  if (parents) el.append(createElement('span', 'git-changes__folder-parents text-truncate', `${parents}/`));
+  el.append(createElement('span', '', `${name}/`));
+  return el;
 }
 
 /**
@@ -705,13 +725,16 @@ export function createChangesPlace(host) {
   /**
    * @param {ChangedFile} file - The file.
    * @param {GroupId} group - Its group.
+   * @param {boolean} nested - Whether it is under a folder's header.
    * @returns {HTMLElement} Its row.
    */
-  const buildRow = (file, group) => {
+  const buildRow = (file, group, nested) => {
     const key = `${group}:${file.path}`;
     const row = createElement('div', 'git-changes__row');
     row.dataset.key = key;
     row.setAttribute('role', 'option');
+    row.title = file.path;
+    if (nested) row.dataset.nested = 'true';
     if (file.pending) row.dataset.pending = 'true';
     const letter = letterOf(file, group);
     // The status letter and the name are the app's change-status pair, as the
@@ -729,12 +752,11 @@ export function createChangesPlace(host) {
     st.setAttribute('aria-label', st.title);
     st.append(createElement('span', file.pending ? 'git-pin__spin' : '', file.pending ? '◌' : letter));
     const pathEl = createElement('span', 'git-changes__path');
-    const { name, dir } = splitPath(file.path);
+    const { name } = splitPath(file.path);
     const shownName = file.oldPath ? t('{from} → {to}', { from: file.oldPath, to: name }) : name;
     const nameEl = createElement('span', 'git-changes__name change-status-name text-truncate', shownName);
     nameEl.dataset.tone = tone;
     pathEl.append(nameEl);
-    if (dir && !file.oldPath) pathEl.append(createElement('span', 'git-changes__dir text-truncate', dir));
     row.append(st, pathEl);
     /** @type {string[]} */
     const badges = [];
@@ -750,8 +772,8 @@ export function createChangesPlace(host) {
       if (file.submoduleUntracked) inside.push(t('untracked content'));
     }
     for (const badge of badges) row.append(createElement('span', 'git-changes__badge', badge));
-    // What changed inside a submodule, in git status's words, takes the
-    // directory's place: it gives way before the name does.
+    // What changed inside a submodule, in git status's words, follows the
+    // name, and gives way before it does.
     if (inside.length) {
       const words = formatList(inside);
       pathEl.append(createElement('span', 'git-changes__inside text-truncate', words));
@@ -789,7 +811,7 @@ export function createChangesPlace(host) {
 
   const renderList = () => {
     const groups = groupsOf(files());
-    /** @type {{id: GroupId, total: number, shown: ChangedFile[], toggles: boolean}[]} */
+    /** @type {{id: GroupId, total: number, toggles: boolean, root: string, folders: {dir: string, files: ChangedFile[]}[]}[]} */
     const sections = [];
     const seen = new Set();
     let shownCount = 0;
@@ -797,7 +819,7 @@ export function createChangesPlace(host) {
       for (const file of group.files) seen.add(`${group.id}:${file.path}`);
       const shown = group.files.filter((file) => filter.matches(file.path, file.oldPath));
       if (!shown.length) continue;
-      sections.push({ id: group.id, total: group.files.length, shown, toggles: group.files.some((file) => isToggleable(file, group.id)) });
+      sections.push({ id: group.id, total: group.files.length, toggles: group.files.some((file) => isToggleable(file, group.id)), ...foldersOf(shown) });
       shownCount += shown.length;
     }
     for (const key of [...rowCache.keys()]) if (!seen.has(key)) rowCache.delete(key);
@@ -805,13 +827,15 @@ export function createChangesPlace(host) {
      * @param {GroupId} id - The group.
      * @param {number} total - Its files, shown or not.
      * @param {boolean} toggles - Whether any of them can be staged or unstaged.
+     * @param {string} root - The folder its shown files share, '' for none.
      * @returns {HTMLElement} Its section header.
      */
-    const buildSect = (id, total, toggles) => {
+    const buildSect = (id, total, toggles, root) => {
       const sect = createElement('div', 'git-changes__sect');
       sect.dataset.group = id;
-      sect.append(createElement('span', 'git-changes__title caps-label', t(GROUP_TITLES[id])),
-        createElement('span', 'git-changes__count', String(total)));
+      sect.append(createElement('span', 'git-changes__title caps-label', t(GROUP_TITLES[id])));
+      if (root) sect.append(folderPath(root, 'git-changes__sect-root'));
+      sect.append(createElement('span', 'git-changes__count', String(total)));
       if (id !== 'conflicts') {
         const act = /** @type {HTMLButtonElement} */ (createElement('button', 'git-changes__group-act',
           id === 'staged' ? t('Unstage all') : t('Stage all')));
@@ -823,27 +847,39 @@ export function createChangesPlace(host) {
       return sect;
     };
     /**
+     * @param {string} dir - A folder, relative to its group's shared one.
+     * @param {number} count - Its shown files.
+     * @returns {HTMLElement} Its header.
+     */
+    const buildFolder = (dir, count) => {
+      const folder = createElement('div', 'git-changes__folder');
+      folder.append(folderPath(dir, 'git-changes__folder-path'), createElement('span', 'git-changes__count', String(count)));
+      return folder;
+    };
+    /**
      * @param {ChangedFile} file - The file.
      * @param {GroupId} id - Its group.
+     * @param {boolean} nested - Whether it is under a folder's header.
      * @returns {{key: string, sig: string}} Its row's key, and what its element is built from.
      */
-    const rowSig = (file, id) => ({
+    const rowSig = (file, id, nested) => ({
       key: `${id}:${file.path}`,
       // A conflict's row names the operation's sides, which can change under it.
-      sig: id === 'conflicts'
-        ? `${signatureOf(file)}\u0000${JSON.stringify(sideTitles(read?.stopped, read?.head?.sha || ''))}` : signatureOf(file),
+      sig: `${nested}\u0000${signatureOf(file)}${id === 'conflicts'
+        ? `\u0000${JSON.stringify(sideTitles(read?.stopped, read?.head?.sha || ''))}` : ''}`,
     });
     /**
      * @param {ChangedFile} file - The file.
      * @param {GroupId} id - Its group.
      * @param {string} key - Its row's key.
      * @param {string} sig - What its element is built from.
+     * @param {boolean} nested - Whether it is under a folder's header.
      * @returns {HTMLElement} Its row, built once per signature.
      */
-    const rowFor = (file, id, key, sig) => {
+    const rowFor = (file, id, key, sig, nested) => {
       let cached = rowCache.get(key);
       if (!cached || cached.sig !== sig) {
-        cached = { sig, row: buildRow(file, id) };
+        cached = { sig, row: buildRow(file, id, nested) };
         rowCache.set(key, cached);
       }
       return cached.row;
@@ -856,13 +892,18 @@ export function createChangesPlace(host) {
       /** @type {import('juggler/utils/virtual-list').SectionItem[]} */
       const items = [];
       itemIndex = new Map();
-      for (const { id, total, shown, toggles } of sections) {
-        items.push({ key: `sect:${id}:${total}:${toggles}`, header: true, build: () => buildSect(id, total, toggles) });
-        for (const file of shown) {
-          const { key, sig } = rowSig(file, id);
-          itemIndex.set(key, items.length);
-          items.push({ key: `${key}\u0000${sig}`, header: false, row: key, build: () => rowFor(file, id, key, sig) });
-          keys.push(key);
+      for (const { id, total, toggles, root, folders } of sections) {
+        items.push({ key: `sect:${id}:${total}:${toggles}:${root}`, header: true, build: () => buildSect(id, total, toggles, root) });
+        for (const { dir, files: held } of folders) {
+          const nested = Boolean(dir);
+          // As tall as a row, so to the windowed list it is one.
+          if (nested) items.push({ key: `folder:${id}:${held.length}:${dir}`, header: false, build: () => buildFolder(dir, held.length) });
+          for (const file of held) {
+            const { key, sig } = rowSig(file, id, nested);
+            itemIndex.set(key, items.length);
+            items.push({ key: `${key}\u0000${sig}`, header: false, row: key, build: () => rowFor(file, id, key, sig, nested) });
+            keys.push(key);
+          }
         }
       }
       order = keys;
@@ -871,14 +912,18 @@ export function createChangesPlace(host) {
     } else {
       itemIndex = new Map();
       windowed.clear();
-      for (const { id, total, shown, toggles } of sections) {
-        children.push(buildSect(id, total, toggles));
-        for (const file of shown) {
-          const { key, sig } = rowSig(file, id);
-          const row = rowFor(file, id, key, sig);
-          row.setAttribute('aria-selected', String(key === selected));
-          keys.push(key);
-          children.push(row);
+      for (const { id, total, toggles, root, folders } of sections) {
+        children.push(buildSect(id, total, toggles, root));
+        for (const { dir, files: held } of folders) {
+          const nested = Boolean(dir);
+          if (nested) children.push(buildFolder(dir, held.length));
+          for (const file of held) {
+            const { key, sig } = rowSig(file, id, nested);
+            const row = rowFor(file, id, key, sig, nested);
+            row.setAttribute('aria-selected', String(key === selected));
+            keys.push(key);
+            children.push(row);
+          }
         }
       }
       order = keys;

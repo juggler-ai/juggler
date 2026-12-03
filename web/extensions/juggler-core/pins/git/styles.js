@@ -973,7 +973,37 @@ export function injectGitClientStyles() {
   font-size: var(--font-size-xs);
 }
 
+/* A folder: the parents give up their width first, its own name never. */
+.git-changes__folder-name {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
+.git-changes__folder-parents {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+/* Exactly a row's height, which is what the windowed list places it at. */
+.git-changes__folder {
+  box-sizing: border-box;
+  height: 1.5rem;
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  padding: 0 var(--space-6) 0 var(--pane-inset);
+  color: var(--text-tertiary);
+  user-select: none;
+}
+
 .git-changes__group-act {
+  flex: none;
+  white-space: nowrap;
   margin-left: auto;
   font: inherit;
   font-size: var(--font-size-xs);
@@ -994,6 +1024,11 @@ export function injectGitClientStyles() {
   white-space: nowrap;
   min-width: 0;
   cursor: default;
+}
+
+/* Under a folder's header. */
+.git-changes__row[data-nested="true"] {
+  padding-left: calc(var(--pane-inset) + var(--space-16));
 }
 
 .git-changes__row:hover {
@@ -1031,8 +1066,7 @@ export function injectGitClientStyles() {
   outline: var(--space-2) solid color-mix(in srgb, var(--change-tone) 45%, transparent);
 }
 
-/* As the review rail lays a path out: the name, then the directory, which
-   gives up its width first. */
+/* The name, then what changed inside a submodule, which gives up its width first. */
 .git-changes__path {
   flex: 1;
   min-width: 0;
@@ -1053,7 +1087,7 @@ export function injectGitClientStyles() {
   color: var(--text-tertiary);
 }
 
-/* What changed inside a submodule, where a file's directory would be. */
+/* What changed inside a submodule. */
 .git-changes__inside {
   flex: 1 1 0;
   min-width: 0;

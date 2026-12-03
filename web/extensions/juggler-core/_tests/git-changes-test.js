@@ -116,6 +116,37 @@ export async function runTests(_ctx) {
     m.teardown();
   });
 
+  await test('files are grouped by folder, under the folder they all share, and j walks them as drawn', async () => {
+    const focus = isolateFocus();
+    try {
+      // In git's order, which puts a folder's own files either side of its subfolders.
+      const files = ['p/q/a.js', 'p/q/lib/b.js', 'p/q/lib-x/c.js', 'p/q/lib/sub/d.js', 'p/q/z.js']
+        .map((path) => ({ path, index: '?', worktree: '?' }));
+      const m = await mounted({ changes: changesOf(files) });
+      const drawn = () => [...m.body.querySelectorAll('.git-changes__sect-root, .git-changes__folder-path, .git-changes__name')]
+        .filter((el) => el.closest('.git-changes__scroll')).map((el) => el.textContent);
+      assert(JSON.stringify(drawn()) === JSON.stringify(['p/q/', 'a.js', 'z.js', 'lib/', 'b.js', 'lib/sub/', 'd.js', 'lib-x/', 'c.js']),
+        `the shared folder, its files, then each folder's: ${JSON.stringify(drawn())}`);
+      const all = keys(m);
+      for (const key of all) {
+        press(m, 'j');
+        assert(row(m, key || '')?.getAttribute('aria-selected') === 'true', `j reaches ${key} in the order drawn`);
+      }
+      // Narrowed to one folder, that folder is the shared one and its rows sit at the section's edge.
+      const nested = () => row(m, 'untracked:p/q/lib/sub/d.js')?.hasAttribute('data-nested');
+      assert(nested() === true, 'a row under a folder header is indented');
+      press(m, '/');
+      const filter = /** @type {HTMLInputElement} */ (m.body.querySelector('.git-changes .git-list-filter__input'));
+      filter.value = 'sub/';
+      filter.dispatchEvent(new Event('input', { bubbles: true }));
+      assert(JSON.stringify(drawn()) === JSON.stringify(['p/q/lib/sub/', 'd.js']), `one folder needs no header of its own: ${JSON.stringify(drawn())}`);
+      assert(nested() === false, 'and its row is not indented');
+      m.teardown();
+    } finally {
+      focus.restore();
+    }
+  });
+
   await test('a clean tree says so', async () => {
     const m = await mounted({ changes: changesOf([]) });
     assert(m.body.textContent.includes('Working tree clean'), `got ${m.body.textContent}`);

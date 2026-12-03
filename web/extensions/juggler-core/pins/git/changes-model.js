@@ -88,6 +88,35 @@ export function groupsOf(files) {
 }
 
 /**
+ * A group's files by the folder each is in. A folder comes before its
+ * subfolders, and its own files keep the order they came in.
+ * @param {ChangedFile[]} files - The files.
+ * @returns {{root: string, folders: {dir: string, files: ChangedFile[]}[]}} The folder they all
+ *   share ('' for the repository's own), and each folder with files in it, its
+ *   `dir` relative to that one ('' for the shared folder itself).
+ */
+export function foldersOf(files) {
+  /** @type {Map<string, ChangedFile[]>} */
+  const by = new Map();
+  for (const file of files) {
+    const dir = file.path.slice(0, Math.max(0, file.path.lastIndexOf('/')));
+    const held = by.get(dir);
+    if (held) held.push(file);
+    else by.set(dir, [file]);
+  }
+  // By whole path parts: as plain text `a-b` would fall between `a` and `a/c`.
+  const sorted = [...by].map(([dir, held]) => ({ dir, files: held, rank: dir.replaceAll('/', '\u0000') }))
+    .sort((a, b) => (a.rank < b.rank ? -1 : 1));
+  // In that order, what the first and last share, all of them do.
+  const first = (sorted[0]?.dir || '').split('/');
+  const last = (sorted.at(-1)?.dir || '').split('/');
+  let shared = 0;
+  while (shared < first.length && first[shared] === last[shared]) shared++;
+  const root = first.slice(0, shared).join('/');
+  return { root, folders: sorted.map(({ dir, files: held }) => ({ dir: root ? dir.slice(root.length + 1) : dir, files: held })) };
+}
+
+/**
  * Whether a file is partly staged: drawn in both Staged and Changes.
  * @param {ChangedFile} file - The file.
  * @returns {boolean} True when it has both sides.

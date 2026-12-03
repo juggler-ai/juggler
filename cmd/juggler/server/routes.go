@@ -244,6 +244,10 @@ func (s *Server) setupSessionRoutes(sessionAPI *handlers.SessionAPI) {
 	api.HandleFunc("/session/conversations/{convId}", sessionAPI.HandleUpdateConversation).Methods("PUT")
 	api.HandleFunc("/session/conversations/{convId}", sessionAPI.HandleDeleteConversation).Methods("DELETE").Name(routeConversationDelete)
 	api.HandleFunc("/session/conversations/{convId}/name", sessionAPI.HandleRenameConversation).Methods("PATCH")
+	// A message sent into a conversation, and its turn stopped, from outside any
+	// viewer: the typed send's intake and the Stop button's cancel.
+	api.HandleFunc("/session/conversations/{convId}/send", s.handleConversationSend).Methods("POST")
+	api.HandleFunc("/session/conversations/{convId}/stop", s.handleConversationStop).Methods("POST")
 	// Content-addressed binary assets (attached images, etc.) streamed from
 	// <convDir>/assets/<sha>.<ext>. {sha} is validated as 64-char lowercase hex.
 	api.HandleFunc("/session/conversations/{convId}/assets/{sha}", sessionAPI.HandleGetAsset).Methods("GET")

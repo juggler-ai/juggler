@@ -45,6 +45,10 @@
 import JugglerElement from './juggler-element.js';
 import './juggler-nudge.js';
 import { findRoundTripTxnIds, findLastRoundTripItemId } from '../utils/transaction-anchor.js';
+// How many round-trips back the meter looks for one that measured its prompt,
+// and how a blob's reading is taken — shared with getConversationUsage, so the
+// meter and what an extension is told cannot disagree.
+import { MAX_ANCHOR_LOOKBACK, contextReadingFromBlob, conversationCost } from '../model/conversation-usage.js';
 import { formatDuration, formatRelativeDateTime } from '../utils/format.js';
 import { modelEntryFor, reportSpinnerWork } from '../utils/spinner-work.js';
 import { openSettings } from '../services/settings-launcher.js';
@@ -86,13 +90,6 @@ export const TOKEN_UPDATE_MAX_WAIT_MS = 2 * TOKEN_UPDATE_DEBOUNCE_MS;
 const BLOB_RETRY_DELAY_MS = 250;
 const MAX_BLOB_RETRIES = 6;
 
-/**
- * How many round-trips back the meter will look for one that measured its
- * prompt. Each step past the newest costs a blob read, and a measurement much
- * older than that describes a context the conversation has since moved on from —
- * at which point showing nothing is the more honest answer.
- */
-const MAX_ANCHOR_LOOKBACK = 5;
 
 /** Magnifier over a document: inspect this conversation's log file. */
 const LOG_ICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="M458-280q18 0 35.5-4.5T526-298l98 98 56-56-98-98q9-15 13.5-32.5T600-422q0-58-41-98t-99-40q-58 0-99 41t-41 99q0 58 40 99t98 41Zm2-80q-25 0-42.5-17.5T400-420q0-25 17.5-42.5T460-480q25 0 42.5 17.5T520-420q0 25-17.5 42.5T460-360ZM240-80q-33 0-56.5-23.5T160-160v-640q0-33 23.5-56.5T240-880h320l240 240v480q0 33-23.5 56.5T720-80H240Zm280-520v-200H240v640h480v-440H520ZM240-800v200-200 640-640Z"/></svg>';
@@ -718,24 +715,12 @@ class ConversationFooter extends JugglerElement {
       // end-of-turn, so the first fetch of the newest anchor can race the save;
       // leaving the cache empty lets the next conversation:changed event retry.
       if (blob && typeof blob === 'object') {
-        const inputTokens = Number(blob.inputTokens) || 0;
-        // The blob omits the key entirely when the provider reported no cache
-        // usage for the call, and carries a real 0 when it reported a miss. The
-        // two are different answers, so the absent key becomes null rather than
-        // a zero the meter would draw as "all of this was new".
-        const reportedCached = blob.cachedTokens;
-        const cachedTokens = reportedCached === undefined || reportedCached === null
-          ? null
-          : Number(reportedCached) || 0;
-        const inputTokensApproximate = blob.inputTokensApproximate === true;
         // A blob that exists and reports no input tokens IS an answer: that
-        // round-trip never measured its prompt. Caching the absence is what
-        // lets the meter walk past it to one that did — and what stops the
+        // round-trip never measured its prompt. Caching the absence (null) is
+        // what lets the meter walk past it to one that did — and what stops the
         // fetch repeating on every event for the life of the footer, which for
         // a megabyte-sized failed-turn blob is not a free thing to repeat.
-        this._blobTokenCache.set(txnId, inputTokens > 0
-          ? { inputTokens, cachedTokens, inputTokensApproximate }
-          : null);
+        this._blobTokenCache.set(txnId, contextReadingFromBlob(blob));
         resolved = true;
       }
     } catch {
@@ -804,6 +789,9 @@ class ConversationFooter extends JugglerElement {
     // turn must neither fill it nor blank it.
     const processing = !!thread.isProcessing;
     const streamsLive = this._modelStreamsLiveUsage();
+    // The conversation's running cost, every thread included: the same figure
+    // in every column, since a sub-thread's spend is the conversation's.
+    const cost = conversationCost(conv);
 
     // A finished turn releases the reading that measured it: the next turn's
     // meter is the next turn's business, and the blob anchor is authoritative
@@ -833,6 +821,7 @@ class ConversationFooter extends JugglerElement {
           cached: live.cachedTokens,
           budget,
           processing: true,
+          cost,
         });
         this._setNudgeReading({ total: live.inputTokens, budget });
         return;
@@ -881,6 +870,7 @@ class ConversationFooter extends JugglerElement {
       budget,
       processing,
       approximate: anchor?.inputTokensApproximate ?? false,
+      cost,
     });
     this._setNudgeReading({ total: anchor?.inputTokens ?? 0, budget });
   }

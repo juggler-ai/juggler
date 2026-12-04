@@ -332,6 +332,7 @@
  * @property {number} outputTokens
  * @property {number} [cachedTokens]
  * @property {number} [cacheWriteTokens]
+ * @property {number} [costUSD]
  * @property {boolean} autonomous
  */
 

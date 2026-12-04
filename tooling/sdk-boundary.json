@@ -14,8 +14,8 @@
       "imports": ["web/js/utils/api-url.js"]
     },
     "web/sdk/model.js": {
-      "why": "the compaction lifecycle is the host's",
-      "imports": ["web/js/utils/compaction-utils.js"]
+      "why": "the compaction lifecycle is the host's, and so are a conversation's usage figures",
+      "imports": ["web/js/model/conversation-usage.js", "web/js/utils/compaction-utils.js"]
     },
     "web/sdk/ops.js": {
       "why": "the host operations themselves, and agent runs carried out by the host",

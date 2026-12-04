@@ -198,8 +198,10 @@ export function setupYjsObservers(c) {
     // Check all relevant metadata keys
     // `workspaceId` is here because the tab bar draws where a conversation
     // works: a rebind moves its tab from one workspace's box to another's, and
-    // nothing else about the conversation changes to announce it.
-    const relevantKeys = ['defaultModelConfig', 'currentStrategyId', 'conversationPermissionRules', 'conversationAllowedPaths', 'processingState', 'completedTurns', 'undoState', 'workspaceId'];
+    // nothing else about the conversation changes to announce it. The cost keys
+    // are here because the footer meter's tooltip states the running cost, and
+    // the call that moved it may change nothing else.
+    const relevantKeys = ['defaultModelConfig', 'currentStrategyId', 'conversationPermissionRules', 'conversationAllowedPaths', 'processingState', 'completedTurns', 'undoState', 'workspaceId', 'spendCostNanoUSD', 'spendUnpricedCalls'];
     const changedRelevantKey = Array.from(event.keysChanged).some(key =>
       relevantKeys.includes(key)
     );

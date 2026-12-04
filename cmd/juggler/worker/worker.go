@@ -296,8 +296,10 @@ type ConversationWorker struct {
 	// also folds in the persisted figure (addSpendFloored), which is what keeps
 	// the count both lossless under that concurrency and monotonic across a
 	// reload.
-	spendInput  atomic.Int64
-	spendOutput atomic.Int64
+	spendInput    atomic.Int64
+	spendOutput   atomic.Int64
+	spendCost     atomic.Int64
+	spendUnpriced atomic.Int64
 
 	// sched is which turns run and when the reducer is next asked: the reconcile
 	// bit, the run loop's dispatch and retirement hand-offs, the live-run

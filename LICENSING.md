@@ -46,7 +46,7 @@ in `tooling/sdk-boundary.json`. The lists below are rendered from that file.
   - `sdk/context-item.js` → `js/services/tool-writes.js` — a tool's report of a file it wrote goes to the host
   - `sdk/file-source.js` → `js/utils/api-url.js` — addresses the host's file-content, tree and asset endpoints under its base path
   - `sdk/lib/sandbox-runner.js` → `js/utils/api-url.js` — addresses the host's sandbox page under its base path
-  - `sdk/model.js` → `js/utils/compaction-utils.js` — the compaction lifecycle is the host's
+  - `sdk/model.js` → `js/model/conversation-usage.js`, `js/utils/compaction-utils.js` — the compaction lifecycle is the host's, and so are a conversation's usage figures
   - `sdk/ops.js` → `js/services/agent-runs.js`, `js/services/fs.js`, `js/services/ops-api.js`, `js/services/shell-streaming.js` — the host operations themselves, and agent runs carried out by the host
   - `sdk/pinboard.js` → `js/services/extensions.js`, `js/services/pinboard-operations-api.js`, `js/utils/asset-url.js` — pins go to the host's board; pin descriptors come from the loaded extensions
   - `sdk/registry.js` → `js/registries/context-item-registry.js`, `js/registries/file-viewer-registry.js`, `js/registries/strategy-registry.js` — the host's capability registries

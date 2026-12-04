@@ -108,6 +108,44 @@ func TestSpendSeedsFromDocumentOnReload(t *testing.T) {
 	}
 }
 
+// TestSpendAddsReportedCost: the dollar total is the sum of what the provider
+// billed each call, every thread included, and it says how many calls carried
+// tokens but no cost, so a reader can tell a complete total from a lower bound.
+// A reported zero is a priced call, not an unpriced one. Like the token totals
+// it is durable and takes the document as a floor, so a reload is no refund.
+func TestSpendAddsReportedCost(t *testing.T) {
+	w := NewConversationWorker("test-conv", "user:test")
+	defer w.doc.Destroy()
+
+	cost := func(v float64) *float64 { return &v }
+	for i, c := range []*float64{cost(0.01), cost(0.0025), nil, cost(0)} {
+		r := w.runFor(newTurnState())
+		r.t.thread.itemID = fmt.Sprintf("thread-%d", i)
+		r.recordTurnSpend(&LLMResponse{InputTokens: 1000, OutputTokens: 10, CostUSD: c})
+	}
+
+	nanos, unpriced := w.conversationCost()
+	if nanos != 12_500_000 || unpriced != 1 {
+		t.Errorf("conversationCost() = (%d nano-USD, %d unpriced), want (12500000, 1)", nanos, unpriced)
+	}
+	if got := toInt64(w.doc.GetMetadata(metaSpendCostNanoUSD)); got != 12_500_000 {
+		t.Errorf("metadata %s = %d, want 12500000", metaSpendCostNanoUSD, got)
+	}
+	if got := toInt64(w.doc.GetMetadata(metaSpendUnpricedCalls)); got != 1 {
+		t.Errorf("metadata %s = %d, want 1", metaSpendUnpricedCalls, got)
+	}
+
+	// A fresh worker on the reloaded document carries on from the stored total.
+	reloaded := NewConversationWorker("test-conv", "user:test")
+	defer reloaded.doc.Destroy()
+	reloaded.doc.SetMetadata(metaSpendCostNanoUSD, int64(12_500_000))
+	reloaded.doc.SetMetadata(metaSpendUnpricedCalls, int64(1))
+	reloaded.currentRun().recordTurnSpend(&LLMResponse{InputTokens: 1000, OutputTokens: 10, CostUSD: cost(0.5)})
+	if nanos, unpriced := reloaded.conversationCost(); nanos != 512_500_000 || unpriced != 1 {
+		t.Errorf("conversationCost() after reload = (%d, %d), want (512500000, 1)", nanos, unpriced)
+	}
+}
+
 // TestSpendIsConcurrencySafe: sibling threads stream at the same time on their
 // own goroutines (canAdmitThread), so the read-modify-write behind the total
 // runs concurrently with itself. Nothing may be lost.

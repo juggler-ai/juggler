@@ -5,8 +5,9 @@
 
 /**
  * `juggler/model` — the conversation data model surface: message constructors,
- * type/state enums, message predicates, and the compaction lifecycle helpers a
- * strategy or command needs to read/segment a thread.
+ * type/state enums, message predicates, the compaction lifecycle helpers a
+ * strategy or command needs to read/segment a thread, and a conversation's
+ * usage (`getConversationUsage`).
  */
 
 // Message constructors, enums and predicates
@@ -48,3 +49,7 @@ export {
   endCompaction,
   compactConversation,
 } from '../js/utils/compaction-utils.js';
+
+// A conversation's running spend (tokens, and dollars where the provider
+// reports them) and how full its context is
+export { getConversationUsage } from '../js/model/conversation-usage.js';

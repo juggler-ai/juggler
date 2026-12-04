@@ -6,6 +6,7 @@ package worker
 
 import (
 	"fmt"
+	"math"
 	"sync/atomic"
 	"time"
 
@@ -56,6 +57,20 @@ const (
 	// not the same thing and are not priced as the same thing; a single total
 	// would be a figure with no unit.
 	metaSpendOutput = "spendOutputTokens"
+
+	// metaSpendCostNanoUSD is the conversation's cumulative cost in billionths
+	// of a US dollar, summed from what the provider billed each call
+	// (LLMResponse.CostUSD) — never priced locally. An integer so it shares the
+	// floored compare-and-swap the token totals use; nano rather than micro
+	// because a small model's call costs a few millionths of a dollar, and
+	// rounding each one to a millionth would drift a long conversation's total.
+	metaSpendCostNanoUSD = "spendCostNanoUSD"
+
+	// metaSpendUnpricedCalls counts the calls that reported tokens but no cost.
+	// Zero means the cost total is the whole of it; anything else makes the
+	// total a lower bound — a conversation that switched from an OpenRouter
+	// model to one whose provider reports no cost spent more than it says.
+	metaSpendUnpricedCalls = "spendUnpricedCalls"
 )
 
 // DefaultSpendCeilingTokens is the shipped ceiling: cumulative NEW input tokens
@@ -100,7 +115,7 @@ func toInt64(v any) int64 {
 // turns, an autonomous provider turn, and the hidden calls compaction makes —
 // because a token spent out of sight is still spent.
 //
-// A nil response, or one carrying no counts, adds nothing: a call that failed
+// A nil response, or one carrying no counts and no cost, adds nothing: a call that failed
 // before the provider reported usage has nothing to contribute, and writing a
 // zero row for it would cost a sync to every viewer to say so.
 func (r *run) recordTurnSpend(response *LLMResponse) {
@@ -108,7 +123,7 @@ func (r *run) recordTurnSpend(response *LLMResponse) {
 		return
 	}
 	in, out := int64(newInputTokens(response)), int64(response.OutputTokens)
-	if in <= 0 && out <= 0 {
+	if in <= 0 && out <= 0 && response.CostUSD == nil {
 		return
 	}
 
@@ -118,6 +133,27 @@ func (r *run) recordTurnSpend(response *LLMResponse) {
 
 	w.doc.SetMetadata(metaSpendNewInput, totalIn)
 	w.doc.SetMetadata(metaSpendOutput, totalOut)
+
+	// Cost is written only once a provider has reported one: a conversation
+	// that has only ever used providers reporting no cost carries no cost key,
+	// which is how a reader knows there is no figure to show rather than a $0
+	// one. Unpriced calls are counted from the first, so a cost reported later
+	// is still known to be a lower bound after a reload.
+	if response.CostUSD != nil {
+		w.doc.SetMetadata(metaSpendCostNanoUSD, w.addSpendFloored(&w.spendCost, metaSpendCostNanoUSD, nanoUSD(*response.CostUSD)))
+	} else {
+		w.doc.SetMetadata(metaSpendUnpricedCalls, w.addSpendFloored(&w.spendUnpriced, metaSpendUnpricedCalls, 1))
+	}
+}
+
+// nanoUSD converts a provider-billed dollar figure to whole nano-dollars,
+// floored at zero: a negative cost is incoherent, and a total that went down
+// would read as a refund nobody was given.
+func nanoUSD(usd float64) int64 {
+	if !(usd > 0) {
+		return 0
+	}
+	return int64(math.Round(usd * 1e9))
 }
 
 // newInputTokens is the part of a round-trip's prompt the conversation had not
@@ -177,6 +213,15 @@ func (w *ConversationWorker) conversationSpend() (int64, int64) {
 	in := w.addSpendFloored(&w.spendInput, metaSpendNewInput, 0)
 	out := w.addSpendFloored(&w.spendOutput, metaSpendOutput, 0)
 	return in, out
+}
+
+// conversationCost returns the conversation's cumulative provider-billed cost
+// in nano-USD and the number of calls that reported tokens but no cost, with
+// the same document floor as conversationSpend.
+func (w *ConversationWorker) conversationCost() (int64, int64) {
+	nanos := w.addSpendFloored(&w.spendCost, metaSpendCostNanoUSD, 0)
+	unpriced := w.addSpendFloored(&w.spendUnpriced, metaSpendUnpricedCalls, 0)
+	return nanos, unpriced
 }
 
 // spendCeiling is the configured ceiling in cumulative input tokens: 0 = off.

@@ -10,6 +10,7 @@ the current release). The project follows semantic versioning.
 - A group's panel sets the model, strategy, prompt, file edits and start skills its new conversations get
 - Permissions can be granted for a whole group, besides one conversation or all of them
 - Hooks can hold a finishing agent for one more turn
+- OpenRouter conversation cost shows in the context meter's tooltip; extensions can read it
 - Sub-agents and `juggler run` can recheck unsure decisions: Settings → Extensions → Juggler Core → Hooks → Second look
 - Git pin's changed files are grouped by folder
 - Git pin can delete a branch from its remote, from the branch's menu

@@ -451,6 +451,7 @@ type ProviderTurnMessage struct {
 	OutputTokens           int                 `json:"outputTokens"`
 	CachedTokens           *int                `json:"cachedTokens,omitempty"`
 	CacheWriteTokens       *int                `json:"cacheWriteTokens,omitempty"`
+	CostUSD                *float64            `json:"costUSD,omitempty"`
 	Autonomous             bool                `json:"autonomous"`
 }
 
@@ -524,6 +525,7 @@ type LLMResponse struct {
 	OutputTokens            int                 `json:"outputTokens"`
 	CachedTokens            *int                `json:"cachedTokens,omitempty"`
 	CacheWriteTokens        *int                `json:"cacheWriteTokens,omitempty"`
+	CostUSD                 *float64            `json:"costUSD,omitempty"` // Provider-billed dollars; nil when not reported (see provider.StreamResult)
 	StopReason              provider.StopReason `json:"stopReason"`
 	AdmissionEstimateTokens int                 `json:"admissionEstimateTokens,omitempty"` // Local pre-dispatch estimate; compare against InputTokens
 	AdmissionAnchored       bool                `json:"admissionAnchored,omitempty"`       // Estimate projected from the previous turn's measured count

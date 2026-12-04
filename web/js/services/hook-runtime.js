@@ -32,6 +32,7 @@ import { resolveToolName } from './tool-generator.js';
 import { extractErrorMessage } from '../../sdk/lib/error-utils.js';
 import { isToolActionMessage } from '../../sdk/lib/message.js';
 import { plain } from '../model/item-accessor.js';
+import { getConversationUsage } from '../model/conversation-usage.js';
 import {
   DEFAULT_BEFORE_TOOL_TIMEOUT_MS,
   MAX_BEFORE_TOOL_TIMEOUT_MS,
@@ -230,6 +231,18 @@ async function callBounded(instance, method, ctx, timeoutMs, outerSignal) {
 }
 
 /**
+ * A hook context's `usage()`: the conversation's usage, read only when a hook
+ * asks, because it costs a transaction-blob read and most hooks never want it.
+ * @param {any} conversation - The conversation the call or run belongs to, if loaded
+ * @returns {() => Promise<import('../model/conversation-usage.js').ConversationUsage>} The reader
+ */
+function usageReader(conversation) {
+  return () => conversation
+    ? getConversationUsage(conversation)
+    : Promise.reject(new Error('the conversation is not loaded here'));
+}
+
+/**
  * @param {any} manifest - Hook manifest
  * @param {number} fallback - Default timeout
  * @param {number} ceiling - Maximum timeout
@@ -327,6 +340,7 @@ export async function runBeforeToolHooks(call) {
     toolUseId: call.toolUseId,
     conversationId: call.conversationId,
     threadId: call.threadId,
+    usage: usageReader(call.messageThread?.conversation),
   };
   const records = await Promise.all(hooks.map(async (hook) => {
     const started = Date.now();
@@ -377,6 +391,7 @@ export async function runAfterToolHooks(call) {
     conversationId: call.conversationId,
     threadId: call.threadId,
     result: { content: call.result.content, isError: call.result.isError },
+    usage: usageReader(call.messageThread?.conversation),
   };
   const records = await Promise.all(hooks.map(async (hook) => {
     const started = Date.now();
@@ -408,15 +423,17 @@ export async function hasFinishHooks() {
 /**
  * Ask every matching `beforeFinish` hook whether a run may end. A hook that
  * throws or times out lets it.
- * @param {{conversationId: string, threadId: string, run: import('juggler/hook-type').HookRunKind, toolsUsed: string[], finalText: string}} run - The run about to finish
+ * @param {{conversationId: string, threadId: string, run: import('juggler/hook-type').HookRunKind, toolsUsed: string[], finalText: string, conversation?: any}} run - The run about to finish, and its conversation when loaded
  * @returns {Promise<Array<{source: string, text: string}>>} What each hook that held it said, in registry order
  */
 export async function runBeforeFinishHooks(run) {
   const hooks = (await hooksFor('beforeFinish')).filter(({ manifest: { match } }) =>
     !match || ((!match.runs || match.runs.includes(run.run)) && matchesTools(match, run.toolsUsed)));
+  const { conversation, ...told } = run;
+  const ctx = { ...told, usage: usageReader(conversation) };
   const answers = await Promise.all(hooks.map(async (hook) => {
     try {
-      const outcome = await callBounded(instanceOf(hook.HookClass), 'beforeFinish', { ...run, toolsUsed: [...run.toolsUsed] },
+      const outcome = await callBounded(instanceOf(hook.HookClass), 'beforeFinish', { ...ctx, toolsUsed: [...run.toolsUsed] },
         timeoutFor(hook.manifest, DEFAULT_BEFORE_FINISH_TIMEOUT_MS, MAX_BEFORE_FINISH_TIMEOUT_MS));
       return { source: String(hook.manifest.name), text: boundedText(outcome?.hold, MAX_NOTE_CHARS) || '' };
     } catch (err) {

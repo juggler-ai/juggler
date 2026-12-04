@@ -418,6 +418,7 @@ func (c *Client) streamMessageChatCompletions(ctx context.Context, req provider.
 
 	var inputTokens, outputTokens, lastEmittedInput int
 	var cachedTokens, cacheWriteTokens *int
+	var costUSD *float64
 	var lastFinishReason string
 	var textContent strings.Builder
 	var thinkingContent strings.Builder
@@ -486,6 +487,11 @@ func (c *Client) streamMessageChatCompletions(ctx context.Context, req provider.
 			if chunk.Usage.PromptTokensDetails.JSON.CacheWriteTokens.Valid() {
 				cacheWriteTokens = provider.Reported(int(chunk.Usage.PromptTokensDetails.CacheWriteTokens))
 			}
+		}
+		// The billed cost rides the same usage object (OpenRouter); a chunk
+		// without one leaves an earlier report standing.
+		if cost := reportedCostUSD(chunk.Usage.JSON.ExtraFields); cost != nil {
+			costUSD = cost
 		}
 		// Re-emit authoritative per-call prompt usage as a transient chunk so the
 		// footer meter can anchor on it mid-turn (StreamsLiveUsage providers).
@@ -595,6 +601,7 @@ func (c *Client) streamMessageChatCompletions(ctx context.Context, req provider.
 		OutputTokens:           outputTokens,
 		CachedTokens:           cachedTokens,
 		CacheWriteTokens:       cacheWriteTokens,
+		CostUSD:                costUSD,
 	}, nil
 }
 

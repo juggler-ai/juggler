@@ -69,6 +69,7 @@ import { runTests as runAuthErrorActionTests } from '../unit-tests/auth-error-ac
 import { runTests as runAutoContinueErrorTests } from '../unit-tests/auto-continue-error-test.js';
 import { runTests as runKeylessSignInStatusTests } from '../unit-tests/keyless-signin-status-test.js';
 import { runTests as runTokenCacheUnknownTests } from '../unit-tests/token-cache-unknown-test.js';
+import { runTests as runConversationUsageTests } from '../unit-tests/conversation-usage-test.js';
 import { runTests as runCompactionStatusTests } from '../unit-tests/compaction-status-test.js';
 import { runTests as runStatusMessageFormatTests } from '../unit-tests/status-message-format-test.js';
 import { runTests as runStatusMessageBuilderTests } from '../unit-tests/status-message-builder-test.js';
@@ -682,6 +683,7 @@ const UNIT_TEST_SUITES = [
   { name: 'unit:auto-continue-error', run: runAutoContinueErrorTests },
   { name: 'unit:keyless-signin-status', run: runKeylessSignInStatusTests },
   { name: 'unit:token-cache-unknown', run: runTokenCacheUnknownTests },
+  { name: 'unit:conversation-usage', run: runConversationUsageTests },
   { name: 'unit:compaction-status', run: runCompactionStatusTests },
   { name: 'unit:status-message-format', run: runStatusMessageFormatTests },
   { name: 'unit:status-message-builder', run: runStatusMessageBuilderTests },

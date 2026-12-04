@@ -341,6 +341,12 @@ const (
 //     cache_creation. Same nil-means-unreported
 //     contract as CachedTokens: providers without
 //     an explicit cache-write phase leave it nil.
+//   - CostUSD:          What the call cost in US dollars, as the provider
+//     billed it (OpenRouter's usage.cost). Never
+//     computed locally from a price table. Same
+//     nil-means-unreported contract: nil is unknown,
+//     an explicit &0 is a call the provider billed
+//     nothing for.
 type StreamResult struct {
 	StopReason             StopReason `json:"stopReason,omitempty"`
 	InputTokens            int        `json:"inputTokens,omitempty"`
@@ -348,6 +354,7 @@ type StreamResult struct {
 	OutputTokens           int        `json:"outputTokens,omitempty"`
 	CachedTokens           *int       `json:"cachedTokens,omitempty"`
 	CacheWriteTokens       *int       `json:"cacheWriteTokens,omitempty"`
+	CostUSD                *float64   `json:"costUSD,omitempty"`
 
 	// AdmissionEstimateTokens is what admission estimated this request's input
 	// at before dispatching it. Unlike every field above it is a local

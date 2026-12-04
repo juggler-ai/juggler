@@ -77,6 +77,7 @@ import { validateManifest } from './lib/manifest.js';
  * @property {string} toolUseId - The call's id
  * @property {string} conversationId - The conversation it belongs to
  * @property {string} threadId - The thread it belongs to (the conversation id for the root thread)
+ * @property {() => Promise<ConversationUsage>} usage - Reads the conversation's spend and context fullness (one transaction-blob read, so ask only when needed)
  * @property {AbortSignal} signal - Aborted when the runtime stops waiting (timeout)
  */
 
@@ -107,6 +108,7 @@ import { validateManifest } from './lib/manifest.js';
  * @property {string} conversationId - The conversation it belongs to
  * @property {string} threadId - The thread it belongs to
  * @property {{content: string, isError: boolean}} result - The result exactly as the model will see it, before any hook's note
+ * @property {() => Promise<ConversationUsage>} usage - Reads the conversation's spend and context fullness
  * @property {AbortSignal} signal - Aborted when the call is cancelled or the runtime stops waiting
  */
 
@@ -126,7 +128,15 @@ import { validateManifest } from './lib/manifest.js';
  * @property {string} finalText - The answer it is about to finish with
  * @property {string} conversationId - The conversation it belongs to
  * @property {string} threadId - The thread it ran in (the conversation id for the root thread)
+ * @property {() => Promise<ConversationUsage>} usage - Reads the conversation's spend and context fullness
  * @property {AbortSignal} signal - Aborted when the runtime stops waiting
+ */
+
+/**
+ * A conversation's running spend and how full its context is — what a hook's
+ * `usage()` and `juggler/model`'s `getConversationUsage(conversation)` return.
+ * Spend covers every thread and compaction call, as the provider reported it.
+ * @typedef {import('../js/model/conversation-usage.js').ConversationUsage} ConversationUsage
  */
 
 /**
@@ -266,6 +276,37 @@ export function validateHookManifest(ctor) {
  *   afterTool({ toolName, result }) {
  *     return { note: 'The nono sandbox may have denied that. Run `nono why <path>` to check, ' +
  *       'and offer to update the profile if the access is needed.' };
+ *   }
+ * }
+ * ```
+ *
+ * A hook can read what the conversation has spent. This one turns back any
+ * commit whose message lacks the conversation's cost and context use, saying
+ * what to add — a refusal rather than a note, because a note arrives with the
+ * result, after the commit has been made:
+ *
+ * ```javascript
+ * import HookType from 'juggler/hook-type';
+ *
+ * export default class CommitCostHook extends HookType {
+ *   static MANIFEST = {
+ *     id: 'commit-cost',
+ *     name: 'Commit cost trailer',
+ *     version: '1.0.0',
+ *     description: 'Asks for the conversation cost and context use in commit messages',
+ *     events: ['beforeTool'],
+ *     match: { tools: ['bash'], input: 'git\\s+commit' }
+ *   };
+ *
+ *   async beforeTool({ toolInput, usage }) {
+ *     if (String(toolInput.command).includes('Agent-Cost:')) return;
+ *     const u = await usage();
+ *     const cost = u.costUSD === null ? 'not reported'
+ *       : `${u.costComplete ? '' : 'at least '}$${u.costUSD.toFixed(4)}`;
+ *     const context = u.contextTokens === null ? 'unknown'
+ *       : `${u.contextTokens} of ${u.contextWindow ?? '?'} tokens`;
+ *     return { verdict: 'deny', reason: 'Commit again with these trailers at the end of the message: ' +
+ *       `"Agent-Cost: ${cost}" and "Agent-Context: ${context}".` };
  *   }
  * }
  * ```

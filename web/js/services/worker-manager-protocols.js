@@ -556,7 +556,8 @@ export async function handleRunFinishHooks(wm, conversationId, data) {
       threadId: data.threadItemId || conversationId,
       run: /** @type {import('juggler/hook-type').HookRunKind} */ (data.run),
       toolsUsed: data.toolsUsed || [],
-      finalText: data.finalText
+      finalText: data.finalText,
+      conversation: wm.session?.getConversation(conversationId),
     });
   } catch (err) {
     console.error(`[worker-manager] finish hooks failed for ${conversationId}:`, err);

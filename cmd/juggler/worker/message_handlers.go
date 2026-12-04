@@ -680,6 +680,7 @@ func (r *run) handleProviderTurn(payload json.RawMessage) {
 		OutputTokens:           msg.OutputTokens,
 		CachedTokens:           msg.CachedTokens,
 		CacheWriteTokens:       msg.CacheWriteTokens,
+		CostUSD:                msg.CostUSD,
 		StopReason:             msg.StopReason,
 	}
 	if err := r.txnStore.SaveBlob(TransactionBlobInput{

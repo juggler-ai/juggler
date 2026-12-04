@@ -17,7 +17,7 @@ const NEARLY_FULL_PCT = 95;
  * Footer token-status pill. Numbers come from transaction blobs; input usage
  * may be provider-reported or an explicitly marked fallback estimate. There is
  * no client-side estimator. State is a pure function of (total, cached, budget,
- * processing, approximate).
+ * processing, approximate, cost).
  *
  * UX rules:
  *   1. Count text is always neutral grey. The number is data, not a status.
@@ -33,12 +33,16 @@ const NEARLY_FULL_PCT = 95;
  *      for the turn: unknown, not zero. Unknown draws nothing — no cached
  *      parenthetical, no `+Nk new`, no cache-warn, no cached bar segment —
  *      and says so in the tooltip. A reported 0 is a real miss and warns.
+ *   7. The conversation's cost, when a provider has reported one, is a line
+ *      of the tooltip, not of the pill: it is a running total for the whole
+ *      conversation, not a reading of this turn's context.
  * @typedef {object} TokenUsage
  * @property {number} total - Total input tokens for the most recent turn
  * @property {number|null} [cached] - Cached portion of `total`; null or absent when the provider reported no cache usage
  * @property {number} [budget] - Context window (0/undefined = unknown)
  * @property {boolean} [processing] - True while a turn is streaming
  * @property {boolean} [approximate] - Input total is a local fallback estimate
+ * @property {{usd: number, complete: boolean}|null} [cost] - The conversation's provider-billed cost; null or absent when none was reported
  */
 class TokenDisplay extends JugglerElement {
   constructor() {
@@ -49,6 +53,7 @@ class TokenDisplay extends JugglerElement {
     /** @type {boolean} @private */ this.processing = false;
     /** @type {boolean} @private */ this.approximate = false;
     /** @type {boolean} @private */ this._hasData = false;
+    /** @type {{usd: number, complete: boolean}|null} @private */ this.cost = null;
   }
 
   connectedCallback() {
@@ -93,9 +98,12 @@ class TokenDisplay extends JugglerElement {
     const processing = !!usage.processing;
     const approximate = !!usage.approximate;
     const hasData = total > 0;
+    const cost = usage.cost ? { usd: Math.max(0, Number(usage.cost.usd) || 0), complete: !!usage.cost.complete } : null;
     if (this.total === total && this.cached === cached &&
               this.budget === budget && this.processing === processing &&
-              this.approximate === approximate && this._hasData === hasData) return;
+              this.approximate === approximate && this._hasData === hasData &&
+              this.cost?.usd === cost?.usd && this.cost?.complete === cost?.complete) return;
+    this.cost = cost;
     this.total = total;
     this.cached = cached;
     this.budget = budget;
@@ -188,17 +196,40 @@ class TokenDisplay extends JugglerElement {
     // conversation is meant to run beyond it — so the size of the overrun is
     // the news, and a warning repeated on every hover of a state the user chose
     // is not.
+    let status = '';
     if (hasBudget && truePct > 100) {
-      this.title = t('{count} over the window.', { count: fmtTokens(this.total - this.budget) });
+      status = t('{count} over the window.', { count: fmtTokens(this.total - this.budget) });
     } else if (hasBudget && totalPct >= NEARLY_FULL_PCT) {
-      this.title = t('{percent}% full. Something’s got to give.', { percent: formatNumber(Math.round(totalPct)) });
+      status = t('{percent}% full. Something’s got to give.', { percent: formatNumber(Math.round(totalPct)) });
     } else if (!this.processing && this.cached === null) {
-      this.title = t('Cache use not reported for this turn.');
-    } else {
-      this.removeAttribute('title');
+      status = t('Cache use not reported for this turn.');
     }
+    const title = [status, this._costLine()].filter(Boolean).join('\n');
+    if (title) this.title = title;
+    else this.removeAttribute('title');
 
     this.innerHTML = `<span class="token-text">${leftHTML}</span>${meterHTML}`;
+  }
+
+  /**
+   * The tooltip's cost line (rule 7), or '' when no cost was reported. Cents
+   * once there are whole dollars; below that, enough places that a cheap
+   * model's conversation does not read as free.
+   * @returns {string} The line
+   * @private
+   */
+  _costLine() {
+    if (!this.cost) return '';
+    const usd = this.cost.usd;
+    const amount = formatNumber(usd, {
+      style: 'currency',
+      currency: 'USD',
+      minimumFractionDigits: 2,
+      maximumFractionDigits: usd >= 1 ? 2 : 4,
+    });
+    return this.cost.complete
+      ? t('{amount} spent in this conversation.', { amount })
+      : t('At least {amount} spent in this conversation (some calls reported no cost).', { amount });
   }
 }
 

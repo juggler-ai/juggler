@@ -415,6 +415,7 @@ func (s *Server) createLLMCaller() worker.LLMCallFunc {
 			OutputTokens:            result.OutputTokens,
 			CachedTokens:            result.CachedTokens,
 			CacheWriteTokens:        result.CacheWriteTokens,
+			CostUSD:                 result.CostUSD,
 			StopReason:              result.StopReason,
 			AdmissionEstimateTokens: result.AdmissionEstimateTokens,
 			AdmissionAnchored:       result.AdmissionAnchored,
@@ -461,6 +462,7 @@ func (s *workerTurnSink) DeliverTurn(turn provider.ProviderTurn) {
 		OutputTokens:           turn.Result.OutputTokens,
 		CachedTokens:           turn.Result.CachedTokens,
 		CacheWriteTokens:       turn.Result.CacheWriteTokens,
+		CostUSD:                turn.Result.CostUSD,
 		Autonomous:             turn.Autonomous,
 	})
 	if err != nil {

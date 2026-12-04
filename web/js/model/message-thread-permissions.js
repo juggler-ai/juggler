@@ -88,7 +88,7 @@ function textOf(value) {
  * decides whether one may be written.
  * @param {MessageThread} mt @returns {boolean}
  */
-export function isWorkspaceScopeAvailable(mt) {
+function isWorkspaceScopeAvailable(mt) {
   const conversation = mt?.conversation;
   return !!settingsWordsFor(conversation?.session, conversation?.workspaceId);
 }
@@ -156,7 +156,7 @@ function scopeAllowedFor(mt, itemType, scope) {
  * conversation has ({@link isWorkspaceScopeAvailable}).
  * @param {MessageThread} mt @param {string} itemType @param {PermissionScope} scope @returns {boolean}
  */
-export function scopeWritable(mt, itemType, scope) {
+function scopeWritable(mt, itemType, scope) {
   if (!scopeAllowedFor(mt, itemType, scope)) return false;
   return scope !== SCOPE_WORKSPACE || isWorkspaceScopeAvailable(mt);
 }

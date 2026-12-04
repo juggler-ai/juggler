@@ -40,6 +40,7 @@ import contextItemRegistry from '../../js/registries/context-item-registry.js';
 import strategyRegistry from '../../js/registries/strategy-registry.js';
 import commandRegistry from '../../js/registries/command-registry.js';
 import fileViewerRegistry from '../../js/registries/file-viewer-registry.js';
+import hookRegistry from '../../js/registries/hook-registry.js';
 import { isConversationBusy } from '../../js/registries/reload-registries.js';
 import { underPseudoLocale, assertPseudoLocalized } from '../utilities/pseudo-locale.js';
 import { isPseudoLocalized, pseudoLocalize } from '../../sdk/lib/i18n.js';
@@ -339,6 +340,7 @@ export async function runTests(_ctx) {
     if (!contextItemRegistry.isInitialized()) await contextItemRegistry.init();
     if (!strategyRegistry.isInitialized()) await strategyRegistry.init();
     if (!commandRegistry.isInitialized()) await commandRegistry.init();
+    if (!hookRegistry.isInitialized()) await hookRegistry.init();
 
     // Create without mounting, so connectedCallback doesn't double-load; drive
     // the load/render directly. _fetchConfig issues a read-only GET only.
@@ -385,6 +387,7 @@ export async function runTests(_ctx) {
     if (!contextItemRegistry.isInitialized()) await contextItemRegistry.init();
     if (!strategyRegistry.isInitialized()) await strategyRegistry.init();
     if (!commandRegistry.isInitialized()) await commandRegistry.init();
+    if (!hookRegistry.isInitialized()) await hookRegistry.init();
 
     const el = /** @type {PluginCatalog} */ (document.createElement('plugin-catalog'));
     document.body.appendChild(el);
@@ -418,6 +421,7 @@ export async function runTests(_ctx) {
     if (!contextItemRegistry.isInitialized()) await contextItemRegistry.init();
     if (!strategyRegistry.isInitialized()) await strategyRegistry.init();
     if (!commandRegistry.isInitialized()) await commandRegistry.init();
+    if (!hookRegistry.isInitialized()) await hookRegistry.init();
 
     const el = /** @type {PluginCatalog} */ (document.createElement('plugin-catalog'));
     document.body.appendChild(el);

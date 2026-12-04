@@ -317,8 +317,8 @@ export async function runTests() {
     try {
       const menu = resolveMenu(/** @type {Element} */ (boxFor(bar, 'ws_g').querySelector('.conversation-box-label')));
       const labels = (menu?.items ?? []).map((item) => (item.separator ? '—' : item.label));
-      assert(JSON.stringify(labels) === JSON.stringify(['Rename', '—', 'Ungroup', 'Delete group']),
-        `a group offers Rename, then its endings, got ${JSON.stringify(labels)}`);
+      assert(JSON.stringify(labels) === JSON.stringify(['Rename', 'Group settings…', '—', 'Ungroup', 'Delete group']),
+        `a group offers Rename and its settings, then its endings, got ${JSON.stringify(labels)}`);
       const del = menu?.items.find((item) => item.label === 'Delete group');
       assert(del?.danger === true, 'and deleting, which bins its conversations, is marked as the dangerous one');
       assert(!menu?.items.find((item) => item.label === 'Ungroup')?.danger, 'while ungrouping is not');
@@ -363,7 +363,7 @@ export async function runTests() {
     try {
       const menu = resolveMenu(/** @type {Element} */ (boxFor(bar, 'ws_g').querySelector('.conversation-box-label')));
       const labels = (menu?.items ?? []).map((item) => (item.separator ? '—' : item.label));
-      assert(JSON.stringify(labels) === JSON.stringify(['Rename']),
+      assert(JSON.stringify(labels) === JSON.stringify(['Rename', 'Group settings…']),
         `the endings are dropped rather than offered and refused, as Move to Bin is on a busy tab, got ${JSON.stringify(labels)}`);
     } finally {
       teardown();

@@ -6,6 +6,8 @@ the current release). The project follows semantic versioning.
 
 ## [Unreleased]
 
+## [0.8.5] - 2026-12-04
+
 - Conversations the agent opens start with the opener's strategy, model, permissions and loaded skills
 - A group's panel sets the model, strategy, prompt, file edits and start skills its new conversations get
 - Permissions can be granted for a whole group, besides one conversation or all of them

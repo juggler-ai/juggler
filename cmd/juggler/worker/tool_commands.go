@@ -69,7 +69,8 @@ const defaultRedriveInterval = 5 * time.Second
 // is still being fetched back. Raising either of those without raising this
 // re-breaks the sleep/wake case. They live in server/engine_liveness.go and
 // server/engine_supervisor.go, which this package must not import — the
-// coupling is by comment, so check it here.
+// coupling is by comment, so check it here. All three are counted in the time the
+// engine's scheduling tier was being run (phaseAge).
 const engineUnprovenHold = 60 * time.Second
 
 // engineUnreachableHold bounds how long a tool is held while the engine is
@@ -259,6 +260,7 @@ func (w *ConversationWorker) driveToolActionsExcept(liveThreads map[string]bool)
 	// worker has seen it, rather than by the worker's clock while it is behind.
 	// A fresh delivery (first command, or the demanded state changed) is new
 	// demand rather than a re-drive, and goes out regardless.
+	w.tools.setTierClock(w.deps().engineTierClock)
 	answersQueued := w.inbox.pendingFrom(w.callbacks.engineClientID()) > 0
 	now := time.Now()
 	var toDispatch, escalate []toolCmd
@@ -663,17 +665,14 @@ func (w *ConversationWorker) clearToolCommandBookkeeping(id string) {
 // error, never an infinite wait. They only change WHO is blamed and how long we
 // wait first, not whether the turn is eventually released.
 func (w *ConversationWorker) engineUnproven(id string, now time.Time) bool {
-	phaseStart := w.tools.phaseStartedAt(id)
-	if phaseStart.IsZero() {
-		return false
-	}
+	age := w.tools.phaseAge(id, now)
 	if unreachable, _ := w.tools.unreachableSincePrevDispatch(id); unreachable {
-		return now.Sub(phaseStart) < engineUnreachableHold
+		return age < engineUnreachableHold
 	}
 	if w.tools.answeredSincePrevDispatch(id) {
 		return false // the engine is answering for this tool; it really is stuck
 	}
-	return now.Sub(phaseStart) < engineUnprovenHold
+	return age < engineUnprovenHold
 }
 
 // engineInFlightTooLong reports whether the engine is still answering for this
@@ -685,8 +684,7 @@ func (w *ConversationWorker) engineInFlightTooLong(id string, now time.Time) boo
 	if !inFlight {
 		return false
 	}
-	phaseStart := w.tools.phaseStartedAt(id)
-	return !phaseStart.IsZero() && now.Sub(phaseStart) >= engineInFlightCeiling
+	return w.tools.phaseAge(id, now) >= engineInFlightCeiling
 }
 
 // noteHeldToolCommand announces, once per delivery phase, that a tool has passed
@@ -793,6 +791,12 @@ func (w *ConversationWorker) escalateStaleToolCommand(id, expectState string) {
 	case mute:
 		verdict = "mute"
 	}
+	// Once execute-tool has gone out it cannot be recalled: an engine that has not
+	// yet seen this failure can still claim the call and run it.
+	outcome := "Nothing ran."
+	if expectState == StateApproved {
+		outcome = "It may still have run, or run shortly: check before trying it again."
+	}
 	content := fmt.Sprintf("Couldn't run this tool: the engine acknowledged the request but never carried it out, after %d attempts. Failed so the turn can continue.",
 		maxToolCommandAttempts)
 	switch {
@@ -806,14 +810,14 @@ func (w *ConversationWorker) escalateStaleToolCommand(id, expectState string) {
 		// English and keep its own word for it — that token is what distinguishes a
 		// conversation the engine never loaded from one whose copy is missing the
 		// tool, and it is the only thing in the message worth searching the log for.
-		content = fmt.Sprintf("Couldn't run this tool: the engine couldn't get hold of this conversation to run it, and kept saying so for %s. Nothing ran. (engine reason: %s)",
-			engineUnreachableHold, unreachableReason)
+		content = fmt.Sprintf("Couldn't run this tool: the engine couldn't get hold of this conversation to run it, and kept saying so for %s. %s (engine reason: %s)",
+			engineUnreachableHold, outcome, unreachableReason)
 	case mute:
 		// One line for both silences, because the reader tells them apart from the
 		// activity note: "never" is an engine that was never reached, an age is an
 		// engine that is alive and simply never answered for this tool.
-		content = fmt.Sprintf("Couldn't run this tool: the engine never answered for it within %s. Nothing ran. (last engine activity: %s)",
-			engineUnprovenHold, lastTrace)
+		content = fmt.Sprintf("Couldn't run this tool: the engine never answered for it within %s. %s (last engine activity: %s)",
+			engineUnprovenHold, outcome, lastTrace)
 	}
 	toolName := ""
 	failed := w.doc.updateToolActionsWhere(func(m *ycrdt.YMap, _ string) bool {

@@ -561,6 +561,12 @@ func (m *Manager) SetEngineReadyFunc(fn func() bool) {
 	m.updateDeps(func(d *workerDeps) { d.engineReadyFunc = fn })
 }
 
+// SetEngineTierClock sets the clock of the engine's scheduling tier read by
+// every worker. See workerDeps.engineTierClock.
+func (m *Manager) SetEngineTierClock(fn func() time.Duration) {
+	m.updateDeps(func(d *workerDeps) { d.engineTierClock = fn })
+}
+
 // SetSyncThrottle sets the outbound-sync coalescing window applied to workers
 // created after this call. Zero leaves the default (SyncThrottleMs). The server
 // wires this from the JUGGLER_TEST_SYNC_THROTTLE_MS knob at startup.

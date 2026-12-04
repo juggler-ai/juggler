@@ -79,6 +79,12 @@ type toolCommandState struct {
 	// long the engine stays unreachable.
 	firstDispatchedAt time.Time
 
+	// starved is how much of the current delivery phase the engine's scheduling
+	// tier was not run for, and tierAtDispatch the tier clock's reading at the
+	// last dispatch, which it is measured from. See phaseAge.
+	starved        time.Duration
+	tierAtDispatch time.Duration
+
 	// attempts counts consecutive unanswered-or-declined dispatches at the current
 	// dispatchedState; past maxToolCommandAttempts the tool is escalated to a
 	// terminal error. Reset to 1 whenever the demanded state changes (a fresh
@@ -104,10 +110,19 @@ type toolCommandTracker struct {
 	// sent at waits before shouldRedrive allows it again. A field (defaulting to
 	// defaultRedriveInterval) so tests can shrink it to force staleness.
 	redriveAfter time.Duration
+	// tierClock reads how long the engine's scheduling tier has been run in all
+	// (workerDeps.engineTierClock), or is nil where nothing measures it.
+	tierClock func() time.Duration
 }
 
 func newToolCommandTracker(actor *actorGuard) *toolCommandTracker {
 	return &toolCommandTracker{toolActor: actor, byID: map[string]*toolCommandState{}, redriveAfter: defaultRedriveInterval}
+}
+
+// setTierClock sets the clock recordDispatch measures starvation by.
+func (t *toolCommandTracker) setTierClock(fn func() time.Duration) {
+	t.toolActor.assertActor("the tool-command tracker")
+	t.tierClock = fn
 }
 
 // lookup returns id's state, or nil, asserting the caller is the actor. Every
@@ -183,13 +198,22 @@ func (t *toolCommandTracker) shouldRedrive(id, state string, now time.Time) bool
 // than measuring a phase.
 func (t *toolCommandTracker) recordDispatch(id, state string, now time.Time) int {
 	s := t.entry(id)
+	var tier time.Duration
+	if t.tierClock != nil {
+		tier = t.tierClock()
+	}
 	if !s.dispatchedStateSet || s.dispatchedState != state {
 		s.dispatchedState, s.dispatchedStateSet, s.attempts = state, true, 1
 		s.firstDispatchedAt = now
+		s.starved = 0
 		s.heldNoted = false
 	} else {
 		s.attempts++
+		if t.tierClock != nil {
+			s.starved += max(now.Sub(s.lastDispatchedAt)-(tier-s.tierAtDispatch), 0)
+		}
 	}
+	s.tierAtDispatch = tier
 	s.dispatches++
 	s.lastDispatchedAt = now
 	return s.attempts
@@ -264,9 +288,14 @@ var engineInFlightReasons = map[string]bool{
 //
 // Same wire contract as engineUnreachableReasons, checked by the same test.
 var engineSettledReasons = map[string]bool{
-	"already-evaluated": true,
-	"has-result":        true,
+	engineReasonAlreadyEvaluated: true,
+	"has-result":                 true,
 }
+
+// engineReasonAlreadyEvaluated answers an evaluate-tool only, so for a call
+// whose execute-tool has gone out it is the answer to an earlier command
+// (recordTrace).
+const engineReasonAlreadyEvaluated = "already-evaluated"
 
 // engineLivenessOnlyEvents are engine traces that prove the engine received a
 // command and nothing more. They are stamped as liveness — the engine is alive
@@ -312,6 +341,11 @@ func (t *toolCommandTracker) recordTrace(id, event, reason string, now time.Time
 	}
 	s.lastTracedAt = now
 	if engineLivenessOnlyEvents[event] {
+		return
+	}
+	// An engine catching up answers the evaluate-tools queued ahead of the
+	// execute-tool it has yet to reach, which says nothing about the latter.
+	if reason == engineReasonAlreadyEvaluated && s.dispatchedState == StateApproved {
 		return
 	}
 	if engineUnreachableReasons[reason] {
@@ -398,11 +432,16 @@ func (t *toolCommandTracker) lastTracedAt(id string) time.Time {
 	return time.Time{}
 }
 
-// phaseStartedAt returns when the current delivery phase for id began, or the
-// zero time if id has never been dispatched.
-func (t *toolCommandTracker) phaseStartedAt(id string) time.Time {
-	if s := t.lookup(id); s != nil {
-		return s.firstDispatchedAt
+// phaseAge returns how long the current delivery phase for id has lasted, up to
+// its last dispatch at now, less the time the engine's scheduling tier was not
+// being run. A saturated Mac can leave a healthy engine unrun for a minute, and
+// it carries out its queued commands when it is next run — so a tool failed for
+// that silence runs after the model was told it had not. The server counts the
+// engine's silence the same way (server/engine_liveness.go).
+func (t *toolCommandTracker) phaseAge(id string, now time.Time) time.Duration {
+	s := t.lookup(id)
+	if s == nil || s.firstDispatchedAt.IsZero() {
+		return 0
 	}
-	return time.Time{}
+	return now.Sub(s.firstDispatchedAt) - s.starved
 }

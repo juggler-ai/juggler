@@ -512,8 +512,14 @@ func toolResultInstructions(item ConversationItem) string {
 	return b.String()
 }
 
+// toolAnswered reports whether a tool-action has what the model is to be told: a
+// terminal state, or a result whatever its state reads (settledFromResult).
+func toolAnswered(item ConversationItem) bool {
+	return isToolTerminal(item) || len(item.Result) > 0
+}
+
 // toolResultWire renders one tool-action's tool_result message. A tool that has
-// not completed yields the isError placeholder; a completed tool projects through
+// not been answered yields the isError placeholder; a completed tool projects through
 // buildToolResultMap (content + isError, plus the change report derived from a
 // program tool's call record — UI-only fields such as displayData never reach
 // the wire as such). It performs no logging or doc mutation, so snapshot
@@ -521,7 +527,7 @@ func toolResultInstructions(item ConversationItem) string {
 // turn's WARNING/FATAL logging and resultFedTurn stamp wrap it in
 // appendToolActionResult.
 func toolResultWire(item ConversationItem) map[string]any {
-	if !isToolTerminal(item) {
+	if !toolAnswered(item) {
 		return map[string]any{
 			"type":      "tool-result",
 			"toolUseId": item.ToolUseID,
@@ -985,7 +991,7 @@ func threadRunRecords(item ConversationItem) []threadRun {
 // int64 untyped for it (see its float64 case); resetRunningToolsForReattach
 // reads it back numerically.
 func (w *ConversationWorker) appendToolActionResult(messages []map[string]any, item ConversationItem, stampPending bool) []map[string]any {
-	if !isToolTerminal(item) {
+	if !toolAnswered(item) {
 		w.log.Error("WARNING: Tool %s has no result yet — emitting isError tool-result (auto-continue may have raced ahead of execution)", item.ToolUseID)
 		messages = append(messages, map[string]any{
 			"type":      "tool-result",

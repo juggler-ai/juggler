@@ -4,6 +4,8 @@
 
 package worker
 
+import "time"
+
 // workerDeps is what the worker is handed from outside: the callbacks into the
 // server that resolve paths and names, persist the doc, call the model, and
 // answer the settings the worker reads live.
@@ -66,6 +68,11 @@ type workerDeps struct {
 	// tests / the test-pool, where the engine is an always-on iframe — treated
 	// as always-ready.
 	engineReadyFunc func() bool
+
+	// engineTierClock reads how long the engine's scheduling tier has been run
+	// in all (osactivity.BackgroundTierClock), so the holds on a quiet engine
+	// count only time it could have answered in. Nil ⇒ they count wall time.
+	engineTierClock func() time.Duration
 
 	// cancelLLMSession releases provider-side LLM session state for this
 	// conversation, preserving the resume token + prompt-cache anchor so the
@@ -174,6 +181,12 @@ func (w *ConversationWorker) SetTurnSnapshot(fn TurnSnapshotFunc) {
 // hook to the engine at turn-start.
 func (w *ConversationWorker) SetEngineReadyFunc(fn func() bool) {
 	w.setDeps(func(d *workerDeps) { d.engineReadyFunc = fn })
+}
+
+// SetEngineTierClock registers the clock of the engine's scheduling tier. See
+// workerDeps.engineTierClock.
+func (w *ConversationWorker) SetEngineTierClock(fn func() time.Duration) {
+	w.setDeps(func(d *workerDeps) { d.engineTierClock = fn })
 }
 
 // SetCancelLLMSession registers the provider-side cancellation hook used by

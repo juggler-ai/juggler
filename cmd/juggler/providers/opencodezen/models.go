@@ -47,7 +47,7 @@ var ModelContextWindows = map[string]int{
 	"deepseek-v4-flash-free": 200000,
 	"deepseek-v4-pro":        1000000,
 	"deepseek-v4.1-flash":    1000000,
-	"glm-5":                  204800,
+	"glm-5":                  202752,
 	"glm-5.1":                204800,
 	"glm-5.2":                1000000,
 	"glm-5.3":                1000000,

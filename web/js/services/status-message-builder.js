@@ -51,6 +51,7 @@ const RESTATE_AFTER_MS = Object.freeze({
  * @property {number} [outputTokens] - Tokens received from LLM
  * @property {number} [cachedTokens] - Prompt tokens served from cache (OpenAI)
  * @property {number} [elapsedTime] - Elapsed time in milliseconds
+ * @property {number} [toolElapsed] - How long the longest-running tool call has run, in milliseconds
  * @property {string} [phase] - Provider-emitted retry, cache, or notice status
  * @property {string} [description] - Current provider activity snapshot
  */
@@ -245,16 +246,22 @@ export class StatusMessageBuilder {
   /**
    * Builds status message for processing tools.
    *
-   * Past {@link RESTATE_AFTER_MS.toolsLong} the label drops the expectation
-   * that they are about to finish and just reports that they are still going.
+   * The line is about the tools, so the bare time on it is theirs; the turn's
+   * own time follows, named. Past {@link RESTATE_AFTER_MS.toolsLong} the label
+   * drops the expectation that they are about to finish and just reports that
+   * they are still going.
    * @param {StreamingStatusData} [data] - Optional data with elapsed time
    * @returns {string} Formatted status message
    */
   static buildProcessingToolsStatus(data = {}) {
-    const label = (data.elapsedTime ?? 0) >= RESTATE_AFTER_MS.toolsLong
+    const label = (data.toolElapsed ?? 0) >= RESTATE_AFTER_MS.toolsLong
       ? t('Tools still running')
       : t('Waiting for tools to finish');
-    return this._withElapsed(label, data);
+    const line = this._withElapsed(label, { elapsedTime: data.toolElapsed });
+    if (data.elapsedTime === undefined) return line;
+    const turn = this._formatElapsedTime(data.elapsedTime);
+    if (data.toolElapsed !== undefined && this._formatElapsedTime(data.toolElapsed) === turn) return line;
+    return [line, t('turn\u00A0{duration}', { duration: turn })].join(CLAUSE_SEPARATOR);
   }
 
   /**

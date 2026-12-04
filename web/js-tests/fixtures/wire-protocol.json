@@ -106,7 +106,7 @@
       "modelConfig": ["model", "provider", "serviceTier", "thinking"],
       "metadata": [
         "activatedStrategyId", "completedTurns", "created", "currentStrategyId", "defaultModelConfig", "forkParked",
-        "hasAutoNamed", "importedFrom", "isProvisionalName", "modelConfig", "nextSteps", "noFinishHooks", "pendingItems", "pendingRequests",
+        "hasAutoNamed", "importedFrom", "isProvisionalName", "lastTurnMs", "modelConfig", "nextSteps", "noFinishHooks", "pendingItems", "pendingRequests",
         "processingState", "spendNewInputTokens", "spendOutputTokens", "unattended", "undoState", "workspaceId"
       ],
       "pendingItem": [
@@ -117,7 +117,7 @@
       "processingState": [
         "status", "message", "code", "text", "startedAt", "threadItemId", "activity", "claimedAt", "runs",
         "politeStops", "politePending", "explicitContinuation", "description", "phase", "inputTokens",
-        "outputTokens", "cachedTokens", "raiseMaxOutputTokens", "landed"
+        "outputTokens", "cachedTokens", "raiseMaxOutputTokens", "landed", "workedMs"
       ],
       "toolResult": ["content", "isError", "cancelled", "fullResult", "state", "resultType"],
       "errorData": [

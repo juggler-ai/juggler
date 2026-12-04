@@ -1985,6 +1985,7 @@ class ConversationArea extends JugglerElement {
     // rest, for the same reason as the spinner inputs above in reverse: it
     // walks the item list, and the row that shows it is hidden mid-turn.
     const lastActivityAt = isProcessing ? 0 : (this._messageThread?.lastActivityAt ?? 0);
+    const lastTurnMs = isProcessing ? 0 : (this._messageThread?.lastTurnMs ?? 0);
 
     footer.update({
       isProcessing,
@@ -2007,6 +2008,7 @@ class ConversationArea extends JugglerElement {
       throughput,
       toolWaitMs,
       lastActivityAt,
+      lastTurnMs,
     });
   }
 

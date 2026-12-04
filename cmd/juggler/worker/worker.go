@@ -734,23 +734,26 @@ func (r *run) detectFrozenGap() {
 	// Only meaningful while a turn's timer is actively running. Idle has no anchor;
 	// while parked on an approval the wait mechanism already excludes the entire park
 	// (this freeze included), so advancing here too would double-count it.
-	targets := r.sched.runs()
-	if len(targets) == 0 {
-		targets = []liveRunEntry{{t: r.t}}
-	}
-	for _, live := range targets {
-		target := r.runFor(live.t)
-		anchor := target.t.processingStartedAt.Load()
-		if anchor == 0 || target.t.approvalWaitStartedAt.Load() != 0 {
-			continue
+	exclude := func(threadItemID string, t *turnState) {
+		anchor := t.processingStartedAt.Load()
+		if anchor == 0 || t.approvalWaitStartedAt.Load() != 0 {
+			return
 		}
 		excluded := frozenAfter(anchor, freezes)
 		if excluded == 0 {
-			continue
+			return
 		}
-		target.advanceElapsedAnchor(excluded)
+		r.runFor(t).advanceElapsedAnchor(threadItemID, excluded)
 		r.log.Info("⏱️ excluding %ds of frozen time from elapsed (process was suspended) conv=%s", excluded/1000, r.conversationID)
 	}
+	targets := r.sched.runs()
+	if len(targets) == 0 {
+		targets = []liveRunEntry{{threadItemID: r.t.thread.itemID, t: r.t}}
+	}
+	for _, live := range targets {
+		exclude(live.threadItemID, live.t)
+	}
+	r.sched.eachParkedTurn(exclude)
 }
 
 // frozenAfter returns how much of freezes an elapsed anchor at anchorMs should
@@ -1348,9 +1351,14 @@ func (r *run) writeProcessingState(status, message string, text *msg.Message, co
 	// Terminal-error statuses release only this thread; live siblings retain their
 	// claims and remain visible through the projection.
 	unchanged := false
+	var workedMs int64
+	var timed bool
 	r.replaceProcessingState(stateMap, r.t.thread.itemID, func(runs runRegistry) {
 		key := runKey(r.t.thread.itemID)
 		if !holdsClaim {
+			if entry := runs[key]; entryHoldsClaim(entry) {
+				workedMs, timed = entry.worked(time.Now().UnixMilli())
+			}
 			delete(runs, key)
 			return
 		}
@@ -1371,6 +1379,9 @@ func (r *run) writeProcessingState(status, message string, text *msg.Message, co
 		entry.dropPhaseProgress()
 		runs[key] = entry
 	})
+	if timed {
+		r.recordTurnTime(r.t.thread.itemID, workedMs)
+	}
 	return unchanged
 }
 

@@ -4,6 +4,7 @@
 
 import { StatusMessageBuilder } from './status-message-builder.js';
 import { serverText, t } from '../../sdk/lib/i18n.js';
+import { oldestRunningToolStart } from '../model/thread-navigation.js';
 
 /**
  * The worker's `processingState` metadata frame.
@@ -41,6 +42,7 @@ const cancelFrame = typeof cancelAnimationFrame === 'function'
  * @property {string} [description] - Current provider activity snapshot
  * @property {number} [startTime] - Start time in milliseconds (for elapsed time calculation)
  * @property {number} [elapsedTime] - Elapsed time in milliseconds (calculated from startTime)
+ * @property {number} [toolElapsed] - How long the thread's longest-running tool call has run, in milliseconds
  */
 
 /**
@@ -563,7 +565,8 @@ class LLMState {
       phase: mergedPhase,
       description: mergedDescription,
       startTime: startTime,
-      elapsedTime: elapsedTime
+      elapsedTime: elapsedTime,
+      toolElapsed: statusType === 'processing_tools' ? this._toolElapsed(conversationId, key) : undefined
     };
 
     // Store status data
@@ -575,6 +578,19 @@ class LLMState {
 
     // Tell the observers (the tab showing it among them)
     this._notifyStatusObservers(conversationId);
+  }
+
+  /**
+   * How long a thread's longest-running tool call has been going.
+   * @param {string} conversationId - Conversation ID
+   * @param {string} key - Thread key
+   * @returns {number|undefined} Milliseconds, or undefined when none is running
+   * @private
+   */
+  _toolElapsed(conversationId, key) {
+    const conversation = this._conversations.get(conversationId);
+    const items = key ? conversation?.findItemById?.(key)?.get('items') : conversation?.rootMessageThread?.items;
+    return elapsedSince((items && oldestRunningToolStart(items)) || undefined);
   }
 
   /**

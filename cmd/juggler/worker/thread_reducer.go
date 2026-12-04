@@ -365,10 +365,9 @@ func (w *ConversationWorker) reconcileThread() {
 //   - Enter park (a tool pending, nothing executing): record when the wait began
 //     and HIDE the digit (remove startedAt) — clients show no elapsed time while
 //     awaiting approval.
-//   - Resume to real work: advance startedAt forward by the wait just ended and
-//     show it again, so the digit continues with the deliberation excluded.
-//   - Park ended without resuming (cancel at the prompt): just clear the marker;
-//     the idle transition drops startedAt anyway.
+//   - Leave park, whatever the answer was: advance startedAt forward by the wait
+//     just ended and show it again, so the digit continues with the deliberation
+//     excluded. A denied call runs nothing, but its turn may carry on.
 //
 // An auto-approved tool goes Unevaluated→Approved without ever sitting pending,
 // so the turn is never blockedOnlyByApprovals, no edge fires, and its timer keeps
@@ -396,14 +395,11 @@ func (r *run) updateApprovalWaitAnchorForThread(threadItemID string) {
 	now := time.Now().UnixMilli()
 	if parked {
 		r.t.approvalWaitStartedAt.Store(now)
-		r.hideElapsedAnchor()
+		r.hideElapsedAnchor(threadItemID)
 		return
 	}
-	// Park ended. Exclude the wait only when real work resumed; on a cancel at
-	// the prompt there is nothing to resume.
-	waitStart := r.t.approvalWaitStartedAt.Swap(0)
-	if hasExecuting && waitStart != 0 {
-		r.advanceElapsedAnchor(now - waitStart)
+	if waitStart := r.t.approvalWaitStartedAt.Swap(0); waitStart != 0 {
+		r.advanceElapsedAnchor(threadItemID, now-waitStart)
 	}
 }
 
@@ -490,6 +486,9 @@ func (r *run) tryReconcile() {
 	if len(liveThreads) == 0 {
 		r.updateApprovalWaitAnchor()
 	}
+	r.sched.eachParkedTurn(func(threadItemID string, t *turnState) {
+		r.runFor(t).updateApprovalWaitAnchorForThread(threadItemID)
+	})
 
 	// Command the engine only for inactive threads. Live runs own their thread's
 	// tool state; the actor retains sole ownership of the shared command tracker.
@@ -685,6 +684,7 @@ func (r *run) restPromotingQueue(threadItemID string) {
 	// projection reporting it, and hand the next reconcile pass the same
 	// ActionGoIdle it just handled.
 	r.releaseLLM(threadItemID)
+	r.sched.endParkedTimer(threadItemID)
 	r.sendStatus("idle", "")
 }
 

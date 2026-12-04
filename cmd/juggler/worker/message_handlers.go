@@ -860,6 +860,7 @@ func (r *run) handleCancelOn(processingID string, reason cancelReason) {
 		// the parked descendant's thread context, so its idle status alone would
 		// otherwise clear the root entry and leave this thread awaiting forever.
 		r.releaseLLM(threadID)
+		r.sched.endParkedTimer(threadID)
 		r.sendStatus("idle", "")
 		r.resetThreadContext()
 	}
@@ -1283,6 +1284,10 @@ func (r *run) handleUndoOrRedo(fn func() bool, payload json.RawMessage) {
 	// decideNextAction's ItemTypeUser-AwaitingLLM = CallLLM branch.
 	// Note: this is a no-op if no thread held a claim.
 	r.releaseAllLLM()
+	r.sched.eachParkedTurn(func(_ string, t *turnState) {
+		t.processingStartedAt.Store(0)
+		t.approvalWaitStartedAt.Store(0)
+	})
 	// Keep suppressing reducer advancement for immediate post-undo/redo Yjs sync
 	// echoes. This is time-bounded so later Yjs-originated user actions (approval
 	// clicks) still drive the reducer normally.

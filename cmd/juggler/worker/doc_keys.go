@@ -244,6 +244,7 @@ const (
 	keyCurrentStrategyID   = "currentStrategyId"
 	keyDefaultModelConfig  = "defaultModelConfig"
 	keyImportedFrom        = "importedFrom"
+	keyLastTurnMs          = "lastTurnMs"
 	keyModelConfig         = "modelConfig"
 	keyNextSteps           = "nextSteps"
 	keyPendingItems        = "pendingItems"

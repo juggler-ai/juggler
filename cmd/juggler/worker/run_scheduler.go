@@ -410,3 +410,32 @@ func (s *runScheduler) seedBoundary(threadItemID string, t *turnState) {
 	t.runBudget = boundary.runBudget
 	t.finishHold = boundary.finishHold
 }
+
+// eachParkedTurn offers fn every turn that is waiting on its tools with no run
+// live: its timer is still going, and its boundary is the only place it is held.
+// What fn changes is filed back. Run goroutine only.
+func (s *runScheduler) eachParkedTurn(fn func(threadItemID string, t *turnState)) {
+	live := s.liveThreads()
+	for threadItemID, boundary := range s.turnBoundaries {
+		if boundary.processingStartedAt == 0 || live[threadItemID] {
+			continue
+		}
+		t := newTurnState()
+		s.seedBoundary(threadItemID, t)
+		fn(threadItemID, t)
+		s.fileBoundary(threadItemID, t)
+	}
+}
+
+// endParkedTimer ends the timer of a turn that came to rest while parked, so the
+// thread's next turn counts from its own start. Run goroutine only.
+func (s *runScheduler) endParkedTimer(threadItemID string) {
+	boundary, ok := s.turnBoundaries[threadItemID]
+	if !ok {
+		return
+	}
+	boundary.processingStartedAt = 0
+	boundary.approvalWaitStartedAt = 0
+	boundary.wasBlockedOnApprovals = false
+	s.turnBoundaries[threadItemID] = boundary
+}

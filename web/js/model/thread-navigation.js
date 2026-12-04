@@ -347,6 +347,24 @@ export function runningToolsInTree(items) {
 }
 
 /**
+ * When the longest-running of a thread's OWN tool calls started, as Unix ms.
+ * Unlike {@link runningToolsInTree} it does not look inside sub-threads: a
+ * thread waiting on a child is waiting on the child, not on whichever command
+ * the child is running at the moment.
+ * @param {unknown} items - The thread's items (plain JS array or Y.Array)
+ * @returns {number} The earliest claim stamp, or 0 when no dated call is running
+ */
+export function oldestRunningToolStart(items) {
+  let oldest = 0;
+  for (const item of arrayItems(items)) {
+    if (!isItemView(item) || item.get('type') !== 'tool-action' || item.get('state') !== TOOL_STATES.RUNNING) continue;
+    const startedAt = Number(item.get('runningStartedAt'));
+    if (startedAt > 0 && (oldest === 0 || startedAt < oldest)) oldest = startedAt;
+  }
+  return oldest;
+}
+
+/**
  * Find an item by itemId, searching recursively through nested threads.
  * @param {unknown[]} items - Items to search
  * @param {string} id - Item ID to find

@@ -19,6 +19,7 @@
  * @property {number} [throughput] - Output tokens per second right now (0 when nothing is streaming); drives the spinner's speed
  * @property {number|null} [toolWaitMs] - How long the longest-running tool call has been running, or null when none is; drives the spinner's tool-wait ramp
  * @property {number} [lastActivityAt] - When the thread last changed, Unix ms; 0 or absent hides the timestamp
+ * @property {number} [lastTurnMs] - How long the thread's last turn worked; under a second, or absent, is not shown
  */
 
 /**
@@ -44,7 +45,7 @@
 import JugglerElement from './juggler-element.js';
 import './juggler-nudge.js';
 import { findRoundTripTxnIds, findLastRoundTripItemId } from '../utils/transaction-anchor.js';
-import { formatRelativeDateTime } from '../utils/format.js';
+import { formatDuration, formatRelativeDateTime } from '../utils/format.js';
 import { modelEntryFor, reportSpinnerWork } from '../utils/spinner-work.js';
 import { openSettings } from '../services/settings-launcher.js';
 import { FORK_SVG, UNDO_SVG, REDO_SVG } from '../utils/icons.js';
@@ -1292,7 +1293,10 @@ class ConversationFooter extends JugglerElement {
       const at = (state.isProcessing || this._statusOnly) ? 0 : (state.lastActivityAt || 0);
       if (at) {
         const { short, full } = formatRelativeDateTime(at);
-        setText(lastActivity, t('Updated {time}', { time: short }));
+        const seconds = Math.floor((state.lastTurnMs || 0) / 1000);
+        setText(lastActivity, seconds > 0
+          ? t('Updated {time}\u00A0· worked for\u00A0{duration}', { time: short, duration: formatDuration(seconds) })
+          : t('Updated {time}', { time: short }));
         const title = t('Last updated {time}', { time: full });
         if (lastActivity.title !== title) lastActivity.title = title;
       } else {

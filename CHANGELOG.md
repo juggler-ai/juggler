@@ -24,6 +24,9 @@ the current release). The project follows semantic versioning.
 - Fixed zooming in letting a wide pinboard cover the whole window
 - Compaction summaries keep your requests in your own words, and what was already ruled out
 - Automatic compaction prefers to run between todo items or plan steps
+- While a command runs, the footer shows its own time as well as the turn's
+- The footer says how long the last turn worked
+- Fixed the turn timer counting approval waits, sleep, and time since a stopped turn
 - Fixed long conversations with many sub-threads slowing the whole app down
 - Extension settings say when web search isn't using a service you've set up
 - Fixed deleting from a stopped conversation asking to stop the current turn

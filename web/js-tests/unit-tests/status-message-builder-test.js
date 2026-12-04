@@ -68,7 +68,7 @@ export async function runTests() {
       see('uploading', B.buildUploadingStatus({ payloadSize: 48 * 1024 }));
       see('uploading+elapsed', B.buildUploadingStatus({ payloadSize: 1500 * 1024, elapsedTime: 3000 }));
       see('tools', B.buildProcessingToolsStatus());
-      see('tools long', B.buildProcessingToolsStatus({ elapsedTime: 6 * 60 * 1000 }));
+      see('tools long', B.buildProcessingToolsStatus({ toolElapsed: 6 * 60 * 1000, elapsedTime: 7 * 60 * 1000 }));
       see('executing', B.buildExecutingActionStatus({ elapsedTime: 3000 }));
       see('cancelled', B.buildCancelledStatus());
       see('streaming bare', B.buildStreamingStatus({}));
@@ -115,7 +115,9 @@ export async function runTests() {
         const clauses = line.split(SEPARATOR).filter((c) => !elapsed.has(c));
         assert(clauses.length > 0, `${where}: nothing but elapsed time in "${line}"`);
         for (const clause of clauses) {
-          if (!isPseudoLocalized(clause)) raw.push(`${where}: ${JSON.stringify(clause)}`);
+          // A clause may carry a duration of its own ("turn 7m").
+          const words = [...elapsed].reduce((text, duration) => text.replace(duration, ''), clause);
+          if (!isPseudoLocalized(words)) raw.push(`${where}: ${JSON.stringify(clause)}`);
         }
       }
       assert(raw.length === 0, `plain English under en-XA:\n  ${raw.join('\n  ')}`);
@@ -142,6 +144,32 @@ export async function runTests() {
       const want = `${formatTokens(1200)}\u00A0tokens`;
       assert(line.includes(want), `status line = "${line}", want it to include "${want}"`);
       assert(!line.includes(formatTokens(32768)), `status line = "${line}", want no output limit drawn`);
+    } finally {
+      llm.stop(convId);
+    }
+  });
+
+  // The bare time beside "Waiting for tools" reads as the tool's own, so it has
+  // to be: the turn's time there made a command look twice as long as it was.
+  await run('a tool wait shows the running call\'s time, then the turn\'s by name', async () => {
+    const llm = /** @type {any} */ (new LLMState());
+    const convId = 'conv-status-builder-tool-time';
+    const now = Date.now();
+    /**
+     * @param {string} state - Tool state
+     * @param {number} age - How long ago it started, in ms
+     * @returns {Map<string, unknown>} A tool-action stand-in
+     */
+    const tool = (state, age) => new Map(/** @type {Array<[string, unknown]>} */ (
+      [['type', 'tool-action'], ['state', state], ['runningStartedAt', now - age]]));
+    const items = [tool('completed', 280_000), tool('running', 60_000), tool('running', 152_000)];
+    llm._conversations.set(convId, { rootMessageThread: { items } });
+    try {
+      llm._handleProcessingStateChange(convId, { status: 'processing_tools', startedAt: now - 298_000 });
+      const clauses = llm.getStatusMessage(convId).split(SEPARATOR);
+      assert(clauses.length === 3, `want label, tool time, turn time; got ${JSON.stringify(clauses)}`);
+      assert([152, 153, 154].some((s) => clauses[1] === formatDuration(s)), `tool time = "${clauses[1]}"`);
+      assert([298, 299, 300].some((s) => clauses[2] === `turn\u00A0${formatDuration(s)}`), `turn time = "${clauses[2]}"`);
     } finally {
       llm.stop(convId);
     }

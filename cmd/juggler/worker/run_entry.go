@@ -32,6 +32,7 @@ const (
 	runFieldCode                 = "code"
 	runFieldText                 = "text"
 	runFieldStartedAt            = "startedAt"
+	runFieldWorkedMs             = "workedMs"
 	runFieldDescription          = "description"
 	runFieldPhase                = "phase"
 	runFieldInputTokens          = "inputTokens"
@@ -218,9 +219,30 @@ func (e runEntry) setText(text *msg.Message) {
 // client draws the timer only when it does.
 func (e runEntry) hasStartedAt() bool { return e.has(runFieldStartedAt) }
 
-func (e runEntry) setStartedAt(ms int64) { e[runFieldStartedAt] = ms }
+func (e runEntry) setStartedAt(ms int64) {
+	e[runFieldStartedAt] = ms
+	delete(e, runFieldWorkedMs)
+}
 
 func (e runEntry) clearStartedAt() { delete(e, runFieldStartedAt) }
+
+// pauseTimer hides the elapsed timer, keeping what it had reached at nowMs for
+// worked to answer if the turn ends without resuming.
+func (e runEntry) pauseTimer(nowMs int64) {
+	if ms, ok := e.worked(nowMs); ok {
+		e[runFieldWorkedMs] = ms
+	}
+	e.clearStartedAt()
+}
+
+// worked is how long the run's turn had worked at nowMs; false when the entry
+// has no timer, running or paused.
+func (e runEntry) worked(nowMs int64) (ms int64, ok bool) {
+	if startedAt := docInt64(e[runFieldStartedAt]); startedAt > 0 {
+		return max(0, nowMs-startedAt), true
+	}
+	return docInt64(e[runFieldWorkedMs]), e.has(runFieldWorkedMs)
+}
 
 func (e runEntry) setDescription(description string) { e[runFieldDescription] = description }
 

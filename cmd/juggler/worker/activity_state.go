@@ -248,11 +248,31 @@ func (w *ConversationWorker) claimLLM(threadItemID string) bool {
 // for the thread the frame names, so every path that rests a thread it is not
 // itself running — the reducer's rest branch, the cancel park, the child→parent
 // handoff, an abandoned pickup — names that thread here instead.
+//
+// The entry's timer ends with its claim, so what it reached is kept here.
 func (w *ConversationWorker) releaseLLM(threadItemID string) {
+	var workedMs int64
+	var timed bool
 	w.patchRunIf(threadItemID,
 		entryHoldsClaim,
-		func(entry runEntry, _ map[string]any) { entry.releaseClaim() },
+		func(entry runEntry, _ map[string]any) {
+			workedMs, timed = entry.worked(time.Now().UnixMilli())
+			entry.releaseClaim()
+		},
 	)
+	if timed {
+		w.recordTurnTime(threadItemID, workedMs)
+	}
+}
+
+// recordTurnTime keeps how long a thread's last turn worked, for its footer to
+// show at rest: in metadata for the root, on its own Y.Map for a sub-thread.
+func (w *ConversationWorker) recordTurnTime(threadItemID string, ms int64) {
+	if threadItemID == "" {
+		w.doc.SetMetadata(keyLastTurnMs, ms)
+	} else {
+		w.doc.SetThreadField(threadItemID, keyLastTurnMs, ms)
+	}
 }
 
 // releaseAllLLM drops every thread's claim at once. Used where the user has
@@ -402,10 +422,10 @@ func (r *run) reconcileProcessingStateOnLoad() {
 // it makes the timer disappear — used while a turn is parked on a human approval,
 // so the deliberation is never shown as elapsed work. startedAt reappears (with
 // the wait excluded) when work resumes, via advanceElapsedAnchor.
-func (r *run) hideElapsedAnchor() {
-	r.patchRunIf(r.t.thread.itemID,
+func (r *run) hideElapsedAnchor(threadItemID string) {
+	r.patchRunIf(threadItemID,
 		entryHoldsClaim,
-		func(entry runEntry, _ map[string]any) { entry.clearStartedAt() },
+		func(entry runEntry, _ map[string]any) { entry.pauseTimer(time.Now().UnixMilli()) },
 	)
 }
 
@@ -415,13 +435,13 @@ func (r *run) hideElapsedAnchor() {
 // — never snapping to 0. The deduction is pure in-memory arithmetic; only the one
 // derived startedAt field touches the doc, and that single write propagates to
 // every connected client at once.
-func (r *run) advanceElapsedAnchor(waitMs int64) {
+func (r *run) advanceElapsedAnchor(threadItemID string, waitMs int64) {
 	anchor := r.t.processingStartedAt.Load()
 	if waitMs > 0 {
 		anchor += waitMs
 		r.t.processingStartedAt.Store(anchor)
 	}
-	r.patchRunIf(r.t.thread.itemID,
+	r.patchRunIf(threadItemID,
 		entryHoldsClaim,
 		func(entry runEntry, _ map[string]any) { entry.setStartedAt(anchor) },
 	)

@@ -631,7 +631,6 @@ conversation-footer token-display {
     font-family: var(--font-sans);
     font-size: var(--font-size-sm);
     color: var(--text-secondary);
-    white-space: nowrap;
 }
 
 .llm-busy-text {

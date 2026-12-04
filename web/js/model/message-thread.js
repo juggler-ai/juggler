@@ -416,6 +416,16 @@ export default class MessageThread {
   }
 
   /**
+   * How long this thread's last turn worked, in milliseconds. The worker records
+   * it as the turn rests, leaving out approval waits and time spent suspended.
+   * @returns {number} Milliseconds, or 0 when no turn has been timed
+   */
+  get lastTurnMs() {
+    const ms = this.threadItemId ? this.container.get('lastTurnMs') : this.conversation.getMetadata('lastTurnMs');
+    return Number(ms) || 0;
+  }
+
+  /**
    * Get the queued (pending) items for this thread — parked in a `pendingItems`
    * Y.Array that is a sibling of `items` on this container (see
    * worker/pending_items.go). Mostly the user messages the worker parks when a

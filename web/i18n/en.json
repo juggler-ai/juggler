@@ -2422,6 +2422,7 @@
   "{ref} is not a branch of any remote.": "{ref} is not a branch of any remote.",
   "{ref} on {remote} has moved since it was shown. Fetch and look again.": "{ref} on {remote} has moved since it was shown. Fetch and look again.",
   "{remote} is not a remote of this repository.": "{remote} is not a remote of this repository.",
+  "{remote} refused to delete {branch} ({reason}).": "{remote} refused to delete {branch} ({reason}).",
   "{remote} turned the push down ({reason}). Pull first, or force it with a lease.": "{remote} turned the push down ({reason}). Pull first, or force it with a lease.",
   "{removed} gone": "{removed} gone",
   "{rev} names no commit.": "{rev} names no commit.",

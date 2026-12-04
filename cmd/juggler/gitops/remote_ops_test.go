@@ -328,6 +328,32 @@ func TestPushTagAndDeleteRemoteBranch(t *testing.T) {
 	}
 }
 
+// A remote refuses a delete in two ways a push's own words do not fit: the
+// branch went already, unfetched, and it is one the remote will not part with.
+func TestDeleteRemoteBranchRefused(t *testing.T) {
+	t.Parallel()
+	r := committed(t)
+	main := r.mainBranch()
+	bare := r.withRemote()
+	r.git("push", "-q", "origin", "HEAD:refs/heads/merged")
+	r.git("fetch", "-q", "origin")
+	remote := &repo{t: t, dir: bare}
+	remote.git("update-ref", "-d", "refs/heads/merged")
+	remote.git("symbolic-ref", "HEAD", "refs/heads/"+main)
+
+	_, _, _, err := netOp(t, r.dir, Op{Kind: OpRemoteBranchDelete, Ref: "origin/merged", ExpectSha: r.sha("origin/merged")})
+	mustFailAs[*StaleError](t, err, "deleting a remote branch that is already gone")
+
+	_, _, _, err = netOp(t, r.dir, Op{Kind: OpRemoteBranchDelete, Ref: "origin/" + main, ExpectSha: r.sha("origin/" + main)})
+	mustFailAs[*RejectedError](t, err, "deleting the remote's current branch")
+	if strings.Contains(err.Error(), "Pull first") {
+		t.Fatalf("a refused delete was told to pull: %v", err)
+	}
+	if remoteSha(t, bare, "refs/heads/"+main) == "" {
+		t.Fatal("the remote's current branch was deleted")
+	}
+}
+
 func TestPushEveryTag(t *testing.T) {
 	t.Parallel()
 	r := committed(t)

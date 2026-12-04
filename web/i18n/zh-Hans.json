@@ -2422,6 +2422,7 @@
   "{ref} is not a branch of any remote.": "{ref} 不是任何远程的分支。",
   "{ref} on {remote} has moved since it was shown. Fetch and look again.": "{remote} 上的 {ref} 在显示后已移动。请获取后重新查看。",
   "{remote} is not a remote of this repository.": "{remote} 不是此仓库的远程。",
+  "{remote} refused to delete {branch} ({reason}).": "{remote} 拒绝删除 {branch}（{reason}）。",
   "{remote} turned the push down ({reason}). Pull first, or force it with a lease.": "{remote} 拒绝了推送（{reason}）。请先拉取，或使用租约强制推送。",
   "{removed} gone": "已删除 {removed} 个",
   "{rev} names no commit.": "{rev} 不指向任何提交。",

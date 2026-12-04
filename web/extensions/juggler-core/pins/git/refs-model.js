@@ -449,6 +449,12 @@ function remoteItems(state, r) {
     { label: t('Show in History'), action: { type: 'show-history', sha: r.branch.sha } },
     { separator: true },
     ...integrateItems(state, rev, rev),
+    { separator: true },
+    {
+      label: t('Delete from {remote}', { remote: r.remote }),
+      danger: true,
+      action: { type: 'remote-branch-delete', ref: rev, expectSha: r.branch.sha },
+    },
   ];
 }
 

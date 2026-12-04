@@ -376,6 +376,12 @@ func remoteBranchDelete(r *runner, op Op) (Result, error) {
 	}
 	dest := "refs/heads/" + branch
 	err = r.pushRefs(remote, "push", "--porcelain", "--progress", "--force-with-lease="+dest+":"+op.ExpectSha, remote, ":"+dest)
+	var rejected *RejectedError
+	if errors.As(err, &rejected) {
+		// A protected or default branch: pull-or-force is no answer for a delete.
+		rejected.Err = msg.NewError("{remote} refused to delete {branch} ({reason}).",
+			"remote", remote, "branch", branch, "reason", rejected.Reason)
+	}
 	if err != nil {
 		return Result{}, err
 	}

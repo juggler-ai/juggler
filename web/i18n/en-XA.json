@@ -2422,6 +2422,7 @@
   "{ref} is not a branch of any remote.": "[{ref} îš ñöţ å ƀŕåñçĥ öƒ åñý ŕéɱöţé. ········]",
   "{ref} on {remote} has moved since it was shown. Fetch and look again.": "[{ref} öñ {remote} ĥåš ɱöṽéð šîñçé îţ ŵåš šĥöŵñ. Ƒéţçĥ åñð ļööķ åĝåîñ. ···············]",
   "{remote} is not a remote of this repository.": "[{remote} îš ñöţ å ŕéɱöţé öƒ ţĥîš ŕéþöšîţöŕý. ··········]",
+  "{remote} refused to delete {branch} ({reason}).": "[{remote} ŕéƒûšéð ţö ðéļéţé {branch} ({reason}). ·····]",
   "{remote} turned the push down ({reason}). Pull first, or force it with a lease.": "[{remote} ţûŕñéð ţĥé þûšĥ ðöŵñ ({reason}). Þûļļ ƒîŕšţ, öŕ ƒöŕçé îţ ŵîţĥ å ļéåšé. ················]",
   "{removed} gone": "[{removed} ĝöñé ·]",
   "{rev} names no commit.": "[{rev} ñåɱéš ñö çöɱɱîţ. ·····]",

@@ -2422,6 +2422,7 @@
   "{ref} is not a branch of any remote.": "{ref}은(는) 어떤 원격의 브랜치도 아닙니다.",
   "{ref} on {remote} has moved since it was shown. Fetch and look again.": "{remote}의 {ref}이(가) 표시된 뒤 이동했습니다. 페치한 뒤 다시 확인하세요.",
   "{remote} is not a remote of this repository.": "{remote}은(는) 이 저장소의 원격이 아닙니다.",
+  "{remote} refused to delete {branch} ({reason}).": "{remote}이(가) {branch} 삭제를 거부했습니다({reason}).",
   "{remote} turned the push down ({reason}). Pull first, or force it with a lease.": "{remote}이(가) 푸시를 거부했습니다({reason}). 먼저 풀하거나, 리스와 함께 강제로 푸시하세요.",
   "{removed} gone": "{removed}개 사라짐",
   "{rev} names no commit.": "{rev}은(는) 어떤 커밋도 가리키지 않습니다.",

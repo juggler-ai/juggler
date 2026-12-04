@@ -2422,6 +2422,7 @@
   "{ref} is not a branch of any remote.": "{ref} n’est une branche d’aucun dépôt distant.",
   "{ref} on {remote} has moved since it was shown. Fetch and look again.": "{ref} sur {remote} a bougé depuis son affichage. Récupérez et regardez à nouveau.",
   "{remote} is not a remote of this repository.": "{remote} n’est pas un dépôt distant de ce dépôt.",
+  "{remote} refused to delete {branch} ({reason}).": "{remote} a refusé de supprimer {branch} ({reason}).",
   "{remote} turned the push down ({reason}). Pull first, or force it with a lease.": "{remote} a refusé la poussée ({reason}). Tirez d’abord, ou forcez-la avec bail.",
   "{removed} gone": "{removed} disparus",
   "{rev} names no commit.": "{rev} ne désigne aucun commit.",

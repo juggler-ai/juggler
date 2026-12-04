@@ -12,6 +12,7 @@ the current release). The project follows semantic versioning.
 - Hooks can hold a finishing agent for one more turn
 - Sub-agents and `juggler run` can recheck unsure decisions: Settings → Extensions → Juggler Core → Hooks → Second look
 - Git pin's changed files are grouped by folder
+- Git pin can delete a branch from its remote, from the branch's menu
 - Git history can move a commit up or down, from its menu or Alt+↑/↓
 - Copying or promoting to a new tab also carries the strategy and system prompt
 - A background command's row keeps pulsing until the command finishes

@@ -2422,6 +2422,7 @@
   "{ref} is not a branch of any remote.": "{ref} はどのリモートのブランチでもありません。",
   "{ref} on {remote} has moved since it was shown. Fetch and look again.": "{remote} の {ref} は表示後に移動しました。フェッチしてもう一度確認してください。",
   "{remote} is not a remote of this repository.": "{remote} はこのリポジトリのリモートではありません。",
+  "{remote} refused to delete {branch} ({reason}).": "{remote} が {branch} の削除を拒否しました ({reason})。",
   "{remote} turned the push down ({reason}). Pull first, or force it with a lease.": "{remote} がプッシュを拒否しました ({reason})。先にプルするか、リース付きで強制してください。",
   "{removed} gone": "{removed} 件削除",
   "{rev} names no commit.": "{rev} はどのコミットも指していません。",

@@ -306,34 +306,49 @@ export function createRefsPlace(host) {
   };
 
   /**
-   * Ask before deleting a branch or tag, saying whether that leaves commits
+   * Delete a branch from its remote. One that has moved or gone there since it
+   * was fetched is refused, and only a fetch shows how it is now.
+   * @param {{ref: string, expectSha: string}} a - The remote branch as listed.
+   */
+  const deleteRemoteBranch = (a) => {
+    void run({ kind: 'remote-branch-delete', ref: a.ref, expectSha: a.expectSha }, (e) => {
+      if (e?.kind !== 'stale') return false;
+      host.toast.error(errorText(e), { label: t('Fetch'), run: () => host.network('fetch') });
+      return true;
+    }).then((job) => {
+      if (job) host.toast.show(t('Deleted {name} (was {sha})', { name: a.ref, sha: a.expectSha.slice(0, 7) }));
+    });
+  };
+
+  /**
+   * Ask before deleting a branch, a remote's branch or a tag, saying whether that leaves commits
    * nothing else reaches — read from the repository first, as git's own check
    * (merged into HEAD or its upstream) misses a branch only another branch has
    * merged, and a tag has no check at all. A delete the user agreed to knowing
    * that goes ahead with force; one asked without it (the read failed) still
    * meets git's check.
-   * @param {'branch'|'tag'} kind - What is deleted.
-   * @param {string} name - Its name.
+   * @param {'branch'|'remote'|'tag'} kind - What is deleted.
+   * @param {string} name - Its name; a remote's branch with its remote's ('origin/feat').
    * @param {string} sha - The commit it points at.
    * @param {Element} anchor - What asked.
    * @param {(force: boolean) => void} go - Delete it.
    */
   const askDelete = (kind, name, sha, anchor, go) => {
-    const ref = kind === 'branch' ? `refs/heads/${name}` : `refs/tags/${name}`;
+    const ref = `refs/${{ branch: 'heads', remote: 'remotes', tag: 'tags' }[kind]}/${name}`;
     const short = sha.slice(0, 7);
     void /** @type {Promise<import('../../lib/git-client.js').GitStranded>} */ (
       git().read('stranded', { repo: host.repo(), ...ws(), ref })
     ).then((s) => (s.count > 0
-      ? t('{kind, select, branch {Delete branch {name}?} other {Delete tag {name}?}} Nothing else reaches {sha}, so {more, select, true {more than {count} commits} other {{count, plural, one {that commit} other {# commits}}}} will be unreachable, and git deletes unreachable commits eventually.',
+      ? t('{kind, select, branch {Delete branch {name}?} remote {Delete {name} from the remote?} other {Delete tag {name}?}} Nothing else reaches {sha}, so {more, select, true {more than {count} commits} other {{count, plural, one {that commit} other {# commits}}}} will be unreachable, and git deletes unreachable commits eventually.',
         { kind, name, sha: short, count: s.count, more: String(Boolean(s.more)) })
-      : t('{kind, select, branch {Delete branch {name}?} other {Delete tag {name}?}} {sha} stays reachable from another branch or tag.',
+      : t('{kind, select, branch {Delete branch {name}?} remote {Delete {name} from the remote?} other {Delete tag {name}?}} {sha} stays reachable from another branch or tag.',
         { kind, name, sha: short })), () => null)
       .then((text) => {
         if (!live) return;
         confirmAction(anchor, element, {
-          text: text ?? t("{kind, select, branch {Delete branch {name}?} other {Delete tag {name}?}} Couldn't tell whether anything else reaches {sha}.",
+          text: text ?? t("{kind, select, branch {Delete branch {name}?} remote {Delete {name} from the remote?} other {Delete tag {name}?}} Couldn't tell whether anything else reaches {sha}.",
             { kind, name, sha: short }),
-          ok: kind === 'branch' ? t('Delete branch') : t('Delete tag'),
+          ok: kind === 'tag' ? t('Delete tag') : t('Delete branch'),
           onConfirm: () => go(text !== null),
         });
       });
@@ -545,6 +560,9 @@ export function createRefsPlace(host) {
         break;
       case 'branch-delete':
         askDelete('branch', a.branch, a.expectSha, anchor, (force) => deleteBranch({ branch: a.branch, expectSha: a.expectSha }, anchor, force));
+        break;
+      case 'remote-branch-delete':
+        askDelete('remote', a.ref, a.expectSha, anchor, () => deleteRemoteBranch({ ref: a.ref, expectSha: a.expectSha }));
         break;
       case 'branch-create': {
         const viewed = viewedTree(state());

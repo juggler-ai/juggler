@@ -452,6 +452,24 @@ export async function runTests(_ctx) {
     m.teardown();
   });
 
+  await test('a remote branch is deleted from its remote once confirmed, and one that moved there offers Fetch', async () => {
+    const m = await mounted({ stranded: (/** @type {string} */ ref) => ({ ref, count: 2 }) });
+    m.holdRuns(true);
+    pick(m, 'rm:origin/feature');
+    action(m, 'Delete from origin').click();
+    const asked = await deleteQuestion(m);
+    const read = m.reads().find((/** @type {any} */ r) => r.kind === 'stranded');
+    assert(read?.options.ref === 'refs/remotes/origin/feature', `asks what only the remote branch reaches: ${JSON.stringify(read?.options)}`);
+    assert(asked.includes('origin/feature from the remote') && asked.includes('2 commits will be unreachable'), `says where, and the loss: ${asked}`);
+    inPop('.git-pop__ok').click();
+    const op = m.runs()[0]?.op;
+    assert(op?.kind === 'remote-branch-delete' && op.ref === 'origin/feature' && op.expectSha === SHA, `op ${JSON.stringify(op)}`);
+    m.failRun(0, { kind: 'stale', message: 'feature on origin has moved' });
+    await waitFor(() => toastText(m).includes('feature on origin has moved'), 'the refusal, in the server’s words');
+    assert(toastText(m).includes('Fetch'), `offers a fetch, as reading again would not show it: ${toastText(m)}`);
+    m.teardown();
+  });
+
   await test('New worktree from branch… opens the git-worktree setup with the branch', async () => {
     const m = await mounted();
     pick(m, 'br:old');

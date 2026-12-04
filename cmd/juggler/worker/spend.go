@@ -215,15 +215,6 @@ func (w *ConversationWorker) conversationSpend() (int64, int64) {
 	return in, out
 }
 
-// conversationCost returns the conversation's cumulative provider-billed cost
-// in nano-USD and the number of calls that reported tokens but no cost, with
-// the same document floor as conversationSpend.
-func (w *ConversationWorker) conversationCost() (int64, int64) {
-	nanos := w.addSpendFloored(&w.spendCost, metaSpendCostNanoUSD, 0)
-	unpriced := w.addSpendFloored(&w.spendUnpriced, metaSpendUnpricedCalls, 0)
-	return nanos, unpriced
-}
-
 // spendCeiling is the configured ceiling in cumulative input tokens: 0 = off.
 func (w *ConversationWorker) spendCeiling() int64 {
 	resolve := w.deps().spendLimit

@@ -29,7 +29,7 @@ import { findRoundTripTxnIds } from '../utils/transaction-anchor.js';
 export const MAX_ANCHOR_LOOKBACK = 5;
 
 /** Metadata keys the worker keeps the running totals under (worker/spend.go). */
-export const SPEND_METADATA_KEYS = Object.freeze({
+const SPEND_METADATA_KEYS = Object.freeze({
   newInputTokens: 'spendNewInputTokens',
   outputTokens: 'spendOutputTokens',
   costNanoUSD: 'spendCostNanoUSD',

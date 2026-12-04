@@ -124,10 +124,6 @@ func TestSpendAddsReportedCost(t *testing.T) {
 		r.recordTurnSpend(&LLMResponse{InputTokens: 1000, OutputTokens: 10, CostUSD: c})
 	}
 
-	nanos, unpriced := w.conversationCost()
-	if nanos != 12_500_000 || unpriced != 1 {
-		t.Errorf("conversationCost() = (%d nano-USD, %d unpriced), want (12500000, 1)", nanos, unpriced)
-	}
 	if got := toInt64(w.doc.GetMetadata(metaSpendCostNanoUSD)); got != 12_500_000 {
 		t.Errorf("metadata %s = %d, want 12500000", metaSpendCostNanoUSD, got)
 	}
@@ -141,8 +137,11 @@ func TestSpendAddsReportedCost(t *testing.T) {
 	reloaded.doc.SetMetadata(metaSpendCostNanoUSD, int64(12_500_000))
 	reloaded.doc.SetMetadata(metaSpendUnpricedCalls, int64(1))
 	reloaded.currentRun().recordTurnSpend(&LLMResponse{InputTokens: 1000, OutputTokens: 10, CostUSD: cost(0.5)})
-	if nanos, unpriced := reloaded.conversationCost(); nanos != 512_500_000 || unpriced != 1 {
-		t.Errorf("conversationCost() after reload = (%d, %d), want (512500000, 1)", nanos, unpriced)
+	if got := toInt64(reloaded.doc.GetMetadata(metaSpendCostNanoUSD)); got != 512_500_000 {
+		t.Errorf("metadata %s after reload = %d, want 512500000", metaSpendCostNanoUSD, got)
+	}
+	if got := toInt64(reloaded.doc.GetMetadata(metaSpendUnpricedCalls)); got != 1 {
+		t.Errorf("metadata %s after reload = %d, want 1", metaSpendUnpricedCalls, got)
 	}
 }
 

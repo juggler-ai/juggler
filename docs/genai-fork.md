@@ -2,7 +2,7 @@
 
 Juggler talks to Gemini through Google's
 [Go SDK](https://github.com/googleapis/go-genai), `google.golang.org/genai`. It
-builds against `3rdparty/genai`, a copy of the v1.79.1 release with two files
+builds against `3rdparty/genai`, a copy of the v1.80.0 release with two files
 taken out, wired in by a `replace` in `go.mod`. The copy is plain files, not a
 submodule: the release's non-test Go source (without `examples/`), its
 `LICENSE` (Apache-2.0), and its `go.mod`/`go.sum`. No file in it is edited.
@@ -36,7 +36,7 @@ wrongly: they do not stop the pruning.
 
 ## Upstream
 
-As of 2026-11-28 there is no upstream issue or PR; v1.79.1 is the latest
+As of 2026-12-04 there is no upstream issue or PR; v1.80.0 is the latest
 release and `main` has the same files.
 
 **Update the copy** by repeating how it was made: copy the new release's

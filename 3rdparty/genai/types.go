@@ -27,6 +27,32 @@ import (
 	"time"
 )
 
+// DocumentMetadataContentLayer
+type DocumentMetadataContentLayer string
+
+const (
+	// Default value.
+	DocumentMetadataContentLayerUnspecified DocumentMetadataContentLayer = "CONTENT_LAYER_UNSPECIFIED"
+	// Rendered page images.
+	DocumentMetadataContentLayerPageImage DocumentMetadataContentLayer = "PAGE_IMAGE"
+	// Extracted page text.
+	DocumentMetadataContentLayerPageText DocumentMetadataContentLayer = "PAGE_TEXT"
+)
+
+// SpreadsheetMetadataContentLayer
+type SpreadsheetMetadataContentLayer string
+
+const (
+	// Default value.
+	SpreadsheetMetadataContentLayerUnspecified SpreadsheetMetadataContentLayer = "CONTENT_LAYER_UNSPECIFIED"
+	// Cell values, merges, and formats.
+	SpreadsheetMetadataContentLayerData SpreadsheetMetadataContentLayer = "DATA"
+	// Formula expressions and their computed results.
+	SpreadsheetMetadataContentLayerFormulas SpreadsheetMetadataContentLayer = "FORMULAS"
+	// A rendered image of the sheet.
+	SpreadsheetMetadataContentLayerVisual SpreadsheetMetadataContentLayer = "VISUAL"
+)
+
 // How the model processes this part's media for understanding. Only meaningful for
 // video parts (`inline_data` or `file_data` with video mime). Non-video parts ignore
 // this field.
@@ -81,6 +107,41 @@ const (
 	// Add the result to the conversation context, interrupt ongoing generation and prompt
 	// to generate output.
 	FunctionResponseSchedulingInterrupt FunctionResponseScheduling = "INTERRUPT"
+)
+
+// VideoMetadataContentLayer
+type VideoMetadataContentLayer string
+
+const (
+	// Default value.
+	VideoMetadataContentLayerUnspecified VideoMetadataContentLayer = "CONTENT_LAYER_UNSPECIFIED"
+	// Extract video frames.
+	VideoMetadataContentLayerFrames VideoMetadataContentLayer = "FRAMES"
+	// Extract audio track.
+	VideoMetadataContentLayerAudio VideoMetadataContentLayer = "AUDIO"
+	// Extract audio transcript.
+	VideoMetadataContentLayerTranscript VideoMetadataContentLayer = "TRANSCRIPT"
+)
+
+// The type of tool that was called.
+type ToolType string
+
+const (
+	// Unspecified tool type.
+	ToolTypeUnspecified ToolType = "TOOL_TYPE_UNSPECIFIED"
+	// Google search tool, maps to Tool.google_search.search_types.web_search.
+	ToolTypeGoogleSearchWeb ToolType = "GOOGLE_SEARCH_WEB"
+	// Image search tool, maps to Tool.google_search.search_types.image_search.
+	ToolTypeGoogleSearchImage ToolType = "GOOGLE_SEARCH_IMAGE"
+	// URL context tool, maps to Tool.url_context.
+	ToolTypeURLContext ToolType = "URL_CONTEXT"
+	// Google maps tool, maps to Tool.google_maps.
+	ToolTypeGoogleMaps ToolType = "GOOGLE_MAPS"
+	// File search tool, maps to Tool.file_search. This enum value is not supported in Vertex
+	// AI.
+	ToolTypeFileSearch ToolType = "FILE_SEARCH"
+	// Media Processing tool types (e.g. video, audio, etc.).
+	ToolTypeMediaProcessing ToolType = "MEDIA_PROCESSING"
 )
 
 // Data type of the schema field.
@@ -236,6 +297,21 @@ const (
 	DynamicRetrievalConfigModeUnspecified DynamicRetrievalConfigMode = "MODE_UNSPECIFIED"
 	// Run retrieval only when system decides it is necessary.
 	DynamicRetrievalConfigModeDynamic DynamicRetrievalConfigMode = "MODE_DYNAMIC"
+)
+
+// Controls text normalization before speech synthesis.
+type TextNormalization string
+
+const (
+	// Unspecified text normalization mode. Defaults to `AUTO`.
+	TextNormalizationUnspecified TextNormalization = "TEXT_NORMALIZATION_UNSPECIFIED"
+	// Automatically determines whether to apply text normalization based on the model and
+	// speech mode.
+	TextNormalizationAuto TextNormalization = "AUTO"
+	// Enables text normalization for numbers, currencies, dates, and units.
+	TextNormalizationEnabled TextNormalization = "ENABLED"
+	// Disables text normalization for pre-normalized or phonetic inputs.
+	TextNormalizationDisabled TextNormalization = "DISABLED"
 )
 
 // The number of thoughts tokens that the model should generate.
@@ -944,52 +1020,6 @@ const (
 	PartMediaResolutionLevelMediaResolutionUltraHigh PartMediaResolutionLevel = "MEDIA_RESOLUTION_ULTRA_HIGH"
 )
 
-// The type of tool in the function call.
-type ToolType string
-
-const (
-	// Unspecified tool type.
-	ToolTypeUnspecified ToolType = "TOOL_TYPE_UNSPECIFIED"
-	// Google search tool, maps to Tool.google_search.search_types.web_search.
-	ToolTypeGoogleSearchWeb ToolType = "GOOGLE_SEARCH_WEB"
-	// Image search tool, maps to Tool.google_search.search_types.image_search.
-	ToolTypeGoogleSearchImage ToolType = "GOOGLE_SEARCH_IMAGE"
-	// URL context tool, maps to Tool.url_context.
-	ToolTypeURLContext ToolType = "URL_CONTEXT"
-	// Google maps tool, maps to Tool.google_maps.
-	ToolTypeGoogleMaps ToolType = "GOOGLE_MAPS"
-	// File search tool, maps to Tool.file_search.
-	ToolTypeFileSearch ToolType = "FILE_SEARCH"
-	// Media processing tool.
-	ToolTypeMediaProcessing ToolType = "MEDIA_PROCESSING"
-)
-
-// Content layers to extract from a document.
-type DocumentMetadataContentLayer string
-
-const (
-	// Default value.
-	DocumentMetadataContentLayerUnspecified DocumentMetadataContentLayer = "CONTENT_LAYER_UNSPECIFIED"
-	// Rendered page images.
-	DocumentMetadataContentLayerPageImage DocumentMetadataContentLayer = "PAGE_IMAGE"
-	// Extracted page text.
-	DocumentMetadataContentLayerPageText DocumentMetadataContentLayer = "PAGE_TEXT"
-)
-
-// Content layers to extract from a spreadsheet.
-type SpreadsheetMetadataContentLayer string
-
-const (
-	// Default value.
-	SpreadsheetMetadataContentLayerUnspecified SpreadsheetMetadataContentLayer = "CONTENT_LAYER_UNSPECIFIED"
-	// Cell values, merges, and formats.
-	SpreadsheetMetadataContentLayerData SpreadsheetMetadataContentLayer = "DATA"
-	// Formula expressions and their computed results.
-	SpreadsheetMetadataContentLayerFormulas SpreadsheetMetadataContentLayer = "FORMULAS"
-	// A rendered image of the sheet.
-	SpreadsheetMetadataContentLayerVisual SpreadsheetMetadataContentLayer = "VISUAL"
-)
-
 // Resource scope.
 type ResourceScope string
 
@@ -1012,7 +1042,7 @@ const (
 	FeatureSelectionPreferencePrioritizeCost    FeatureSelectionPreference = "PRIORITIZE_COST"
 )
 
-// Enum representing the Gemini Enterprise Agent Platform embedding API to use.
+// Enum representing the Gemini platform embedding API to use.
 type EmbeddingAPIType string
 
 const (
@@ -1309,7 +1339,7 @@ const (
 type StartSensitivity string
 
 const (
-	// The default is START_SENSITIVITY_LOW for Gemini Enterprise Agent Platform and START_SENSITIVITY_HIGH
+	// The default is START_SENSITIVITY_LOW for Gemini platform and START_SENSITIVITY_HIGH
 	// for Gemini Live.
 	StartSensitivityUnspecified StartSensitivity = "START_SENSITIVITY_UNSPECIFIED"
 	// Automatic detection will detect the start of speech more often.
@@ -1322,8 +1352,8 @@ const (
 type EndSensitivity string
 
 const (
-	// The default is END_SENSITIVITY_LOW for Gemini Enterprise Agent Platform and END_SENSITIVITY_HIGH
-	// for Gemini Live.
+	// The default is END_SENSITIVITY_LOW for Gemini platform and END_SENSITIVITY_HIGH for
+	// Gemini Live.
 	EndSensitivityUnspecified EndSensitivity = "END_SENSITIVITY_UNSPECIFIED"
 	// Automatic detection ends speech more often.
 	EndSensitivityHigh EndSensitivity = "END_SENSITIVITY_HIGH"
@@ -1362,56 +1392,12 @@ const (
 	TurnCoverageTurnIncludesAudioActivityAndAllVideo TurnCoverage = "TURN_INCLUDES_AUDIO_ACTIVITY_AND_ALL_VIDEO"
 )
 
-// Content layers to extract from a video.
-type VideoMetadataContentLayer string
-
-const (
-	// Default value.
-	VideoMetadataContentLayerUnspecified VideoMetadataContentLayer = "CONTENT_LAYER_UNSPECIFIED"
-	// Extract video frames.
-	VideoMetadataContentLayerFrames VideoMetadataContentLayer = "FRAMES"
-	// Extract audio track.
-	VideoMetadataContentLayerAudio VideoMetadataContentLayer = "AUDIO"
-	// Extract audio transcript.
-	VideoMetadataContentLayerTranscript VideoMetadataContentLayer = "TRANSCRIPT"
-)
-
 // Media resolution for the input media.
 type PartMediaResolution struct {
 	// Optional. The tokenization quality used for given media.
 	Level PartMediaResolutionLevel `json:"level,omitempty"`
 	// Optional. Specifies the required sequence length for media tokenization.
 	NumTokens *int32 `json:"numTokens,omitempty"`
-}
-
-// A predicted server-side `ToolCall` returned from the model.
-// This message contains information about a tool that the model wants to invoke.
-// The client is NOT expected to execute this `ToolCall`. Instead, the
-// client should pass this `ToolCall` back to the API in a subsequent turn
-// within a `Content` message, along with the corresponding `ToolResponse`.
-type ToolCall struct {
-	// Optional. Unique identifier of the tool call. The server returns the tool response
-	// with the matching `id`.
-	ID string `json:"id,omitempty"`
-	// Optional. The type of tool that was called.
-	ToolType ToolType `json:"toolType,omitempty"`
-	// Optional. The tool call arguments. Example: {"arg1": "value1", "arg2": "value2"}.
-	Args map[string]any `json:"args,omitempty"`
-}
-
-// The output from a server-side `ToolCall` execution.
-// This message contains the results of a tool invocation that was initiated by a
-// `ToolCall` from the model. The client should pass this `ToolResponse` back to
-// the API in a subsequent turn within a `Content` message, along with the
-// corresponding `ToolCall`.
-type ToolResponse struct {
-	// Optional. The identifier of the tool call this response is for.
-	ID string `json:"id,omitempty"`
-	// Optional. The type of tool that was called, matching the tool_type in the corresponding
-	// ToolCall.
-	ToolType ToolType `json:"toolType,omitempty"`
-	// Optional. The tool response.
-	Response map[string]any `json:"response,omitempty"`
 }
 
 // Extra metadata associated with the part for speech synthesis.
@@ -1444,11 +1430,11 @@ type DocumentMetadata struct {
 // `FunctionResponsePart.spreadsheet_metadata` when `inline_data` or `file_data`
 // contains a spreadsheet to configure static spreadsheet preprocessing.
 type SpreadsheetMetadata struct {
-	// Optional. The range of cells to extract, in A1 notation (e.g. "A1:D10").
-	// If not set, the full occupied area of the sheet is used.
+	// Optional. The range of cells to extract, in A1 notation (e.g. "A1:D10"). If not set,
+	// the full occupied area of the sheet is used.
 	VisibleCells string `json:"visibleCells,omitempty"`
-	// Optional. The 1-indexed index of the sheet to extract, in workbook order. If
-	// not set, the first sheet is used.
+	// Optional. The 1-indexed index of the sheet to extract, in workbook order. If not
+	// set, all sheets are extracted.
 	SheetIndex *int32 `json:"sheetIndex,omitempty"`
 	// Optional. Content layers to return. If empty, defaults to [DATA, FORMULAS]
 	// when SpreadsheetMetadata is set.
@@ -1460,11 +1446,9 @@ type SpreadsheetMetadata struct {
 // when `inline_data` or `file_data` contains audio to configure static audio
 // preprocessing.
 type AudioMetadata struct {
-	// Optional. The start offset of the audio, relative to the start of the audio
-	// stream.
+	// Optional. The start offset of the audio, relative to the start of the audio stream.
 	StartOffset time.Duration `json:"startOffset,omitempty"`
-	// Optional. The end offset of the audio, relative to the start of the audio
-	// stream.
+	// Optional. The end offset of the audio, relative to the start of the audio stream.
 	EndOffset time.Duration `json:"endOffset,omitempty"`
 }
 
@@ -1604,9 +1588,8 @@ type FunctionResponseBlob struct {
 	// Required. Raw bytes.
 	Data []byte `json:"data,omitempty"`
 	// Optional. Display name of the blob. Used to provide a label or filename to distinguish
-	// blobs. This field is only returned in PromptMessage for prompt management. It is
-	// currently used in the Gemini GenerateContent calls only when server side tools (code_execution,
-	// google_search, and url_context) are enabled.
+	// blobs, and to reference the blob from `FunctionResponse.response` (for example, via
+	// `{"$ref": ""}`).
 	DisplayName string `json:"displayName,omitempty"`
 }
 
@@ -1616,10 +1599,9 @@ type FunctionResponseFileData struct {
 	FileURI string `json:"fileUri,omitempty"`
 	// Required. The IANA standard MIME type of the source data.
 	MIMEType string `json:"mimeType,omitempty"`
-	// Optional. Display name of the file data. Used to provide a label or filename to distinguish
-	// file datas. This field is only returned in PromptMessage for prompt management. It
-	// is currently used in the Gemini GenerateContent calls only when server side tools
-	// (code_execution, google_search, and url_context) are enabled.
+	// Optional. Display name of the file. Used to provide a label or filename to distinguish
+	// file data, and to reference the file from `FunctionResponse.response` (for example,
+	// via `{"$ref": ""}`).
 	DisplayName string `json:"displayName,omitempty"`
 }
 
@@ -1704,9 +1686,9 @@ type FunctionResponsePart struct {
 	InlineData *FunctionResponseBlob `json:"inlineData,omitempty"`
 	// URI based data.
 	FileData *FunctionResponseFileData `json:"fileData,omitempty"`
-	// Optional. How the model processes this part's media for understanding. Only meaningful
-	// for video parts (`inline_data` or `file_data` with video mime). Non-video parts ignore
-	// this field. This field is not supported in Vertex AI.
+	// Optional. Processes this part's media for understanding. Only meaningful for video
+	// parts (`inline_data` or `file_data` with video mime). Non-video parts ignore this
+	// field.
 	MediaProcessing MediaProcessing `json:"mediaProcessing,omitempty"`
 	// Optional. Media resolution for the input media.
 	MediaResolution *PartMediaResolution `json:"mediaResolution,omitempty"`
@@ -1787,6 +1769,39 @@ type Blob struct {
 	DisplayName string `json:"displayName,omitempty"`
 	// Required. The IANA standard MIME type of the source data.
 	MIMEType string `json:"mimeType,omitempty"`
+}
+
+// A predicted server-side `ToolCall` returned from the model. This message contains
+// information about a tool that the model wants to invoke. The client is NOT expected
+// to execute this `ToolCall`. Instead, the client should pass this `ToolCall` back
+// to the API in a subsequent turn within a `Content` message, along with the corresponding
+// `ToolResponse`.
+type ToolCall struct {
+	// Optional. Unique identifier of the tool call. The server returns the tool response
+	// with the matching `id`.
+	ID string `json:"id,omitempty"`
+	// Optional. The type of tool that was called.
+	ToolType ToolType `json:"toolType,omitempty"`
+	// Optional. The tool call arguments. Example: {"arg1" : "value1", "arg2" : "value2"
+	// , ...}
+	Args map[string]any `json:"args,omitempty"`
+	// Optional. The name of the tool that was called. This field is not supported in Vertex
+	// AI.
+	ToolName string `json:"toolName,omitempty"`
+}
+
+// The output from a server-side `ToolCall` execution. This message contains the results
+// of a tool invocation that was initiated by a `ToolCall` from the model. The client
+// should pass this `ToolResponse` back to the API in a subsequent turn within a `Content`
+// message, along with the corresponding `ToolCall`.
+type ToolResponse struct {
+	// Optional. The identifier of the tool call this response is for.
+	ID string `json:"id,omitempty"`
+	// Optional. The type of tool that was called, matching the `tool_type` in the corresponding
+	// `ToolCall`.
+	ToolType ToolType `json:"toolType,omitempty"`
+	// Optional. The tool response.
+	Response map[string]any `json:"response,omitempty"`
 }
 
 // Information about a single recognized word.
@@ -1905,8 +1920,8 @@ type Part struct {
 	// a tool invocation that should be executed on the server. The client is expected to
 	// echo this message back to the API.
 	ToolCall *ToolCall `json:"toolCall,omitempty"`
-	// Optional. The output from a server-side ToolCall execution. This field is populated
-	// by the client with the results of executing the corresponding ToolCall.
+	// Optional. The output from a server-side `ToolCall` execution. This field is populated
+	// by the client with the results of executing the corresponding `ToolCall`.
 	ToolResponse *ToolResponse `json:"toolResponse,omitempty"`
 	// Custom metadata associated with the Part. Agents using genai.Part as content representation
 	// may need to keep track of the additional information. For example it can be name
@@ -2019,6 +2034,23 @@ func NewPartFromCodeExecutionResult(outcome Outcome, output string) *Part {
 			Output:  output,
 		},
 	}
+}
+
+// keepEmptyTextOnThoughtSignaturePart restores the "text": "" that omitempty drops,
+// since the API may reject a signature-only Part with no data field.
+func keepEmptyTextOnThoughtSignaturePart(part map[string]any) {
+	if _, ok := part["thoughtSignature"]; !ok {
+		return
+	}
+	for key := range part {
+		switch key {
+		case "thought", "thoughtSignature", "mediaResolution", "videoMetadata", "partMetadata", "audioTranscription",
+			"mediaProcessing", "speechMetadata":
+		default:
+			return
+		}
+	}
+	part["text"] = ""
 }
 
 // Contains the multi-part content of a message.
@@ -2156,14 +2188,14 @@ type HTTPRetryOptions struct {
 type HTTPOptions struct {
 	// Optional. BaseURL specifies the base URL for the API endpoint. If empty, defaults
 	// to "https://generativelanguage.googleapis.com/" for the Gemini API backend, and location-specific
-	// Gemini Enterprise Agent Platform endpoint (e.g., "https://us-central1-aiplatform.googleapis.com/
+	// Gemini platform endpoint (e.g., "https://us-central1-aiplatform.googleapis.com/
 	BaseURL string `json:"baseUrl,omitempty"`
 	// Optional. BaseURL specifies the base URL for the API endpoint. If empty, defaults
 	// to "https://generativelanguage.googleapis.com/" for the Gemini API backend, and location-specific
-	// Gemini Enterprise Agent Platform endpoint (e.g., "https://us-central1-aiplatform.googleapis.com/
+	// Gemini platform endpoint (e.g., "https://us-central1-aiplatform.googleapis.com/
 	BaseURLResourceScope ResourceScope `json:"baseUrlResourceScope,omitempty"`
 	// Optional. APIVersion specifies the version of the API to use. If empty, defaults
-	// to "v1" for Gemini API and "v1beta1" for Gemini Enterprise Agent Platform.
+	// to "v1" for Gemini API and "v1beta1" for Gemini platform.
 	APIVersion string `json:"apiVersion,omitempty"`
 	// Optional. Additional HTTP headers to be sent with the request.
 	Headers http.Header `json:"headers,omitempty"`
@@ -2171,7 +2203,7 @@ type HTTPOptions struct {
 	Timeout *time.Duration `json:"timeout,omitempty"`
 	// Optional. Extra parameters to add to the request body.
 	// The structure must match the backend API's request structure.
-	//   - Gemini Enterprise Agent Platform backend API docs: https://cloud.google.com/vertex-ai/docs/reference/rest
+	//   - Gemini platform backend API docs: https://cloud.google.com/vertex-ai/docs/reference/rest
 	//   - GeminiAPI backend API docs: https://aistudio.google.com/api-reference
 	ExtraBody map[string]any `json:"extraBody,omitempty"`
 	// Optional. A function that allows for request body customization.
@@ -2367,8 +2399,9 @@ type AuthConfig struct {
 type GoogleMapsPlaces struct {
 }
 
-// Grounding with Google Maps Routing APIs (ComputeRoutes and SearchAlongRoute). This
-// data type is not supported in Gemini API.
+// Grounding with Google Maps Routing APIs (ComputeRoutes and SearchAlongRoute). Also
+// enabled by default for Gemini 4 and later models when no grounding type is specified.
+// This data type is not supported in Gemini API.
 type GoogleMapsRouting struct {
 }
 
@@ -2379,6 +2412,8 @@ type GoogleMapsGroundingTypes struct {
 	// type when no `GroundingTypes` are specified.
 	Places *GoogleMapsPlaces `json:"places,omitempty"`
 	// Optional. Enables grounding with Google Maps Routing APIs (ComputeRoutes and SearchAlongRoute).
+	// Also enabled by default for Gemini 4 and later models when no `GroundingTypes` are
+	// specified.
 	Routing *GoogleMapsRouting `json:"routing,omitempty"`
 }
 
@@ -2393,7 +2428,9 @@ type GoogleMaps struct {
 	// the GroundingMetadata of the response.
 	EnableWidget *bool `json:"enableWidget,omitempty"`
 	// Optional. Specifies the types of Google Maps grounding to enable. Defaults to `places`
-	// when unset. This field is not supported in Gemini API.
+	// when unset, and to `places` and `routing` for Gemini 4 and later models. When set,
+	// only the listed types are enabled; for example, setting only `places` disables routing.
+	// This field is not supported in Gemini API.
 	GroundingTypes *GoogleMapsGroundingTypes `json:"groundingTypes,omitempty"`
 }
 
@@ -2986,8 +3023,8 @@ type SpeakerVoiceConfig struct {
 
 // Configuration for a multi-speaker text-to-speech request.
 type MultiSpeakerVoiceConfig struct {
-	// Required. A list of configurations for the voices of the speakers. Exactly two speaker
-	// voice configurations must be provided.
+	// Required. A list of configurations for the voices of the speakers. Between two and
+	// ten speaker voice configurations must be provided.
 	SpeakerVoiceConfigs []*SpeakerVoiceConfig `json:"speakerVoiceConfigs,omitempty"`
 }
 
@@ -3000,6 +3037,9 @@ type SpeechConfig struct {
 	// The configuration for a multi-speaker text-to-speech request. This field is mutually
 	// exclusive with `voice_config`.
 	MultiSpeakerVoiceConfig *MultiSpeakerVoiceConfig `json:"multiSpeakerVoiceConfig,omitempty"`
+	// Optional. Controls text normalization before speech synthesis. This field is not
+	// supported in Vertex AI.
+	TextNormalization TextNormalization `json:"textNormalization,omitempty"`
 }
 
 // The thinking features configuration.
@@ -3141,7 +3181,6 @@ type ToolConfig struct {
 	FunctionCallingConfig *FunctionCallingConfig `json:"functionCallingConfig,omitempty"`
 	// Optional. If true, the API response will include the server-side tool calls and responses
 	// within the `Content` message. This allows clients to observe the server's tool interactions.
-	// This field is not supported in Vertex AI.
 	IncludeServerSideToolInvocations *bool `json:"includeServerSideToolInvocations,omitempty"`
 }
 
@@ -3325,7 +3364,7 @@ type GenerateContentConfig struct {
 	// Optional. The image generation configuration.
 	ImageConfig *ImageConfig `json:"imageConfig,omitempty"`
 	// Optional. Enables enhanced civic answers. It may not be available for all
-	// models. This field is not supported in Gemini Enterprise Agent Platform.
+	// models. This field is not supported in Gemini platform.
 	EnableEnhancedCivicAnswers *bool `json:"enableEnhancedCivicAnswers,omitempty"`
 	// Optional. Settings for prompt and response sanitization using the Model Armor
 	// service. If supplied, safety_settings must not be supplied.
@@ -3348,7 +3387,7 @@ type GenerateContentConfig struct {
 	GenerationOutputConfig *GenerationOutputConfig `json:"generationOutputConfig,omitempty"`
 	// Optional. Configures the logging behavior for a given request. If set, it
 	// takes precedence over the project-level logging config. This field is not
-	// supported in Gemini Enterprise Agent Platform.
+	// supported in Gemini platform.
 	Store *bool `json:"store,omitempty"`
 }
 
@@ -4233,17 +4272,16 @@ type EmbedContentConfig struct {
 	// Supported by newer models since 2024 only. You cannot set this value if
 	// using the earlier model (`models/embedding-001`).
 	OutputDimensionality *int32 `json:"outputDimensionality,omitempty"`
-	// Gemini Enterprise Agent Platform only. The MIME type of the input.
+	// Gemini platform only. The MIME type of the input.
 	MIMEType string `json:"mimeType,omitempty"`
-	// Gemini Enterprise Agent Platform only. Whether to silently truncate inputs longer
-	// than
+	// Gemini platform only. Whether to silently truncate inputs longer than
 	// the max sequence length. If this option is set to false, oversized inputs
 	// will lead to an INVALID_ARGUMENT error, similar to other text APIs.
 	AutoTruncate bool `json:"autoTruncate,omitempty"`
-	// Gemini Enterprise Agent Platform only. Whether to enable OCR for document content.
+	// Gemini platform only. Whether to enable OCR for document content.
 	// Only applicable to Gemini Embedding 2 models.
 	DocumentOcr *bool `json:"documentOcr,omitempty"`
-	// Gemini Enterprise Agent Platform only. Whether to extract audio from video content.
+	// Gemini platform only. Whether to extract audio from video content.
 	// Only applicable to Gemini Embedding 2 models.
 	AudioTrackExtraction *bool `json:"audioTrackExtraction,omitempty"`
 	// Optional. Used to override HTTP request options.
@@ -4252,13 +4290,13 @@ type EmbedContentConfig struct {
 
 // Statistics of the input text associated with the result of content embedding.
 type ContentEmbeddingStatistics struct {
-	// Gemini Enterprise Agent Platform only. If the input text was truncated due to having
+	// Gemini platform only. If the input text was truncated due to having
 	// a length longer than the allowed maximum input.
 	Truncated bool `json:"truncated,omitempty"`
-	// Gemini Enterprise Agent Platform only. Number of tokens of the input text.
+	// Gemini platform only. Number of tokens of the input text.
 	TokenCount float32 `json:"tokenCount,omitempty"`
-	// Optional. Gemini Enterprise Agent Platform only. List of modalities and their token
-	// count for the input content.
+	// Optional. Gemini platform only. List of modalities and their token count for the
+	// input content.
 	TokensDetails []*ModalityTokenCount `json:"tokensDetails,omitempty"`
 }
 
@@ -4266,15 +4304,14 @@ type ContentEmbeddingStatistics struct {
 type ContentEmbedding struct {
 	// A list of floats representing an embedding.
 	Values []float32 `json:"values,omitempty"`
-	// Gemini Enterprise Agent Platform only. Statistics of the input text associated with
-	// this
+	// Gemini platform only. Statistics of the input text associated with this
 	// embedding.
 	Statistics *ContentEmbeddingStatistics `json:"statistics,omitempty"`
 }
 
-// Request-level metadata for the Gemini Enterprise Agent Platform Embed Content API.
+// Request-level metadata for the Gemini platform Embed Content API.
 type EmbedContentMetadata struct {
-	// Gemini Enterprise Agent Platform only. The total number of billable characters included
+	// Gemini platform only. The total number of billable characters included
 	// in the request.
 	BillableCharacterCount int32 `json:"billableCharacterCount,omitempty"`
 }
@@ -4322,7 +4359,7 @@ type EmbedContentResponse struct {
 	// The embeddings for each request, in the same order as provided in
 	// the batch request.
 	Embeddings []*ContentEmbedding `json:"embeddings,omitempty"`
-	// Gemini Enterprise Agent Platform only. Metadata about the request.
+	// Gemini platform only. Metadata about the request.
 	Metadata *EmbedContentMetadata `json:"metadata,omitempty"`
 	// Whether the input content was truncated before generating the embedding. This field
 	// is not supported in Gemini API.
@@ -4332,7 +4369,7 @@ type EmbedContentResponse struct {
 }
 
 // The configuration for generating images. You can find API default values and more
-// details at Gemini Enterprise Agent Platform: https://cloud.google.com/vertex-ai/generative-ai/docs/model-reference/imagen-api.
+// details at Gemini platform: https://cloud.google.com/vertex-ai/generative-ai/docs/model-reference/imagen-api.
 // GeminiAPI: https://ai.google.dev/gemini-api/docs/imagen#imagen-model
 type GenerateImagesConfig struct {
 	// Optional. Used to override HTTP request options.
@@ -5344,8 +5381,7 @@ type WebhookConfig struct {
 	UserMetadata map[string]any `json:"userMetadata,omitempty"`
 }
 
-// You can find API default values and more details at Gemini Enterprise Agent Platform:
-// https://cloud.google.com/vertex-ai/generative-ai/docs/model-reference/veo-video-generation.
+// You can find API default values and more details at Gemini platform: https://cloud.google.com/vertex-ai/generative-ai/docs/model-reference/veo-video-generation.
 type GenerateVideosConfig struct {
 	// Optional. Used to override HTTP request options.
 	HTTPOptions *HTTPOptions `json:"httpOptions,omitempty"`
@@ -6503,6 +6539,29 @@ type VeoLoraTuningSpec struct {
 	VideoOrientation VideoOrientation `json:"videoOrientation,omitempty"`
 }
 
+// Hyperparameters for Omni LoRA tuning. This data type is not supported in Gemini API.
+type OmniHyperParameters struct {
+	// Optional. Adapter size for Omni LoRA tuning.
+	AdapterSize AdapterSize `json:"adapterSize,omitempty"`
+	// Optional. Number of complete passes the model makes over the entire training dataset
+	// during training.
+	EpochCount int64 `json:"epochCount,omitempty,string"`
+	// Optional. Multiplier for adjusting the default learning rate.
+	LearningRateMultiplier float64 `json:"learningRateMultiplier,omitempty"`
+	// Optional. The tuning task for Omni LoRA tuning.
+	TuningTask TuningTask `json:"tuningTask,omitempty"`
+}
+
+// Tuning Spec for Omni LoRA Model Tuning. This data type is not supported in Gemini
+// API.
+type OmniLoraTuningSpec struct {
+	// Optional. Hyperparameters for Omni LoRA tuning.
+	HyperParameters *OmniHyperParameters `json:"hyperParameters,omitempty"`
+	// Required. Cloud Storage path to the file containing training dataset for Omni LoRA
+	// tuning. The dataset must be formatted as a JSONL file.
+	TrainingDatasetURI string `json:"trainingDatasetUri,omitempty"`
+}
+
 // A tuning job.
 type TuningJob struct {
 	// Optional. Used to retain the full HTTP response.
@@ -6595,6 +6654,8 @@ type TuningJob struct {
 	DistillationSamplingSpec *DistillationSamplingSpec `json:"distillationSamplingSpec,omitempty"`
 	// Output only. The Cloud Storage metrics URI associated with this TuningJob.
 	GCSMetricsURI string `json:"gcsMetricsUri,omitempty"`
+	// Optional. Tuning Spec for Omni LoRA Tuning.
+	OmniLoraTuningSpec *OmniLoraTuningSpec `json:"omniLoraTuningSpec,omitempty"`
 }
 
 func (t *TuningJob) UnmarshalJSON(data []byte) error {
@@ -6714,8 +6775,8 @@ type TuningExample struct {
 type TuningDataset struct {
 	// Optional. GCS URI of the file containing training dataset in JSONL format.
 	GCSURI string `json:"gcsUri,omitempty"`
-	// Optional. The resource name of the Gemini Enterprise Agent Platform (previously known
-	// as Vertex AI) Multimodal Dataset that is used as training dataset. Example: 'projects/my-project-id-or-number/locations/my-location/datasets/my-dataset-id'.
+	// Optional. The resource name of the Gemini platform (previously known as Vertex AI)
+	// Multimodal Dataset that is used as training dataset. Example: 'projects/my-project-id-or-number/locations/my-location/datasets/my-dataset-id'.
 	VertexDatasetResource string `json:"vertexDatasetResource,omitempty"`
 	// Optional. Inline examples with simple input/output text.
 	Examples []*TuningExample `json:"examples,omitempty"`
@@ -6724,8 +6785,8 @@ type TuningDataset struct {
 type TuningValidationDataset struct {
 	// Optional. GCS URI of the file containing validation dataset in JSONL format.
 	GCSURI string `json:"gcsUri,omitempty"`
-	// Optional. The resource name of the Gemini Enterprise Agent Platform (previously known
-	// as Vertex AI) Multimodal Dataset that is used as validation dataset. Example: 'projects/my-project-id-or-number/locations/my-location/datasets/my-dataset-id'.
+	// Optional. The resource name of the Gemini platform (previously known as Vertex AI)
+	// Multimodal Dataset that is used as validation dataset. Example: 'projects/my-project-id-or-number/locations/my-location/datasets/my-dataset-id'.
 	VertexDatasetResource string `json:"vertexDatasetResource,omitempty"`
 }
 
@@ -6761,10 +6822,10 @@ type CreateTuningJobConfig struct {
 	// Optional. Tuning mode for tuning.
 	TuningMode TuningMode `json:"tuningMode,omitempty"`
 	// Optional. Custom base model for tuning. This is only supported for OSS models in
-	// Gemini Enterprise Agent Platform.
+	// Gemini platform.
 	CustomBaseModel string `json:"customBaseModel,omitempty"`
 	// Optional. The batch size hyperparameter for tuning. This is only supported for OSS
-	// models in Gemini Enterprise Agent Platform.
+	// models in Gemini platform.
 	BatchSize *int32 `json:"batchSize,omitempty"`
 	// Optional. The learning rate for tuning. OSS models only. Mutually exclusive with
 	// learning_rate_multiplier.
@@ -7952,20 +8013,18 @@ type BatchJob struct {
 	// Output only. Time when the Job for the first time entered the `JOB_STATE_RUNNING`
 	// state.
 	StartTime time.Time `json:"startTime,omitempty"`
-	// The time when the BatchJob was completed. This field is for Gemini Enterprise Agent
-	// Platform only.
+	// The time when the BatchJob was completed. This field is for Gemini platform only.
 	EndTime time.Time `json:"endTime,omitempty"`
 	// The time when the BatchJob was last updated.
 	UpdateTime time.Time `json:"updateTime,omitempty"`
 	// The name of the model that produces the predictions via the BatchJob.
 	Model string `json:"model,omitempty"`
-	// Configuration for the input data. This field is for Gemini Enterprise Agent Platform
-	// only.
+	// Configuration for the input data. This field is for Gemini platform only.
 	Src *BatchJobSource `json:"src,omitempty"`
 	// Configuration for the output data.
 	Dest *BatchJobDestination `json:"dest,omitempty"`
 	// Statistics on completed and failed prediction instances. This field is for Gemini
-	// Enterprise Agent Platform only.
+	// platform only.
 	CompletionStats *CompletionStats `json:"completionStats,omitempty"`
 	// Information further describing the output of this job. Output only.
 	OutputInfo *BatchJobOutputInfo `json:"outputInfo,omitempty"`
@@ -8994,7 +9053,7 @@ type LiveConnectConfig struct {
 	// Optional. Config for translation.
 	TranslationConfig *TranslationConfig `json:"translationConfig,omitempty"`
 	// Optional. Labels with user-defined metadata for the session. In Gemini
-	// Enterprise Agent Platform, they are used for billing and reporting.
+	// platform, they are used for billing and reporting.
 	Labels map[string]string `json:"labels,omitempty"`
 }
 

@@ -15,7 +15,7 @@ require (
 	github.com/mattn/go-ieproxy v0.0.12
 	github.com/mattn/go-isatty v0.0.24
 	github.com/modelcontextprotocol/go-sdk v1.9.0
-	github.com/openai/openai-go/v3 v3.108.0
+	github.com/openai/openai-go/v3 v3.111.0
 	github.com/pion/logging v0.2.4
 	github.com/pion/mdns/v2 v2.2.2
 	github.com/pion/webrtc/v4 v4.2.29
@@ -26,7 +26,7 @@ require (
 	golang.org/x/sys v0.50.0
 	golang.org/x/term v0.48.0
 	golang.org/x/text v0.44.0
-	google.golang.org/genai v1.79.1
+	google.golang.org/genai v1.80.0
 	rsc.io/qr v0.2.0
 )
 
@@ -97,7 +97,7 @@ replace github.com/wailsapp/wails/v3 => ./3rdparty/wails/v3
 // and when to drop it.
 replace github.com/fsnotify/fsnotify => ./3rdparty/fsnotify
 
-// genai v1.79.1 without its test-only replay client, which every importer
+// genai v1.80.0 without its test-only replay client, which every importer
 // otherwise links and which stops the linker pruning unused methods.
 // docs/genai-fork.md has the patch and when to drop it.
 replace google.golang.org/genai => ./3rdparty/genai

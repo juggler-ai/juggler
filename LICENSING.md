@@ -104,7 +104,7 @@ licence, which covers the fixes too; [`docs/fsnotify-fork.md`](docs/fsnotify-for
 records what was changed.
 
 `3rdparty/genai/` is Google's [genai Go SDK](https://github.com/googleapis/go-genai)
-v1.79.1 with two test-only files left out and no file edited, built in place of
+v1.80.0 with two test-only files left out and no file edited, built in place of
 the published module by a `replace` in `go.mod`. It keeps its own
 [Apache-2.0](3rdparty/genai/LICENSE) licence; [`docs/genai-fork.md`](docs/genai-fork.md)
 records what was left out.

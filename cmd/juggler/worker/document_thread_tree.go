@@ -428,13 +428,17 @@ func (cd *ConversationDocument) UpdateToolActionDisplayDataInThread(threadItemID
 // setDisplayDataKeyLocked sets one key of m's displayData, creating it when
 // absent. Callers MUST hold ycrdtMu.
 func (cd *ConversationDocument) setDisplayDataKeyLocked(m *ycrdt.YMap, key string, value any) {
+	origin := docInternalOrigin
+	if key == keyBackgroundTask && taskStillRunning(refField(refField(m, keyDisplayData), key), value) {
+		origin = liveOutputOrigin
+	}
 	cd.doc.Transact(func(_ *ycrdt.Transaction) {
 		if displayData, ok := yMapMap(m, keyDisplayData); ok {
 			displayData.Set(key, convertToYcrdt(value))
 			return
 		}
 		m.Set(keyDisplayData, convertToYcrdt(map[string]any{key: value}))
-	}, docInternalOrigin)
+	}, origin)
 }
 
 // UpdateToolActionDisplayDataRecursive merges one durable display-data value

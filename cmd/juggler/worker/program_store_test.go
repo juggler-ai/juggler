@@ -116,8 +116,8 @@ func TestSweepPrograms_KeepsOnlyUnsettledItems(t *testing.T) {
 			t.Fatalf("Save(%s): %v", id, err)
 		}
 	}
-	if err := w.sweepPrograms(w.liveRefs()); err != nil {
-		t.Fatalf("sweepPrograms: %v", err)
+	if err := w.sweepStored(w.listStored(), w.liveRefs()); err != nil {
+		t.Fatalf("sweepStored: %v", err)
 	}
 	left, err := store.List(w.conversationID)
 	if err != nil {
@@ -198,7 +198,7 @@ func TestProgramStore_SweepRemovesStaleTemps(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := store.Sweep("conv", map[string]bool{"toolu_live": true}); err != nil {
+	if err := store.Sweep("conv", storedIDs(t, store, "conv"), map[string]bool{"toolu_live": true}); err != nil {
 		t.Fatalf("Sweep: %v", err)
 	}
 	if _, err := os.Stat(stale); !errors.Is(err, os.ErrNotExist) {
@@ -232,7 +232,7 @@ func TestProgramStore_SweepOutlastsOneFailedDelete(t *testing.T) {
 		return atomicio.RobustRemoveAll(path)
 	}
 
-	if err := store.Sweep("conv", map[string]bool{"toolu_live": true}); !errors.Is(err, held) {
+	if err := store.Sweep("conv", storedIDs(t, store, "conv"), map[string]bool{"toolu_live": true}); !errors.Is(err, held) {
 		t.Fatalf("Sweep must report the snapshot it could not remove: err=%v", err)
 	}
 	if _, err := store.Get("conv", "toolu_b"); !errors.Is(err, os.ErrNotExist) {
@@ -268,8 +268,8 @@ func TestSweepPrograms_UnreadableThreadKeepsAll(t *testing.T) {
 			t.Fatalf("Save(%s): %v", id, err)
 		}
 	}
-	if err := w.sweepPrograms(w.liveRefs()); err != nil {
-		t.Fatalf("sweepPrograms: %v", err)
+	if err := w.sweepStored(w.listStored(), w.liveRefs()); err != nil {
+		t.Fatalf("sweepStored: %v", err)
 	}
 	left, err := store.List(w.conversationID)
 	if err != nil {

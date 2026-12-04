@@ -134,12 +134,13 @@ func (w *ConversationWorker) handleQueueMocksForName(payload json.RawMessage) {
 	}
 }
 
-// SweepTransactionsForTest synchronously runs the transaction blob GC sweep.
+// SweepTransactionsForTest synchronously runs the sweep that follows a save.
 // Production GC piggy-backs on the 2s debounced save (and on shutdown). Tests
 // use this to assert the live-set + undoLog contract without waiting for the
 // debounce timer.
 func (w *ConversationWorker) SweepTransactionsForTest() error {
-	return w.sweepTransactions(w.liveRefs())
+	stored := w.listStored()
+	return w.sweepStored(stored, w.liveRefs())
 }
 
 // HasPendingItems reports whether the thread ("" => root) has any queued

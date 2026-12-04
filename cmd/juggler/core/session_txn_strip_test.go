@@ -283,8 +283,8 @@ func TestBinAndRestorePreservesDoc(t *testing.T) {
 		t.Fatalf("no conv dir for %s", id)
 	}
 	doc := []byte("yjs-document-bytes")
-	if err := store.SaveConversationBinary(id, doc); err != nil {
-		t.Fatalf("SaveConversationBinary: %v", err)
+	if err := writeConvDoc(convDir, doc); err != nil {
+		t.Fatalf("writeConvDoc: %v", err)
 	}
 	writeTxnBlobs(t, convDir, map[string]string{"txn_1.json": sampleTxnBlob})
 

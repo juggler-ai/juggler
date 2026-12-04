@@ -11,21 +11,23 @@ import (
 
 // docSaver decides when the document is written: it debounces a burst of
 // changes into one save, and carries a forced save to the run loop. It holds
-// three things:
+// four things:
 //
-//   - The unsaved bit, which any goroutine may raise and a successful write
-//     clears.
+//   - The unsaved bit, which any goroutine may raise and a save clears as it
+//     reads the document.
 //   - The debounce timer, capped so a burst that never pauses is still saved
 //     (SaveMaxWait), and the two hand-offs around it: a change asking the loop
 //     to re-arm it, and the timer telling the loop it fired.
 //   - The flush queue, a synchronous save request with a reply channel.
+//   - Which save is under way. Its disk work runs in the background, one save
+//     at a time, so an older document can never be written over a newer one.
 //
 // The write itself, and what a save sweeps afterwards, are the worker's (see
 // persistence.go); this type touches neither the document nor the disk. Every
 // field is read and written only by the methods in this file
 // (TestWorkerSeamsOwnTheirState).
 type docSaver struct {
-	// unsaved is true when the doc has changes since the last successful save.
+	// unsaved is true when the doc has changes no save has taken.
 	// Atomic because the Yjs sync callback raises it on whichever goroutine did
 	// the Transact().
 	unsaved atomic.Bool
@@ -52,6 +54,18 @@ type docSaver struct {
 	// waiting on the SaveDebounceTime timer. Each request carries a reply chan
 	// that the run loop signals after the save completes.
 	flushQueue chan chan error
+	// saveUnderWay is true from a save's start until its last step has run, and
+	// saveAgain when another was asked for meanwhile, to follow it. saveWaiters
+	// are owed the outcome of the save under way, and nextSaveWaiters that of
+	// the one after. Run goroutine only.
+	saveUnderWay    bool
+	saveAgain       bool
+	saveWaiters     []func(error)
+	nextSaveWaiters []func(error)
+	// stepQueue brings the save's next step back to the run loop when its
+	// background work is done. Buffered by one, and a save has one piece of
+	// background work at a time, so that work never waits for the loop.
+	stepQueue chan func()
 	// debounce and maxWait are SaveDebounceTime and SaveMaxWait, held here so a
 	// test can shrink them.
 	debounce time.Duration
@@ -64,6 +78,7 @@ func newDocSaver() docSaver {
 		rearmQueue: make(chan struct{}, 1),
 		fireQueue:  make(chan struct{}, 1),
 		flushQueue: make(chan chan error, 4),
+		stepQueue:  make(chan func(), 1),
 		debounce:   SaveDebounceTime,
 		maxWait:    SaveMaxWait,
 	}
@@ -73,18 +88,67 @@ func newDocSaver() docSaver {
 // debounce. Callable from ANY goroutine: it touches nothing but an atomic and a
 // buffered channel.
 func (s *docSaver) noteChange() {
-	s.unsaved.Store(true)
+	s.noteUnsaved()
 	select {
 	case s.rearmQueue <- struct{}{}:
 	default: // a re-arm is already queued — the debounce is about to be reset anyway
 	}
 }
 
-// isUnsaved reports whether the document has changes no save has written.
+// noteUnsaved marks the document unsaved without asking for a save. Callable
+// from any goroutine.
+func (s *docSaver) noteUnsaved() { s.unsaved.Store(true) }
+
+// isUnsaved reports whether the document has changes no save has taken.
 func (s *docSaver) isUnsaved() bool { return s.unsaved.Load() }
 
-// markSaved records a successful write.
-func (s *docSaver) markSaved() { s.unsaved.Store(false) }
+// markTaken records that a save is about to read the document. It comes before
+// the read, so a change made during the read or the write leaves the document
+// unsaved; a write that fails calls noteUnsaved.
+func (s *docSaver) markTaken() { s.unsaved.Store(false) }
+
+// begin asks for a save, whose outcome done (which may be nil) is told. It
+// reports whether the caller is to start it: while another is under way, this
+// one follows it instead. Run goroutine only.
+func (s *docSaver) begin(done func(error)) bool {
+	waiters := &s.saveWaiters
+	if s.saveUnderWay {
+		s.saveAgain = true
+		waiters = &s.nextSaveWaiters
+	}
+	if done != nil {
+		*waiters = append(*waiters, done)
+	}
+	if s.saveUnderWay {
+		return false
+	}
+	s.saveUnderWay = true
+	return true
+}
+
+// end finishes the save under way and tells its waiters how it went. It reports
+// whether the caller is to start another. Run goroutine only.
+func (s *docSaver) end(err error) bool {
+	waiters := s.saveWaiters
+	s.saveWaiters, s.nextSaveWaiters = s.nextSaveWaiters, nil
+	s.saveUnderWay, s.saveAgain = s.saveAgain, false
+	for _, done := range waiters {
+		done(err)
+	}
+	return s.saveUnderWay
+}
+
+// isSaving reports whether a save is under way. Run goroutine only.
+func (s *docSaver) isSaving() bool { return s.saveUnderWay }
+
+// inBackground runs a save's disk work on a goroutine of its own. The step it
+// returns is run by the run loop.
+func (s *docSaver) inBackground(work func() func()) {
+	go func() { s.stepQueue <- work() }()
+}
+
+// steps is where the run loop hears the next step of the save under way.
+func (s *docSaver) steps() <-chan func() { return s.stepQueue }
 
 // rearmRequests is where the run loop hears noteChange.
 func (s *docSaver) rearmRequests() <-chan struct{} { return s.rearmQueue }

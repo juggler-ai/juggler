@@ -58,7 +58,7 @@ const programExt = ".json"
 // the engine writes and reads them — and kept out of the document, which every
 // viewer syncs and every save rewrites.
 //
-// A snapshot outlives nothing it could resume: sweepPrograms drops it once its
+// A snapshot outlives nothing it could resume: sweepStored drops it once its
 // tool-action has settled or is gone.
 type ProgramStore struct {
 	pathProvider PathProviderFunc
@@ -168,16 +168,13 @@ func (s *ProgramStore) List(convID string) ([]string, error) {
 	return ids, nil
 }
 
-// Sweep deletes every snapshot whose tool-use id is not in live, and every
+// Sweep deletes each of the listed snapshots (List) whose tool-use id is not in
+// live, a set the caller builds after the listing, and every
 // temp file older than programTmpGrace — one left by a crash or a failed
 // write, which List never reports and so no snapshot sweep would reach. A
 // removal that fails costs only its own file: the rest are still removed, and
 // the failures are returned together.
-func (s *ProgramStore) Sweep(convID string, live map[string]bool) error {
-	ids, err := s.List(convID)
-	if err != nil {
-		return err
-	}
+func (s *ProgramStore) Sweep(convID string, ids []string, live map[string]bool) error {
 	var failed []error
 	for _, id := range ids {
 		if live[id] {

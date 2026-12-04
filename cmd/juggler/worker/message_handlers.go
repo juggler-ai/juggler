@@ -94,6 +94,9 @@ func (r *run) handleInit(payload json.RawMessage) {
 		"origin":       r.inbox.origin(),
 		"loadFromDisk": msg.Conversation.LoadFromDisk,
 	})
+	// An init whose load failed is tried again here, and a save begun since reads
+	// the stores and the log replaced below.
+	r.finishSaves()
 	r.projectPath = msg.Config.ProjectPath
 	r.txnStore = NewTransactionStore(r.resolveConvDir)
 	r.assetStore = NewAssetStore(r.resolveConvDir)
@@ -927,9 +930,6 @@ func (r *run) handleYjsSync(payload json.RawMessage) {
 	// conflict, replacing the Go-created array. Without this call the manager
 	// keeps watching the stale (tombstoned) array and canUndo stays false.
 	r.tracker.RefreshScope()
-
-	// Schedule save to persist frontend updates (metadata, context items, etc.)
-	r.scheduleSave()
 
 	// A viewer's edit may have removed or rewritten a held send, so the timer's
 	// moment is recomputed. Local writes do not come through here, which keeps

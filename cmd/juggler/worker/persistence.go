@@ -109,17 +109,55 @@ func (w *ConversationWorker) repairDuplicateItemIds() int {
 	return len(toRepair)
 }
 
-// writeStateToDisk writes the Yjs document via the saveBinary callback, which
-// handles folder creation and atomic write inside the session store. It reports
-// whether a write actually happened (false when the worker has no store wiring
-// or the document is empty).
+// A save has four steps. The run loop does those that read the document; the
+// background does those that touch the disk, so nothing in the conversation
+// waits on it:
 //
-// This is the whole of what persistence owes the user. Everything else a save
-// does is housekeeping, which is why the shutdown path calls this directly.
-func (r *run) writeStateToDisk() (bool, error) {
+//  1. startSave, on the loop, encodes the document.
+//  2. The background writes it, then lists the files the stores hold.
+//  3. sweepAfterSave, on the loop, collects what the document refers to.
+//  4. The background deletes the listed files nothing refers to.
+//
+// The listing comes before the references, so a file made and referred to after
+// the references were collected is not in it, and is never swept.
+
+// requestSave saves the document and tells done (which may be nil) how it went,
+// once everything the save does is finished. A request made while a save is
+// under way gets one of its own, after it. Run goroutine only.
+func (r *run) requestSave(done func(error)) {
+	if r.saver.begin(done) {
+		r.startSave()
+	}
+}
+
+// saveStateToDisk is requestSave for a caller that cannot go on until the save
+// is finished. It holds up the run loop for as long as the disk takes.
+func (r *run) saveStateToDisk() (err error) {
+	r.requestSave(func(e error) { err = e })
+	r.finishSaves()
+	return err
+}
+
+// finishSaves waits for the save under way, and any asked for since, to finish.
+// Run goroutine only.
+func (r *run) finishSaves() {
+	for r.saver.isSaving() {
+		(<-r.saver.steps())()
+	}
+}
+
+// startSave encodes the document and hands it to the saveBinary callback, which
+// handles the atomic write inside the session store.
+//
+// The write is the whole of what persistence owes the user. Everything else a
+// save does is housekeeping, which a stopping worker skips.
+func (r *run) startSave() {
 	save := r.deps().saveBinary
-	if r.projectPath == "" || save == nil {
-		return false, nil // Can't save without store wiring
+	// Nothing to save to without store wiring. A conversation marked for
+	// deletion is not saved: its folder is about to be moved or removed.
+	if r.projectPath == "" || save == nil || r.deleting.Load() {
+		r.endSave(nil)
+		return
 	}
 
 	// The single point where the document becomes the file on disk, so the
@@ -131,55 +169,63 @@ func (r *run) writeStateToDisk() (bool, error) {
 	// why the shutdown save waits the turns out first (onShutdown).
 	r.flushPendingStreamWrites()
 
+	r.saver.markTaken()
 	state := r.doc.ToState()
 	if len(state) == 0 {
-		return false, nil // Nothing to save
+		r.endSave(nil)
+		return
 	}
 
-	if err := save(r.conversationID, state); err != nil {
-		return false, fmt.Errorf("save conversation binary: %w", err)
-	}
-
-	r.saver.markSaved()
-	return true, nil
+	r.saver.inBackground(func() func() {
+		started := time.Now()
+		err := save(r.conversationID, state)
+		if took := time.Since(started); took >= slowLoopIteration {
+			r.log.Info("[save] writing %d bytes took %dms", len(state), took.Milliseconds())
+		}
+		if err != nil {
+			return func() {
+				r.saver.noteUnsaved()
+				r.endSave(fmt.Errorf("save conversation binary: %w", err))
+			}
+		}
+		if r.skipsHousekeeping() {
+			return func() { r.endSave(nil) }
+		}
+		stored := r.listStored()
+		return func() { r.sweepAfterSave(stored) }
+	})
 }
 
-// saveStateToDisk writes the document, then sweeps the transaction blob store:
-// any blob whose id is no longer referenced by either the live items tree OR any
-// undoLog entry is deleted, and the input of every blob old enough is stripped
-// in the background (requestTxnTrim). Unreferenced assets go the same way as
-// unreferenced blobs, as do the snapshots of programs whose items have settled.
-// Piggy-backing GC on the debounced save keeps it off the hot path while
-// ensuring it runs whenever the doc actually changes.
-func (r *run) saveStateToDisk() error {
-	wrote, err := r.writeStateToDisk()
-	if err != nil || !wrote {
-		return err
+// sweepAfterSave deletes the stored files that neither the document nor its
+// undo history refers to (sweepStored), and strips the input of every
+// transaction record old enough (requestTxnTrim). Following the save ensures it
+// runs whenever the doc actually changes.
+func (r *run) sweepAfterSave(stored storedFiles) {
+	if r.skipsHousekeeping() {
+		r.endSave(nil)
+		return
 	}
-
 	refs := r.liveRefs()
-	if err := r.sweepTransactions(refs); err != nil {
-		r.log.Error("Failed to sweep transaction blobs: %v", err)
-	}
-	r.requestTxnTrim(refs)
-
-	if err := r.sweepAssets(refs); err != nil {
-		r.log.Error("Failed to sweep assets: %v", err)
-	}
-
-	if err := r.sweepPrograms(refs); err != nil {
-		r.log.Error("Failed to sweep program snapshots: %v", err)
-	}
-
-	return nil
+	r.saver.inBackground(func() func() {
+		if err := r.sweepStored(stored, refs); err != nil {
+			r.log.Error("Failed to sweep stored files: %v", err)
+		}
+		r.requestTxnTrim(refs)
+		return func() { r.endSave(nil) }
+	})
 }
 
-// scheduleSave marks the document unsaved and asks the run loop to re-arm the
-// save debounce. Callable from ANY goroutine: it is invoked from the Yjs sync
-// callback, which fires on whichever goroutine did the Transact() — the run
-// loop, the batcher actor's broadcast, or a turn. See docSaver.noteChange.
-func (w *ConversationWorker) scheduleSave() {
-	w.saver.noteChange()
+// skipsHousekeeping reports whether a save is to do no more than write. Every
+// worker's shutdown save runs inside one bounded teardown window, where a walk
+// of the conversation's folders is pure latency; the sweeps resume on the first
+// save after the next launch. A conversation being removed needs none.
+func (r *run) skipsHousekeeping() bool { return r.stopping() || r.deleting.Load() }
+
+// endSave finishes the save under way and starts the one waiting behind it.
+func (r *run) endSave(err error) {
+	if r.saver.end(err) {
+		r.startSave()
+	}
 }
 
 func (r *run) onShutdown() {
@@ -217,23 +263,25 @@ func (r *run) onShutdown() {
 
 	// Cancel any pending save, including a firing already posted.
 	r.saver.cancel()
-	// Skip final save when the worker is being removed for deletion —
-	// otherwise SaveConversationBinary's ensureConvDir would recreate the
-	// just-deleted folder as "Untitled--<id>".
-	if r.deleting.Load() {
+	// Forced saves the loop had not reached are still owed an answer.
+	for queued := true; queued; {
+		select {
+		case ack := <-r.saver.flushRequests():
+			r.flush(func(err error) { ack <- err })
+		default:
+			queued = false
+		}
+	}
+	// The save under way first, whatever happens next: nothing of this worker's
+	// may touch the conversation's folder once it has stopped.
+	r.finishSaves()
+	// Skip the final save when the conversation is being removed, or when there
+	// are no changes since the last one.
+	if r.deleting.Load() || !r.saver.isUnsaved() {
 		return
 	}
-	// Skip if no changes since last successful save.
-	if !r.saver.isUnsaved() {
-		return
-	}
-	// Write only — no blob/asset GC. Every worker's shutdown save runs inside
-	// one bounded teardown window, and a sweep walks the conversation's whole
-	// txns and assets directories: pure latency in front of the only write that
-	// still stands between a mid-turn conversation and losing the turn. GC
-	// resumes on the next debounced save after the next launch.
 	r.log.Info("💾 Saving conversation %s...", r.conversationID)
-	if _, err := r.writeStateToDisk(); err != nil {
+	if err := r.saveStateToDisk(); err != nil {
 		r.log.Error("Failed to save state on shutdown: %v", err)
 	}
 }

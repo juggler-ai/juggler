@@ -5,6 +5,7 @@
 package worker
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -77,9 +78,9 @@ type ConversationDocument struct {
 	metadata *ycrdt.YMap
 	authors  *ycrdt.YMap
 
-	// Sync callbacks. onSyncBroadcast sends one update to every client except
-	// the one named ("" = everyone).
-	onSyncBroadcast   func(update []byte, except string)
+	// Sync callbacks. onSyncBroadcast sends one run to the clients it is for.
+	onSyncBroadcast   func(run syncRun)
+	onSyncHeld        func()
 	onUndoStateChange func(canUndo, canRedo bool)
 
 	// Item change observer (called after any items mutation)
@@ -106,16 +107,21 @@ type ConversationDocument struct {
 // pendingUpdate is one outbound Yjs delta and the client it must not be sent
 // to: the client whose own yjs-sync produced it, which already holds every op
 // in it. except is "" for a delta the worker wrote, which every client needs.
+// liveOutput marks one that is nothing but a running command's output
+// (live_output.go).
 type pendingUpdate struct {
-	bytes  []byte
-	except string
+	bytes      []byte
+	except     string
+	liveOutput bool
 }
 
 // syncRun is one outbound broadcast: consecutive pending deltas with the same
-// audience, merged into a single update.
+// audience, merged into a single update: every client but except ("" =
+// everyone). liveOutput is set when every one of them is live output.
 type syncRun struct {
-	update []byte
-	except string
+	update     []byte
+	except     string
+	liveOutput bool
 }
 
 // txOrigin returns the transaction origin to use for document mutations.
@@ -178,14 +184,19 @@ func NewConversationDocument(conversationID, authorID string) *ConversationDocum
 // =============================================================================
 
 // RegisterSyncCallbacks registers callbacks for sync and undo state changes.
+// onSyncHeld is told of ops the document has been sent but cannot integrate yet
+// (applySyncUpdateLocked). It runs under ycrdtMu, so it must not block or touch
+// the document.
 // Updates are batched by the worker goroutine — no separate batching goroutine needed.
 func (cd *ConversationDocument) RegisterSyncCallbacks(
-	onSyncBroadcast func(update []byte, except string),
+	onSyncBroadcast func(run syncRun),
+	onSyncHeld func(),
 	onUndoStateChange func(canUndo, canRedo bool),
 ) {
 	ycrdtMu.Lock()
 	defer ycrdtMu.Unlock()
 	cd.onSyncBroadcast = onSyncBroadcast
+	cd.onSyncHeld = onSyncHeld
 	cd.onUndoStateChange = onUndoStateChange
 
 	cd.doc.On("update", &ycrdt.ObserverHandler{
@@ -195,7 +206,9 @@ func (cd *ConversationDocument) RegisterSyncCallbacks(
 					// Fires inside Transact, so ycrdtMu is already held —
 					// append directly (unbounded, never dropped) and nudge the
 					// coalesced wake-up.
-					cd.pendingUpdates = append(cd.pendingUpdates, pendingUpdate{bytes: update, except: cd.updateWriter(v)})
+					cd.pendingUpdates = append(cd.pendingUpdates, pendingUpdate{
+						bytes: update, except: cd.updateWriter(v), liveOutput: isLiveOutput(v),
+					})
 					select {
 					case cd.updateSignal <- struct{}{}:
 					default:
@@ -269,7 +282,7 @@ func (cd *ConversationDocument) DrainUpdates() [][]byte {
 // execute under the process-wide y-crdt mutex. A nil sink means there is nobody
 // to broadcast to — no callback registered yet, or the document is destroyed —
 // and the batch comes back untouched for a later flush.
-func (cd *ConversationDocument) takeBatchForBroadcast(batch []pendingUpdate) (remaining []pendingUpdate, runs []syncRun, sink func([]byte, string)) {
+func (cd *ConversationDocument) takeBatchForBroadcast(batch []pendingUpdate) (remaining []pendingUpdate, runs []syncRun, sink func(syncRun)) {
 	ycrdtMu.Lock()
 	defer ycrdtMu.Unlock()
 
@@ -284,12 +297,15 @@ func (cd *ConversationDocument) takeBatchForBroadcast(batch []pendingUpdate) (re
 			end++
 		}
 		updates := make([][]byte, 0, end-start)
+		liveOutput := true
 		for _, p := range batch[start:end] {
 			updates = append(updates, p.bytes)
+			liveOutput = liveOutput && p.liveOutput
 		}
 		runs = append(runs, syncRun{
-			update: ycrdt.MergeUpdates(updates, ycrdt.NewUpdateDecoderV1, ycrdt.NewUpdateEncoderV1, false),
-			except: batch[start].except,
+			update:     ycrdt.MergeUpdates(updates, ycrdt.NewUpdateDecoderV1, ycrdt.NewUpdateEncoderV1, false),
+			except:     batch[start].except,
+			liveOutput: liveOutput,
 		})
 		start = end
 	}
@@ -386,18 +402,38 @@ func (cd *ConversationDocument) applySyncUpdateWithOrigin(update []byte, origin 
 // apply may be the one that completes them: the delta it produces then carries
 // another writer's ops too, which this sender does not hold. Such a delta goes
 // to everyone; for the sender it is an echo of its own part and nothing worse.
+//
+// Ops this update leaves pending are in the document's saved state but make no
+// "update" event, so onSyncHeld reports them.
 func (cd *ConversationDocument) applySyncUpdateLocked(update []byte, origin any, from string) {
 	if len(update) == 0 {
 		return
 	}
+	structs, deletes := cd.heldOpsLocked()
 	writer := ""
-	if store := cd.doc.Store; store.PendingStructs == nil && len(store.PendingDs) == 0 {
+	if len(structs) == 0 && len(deletes) == 0 {
 		writer = from
 	}
 	cd.applyingFrom = writer
 	defer func() { cd.applyingFrom = "" }()
 	ycrdt.ApplyUpdate(cd.doc, update, origin)
 	cd.refreshItemsCache()
+	if cd.onSyncHeld == nil {
+		return
+	}
+	if s, d := cd.heldOpsLocked(); !bytes.Equal(s, structs) || !bytes.Equal(d, deletes) {
+		cd.onSyncHeld()
+	}
+}
+
+// heldOpsLocked returns the structs and the deletes the document holds until an
+// update they depend on arrives, each encoded. Callers MUST hold ycrdtMu.
+func (cd *ConversationDocument) heldOpsLocked() (structs, deletes []byte) {
+	store := cd.doc.Store
+	if store.PendingStructs != nil {
+		structs = store.PendingStructs.Update
+	}
+	return structs, store.PendingDs
 }
 
 // =============================================================================
@@ -1501,6 +1537,7 @@ func (cd *ConversationDocument) Destroy() {
 	ycrdtMu.Lock()
 	defer ycrdtMu.Unlock()
 	cd.onSyncBroadcast = nil
+	cd.onSyncHeld = nil
 	cd.onUndoStateChange = nil
 	cd.doc.Destroy()
 }

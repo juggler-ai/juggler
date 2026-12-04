@@ -439,14 +439,11 @@ func (s *TransactionStore) StopTrim() {
 	s.trim.done.Wait()
 }
 
-// Sweep deletes any transaction blob whose id is not in liveSet.
-// Caller is responsible for building liveSet from both the live items tree
-// and the undoLog (anything resurrectable via undo/redo must be retained).
-func (s *TransactionStore) Sweep(convID string, liveSet map[string]bool) error {
-	ids, err := s.List(convID)
-	if err != nil {
-		return err
-	}
+// Sweep deletes each of the listed transaction blobs (List) whose id is not in
+// liveSet. Caller is responsible for building liveSet, after the listing, from
+// both the live items tree and the undoLog (anything resurrectable via undo/redo
+// must be retained).
+func (s *TransactionStore) Sweep(convID string, ids []string, liveSet map[string]bool) error {
 	for _, id := range ids {
 		if liveSet[id] {
 			continue

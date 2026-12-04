@@ -90,7 +90,7 @@ func (b *syncBatcher) run() {
 		pending = remaining
 		if sink != nil {
 			for _, run := range runs {
-				sink(run.update, run.except)
+				sink(run)
 			}
 		}
 	}

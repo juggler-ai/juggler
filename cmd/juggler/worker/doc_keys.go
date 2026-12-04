@@ -207,6 +207,7 @@ const (
 const (
 	keyBackgroundTask = "backgroundTask"
 	keyDiffData       = "diffData"
+	keyOutput         = "output"
 )
 
 // Keys of an edit's diffData naming the two sides it stores as assets

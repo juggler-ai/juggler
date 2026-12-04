@@ -41,7 +41,7 @@ export async function runTests(_ctx) {
       await waitUntil(() => !actionExecutor.runningActionFor(id, conversation.id), 'the program to end');
       // The fence for "it stays so": the worker drops a settled program's
       // snapshot only after saving a document with the item settled
-      // (sweepPrograms rides the save), so a write that overwrote the denial
+      // (sweepStored rides the save), so a write that overwrote the denial
       // would already be in the document by then.
       await waitSnapshotGone(item, 'the worker to drop the denied program\'s snapshot');
       const later = mt.getToolAction(id).toJSON();

@@ -410,10 +410,16 @@ func NewConversationWorker(conversationID, authorID string) *ConversationWorker 
 
 	// Set up sync broadcast callback
 	doc.RegisterSyncCallbacks(
-		func(update []byte, except string) {
-			w.sendYjsSyncExcept(update, except)
-			w.scheduleSave() // Persist changes to disk
+		func(run syncRun) {
+			w.sendYjsSyncExcept(run.update, run.except)
+			// Every change to the document asks to be saved here, whoever wrote it.
+			if run.liveOutput {
+				w.saver.noteUnsaved()
+			} else {
+				w.saver.noteChange()
+			}
 		},
+		w.saver.noteChange,
 		func(canUndo, canRedo bool) {
 			w.sendUndoState(canUndo, canRedo)
 		},
@@ -780,14 +786,15 @@ func (w *ConversationWorker) Document() *ConversationDocument {
 	return w.doc
 }
 
-// FlushPersistence forces an immediate save and blocks until it completes.
-// Bypasses the SaveDebounceTime debounce so tests and shutdown paths don't
-// have to sleep. Returns whatever saveStateToDisk returns.
+// FlushPersistence forces an immediate save and blocks until it completes,
+// sweeps included, returning its error. Bypasses the SaveDebounceTime debounce
+// so tests and shutdown paths don't have to sleep. A worker that is stopping
+// still answers, from onShutdown; one that has stopped has nothing to save.
 func (w *ConversationWorker) FlushPersistence(ctx context.Context) error {
 	ack := make(chan error, 1)
 	select {
 	case w.saver.postFlush() <- ack:
-	case <-w.done:
+	case <-w.stopped:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
@@ -795,10 +802,15 @@ func (w *ConversationWorker) FlushPersistence(ctx context.Context) error {
 	select {
 	case err := <-ack:
 		return err
-	case <-w.done:
-		return nil
+	case <-w.stopped:
 	case <-ctx.Done():
 		return ctx.Err()
+	}
+	select {
+	case err := <-ack:
+		return err
+	default:
+		return nil
 	}
 }
 
@@ -883,18 +895,17 @@ func (r *run) run(ctx context.Context) {
 			r.saver.rearm()
 		case <-r.saver.fired():
 			event, started = "save", time.Now()
-			// Skip if marked for deletion — the folder is about to be
-			// removed, and saving would recreate it as "Untitled--<id>",
-			// which reconcileConversationOrder would then ghost back into
-			// the tab bar on the next session load.
-			if !r.deleting.Load() {
-				if err := r.saveStateToDisk(); err != nil {
+			r.requestSave(func(err error) {
+				if err != nil {
 					r.log.Error("Failed to save state: %v", err)
 				}
-			}
+			})
+		case step := <-r.saver.steps():
+			event, started = "save step", time.Now()
+			step()
 		case ack := <-r.saver.flushRequests():
 			event, started = "flush", time.Now()
-			ack <- r.flushNow()
+			r.flush(func(err error) { ack <- err })
 		case <-r.docChangeChan:
 			event, started = "items change", time.Now()
 			r.handleItemsChange()
@@ -1094,41 +1105,35 @@ func (w *ConversationWorker) handleGetTransaction(payload json.RawMessage) {
 	w.reply(ack)
 }
 
-// handleFlushPersistence forces the conversation's in-memory state to disk
-// synchronously, bypassing the SaveDebounceTime debounce, then acks. Runtime
+// handleFlushPersistence forces the conversation's in-memory state to disk,
+// bypassing the SaveDebounceTime debounce, and acks once it is there. Runtime
 // feature — must stay outside the test-only handler gate.
 //
 // This is the barrier behind the quit handshake. The worker takes inbound
 // messages serially, so every yjs-sync sent before this one has already been
-// applied by the time the handler runs; because it then saves inline, the ack
-// means the state is on disk, not merely received. The browser sends it after
+// applied by the time the handler runs; because the ack waits for a save begun
+// after that, it means the state is on disk, not merely received. The browser sends it after
 // flushing composer drafts when the native shell announces an imminent close,
 // and persistence tests use it instead of sleeping past the debounce before a
 // destroy+reload cycle.
-//
-// This runs on the worker goroutine (dispatched inline from the run loop), so it
-// calls flushNow directly — exactly as the loop's own flush case does — rather
-// than routing through ConversationWorker.FlushPersistence, which would deadlock
-// waiting on the same loop to service the flush.
 func (r *run) handleFlushPersistence(payload json.RawMessage) {
 	ackID := r.ackIDOf("flush-persistence", payload)
-	if err := r.flushNow(); err != nil {
-		r.log.Error("Failed to flush persistence: %v", err)
-	}
-	r.reply(AckMessage{Type: msgAck, AckID: ackID})
+	origin := r.inbox.origin()
+	r.flush(func(err error) {
+		if err != nil {
+			r.log.Error("Failed to flush persistence: %v", err)
+		}
+		r.answerClient(origin, AckMessage{Type: msgAck, AckID: ackID})
+	})
 }
 
-// flushNow is the synchronous save behind both flush paths — the run loop's
-// flush case (FlushPersistence, from tests and shutdown) and the
-// flush-persistence message (the quit handshake). It stops the pending debounce
-// timer and saves, unless the conversation is being deleted: the folder is about
-// to be removed, and saving would recreate it. Runs on the worker goroutine.
-func (r *run) flushNow() error {
-	if r.deleting.Load() {
-		return nil
-	}
+// flush is the forced save behind both flush paths — the run loop's flush case
+// (FlushPersistence, from tests and shutdown) and the flush-persistence message
+// (the quit handshake). It stops the pending debounce timer and saves, telling
+// done how that went. Runs on the worker goroutine.
+func (r *run) flush(done func(error)) {
 	r.saver.holdDebounce()
-	return r.saveStateToDisk()
+	r.requestSave(done)
 }
 
 // =============================================================================
@@ -1203,6 +1208,12 @@ func (w *ConversationWorker) announceWorking() (stop func()) {
 // Falls back to a broadcast when the origin is unknown (worker-internal
 // messages) so a reply is never silently lost.
 func (w *ConversationWorker) reply(msg any) {
+	w.answerClient(w.inbox.origin(), msg)
+}
+
+// answerClient is reply for an answer that may be ready only after its request's
+// dispatch has ended: origin is the client that dispatch was answering.
+func (w *ConversationWorker) answerClient(origin string, msg any) {
 	data, err := json.Marshal(msg)
 	if err != nil {
 		w.log.Error("Failed to marshal reply: %v", err)
@@ -1212,9 +1223,9 @@ func (w *ConversationWorker) reply(msg any) {
 	// tape has the send and the arrival; this is the moment between, so an ack
 	// timeout reads as a late worker or a late page instead of a guess.
 	if ack, ok := msg.(AckMessage); ok {
-		w.tape.Record("ack-sent", map[string]any{"ackId": ack.AckID, "to": w.inbox.origin()})
+		w.tape.Record("ack-sent", map[string]any{"ackId": ack.AckID, "to": origin})
 	}
-	w.replyWS(data)
+	w.answerClientWS(origin, data)
 }
 
 // replyWS is reply for a payload that is already encoded — the Yjs deltas,
@@ -1222,7 +1233,12 @@ func (w *ConversationWorker) reply(msg any) {
 // marshalYjsSync). Same addressing rule: the originating client, or a broadcast
 // when there is no origin to answer.
 func (w *ConversationWorker) replyWS(data []byte) {
-	if origin := w.inbox.origin(); origin != "" {
+	w.answerClientWS(w.inbox.origin(), data)
+}
+
+// answerClientWS is replyWS to a named client.
+func (w *ConversationWorker) answerClientWS(origin string, data []byte) {
+	if origin != "" {
 		w.callbacks.sendTo(origin, data)
 		return
 	}

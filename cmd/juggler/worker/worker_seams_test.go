@@ -119,9 +119,9 @@ func TestDocSaverCoalescesAndCancels(t *testing.T) {
 		t.Fatal("two changes queued two re-arms; a burst must coalesce")
 	default:
 	}
-	s.markSaved()
+	s.markTaken()
 	if s.isUnsaved() {
-		t.Fatal("markSaved left the doc unsaved")
+		t.Fatal("markTaken left the doc unsaved")
 	}
 
 	s.fireQueue <- struct{}{} // a firing already posted when shutdown arrives

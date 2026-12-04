@@ -7,6 +7,7 @@ package worker
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"time"
 
 	ycrdt "github.com/skyterra/y-crdt"
@@ -196,38 +197,56 @@ func (w *ConversationWorker) liveRefs() docRefs {
 	return refs
 }
 
-// sweepTransactions deletes any transaction blob whose id refs does not name.
-//
-// Run after every persisted save.
-func (w *ConversationWorker) sweepTransactions(refs docRefs) error {
-	if w.txnStore == nil || refs.unreadable {
-		return nil
-	}
-	return w.txnStore.Sweep(w.conversationID, refs.txns)
+// storedFiles is what the conversation's stores held when they were listed, by
+// id: the only files a sweep may delete (sweepStored).
+type storedFiles struct {
+	txns, assets, programs []string
+	// err is what could not be listed. Nothing in it is swept.
+	err error
 }
 
-// sweepAssets reclaims content-addressed asset blobs (attached images, etc.)
-// under <convDir>/assets/ that refs does not name.
-//
-// Run after every persisted save, alongside sweepTransactions.
-func (w *ConversationWorker) sweepAssets(refs docRefs) error {
-	if w.assetStore == nil || refs.unreadable {
-		return nil
+// listStored lists the conversation's stores. Callable off the run loop.
+func (w *ConversationWorker) listStored() storedFiles {
+	var stored storedFiles
+	var errs [3]error
+	if w.txnStore != nil {
+		stored.txns, errs[0] = w.txnStore.List(w.conversationID)
 	}
-	return w.assetStore.Sweep(w.conversationID, refs.assets, AssetStagingGrace)
+	if w.assetStore != nil {
+		stored.assets, errs[1] = w.assetStore.List(w.conversationID)
+	}
+	if w.programStore != nil {
+		stored.programs, errs[2] = w.programStore.List(w.conversationID)
+	}
+	stored.err = errors.Join(errs[:]...)
+	return stored
 }
 
-// sweepPrograms drops the snapshot of every program that can no longer resume
-// from it: its tool-action has settled (completed, or cancelled — a denial), or
-// is gone from the document. One still unsettled — pending on the user, or
-// running — keeps its snapshot, at root or in any thread.
+// sweepStored deletes the stored files refs does not name: transaction records,
+// assets past their staging grace, and the snapshot of every program that can no
+// longer resume from it, its tool-action having settled (completed, or cancelled
+// — a denial) or gone from the document. One still unsettled — pending on the
+// user, or running — keeps its snapshot, at root or in any thread.
 //
-// Run after every persisted save, alongside sweepAssets.
-func (w *ConversationWorker) sweepPrograms(refs docRefs) error {
-	if w.programStore == nil || refs.unreadable {
-		return nil
+// refs must have been collected after stored was listed. Collected first, they
+// would miss a reference written in between, and the file it names would go.
+//
+// Run after every persisted save. Callable off the run loop.
+func (w *ConversationWorker) sweepStored(stored storedFiles, refs docRefs) error {
+	if refs.unreadable {
+		return stored.err
 	}
-	return w.programStore.Sweep(w.conversationID, refs.unsettled)
+	errs := []error{stored.err}
+	if w.programStore != nil {
+		errs = append(errs, w.programStore.Sweep(w.conversationID, stored.programs, refs.unsettled))
+	}
+	if w.assetStore != nil {
+		errs = append(errs, w.assetStore.Sweep(w.conversationID, stored.assets, refs.assets, AssetStagingGrace))
+	}
+	if w.txnStore != nil {
+		errs = append(errs, w.txnStore.Sweep(w.conversationID, stored.txns, refs.txns))
+	}
+	return errors.Join(errs...)
 }
 
 // TxnMaxAgeFunc reports the user's transaction records setting: the age, in
@@ -243,7 +262,7 @@ type TxnMaxAgeFunc func() int
 // check the tools it was offered from its input.
 //
 // Run once a first load has finished, and after every persisted save alongside
-// sweepTransactions. The tidying runs in the background; this only reads the
+// sweepStored. The tidying runs in the background; this only reads the
 // setting. A thread whose items could not be read may hold a round-trip the keep
 // set misses, so then nothing is tidied.
 func (w *ConversationWorker) requestTxnTrim(refs docRefs) {

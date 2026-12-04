@@ -65,6 +65,10 @@ type SessionManager struct {
 	// rather than meeting it. Never taken on the actor: the caller takes it
 	// before posting its task, so the actor is never held up by a strip.
 	binFiles chan struct{}
+	// convFolders maps a conversation id to the one-slot semaphore
+	// holdConvFolder takes. An entry is kept for the manager's life, since
+	// removing one could leave two callers holding different semaphores.
+	convFolders sync.Map
 }
 
 // sessionState is the mutable cell owned by the actor goroutine. Closures
@@ -228,6 +232,19 @@ func (m *SessionManager) holdBinFiles() (release func()) {
 	return func() { <-m.binFiles }
 }
 
+// holdConvFolder waits for a conversation's folder and takes it, returning its
+// release. A save holds it across its write of doc.yjs, which runs off the
+// actor, and a caller about to rename, move or delete the folder holds it around
+// the whole actor task that does: so a save's folder stays where it is until
+// the write has landed, and none is written to once it has gone. Like binFiles,
+// never taken on the actor, which a slow disk would then hold up.
+func (m *SessionManager) holdConvFolder(convID string) (release func()) {
+	slot, _ := m.convFolders.LoadOrStore(convID, make(chan struct{}, 1))
+	held := slot.(chan struct{})
+	held <- struct{}{}
+	return func() { <-held }
+}
+
 // kickBinSizeRecompute nudges the background monitor to recompute the bin
 // size now, without blocking: a full kick channel already means a recompute
 // is pending, so the extra signal is dropped.
@@ -248,7 +265,8 @@ func (m *SessionManager) BinSizeBytes() int64 {
 	return v
 }
 
-// run is the actor goroutine that owns the session and all file I/O.
+// run is the actor goroutine that owns the session and its file I/O, except the
+// writes of conversation documents (saveDoc).
 // Reads are served before writes when both are pending — small in-memory
 // lookups never queue behind a disk-writing Save.
 func (m *SessionManager) run() {
@@ -590,10 +608,38 @@ func (m *SessionManager) createConversationOrdered(name, requestedID string, pla
 // conversation to disk. ConversationOrder is owned by CreateConversation;
 // callers must register the id there before saving bytes for it.
 func (m *SessionManager) SaveConversationBinary(convID string, yjsData []byte) error {
-	_, err := runWrite(m, func(s *sessionState) (struct{}, error) {
-		return struct{}{}, s.store.SaveConversationBinary(convID, yjsData)
-	})
+	_, err := m.saveDoc(convID, yjsData, false)
 	return err
+}
+
+// convDocWriter writes a conversation's document. Indirected so a test can hold
+// a write open and ask what else the manager does meanwhile.
+var convDocWriter = writeConvDoc
+
+// saveDoc writes a conversation's document and returns once it is on disk,
+// reporting whether it was written: with ownedOnly, a conversation that has no
+// folder is not. The actor only resolves the folder; the write, whose length
+// grows with the conversation and the disk, runs off it, so nothing else in the
+// project waits. It starts on the actor, which is what puts it ahead of
+// Shutdown's barrier (goBackground).
+func (m *SessionManager) saveDoc(convID string, yjsData []byte, ownedOnly bool) (bool, error) {
+	defer m.holdConvFolder(convID)()
+	written, err := runWrite(m, func(s *sessionState) (chan error, error) {
+		if _, ok := s.store.ConvDir(convID); !ok && ownedOnly {
+			return nil, nil
+		}
+		dir, err := s.store.ensureConvDir(convID)
+		if err != nil {
+			return nil, err
+		}
+		written := make(chan error, 1)
+		m.goBackground(func() { written <- convDocWriter(dir, yjsData) })
+		return written, nil
+	})
+	if err != nil || written == nil {
+		return false, err
+	}
+	return true, <-written
 }
 
 // SaveConversationBinaryIfOwned persists the Yjs document only when convID is a
@@ -604,15 +650,10 @@ func (m *SessionManager) SaveConversationBinary(convID string, yjsData []byte) e
 // SaveConversationBinary — which fabricates an "Untitled--<id>" folder for an
 // unknown id (a deliberate low-level store convenience some tests rely on) —
 // this refuses the unowned id and returns (false, nil): a benign no-op. The
-// ownership check and the write happen in one actor turn, so nothing can
-// change ownership between them.
+// conversation's folder is held from the ownership check until the write has
+// landed, so nothing can change ownership between them.
 func (m *SessionManager) SaveConversationBinaryIfOwned(convID string, yjsData []byte) (bool, error) {
-	return runWrite(m, func(s *sessionState) (bool, error) {
-		if _, ok := s.store.ConvDir(convID); !ok {
-			return false, nil
-		}
-		return true, s.store.SaveConversationBinary(convID, yjsData)
-	})
+	return m.saveDoc(convID, yjsData, true)
 }
 
 // LoadConversationBinary loads binary Yjs conversation data.
@@ -735,6 +776,7 @@ func mergeConversationOrder(current, desired []string) []string {
 // Set permanent=true for test teardown (permanent delete); false for user-initiated
 // deletion (moves to OS trash so the user can recover if needed).
 func (m *SessionManager) DeleteConversation(convID string, permanent bool) error {
+	defer m.holdConvFolder(convID)()
 	_, err := runWrite(m, func(s *sessionState) (struct{}, error) {
 		removeConvIDFromSession(s.session, convID)
 		if err := s.store.removeConversationFiles(convID, permanent); err != nil {
@@ -776,6 +818,7 @@ func (m *SessionManager) IsEphemeral(convID string) bool {
 // good. It refuses a conversation of the session's own, whose delete is
 // DeleteConversation's — with its order, its boards and its trash.
 func (m *SessionManager) DeleteEphemeralConversation(convID string) error {
+	defer m.holdConvFolder(convID)()
 	_, err := runWrite(m, func(s *sessionState) (struct{}, error) {
 		return struct{}{}, s.store.removeEphemeralConversationFiles(convID)
 	})
@@ -788,6 +831,7 @@ func (m *SessionManager) DeleteEphemeralConversation(convID string) error {
 // RenameConversation renames the conversation's folder on disk.
 // Returns the canonical (post-sanitization) name on success.
 func (m *SessionManager) RenameConversation(convID, newName string) (string, error) {
+	defer m.holdConvFolder(convID)()
 	return runWrite(m, func(s *sessionState) (string, error) {
 		return s.store.RenameConversation(convID, newName)
 	})
@@ -836,6 +880,7 @@ func (m *SessionManager) ResolveAutoName(base, excludeID string) string {
 // it from the active conversation order. The detached boards opened from it are
 // kept, as they are on a delete: see [Board].
 func (m *SessionManager) BinConversation(convID string) error {
+	defer m.holdConvFolder(convID)()
 	binnedDir, err := runWrite(m, func(s *sessionState) (string, error) {
 		removeConvIDFromSession(s.session, convID)
 		dir, binErr := s.store.binConversationDeferred(convID)

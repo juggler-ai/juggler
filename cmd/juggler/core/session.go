@@ -904,15 +904,10 @@ func (fs *FileSessionStore) Save(session *Session) error {
 	return nil
 }
 
-// SaveConversationBinary writes the Yjs document to <convDir>/doc.yjs.
-// If the conversation has no folder yet, an "Untitled--<id>" folder is
-// created; the frontend can rename it later via RenameConversation.
-// Uses atomic temp+rename to avoid torn writes on crash.
-func (fs *FileSessionStore) SaveConversationBinary(convID string, yjsData []byte) error {
-	dir, err := fs.ensureConvDir(convID)
-	if err != nil {
-		return err
-	}
+// writeConvDoc writes the Yjs document to <convDir>/doc.yjs.
+// Uses atomic temp+rename to avoid torn writes on crash. The temp name is fixed,
+// so a conversation has one writer at a time (SessionManager.holdConvFolder).
+func writeConvDoc(dir string, yjsData []byte) error {
 	dst := ConvDocPath(dir)
 	tmp := dst + ".tmp"
 	if err := os.WriteFile(tmp, yjsData, 0o644); err != nil {
@@ -932,7 +927,8 @@ func (fs *FileSessionStore) LoadConversationBinary(convID string) ([]byte, error
 	if !ok {
 		return nil, fmt.Errorf("%w: %s", ErrConversationNotFound, convID)
 	}
-	data, err := os.ReadFile(ConvDocPath(dir))
+	// Robust: a save may be replacing the file meanwhile, off the actor.
+	data, err := atomicio.RobustReadFile(ConvDocPath(dir))
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, fmt.Errorf("%w: %s", ErrConversationNotFound, convID)

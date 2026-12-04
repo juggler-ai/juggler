@@ -74,7 +74,7 @@ func TestSweepAssets_ReclaimsOnlyUnreferenced(t *testing.T) {
 		t.Fatalf("collectRefs wrongly marked the orphan live; live=%v", live)
 	}
 
-	if err := store.Sweep(convID, live, 0); err != nil {
+	if err := store.Sweep(convID, storedIDs(t, store, convID), live, 0); err != nil {
 		t.Fatalf("sweep: %v", err)
 	}
 
@@ -98,7 +98,7 @@ func TestSweepAssets_RemovesAllWhenNothingReferenced(t *testing.T) {
 	if err != nil {
 		t.Fatalf("save: %v", err)
 	}
-	if err := store.Sweep(convID, map[string]bool{}, 0); err != nil {
+	if err := store.Sweep(convID, storedIDs(t, store, convID), map[string]bool{}, 0); err != nil {
 		t.Fatalf("sweep: %v", err)
 	}
 	if _, _, err := store.Get(convID, ref.ID); !errors.Is(err, os.ErrNotExist) {
@@ -127,7 +127,7 @@ func TestSweepAssets_GraceProtectsFreshlyStaged(t *testing.T) {
 	}
 
 	// Just-uploaded, not yet referenced: a graced sweep must keep it.
-	if err := store.Sweep(convID, map[string]bool{}, grace); err != nil {
+	if err := store.Sweep(convID, storedIDs(t, store, convID), map[string]bool{}, grace); err != nil {
 		t.Fatalf("graced sweep: %v", err)
 	}
 	if _, _, err := store.Get(convID, ref.ID); err != nil {
@@ -144,7 +144,7 @@ func TestSweepAssets_GraceProtectsFreshlyStaged(t *testing.T) {
 	if err := os.Chtimes(p, old, old); err != nil {
 		t.Fatalf("backdate mtime: %v", err)
 	}
-	if err := store.Sweep(convID, map[string]bool{}, grace); err != nil {
+	if err := store.Sweep(convID, storedIDs(t, store, convID), map[string]bool{}, grace); err != nil {
 		t.Fatalf("graced sweep after aging: %v", err)
 	}
 	if _, _, err := store.Get(convID, ref.ID); !errors.Is(err, os.ErrNotExist) {
@@ -372,7 +372,7 @@ func TestSweepAssets_KeepsDiffSnapshotRefs(t *testing.T) {
 	if live[orphan.ID] {
 		t.Errorf("an asset no item names was marked live; live=%v", live)
 	}
-	if err := store.Sweep(convID, live, 0); err != nil {
+	if err := store.Sweep(convID, storedIDs(t, store, convID), live, 0); err != nil {
 		t.Fatalf("sweep: %v", err)
 	}
 	if _, _, err := store.Get(convID, before.ID); err != nil {
@@ -383,7 +383,7 @@ func TestSweepAssets_KeepsDiffSnapshotRefs(t *testing.T) {
 	}
 
 	// The items go: nothing names the sides any more, and they are reclaimed.
-	if err := store.Sweep(convID, map[string]bool{}, 0); err != nil {
+	if err := store.Sweep(convID, storedIDs(t, store, convID), map[string]bool{}, 0); err != nil {
 		t.Fatalf("sweep: %v", err)
 	}
 	if _, _, err := store.Get(convID, before.ID); !errors.Is(err, os.ErrNotExist) {
@@ -505,4 +505,16 @@ func TestAssetStore_VideoKeepsItsTypeAndIsSentAsVideo(t *testing.T) {
 			t.Errorf("%s attachment sent as %#v, want one video part", mime, m["parts"])
 		}
 	}
+}
+
+// storedIDs lists what a store holds for a conversation.
+func storedIDs(t *testing.T, store interface {
+	List(convID string) ([]string, error)
+}, convID string) []string {
+	t.Helper()
+	ids, err := store.List(convID)
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	return ids
 }

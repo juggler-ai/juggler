@@ -133,7 +133,7 @@
         "cachedTokens", "cacheWriteTokens"
       ],
       "undoState": ["canUndo", "canRedo", "seq"],
-      "displayData": ["backgroundTask", "diffData"],
+      "displayData": ["backgroundTask", "diffData", "output"],
       "diffData": ["oldRef", "newRef"],
       "backgroundTask": ["taskId", "status", "exitCode", "stopped"],
       "droppedFile": ["hidden"],

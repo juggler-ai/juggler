@@ -249,19 +249,15 @@ func (s *AssetStore) CopyAll(srcConvID, dstConvID string) error {
 	return nil
 }
 
-// Sweep deletes any asset whose sha is not in liveSet. Caller is responsible
-// for building liveSet from every attachment ref reachable from the live items
-// tree (and anything resurrectable via undo, once that is wired).
+// Sweep deletes each of the listed assets (List) whose sha is not in liveSet.
+// Caller is responsible for building liveSet, after the listing, from every
+// attachment ref reachable from the live items tree (and anything resurrectable via undo, once that is wired).
 //
 // grace protects freshly-written files: an asset whose on-disk mtime is younger
 // than grace is never reclaimed even when unreferenced, covering the window
 // between upload and the send that references it (see AssetStagingGrace). Pass 0
 // to reclaim unconditionally.
-func (s *AssetStore) Sweep(convID string, liveSet map[string]bool, grace time.Duration) error {
-	shas, err := s.List(convID)
-	if err != nil {
-		return err
-	}
+func (s *AssetStore) Sweep(convID string, shas []string, liveSet map[string]bool, grace time.Duration) error {
 	cutoff := time.Now().Add(-grace)
 	for _, sha := range shas {
 		if liveSet[sha] {

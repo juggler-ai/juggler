@@ -354,13 +354,14 @@ func (a *appState) warnIfWindowNeverVisible(e *winEntry, context string) {
 	}
 }
 
-// windowIsVisible probes the native window's visibility without letting a stalled
-// main loop hang the watchdog. IsVisible marshals onto the main thread; if that
-// loop never starts (a wedged GTK init), the call blocks — so we bound it and
-// treat a non-answer as "not visible yet" and keep polling until the deadline.
+// windowIsVisible probes whether the native window is up (windowPresented)
+// without letting a stalled main loop hang the watchdog. The probe marshals onto
+// the main thread; if that loop never starts (a wedged GTK init), the call blocks
+// — so we bound it and treat a non-answer as "not visible yet" and keep polling
+// until the deadline.
 func (a *appState) windowIsVisible(e *winEntry) bool {
 	res := make(chan bool, 1)
-	go func() { res <- e.win.IsVisible() }()
+	go func() { res <- windowPresented(e.win) }()
 	select {
 	case v := <-res:
 		return v

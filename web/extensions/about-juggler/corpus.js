@@ -31,7 +31,7 @@
  * The date below is when the whole corpus was last checked against the source
  * by the REGEN-CORPUS.md procedure. Set it on every full check, even one that
  * changes nothing else; an edit to a single section leaves it alone.
- * Checked against source: 2026-11-30
+ * Checked against source: 2026-12-04
  * @module about-juggler/corpus
  */
 
@@ -112,7 +112,9 @@ last one. Built-in pins:
 - **Git** — review changes, comment on diffs, commit and push, for the project
   or the visible conversation's workspace. Changes, History and Refs views; a
   review compares the working tree against HEAD by default, or staged, a
-  branch, the last commit or any git diff range. Line comments go to the
+  branch, the last commit or any git diff range. History rewrites a commit one
+  step at a time (reword, fix up with what is staged, move up or down, drop,
+  squash a marked run), each with an Undo. Line comments go to the
   conversation as one message. Files left in conflict show in a banner whose
   Resolve with an agent starts a new conversation to resolve them. Refs nests
   repositories inside their parent, colour-codes refs and shows what each
@@ -140,6 +142,8 @@ may withhold some. Juggler Core provides:
   name), **grep** (ripgrep content search), **batch_read / batch_grep**.
 - **bash** — a command in a fresh shell rooted at the project; nothing persists
   between calls (standing variables go in the env files). Can run in background.
+  Output cut to fit the model's budget is saved whole under the project's
+  .juggler/ folder, and the cut names that file for read or grep.
 - **Monitor** — a background command whose output lines stream in as events.
 - **TaskOutput / TaskStop** (alias KillShell) — read or stop a background task.
 - **query_code** — JavaScript over a read-only view of the codebase; only the
@@ -158,7 +162,9 @@ may withhold some. Juggler Core provides:
   (read-only) or the web and return only their findings.
 - **create_thread** — a self-contained sub-task in an isolated thread, which
   the user can open and steer.
-- **new_conversation** — an independent peer conversation in its own tab.
+- **new_conversation** — an independent peer conversation in its own tab. It
+  starts with the calling thread's strategy, model, system prompt, permissions
+  and loaded skills, unless turned off in Settings → Defaults.
 - **todo** — a lightweight checklist; **plan** — an approval-gated plan whose
   steps are then tracked.
 - **memory** — remember or forget durable project facts.
@@ -283,7 +289,10 @@ A workspace is where a conversation's tools run — where bash executes and what
 file tools are relative to. Every project is one already. Built-in providers:
 
 - **Group** — only organises conversations; they work in the project, nothing is
-  created on disk. Ungrouping returns them; deleting it bins them.
+  created on disk. Ungrouping returns them; deleting it bins them. Its panel
+  sets the model, strategy, prompt, file edits and skills its new conversations
+  start with, permissions can be granted for the whole group, and /new typed in
+  a group opens there.
 - **Git Worktree** — another branch in a tree of its own. Files are separate;
   ports, databases and the machine are not, and the first build is a full one.
 - **Scratch Copy** — a throwaway copy of the tree, git or not, minus what

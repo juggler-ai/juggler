@@ -2417,8 +2417,8 @@ class Conversation {
 
   /**
    * Stop all processing for this conversation (actions, LLM calls, etc.).
-   * For a user-visible cancellation, use addCancellationMessage() instead,
-   * which stops processing and posts a cancellation message.
+   * For the user's own Stop, use addCancellationMessage() instead, which also
+   * clears this client's processing state at once.
    * @param {string} [reason] - What caused the stop, for the worker's log. Every
    *   caller names its gesture so a cancelled turn is attributable after the fact.
    */
@@ -2660,8 +2660,9 @@ class Conversation {
   }
 
   /**
-   * Add a cancellation message
-   * Called when user cancels an operation
+   * Stop processing for the user's own Stop, and clear this client's processing
+   * state at once so the tab drops its spinner. Writes nothing to the
+   * conversation: what a cancel leaves in the transcript is the worker's.
    * @param {string} [reason] - The gesture behind the stop, for the worker's log.
    */
   addCancellationMessage(reason = 'stop') {

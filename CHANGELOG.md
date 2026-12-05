@@ -6,6 +6,8 @@ the current release). The project follows semantic versioning.
 
 ## [Unreleased]
 
+- macOS: windows return to their own Spaces when Juggler restarts or updates
+
 ## [0.8.5] - 2026-12-04
 
 - Conversations the agent opens start with the opener's strategy, model, permissions and loaded skills

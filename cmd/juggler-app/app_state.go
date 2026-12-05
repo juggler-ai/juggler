@@ -298,6 +298,11 @@ type appState struct {
 	// remoteFrames keeps the frames of windows onto servers by URL on this
 	// machine, rather than in a session another machine's windows share.
 	remoteFrames *remoteFrames
+	// spaces are the Spaces this launch's windows return to, when it is a
+	// restart of the app, and spacesPath where one launch leaves them for the
+	// next; "" leaves none (window_spaces.go). The main thread owns spaces.
+	spaces     savedSpaces
+	spacesPath string
 
 	// gpuPolicy is the WebKitGTK hardware-acceleration policy applied to every
 	// visible viewer window; gpuNote is the one-line reason to log at startup.
@@ -353,6 +358,7 @@ func newAppState(devMode int) *appState {
 		devMode:      devMode != 0,
 		workspace:    newWorkspaceStore(),
 		remoteFrames: newRemoteFrames(),
+		spacesPath:   filepath.Join(userpaths.CacheDir(), "window-spaces.json"),
 		gpuPolicy:    linuxGpuPolicy(gpuEnabled),
 		gpuNote:      gpuNote,
 		regOps:       make(chan func(*regState), 32),
@@ -569,6 +575,7 @@ func (a *appState) initApplication() {
 // another version: no window can open until it is restarted, so the first
 // window's stand-in holds their places and opens them once it is.
 func (a *appState) run(specs []windowSpec) error {
+	a.spaces = takeSavedSpaces(a.spacesPath)
 	if len(specs) == 0 {
 		specs = []windowSpec{{}}
 	}
@@ -1460,7 +1467,9 @@ func (a *appState) currentWindowState(e *winEntry) (core.WindowState, bool) {
 // showWindow makes a built window visible and paints its native chrome. Must
 // run on the main thread, after the application has finished launching.
 func (a *appState) showWindow(e *winEntry) {
-	e.win.Show()
+	if !a.showOnSavedSpace(e) {
+		e.win.Show()
+	}
 	// In dev mode, enable the WKWebView inspector so the native right-click menu
 	// (which the web layer only lets through in dev — see context-menu-service.js)
 	// carries "Inspect Element". Done here, once the window has a native handle.

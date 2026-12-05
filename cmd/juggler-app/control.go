@@ -1319,7 +1319,9 @@ func (a *appState) quitIntoOnce(start func() error, unlessQuitting bool) error {
 	// notifyAllWindowsCloseRequested also flushes page-owned workspace state so
 	// windows/projects restore after the relaunch.
 	a.notifyAllWindowsCloseRequested()
+	a.saveWindowSpaces()
 	if err := start(); err != nil {
+		takeSavedSpaces(a.spacesPath) // no launch is coming to take them
 		a.reg(func(st *regState) {
 			st.quittingInto = false
 			st.quitting = before

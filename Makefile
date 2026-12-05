@@ -234,8 +234,10 @@ endif
 ## toolchain is needed. The server stays a console-subsystem binary (terminal
 ## CLI: visible output, Ctrl+C, interactive keys); the desktop app is built
 ## -H windowsgui so an Explorer/icon launch shows no stray console window.
-## (Linux can't be cross-compiled here — its Wails backend is cgo GTK/WebKitGTK
-## and needs the target headers+libs; build it natively on Linux.)
+## Both are release builds (production-tagged, stripped), as win-installer
+## packages them; `make build` is the test-capable native build. (Linux can't
+## be cross-compiled here — its Wails backend is cgo GTK/WebKitGTK and needs the
+## target headers+libs; build it natively on Linux.)
 WIN_BUILD_DIR := $(BUILD_DIR)/windows
 # The Windows icon .syso files must sit in each main package dir (cmd/juggler/
 # and cmd/juggler-app/) for the Go linker to embed them (it only reads .syso
@@ -264,7 +266,7 @@ build-windows: app-icon-embed wails-runtime-embed
 		echo "Using prebuilt server $(SERVER_BIN)"; \
 		cp "$(SERVER_BIN)" "$(WIN_STAGE)/$(BINARY_NAME).exe"; \
 	else \
-		CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GOBUILD) -ldflags "$(LDFLAGS_BASE)" -o $(WIN_STAGE)/$(BINARY_NAME).exe ./cmd/juggler; \
+		CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GOBUILD_RELEASE) -ldflags "$(LDFLAGS_BASE) $(RELEASE_LDFLAGS)" -o $(WIN_STAGE)/$(BINARY_NAME).exe ./cmd/juggler; \
 	fi && \
 	echo "Building juggler-app.exe (windowsgui) $(VERSION_STAMP)..." && \
 	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GOBUILD_RELEASE) $(APP_GOFLAGS) -ldflags "$(LDFLAGS_BASE) $(RELEASE_LDFLAGS) -H windowsgui" -o $(WIN_STAGE)/juggler-app.exe ./cmd/juggler-app && \

@@ -267,11 +267,13 @@
  */
 
 /**
- * AckMessage acknowledges an operation
+ * AckMessage acknowledges an operation. Error, when set, says the operation
+ * failed, and the client's request rejects with it rather than resolving.
  * @typedef {object} AckMessage
  * @property {'ack'} type
  * @property {string} ackId
  * @property {unknown} [result]
+ * @property {string} [error]
  */
 
 /**

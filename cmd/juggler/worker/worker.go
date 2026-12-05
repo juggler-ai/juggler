@@ -1112,18 +1112,21 @@ func (w *ConversationWorker) handleGetTransaction(payload json.RawMessage) {
 // This is the barrier behind the quit handshake. The worker takes inbound
 // messages serially, so every yjs-sync sent before this one has already been
 // applied by the time the handler runs; because the ack waits for a save begun
-// after that, it means the state is on disk, not merely received. The browser sends it after
-// flushing composer drafts when the native shell announces an imminent close,
-// and persistence tests use it instead of sleeping past the debounce before a
-// destroy+reload cycle.
+// after that, it means the state is on disk, not merely received. A save that
+// failed is answered with its error, so the asker never takes it for saved. The
+// browser sends it after flushing composer drafts when the native shell
+// announces an imminent close, and persistence tests use it instead of sleeping
+// past the debounce before a destroy+reload cycle.
 func (r *run) handleFlushPersistence(payload json.RawMessage) {
 	ackID := r.ackIDOf("flush-persistence", payload)
 	origin := r.inbox.origin()
 	r.flush(func(err error) {
+		ack := AckMessage{Type: msgAck, AckID: ackID}
 		if err != nil {
 			r.log.Error("Failed to flush persistence: %v", err)
+			ack.Error = err.Error()
 		}
-		r.answerClient(origin, AckMessage{Type: msgAck, AckID: ackID})
+		r.answerClient(origin, ack)
 	})
 }
 

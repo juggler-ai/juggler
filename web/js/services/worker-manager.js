@@ -994,20 +994,26 @@ export class WorkerManager {
   }
 
   /**
-   * Settle the {@link WorkerManager#sendWithAck} an `ack` answers. An ack for
-   * a request this client did not make is ignored.
+   * Settle the {@link WorkerManager#sendWithAck} an `ack` answers: resolved
+   * with its result, or rejected when the worker says the operation failed.
+   * An ack for a request this client did not make is ignored.
    * @param {string} ackId - Acknowledgment ID
    * @param {*} [result] - Optional result from worker
+   * @param {string} [error] - Why the operation failed, if it did
    * @returns {void}
    */
-  settleAck(ackId, result) {
+  settleAck(ackId, result, error) {
     const pending = this._pendingAcks.get(ackId);
     if (pending) {
-      // Delete before resolve so a duplicate ack (worker can broadcast acks)
+      // Delete before settling so a duplicate ack (worker can broadcast acks)
       // doesn't re-invoke pending.resolve and any synchronous observers
       // can't see a stale entry mid-callback.
       this._pendingAcks.delete(ackId);
-      pending.resolve(result);
+      if (error) {
+        pending.reject(new Error(`[WorkerManager] ${pending.message.type} (${ackId}) failed: ${error}`));
+      } else {
+        pending.resolve(result);
+      }
     }
   }
 
@@ -1353,7 +1359,9 @@ export class WorkerManager {
   /**
    * Force the worker to persist its conversation state to disk now, bypassing
    * the SaveDebounceTime debounce, and resolve once the write has completed (the
-   * worker acks after saveStateToDisk returns).
+   * worker acks after saveStateToDisk returns). Rejects when the write failed:
+   * the worker's ack carries the error, so a failed save is never taken for one
+   * on disk.
    *
    * The worker takes inbound messages serially, so every yjs-sync sent before
    * this one is already applied when it runs — which makes the ack a genuine

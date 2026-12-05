@@ -861,11 +861,13 @@ type ErrorMessage struct {
 	Stack   string      `json:"stack,omitempty"`
 }
 
-// AckMessage acknowledges an operation
+// AckMessage acknowledges an operation. Error, when set, says the operation
+// failed, and the client's request rejects with it rather than resolving.
 type AckMessage struct {
 	Type   wireMsgType `json:"type"` // "ack"
 	AckID  string      `json:"ackId"`
 	Result any         `json:"result,omitempty"`
+	Error  string      `json:"error,omitempty"`
 }
 
 // StatusMessage is the status event sendStatusWithCode emits beside every

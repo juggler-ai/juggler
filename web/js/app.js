@@ -235,16 +235,21 @@ class JugglerApp {
    * Rescue every pending draft and force the affected conversations to disk:
    * what a close, a reload or a move of this window to another session does
    * before this page goes. Always settles, and promptly: a worker that can't
-   * be reached costs its slice of the budget and nothing more.
+   * be reached costs its slice of the budget and nothing more. A flush that
+   * failed or went unanswered is reported as a viewer fault, naming the
+   * conversation whose rescued draft may not be on disk.
    * @returns {Promise<void>}
    */
   async flushDraftsToDisk() {
-    const rescued = this.flushComposerDrafts();
+    const rescued = [...this.flushComposerDrafts()];
     // Comfortably inside the host's close wait: it would rather quit with a
     // draft in flight than hang on a wedged worker.
-    await Promise.allSettled(
-      [...rescued].map((id) => workerManager.flushPersistence(id, CLOSE_FLUSH_ACK_TIMEOUT_MS))
+    const outcomes = await Promise.allSettled(
+      rescued.map((id) => workerManager.flushPersistence(id, CLOSE_FLUSH_ACK_TIMEOUT_MS))
     );
+    outcomes.forEach((outcome, i) => {
+      if (outcome.status === 'rejected') reportFault('draft-flush', outcome.reason, { conversationId: rescued[i] });
+    });
   }
 
   /**

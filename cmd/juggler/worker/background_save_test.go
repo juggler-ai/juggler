@@ -313,6 +313,34 @@ func TestAChangeDuringASaveIsSavedAfterIt(t *testing.T) {
 	}
 }
 
+// The flush-persistence message is the quit handshake's barrier: its ack tells
+// the client the state is on disk. A write that failed answers with the failure,
+// or a window closing on a full disk would go believing its drafts saved.
+func TestAFailedFlushIsAnsweredAsAFailure(t *testing.T) {
+	saves := newHeldSaves()
+	w, _ := startCommandWorker(t, saves)
+	viewer := newMsgChan()
+	w.SetCallback("viewer", viewer.callback)
+	quiesce(t, w, viewer)
+
+	saves.hold.Store(true)
+	w.SendFromClient("viewer", msgFlushPersistence, json.RawMessage(`{"ackId":"quit-flush"}`))
+	await(t, saves.started, "the flush's write to begin")
+	saves.hold.Store(false)
+	saves.release <- errors.New("disk full")
+
+	for {
+		ack := viewer.waitForType(t, string(msgAck))
+		if ack["ackId"] != "quit-flush" {
+			continue
+		}
+		if reason, _ := ack["error"].(string); !strings.Contains(reason, "disk full") {
+			t.Fatalf("a flush whose write failed was answered %v, want an error naming the failure", ack)
+		}
+		return
+	}
+}
+
 // A forced save answers with its own outcome even when the worker begins to stop
 // during its write: a caller about to read the file must not read an old one.
 func TestAForcedSaveOutlastsTheStartOfAStop(t *testing.T) {

@@ -279,7 +279,7 @@ function onStatus(wm, conversationId, data) {
 
 /** @type {HandlerFor<'ack'>} */
 function onAck(wm, _conversationId, data) {
-  if (data.ackId) wm.settleAck(data.ackId, data.result);
+  if (data.ackId) wm.settleAck(data.ackId, data.result, data.error);
 }
 
 /**

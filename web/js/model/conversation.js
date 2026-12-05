@@ -25,6 +25,7 @@ import { recordTape } from '../utils/event-tape.js';
 import { uiPort } from '../services/ui-port.js';
 import { openSettings } from '../services/settings-launcher.js';
 import { ENGINE_DERIVED_ORIGIN } from '../utils/document-sync-manager.js';
+import { bytesToBase64 } from '../utils/base64.js';
 import {
   findThreadForArray,
   findParentInArray,
@@ -238,6 +239,14 @@ class Conversation {
 
     /** @type {import('../services/worker-manager.js').default} @private */
     this._workerManager = services.workerManager;
+
+    // A batch this document failed to take is fetched again from the worker;
+    // one that cannot be is the user's to know about, since what this tab shows
+    // then differs from the conversation it stands for.
+    this._doc.setSyncRecovery({
+      requestResync: (vector) => this._requestResync(vector),
+      onLost: () => this.showWarning(t('This conversation stopped receiving updates and may be out of date. Reload the window to bring it up to date.'), 0)
+    });
 
     // Each conversation owns its own ResponseHandler so streaming state
     // can't bleed across conversations.
@@ -3180,7 +3189,28 @@ class Conversation {
       // handing them straight back.
       this._doc.flushPendingUpdates();
     }
+    this._doc.noteResyncAnswered(workerStateVector);
     return this._doc.updateSince(workerStateVector);
+  }
+
+  /**
+   * Ask this conversation's worker for the ops the document lacks: the same
+   * resync-request a reconnect sends, answered by a resync-response that
+   * applyResyncResponse applies. The repair for an inbound batch the document
+   * failed to take (DocumentSyncManager.onResyncNeeded).
+   * @param {Uint8Array} stateVector - This document's encoded state vector.
+   * @private
+   */
+  _requestResync(stateVector) {
+    const notSent = () => this._doc.resyncNotSent();
+    if (!this._workerManager) {
+      notSent();
+      return;
+    }
+    this._workerManager.sendToWorker(this.id, {
+      type: 'resync-request',
+      stateVector: bytesToBase64(stateVector)
+    }).then((sent) => { if (!sent) notSent(); }, notSent);
   }
 
   /**

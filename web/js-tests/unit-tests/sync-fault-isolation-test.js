@@ -14,7 +14,10 @@
  * every other one in the same client stays healthy.
  *
  * These tests pin the isolation: a throwing observer does not escape, does not
- * stop later updates, and is reported rather than swallowed.
+ * stop later updates, and is reported rather than swallowed. And they pin the
+ * recovery: a batch the document never took is fetched again by a resync,
+ * once per state the document is in, and a resync that cannot repair it is
+ * reported rather than retried.
  * @module unit-tests/sync-fault-isolation-test
  */
 
@@ -184,6 +187,138 @@ export async function runTests(_ctx) {
 
     assert(mgr._consecutiveFailures === 1,
       `the failure should still be counted, got ${mgr._consecutiveFailures}`);
+  });
+
+  /**
+   * A manager fed the way the worker feeds a client: one update per server
+   * transaction, each the server's own update event, so a batch that never
+   * lands leaves a gap later updates depend on — which the incremental
+   * encodeStateAsUpdate of makeManager's push would paper over.
+   * @returns {{doc: any, mgr: any, faults: any[], server: any, asked: Uint8Array[], lost: () => number,
+   *   write: (text: string) => Uint8Array, deliver: (update: Uint8Array) => void,
+   *   answer: (reply: Uint8Array) => void, shown: () => string[]}} The pieces
+   */
+  const makeLink = () => {
+    const { doc, mgr, faults } = makeManager();
+    const server = new Y.Doc();
+    /** @type {Uint8Array[]} */
+    const outbox = [];
+    server.on('update', (/** @type {Uint8Array} */ u) => { outbox.push(u); });
+    /** @type {Uint8Array[]} */
+    const asked = [];
+    let lostCount = 0;
+    mgr.onResyncNeeded = (/** @type {Uint8Array} */ vector) => { asked.push(vector); };
+    mgr.onSyncLost = () => { lostCount++; };
+    /**
+     * Apply one update the way the batch timer would, synchronously.
+     * @param {Uint8Array} update - The bytes the client receives.
+     */
+    const deliver = (update) => {
+      mgr.applySyncUpdate(update);
+      mgr.flushPendingUpdates();
+    };
+    return {
+      doc, mgr, faults, server, asked,
+      lost: () => lostCount,
+      write: (text) => {
+        server.getArray('items').push([text]);
+        return /** @type {Uint8Array} */ (outbox.shift());
+      },
+      deliver,
+      // What the client does with the worker's resync-response.
+      answer: (reply) => {
+        deliver(reply);
+        mgr.noteResyncAnswered(Y.encodeStateVector(server));
+      },
+      shown: () => doc.getArray('items').toArray()
+    };
+  };
+
+  // Bytes that fail to decode before Yjs integrates anything: a batch the
+  // document never took. A lone update is never merged, so it fails at apply.
+  const GARBLED = () => new Uint8Array([3]);
+
+  // The silent divergence: an apply that threw before integrating leaves the
+  // document without that update, and every later update that builds on it is
+  // parked as pending structs, so the conversation stops changing while the
+  // server's goes on. Fresh state from the worker is the only repair.
+  await run('a batch the document could not take is recovered by a resync', () => {
+    const link = makeLink();
+    link.deliver(link.write('a'));
+    link.write('b');
+    link.deliver(GARBLED());
+    assert(link.faults.length === 1 && link.faults[0].phase === 'apply',
+      `expected one apply fault, got ${JSON.stringify(link.faults.map((f) => f.phase))}`);
+    assert(link.asked.length === 1, `a lost batch should ask for a resync, asked ${link.asked.length}`);
+
+    // The update that depends on the lost one cannot land on its own.
+    link.deliver(link.write('c'));
+    assert(JSON.stringify(link.shown()) === '["a"]',
+      `without the lost batch the next one is held back, got ${JSON.stringify(link.shown())}`);
+
+    // The worker answers with the delta since the vector the client sent.
+    link.answer(Y.encodeStateAsUpdate(link.server, link.asked[0]));
+    assert(JSON.stringify(link.shown()) === '["a","b","c"]',
+      `the resync should restore the server's state, got ${JSON.stringify(link.shown())}`);
+    assert(link.lost() === 0, 'a repaired document must not be reported lost');
+
+    link.deliver(link.write('d'));
+    assert(JSON.stringify(link.shown()) === '["a","b","c","d"]',
+      `updates after the repair should apply, got ${JSON.stringify(link.shown())}`);
+    assert(link.asked.length === 1, `nothing more should be asked, asked ${link.asked.length}`);
+  });
+
+  // A batch that cannot even be merged is lost the same way, and retrying the
+  // merge of the same bytes can never succeed.
+  await run('a batch that cannot be merged asks for a resync', () => {
+    const link = makeLink();
+    link.deliver(link.write('a'));
+    link.mgr.applySyncUpdate(link.write('b'));
+    link.mgr.applySyncUpdate(GARBLED());
+    link.mgr.flushPendingUpdates();
+    assert(link.faults.length === 1 && link.faults[0].phase === 'merge',
+      `expected one merge fault, got ${JSON.stringify(link.faults.map((f) => f.phase))}`);
+    assert(link.asked.length === 1, `expected one resync request, got ${link.asked.length}`);
+    link.answer(Y.encodeStateAsUpdate(link.server, link.asked[0]));
+    assert(JSON.stringify(link.shown()) === '["a","b"]',
+      `the resync should restore the server's state, got ${JSON.stringify(link.shown())}`);
+  });
+
+  // Recovery is bounded by progress: a resync is asked for once per state the
+  // document is in, and one that leaves it short of the worker is the end of
+  // trying, said to the user once rather than asked again.
+  await run('a resync that cannot repair does not loop', () => {
+    const link = makeLink();
+    link.deliver(link.write('a'));
+    link.write('b');
+    link.deliver(GARBLED());
+    assert(link.asked.length === 1, `expected one resync request, got ${link.asked.length}`);
+
+    // The answer fails to apply as well.
+    link.answer(GARBLED());
+    assert(link.asked.length === 1, `a failed answer must not ask again, asked ${link.asked.length}`);
+    assert(link.lost() === 1, `a resync that left the document short should be reported, got ${link.lost()}`);
+    assert(link.faults[link.faults.length - 1].unrecoverable,
+      'the last fault should say the document is past recovering');
+
+    // Further failures in the same state ask nothing and say nothing more.
+    link.deliver(GARBLED());
+    link.deliver(GARBLED());
+    assert(link.asked.length === 1, `repeat failures must not ask again, asked ${link.asked.length}`);
+    assert(link.lost() === 1, `the loss should be reported once, got ${link.lost()}`);
+  });
+
+  // An observer that throws leaves the document whole, so there is nothing a
+  // resync could bring: asking would cost a round trip per render fault.
+  await run('a throwing observer does not ask for a resync', () => {
+    const link = makeLink();
+    link.doc.getArray('items').observe(() => { throw new Error('render blew up'); });
+    link.deliver(link.write('a'));
+    link.deliver(link.write('b'));
+    assert(link.faults.length === 2, `expected two faults, got ${link.faults.length}`);
+    assert(link.asked.length === 0, `a whole document needs no resync, asked ${link.asked.length}`);
+    link.deliver(link.write('c'));
+    assert(link.lost() === 1, `a run past the limit should be reported lost once, got ${link.lost()}`);
   });
 
   // The sink is what carries a viewer fault off this page. Nothing else can:

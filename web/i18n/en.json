@@ -1754,6 +1754,7 @@
   "This conversation is getting long.": "This conversation is getting long.",
   "This conversation is no longer available.": "This conversation is no longer available.",
   "This conversation is still working. Deleting now stops it.": "This conversation is still working. Deleting now stops it.",
+  "This conversation stopped receiving updates and may be out of date. Reload the window to bring it up to date.": "This conversation stopped receiving updates and may be out of date. Reload the window to bring it up to date.",
   "This extension declares no id, so it can't be switched on or off.": "This extension declares no id, so it can't be switched on or off.",
   "This file is too large to diff here.": "This file is too large to diff here.",
   "This is a build from source ({version}). Pull the latest source and rebuild to update it, or download the release instead.": "This is a build from source ({version}). Pull the latest source and rebuild to update it, or download the release instead.",

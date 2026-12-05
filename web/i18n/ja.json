@@ -1754,6 +1754,7 @@
   "This conversation is getting long.": "この会話は長くなってきました。",
   "This conversation is no longer available.": "この会話はもう利用できません。",
   "This conversation is still working. Deleting now stops it.": "この会話はまだ作業中です。今削除すると停止します。",
+  "This conversation stopped receiving updates and may be out of date. Reload the window to bring it up to date.": "この会話は更新を受信しなくなったため、内容が古い可能性があります。ウィンドウを再読み込みして最新の状態にしてください。",
   "This extension declares no id, so it can't be switched on or off.": "この拡張機能は ID を宣言していないため、オン/オフを切り替えられません。",
   "This file is too large to diff here.": "このファイルは大きすぎて、ここでは差分を表示できません。",
   "This is a build from source ({version}). Pull the latest source and rebuild to update it, or download the release instead.": "これはソースからビルドされたバージョン ({version}) です。更新するには最新のソースを取得してビルドし直すか、代わりにリリース版をダウンロードしてください。",

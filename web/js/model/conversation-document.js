@@ -52,9 +52,38 @@ export class ConversationDocument {
         convId: this.conversationId,
         bytes: fault.bytes,
         consecutive: fault.consecutive,
+        missing: fault.missing,
         unrecoverable: fault.unrecoverable
       });
     };
+  }
+
+  /**
+   * Wire how a failed inbound batch is recovered: who asks the worker for the
+   * updates this document lacks, and who tells the user when it cannot be kept
+   * current. See DocumentSyncManager.onResyncNeeded and onSyncLost.
+   * @param {{requestResync: (stateVector: Uint8Array) => void, onLost: () => void}} handlers
+   */
+  setSyncRecovery({ requestResync, onLost }) {
+    this._syncManager.onResyncNeeded = requestResync;
+    this._syncManager.onSyncLost = onLost;
+  }
+
+  /**
+   * A resync-response has been applied and flushed. See
+   * DocumentSyncManager.noteResyncAnswered.
+   * @param {Uint8Array} workerStateVector - The vector the response carried.
+   */
+  noteResyncAnswered(workerStateVector) {
+    this._syncManager.noteResyncAnswered(workerStateVector);
+  }
+
+  /**
+   * The resync requested through setSyncRecovery never left this client. See
+   * DocumentSyncManager.resyncNotSent.
+   */
+  resyncNotSent() {
+    this._syncManager.resyncNotSent();
   }
 
   // ========================================================================

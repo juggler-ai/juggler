@@ -87,6 +87,19 @@ export const ENGINE_DERIVED_ORIGIN = 'engine-derived';
 const EMPTY_UPDATE_LENGTH = Y.encodeStateAsUpdate(new Y.Doc()).length;
 
 /**
+ * @param {Uint8Array} a - One byte string.
+ * @param {Uint8Array} b - Another.
+ * @returns {boolean} True if they hold the same bytes.
+ */
+function sameBytes(a, b) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+/**
  * What the sync manager knows about an outgoing update beyond its bytes.
  * @typedef {object} SyncBroadcastOptions
  * @property {boolean} [engineDerived] - The update's origin was
@@ -103,15 +116,20 @@ const EMPTY_UPDATE_LENGTH = Y.encodeStateAsUpdate(new Y.Doc()).length;
 
 /**
  * @typedef {object} SyncFault
- * @property {'merge'|'apply'} phase - Which half of the batch failed. `merge` is
- *   pure and the document has not seen the bytes; `apply` means Yjs integrated
- *   the update and the UI fan-out threw afterwards.
+ * @property {'merge'|'apply'|'resync'} phase - What failed. `merge`: the batch
+ *   could not be merged, so the document never saw it. `apply`: Y.applyUpdate
+ *   threw — while decoding or integrating (the document lacks the batch) or in
+ *   the UI fan-out after integrating it (the document holds it). `resync`: a
+ *   resync was answered and the document is still short of the worker's state.
  * @property {unknown} error - What was thrown.
  * @property {number} bytes - Size of the payload involved.
  * @property {number} consecutive - How many batches have now failed in a row.
- * @property {boolean} unrecoverable - Set once the run passes
- *   MAX_CONSECUTIVE_SYNC_FAILURES: this client can no longer display the
- *   document by applying deltas to it, and needs fresh state.
+ * @property {boolean} missing - The document lacks updates the worker sent,
+ *   and so differs from the worker's, not merely shows it badly.
+ * @property {boolean} unrecoverable - This client can no longer keep the
+ *   document current by applying deltas to it: a run of render failures past
+ *   MAX_CONSECUTIVE_SYNC_FAILURES, or missing updates a resync did not or
+ *   cannot restore. Only fresh state clears it.
  */
 
 /**
@@ -152,6 +170,40 @@ class DocumentSyncManager {
      * @type {number}
      */
     this._consecutiveFailures = 0;
+
+    /**
+     * Asks the worker for the updates this document lacks, by sending it the
+     * document's state vector (a resync-request). Called when a failed batch
+     * left the document without updates the worker sent; the answer comes back
+     * through applySyncUpdate and then noteResyncAnswered. Without it a lost
+     * batch is reported as unrecoverable.
+     * @type {((stateVector: Uint8Array) => void)|null}
+     */
+    this.onResyncNeeded = null;
+
+    /**
+     * Told, once, that this client can no longer keep the document current and
+     * the user needs fresh state: a resync that left it short, a lost batch no
+     * resync can be asked for, or a run of render failures. Told again only
+     * after a resync has repaired it.
+     * @type {(() => void)|null}
+     */
+    this.onSyncLost = null;
+
+    /**
+     * The state vector the last resync was asked for at, or null. Recovery is
+     * bounded by progress: a second resync is asked for only once the document
+     * has gained updates since, so a batch that fails the same way after a
+     * resync cannot ask again and again.
+     * @type {Uint8Array|null}
+     */
+    this._resyncVector = null;
+
+    /** @type {boolean} A resync was asked for and not yet answered. */
+    this._resyncPending = false;
+
+    /** @type {boolean} onSyncLost has been called since the last repair. */
+    this._lostReported = false;
 
     // Batching state for incoming updates
     /** @type {Uint8Array[]} */
@@ -371,16 +423,23 @@ class DocumentSyncManager {
    * because the fan-out is per-document it strands exactly one conversation
    * while every other one in the same client stays healthy.
    *
-   * The two failures are not the same thing and are not treated the same. A
-   * merge is pure and the document has not seen the bytes, so they go back on
-   * the queue and the next batch retries them. An apply that throws has already
-   * integrated the structs — Yjs runs observers after integration — so the
-   * document DOES hold the update and only the fan-out failed; re-applying it
-   * would change nothing, so it is dropped.
+   * What a failure leaves behind decides what is done about it, and the
+   * document is asked rather than the phase guessed at:
    *
-   * Either way the fault is reported rather than swallowed, and a run of them
-   * is reported as unrecoverable instead of discarding renders in silence for
-   * the life of the page.
+   * - **The document holds the batch.** Yjs integrates the structs before it
+   *   runs observers, and its observer runner calls every observer before
+   *   rethrowing, so a throw from the fan-out leaves the document whole and
+   *   only the UI behind. Re-applying would change nothing; the batch is done
+   *   with, and a run of these is reported as unrecoverable.
+   * - **The document lacks it.** A merge that throws, or an apply that throws
+   *   while decoding or integrating (a lone update is never merged, so bad
+   *   bytes reach the apply), leaves the batch out of the document. Every
+   *   later update that builds on it is then parked by Yjs as pending structs
+   *   and never shown, so the conversation silently stops changing. Retrying
+   *   the same bytes cannot help — decoding is deterministic — so the worker
+   *   is asked for what the document lacks instead ({@link _recoverMissing}).
+   *
+   * Either way the fault is reported rather than swallowed.
    * @private
    */
   _applyBatchedUpdates() {
@@ -398,19 +457,7 @@ class DocumentSyncManager {
     try {
       merged = Y.mergeUpdates(updates);
     } catch (err) {
-      this._noteSyncFault('merge', err, updates.reduce((n, u) => n + u.length, 0));
-      // Nothing consumed them, so they are still owed to the document: put them
-      // back ahead of anything that arrived while this ran, and schedule the
-      // retry rather than waiting for traffic that may never come — a stalled
-      // conversation produces no next update to ride in on. Only while the run
-      // is short. A merge is deterministic, so past the threshold retrying is
-      // just a timer burning the main thread on bytes that will never decode.
-      if (this._consecutiveFailures < MAX_CONSECUTIVE_SYNC_FAILURES) {
-        this._pendingUpdates = updates.concat(this._pendingUpdates);
-        this._batchTimer = setTimeout(() => {
-          this._applyBatchedUpdates();
-        }, this._nextBatchDelay());
-      }
+      this._noteSyncFault('merge', err, updates.reduce((n, u) => n + u.length, 0), updates);
       return;
     }
 
@@ -424,7 +471,7 @@ class DocumentSyncManager {
       Y.applyUpdate(this.doc, merged, this);
       this._consecutiveFailures = 0;
     } catch (err) {
-      this._noteSyncFault('apply', err, merged.length);
+      this._noteSyncFault('apply', err, merged.length, updates);
     } finally {
       // Timed in a finally because a fan-out that threw part way through still
       // spent the time, and sizing the next window off a stale estimate would
@@ -438,7 +485,8 @@ class DocumentSyncManager {
   }
 
   /**
-   * Count a failed batch and report it.
+   * Count a failed batch, start recovering it if the document lacks it, and
+   * report it.
    *
    * The reporter is wired to the fault channel that reaches the server log,
    * because this runs in a viewer whose console cannot be opened: a fault
@@ -447,22 +495,160 @@ class DocumentSyncManager {
    * @param {'merge'|'apply'} phase - Which half of the batch failed.
    * @param {unknown} error - What was thrown.
    * @param {number} bytes - Size of the payload involved.
+   * @param {Uint8Array[]} updates - The updates the batch held.
    * @private
    */
-  _noteSyncFault(phase, error, bytes) {
+  _noteSyncFault(phase, error, bytes, updates) {
     this._consecutiveFailures++;
+    const missing = this._docLacks(updates);
+    const unrecoverable = missing
+      ? this._recoverMissing() === 'exhausted'
+      : this._consecutiveFailures >= MAX_CONSECUTIVE_SYNC_FAILURES;
+    this._reportFault({ phase, error, bytes, consecutive: this._consecutiveFailures, missing, unrecoverable });
+    if (unrecoverable) this._reportLost();
+  }
+
+  /**
+   * @param {SyncFault} fault - The fault to hand the reporter.
+   * @private
+   */
+  _reportFault(fault) {
     if (!this.onSyncFault) return;
     try {
-      this.onSyncFault({
-        phase,
-        error,
-        bytes,
-        consecutive: this._consecutiveFailures,
-        unrecoverable: this._consecutiveFailures >= MAX_CONSECUTIVE_SYNC_FAILURES
-      });
+      this.onSyncFault(fault);
     } catch {
       // A reporter that throws must not become the thing that kills sync.
     }
+  }
+
+  /**
+   * Tell the owner the document can no longer be kept current, once until a
+   * resync repairs it: the remedy is the same however many batches fail.
+   * @private
+   */
+  _reportLost() {
+    if (this._lostReported) return;
+    this._lostReported = true;
+    try {
+      this.onSyncLost?.();
+    } catch {
+      // As for the fault reporter.
+    }
+  }
+
+  /**
+   * Whether the document is missing any of `updates`, or anything at all.
+   *
+   * Yjs parks an update whose dependencies it lacks as pending structs (or a
+   * pending delete set) rather than failing, so pending state is a gap however
+   * it arose. Otherwise an update is held when the document's clock for every
+   * client it carries has reached the update's end. Bytes that do not parse
+   * were never taken.
+   * @param {Uint8Array[]} updates - The updates of a failed batch.
+   * @returns {boolean} True if the document lacks something the worker sent.
+   * @private
+   */
+  _docLacks(updates) {
+    const store = this.doc.store;
+    if (store.pendingStructs || store.pendingDs) return true;
+    for (const update of updates) {
+      /** @type {Map<number, number>} */
+      let ends;
+      try {
+        ends = Y.parseUpdateMeta(update).to;
+      } catch {
+        return true;
+      }
+      for (const [client, clock] of ends) {
+        if (Y.getState(store, client) < clock) return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Whether the document holds everything a peer at `stateVector` holds, with
+   * nothing parked as pending.
+   * @param {Uint8Array} stateVector - The peer's encoded Yjs state vector.
+   * @returns {boolean} True if the document has caught up with the peer.
+   * @private
+   */
+  _docCovers(stateVector) {
+    const store = this.doc.store;
+    if (store.pendingStructs || store.pendingDs) return false;
+    for (const [client, clock] of Y.decodeStateVector(stateVector)) {
+      if (Y.getState(store, client) < clock) return false;
+    }
+    return true;
+  }
+
+  /**
+   * Ask the worker for what the document lacks, unless that is already asked
+   * or cannot help.
+   *
+   * Bounded by progress, never by time or count: one request per state vector.
+   * While one is unanswered, further failures wait for its answer. Once
+   * answered, another is asked for only when the document has gained updates
+   * since — so a batch that fails again in the same state, the answer itself
+   * included, ends the attempt instead of asking forever.
+   * @returns {'requested'|'waiting'|'exhausted'} What became of the attempt.
+   * @private
+   */
+  _recoverMissing() {
+    if (this._resyncPending) return 'waiting';
+    const vector = Y.encodeStateVector(this.doc);
+    if (!this.onResyncNeeded) return 'exhausted';
+    if (this._resyncVector && sameBytes(vector, this._resyncVector)) return 'exhausted';
+    this._resyncVector = vector;
+    this._resyncPending = true;
+    try {
+      this.onResyncNeeded(vector);
+    } catch {
+      this._resyncPending = false;
+      return 'exhausted';
+    }
+    return 'requested';
+  }
+
+  /**
+   * A resync-response has been applied: settle the recovery it answers.
+   *
+   * Call after the response's delta has been applied and flushed. A document
+   * that now covers the worker's vector is repaired, and may be reported lost
+   * again should it fail later. One still short of it after answering a
+   * request of ours cannot be repaired by deltas, and that is reported.
+   * Responses to a reconnect's request settle a pending one the same way, and
+   * otherwise change nothing.
+   * @param {Uint8Array} workerStateVector - The vector the response carried.
+   */
+  noteResyncAnswered(workerStateVector) {
+    const asked = this._resyncPending;
+    this._resyncPending = false;
+    if (this._docCovers(workerStateVector)) {
+      this._resyncVector = null;
+      this._lostReported = false;
+      return;
+    }
+    if (!asked) return;
+    this._reportFault({
+      phase: 'resync',
+      error: new Error('a resync left the document short of the worker\'s state'),
+      bytes: 0,
+      consecutive: this._consecutiveFailures,
+      missing: true,
+      unrecoverable: true
+    });
+    this._reportLost();
+  }
+
+  /**
+   * The resync request from onResyncNeeded never left this client (no worker,
+   * or the link is down). It counts for nothing: the next failure may ask
+   * again, and a reconnect's own resync answers in its place.
+   */
+  resyncNotSent() {
+    this._resyncPending = false;
+    this._resyncVector = null;
   }
 
   // ========================================================================
@@ -495,6 +681,8 @@ class DocumentSyncManager {
 
     // Clear callbacks
     this.onSyncBroadcast = null;
+    this.onResyncNeeded = null;
+    this.onSyncLost = null;
 
     this._initialized = false;
   }

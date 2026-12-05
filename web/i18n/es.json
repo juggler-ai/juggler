@@ -1754,6 +1754,7 @@
   "This conversation is getting long.": "Esta conversación se está alargando.",
   "This conversation is no longer available.": "Esta conversación ya no está disponible.",
   "This conversation is still working. Deleting now stops it.": "Esta conversación sigue trabajando. Eliminar ahora la detendrá.",
+  "This conversation stopped receiving updates and may be out of date. Reload the window to bring it up to date.": "Esta conversación dejó de recibir actualizaciones y puede estar desactualizada. Recarga la ventana para actualizarla.",
   "This extension declares no id, so it can't be switched on or off.": "Esta extensión no declara ningún id, así que no se puede activar ni desactivar.",
   "This file is too large to diff here.": "Este archivo es demasiado grande para mostrar su diff aquí.",
   "This is a build from source ({version}). Pull the latest source and rebuild to update it, or download the release instead.": "Esta es una compilación desde el código fuente ({version}). Descarga el código fuente más reciente y vuelve a compilar para actualizarla, o descarga la versión publicada en su lugar.",

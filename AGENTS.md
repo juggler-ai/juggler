@@ -284,13 +284,15 @@ Key invariants:
   rejections, failed Yjs applies, throwing observers. Grep for it first on any
   "the UI froze / stopped updating" report; a release-build viewer has no
   console.
-- **One conversation frozen while the others work, and sends still go out** =
-  something threw inside `DocumentSyncManager._applyBatchedUpdates`
-  (`web/js/utils/document-sync-manager.js`). It drains the pending queue before
-  `Y.applyUpdate`, and by design every observer and re-render runs synchronously
-  inside that apply — so a render bug kills inbound sync for that one
-  conversation permanently. Outbound survives because it rides
-  `doc.on('update')`, a separate path.
+- **A conversation that shows stale or partial state** — look for `yjs-merge`,
+  `yjs-apply` and `yjs-resync` faults. Every observer and re-render runs
+  synchronously inside `Y.applyUpdate`, so `DocumentSyncManager._applyBatchedUpdates`
+  (`web/js/utils/document-sync-manager.js`) catches what a batch throws and asks
+  the doc what was lost. A render throw leaves the doc whole (`missing=false`):
+  later batches carry on, and a run of three is reported unrecoverable. A batch
+  the doc never took (`missing=true`) is fetched again with a `resync-request`,
+  once per state vector; a resync that leaves the doc short of the worker's
+  state ends recovery and tells the user to reload.
 - Liveness proves nothing about the UI: the server's viewer-silence window is
   fed by a bare `setInterval` heartbeat, and the client's stall timer by the
   server's own heartbeat, stamped before parsing. A viewer whose render layer is

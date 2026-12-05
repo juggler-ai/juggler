@@ -1754,6 +1754,7 @@
   "This conversation is getting long.": "这个对话越来越长了。",
   "This conversation is no longer available.": "此对话已不可用。",
   "This conversation is still working. Deleting now stops it.": "此对话仍在运行。现在删除会停止它。",
+  "This conversation stopped receiving updates and may be out of date. Reload the window to bring it up to date.": "此对话已停止接收更新，内容可能已过时。请重新加载窗口以更新。",
   "This extension declares no id, so it can't be switched on or off.": "此扩展未声明 id，因此无法开启或关闭。",
   "This file is too large to diff here.": "此文件太大，无法在这里比较差异。",
   "This is a build from source ({version}). Pull the latest source and rebuild to update it, or download the release instead.": "这是从源代码构建的版本（{version}）。请拉取最新源代码并重新构建以更新，或改为下载该发行版。",

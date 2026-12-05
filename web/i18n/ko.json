@@ -1754,6 +1754,7 @@
   "This conversation is getting long.": "대화가 길어지고 있습니다.",
   "This conversation is no longer available.": "이 대화는 더 이상 사용할 수 없습니다.",
   "This conversation is still working. Deleting now stops it.": "이 대화는 아직 작업 중입니다. 지금 삭제하면 중지됩니다.",
+  "This conversation stopped receiving updates and may be out of date. Reload the window to bring it up to date.": "이 대화는 더 이상 업데이트를 받지 않아 최신 상태가 아닐 수 있습니다. 창을 새로 고쳐 최신 상태로 만드세요.",
   "This extension declares no id, so it can't be switched on or off.": "이 확장은 ID를 선언하지 않아 켜거나 끌 수 없습니다.",
   "This file is too large to diff here.": "이 파일은 너무 커서 여기서 차이를 표시할 수 없습니다.",
   "This is a build from source ({version}). Pull the latest source and rebuild to update it, or download the release instead.": "소스로 만든 빌드({version})입니다. 업데이트하려면 최신 소스를 받아 다시 빌드하거나, 대신 릴리스를 다운로드하세요.",

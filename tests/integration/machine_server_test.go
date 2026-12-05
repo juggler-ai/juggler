@@ -25,6 +25,7 @@ import (
 	"juggler/cmd/juggler/machineserver"
 	"juggler/internal/apipaths"
 	"juggler/internal/ingress"
+	"juggler/internal/projectpaths"
 	"juggler/internal/srcroot"
 	"juggler/tests/helpers"
 )
@@ -83,6 +84,18 @@ func TestMachineServerSessionLifecycle(t *testing.T) {
 	// The stop returns once the child has exited, so its port is closed now.
 	if dialable(first.Addr) {
 		t.Fatalf("stopped child at %s still accepts connections", first.Addr)
+	}
+	// It was asked to stop by its closed input, and finished its teardown
+	// before it exited: a kill leaves neither line in its log.
+	childLog := filepath.Join(ms.Logs, projectpaths.Slug(project), "server.log")
+	logged, err := os.ReadFile(childLog)
+	if err != nil {
+		t.Fatalf("the stopped child's log: %v", err)
+	}
+	for _, want := range []string{"Asked to stop by the process that spawned this session", "Graceful shutdown complete"} {
+		if !strings.Contains(string(logged), want) {
+			t.Fatalf("the stopped child's log has no %q\n%s", want, tailOf(childLog, 40))
+		}
 	}
 	resp, err = ms.do(http.MethodGet, first.Link+"api/health", nil)
 	if err != nil {

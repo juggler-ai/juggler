@@ -113,20 +113,37 @@ func (a *appState) confirmCloseEndingTheApp(e *winEntry) bool {
 }
 
 // settleThenClose runs the gate off the main thread after a close was
-// cancelled, then re-issues that close — unless the close would quit the app
-// and the user, asked, keeps working.
+// cancelled, then re-issues that close — unless the user, asked, keeps working.
 func (a *appState) settleThenClose(e *winEntry) {
+	if a.settleClose(e) {
+		application.InvokeAsync(func() { e.win.Close() })
+	}
+}
+
+// settleClose runs the gate for e, which holds its claim (claimSettle), and
+// reports whether the close goes ahead. When the page could not confirm some
+// conversations' drafts on disk, the user is asked first; kept working, the
+// window stays and gives up its claim, as in confirmCloseEndingTheApp.
+func (a *appState) settleClose(e *winEntry) bool {
 	if !a.confirmCloseEndingTheApp(e) {
-		return
+		return false
 	}
 	// The page is live here, which is the whole reason the gate exists. A window
 	// with nothing to rescue answers in a few milliseconds; the deadline is for
 	// one that cannot answer at all.
-	a.awaitFlush(e.id, a.notifyWindowCloseRequested(e), time.Now().Add(closeFlushTimeout))
+	unsaved := a.awaitFlush(e.id, a.notifyWindowCloseRequested(e), time.Now().Add(closeFlushTimeout))
+	if unsaved > 0 && !confirmUnsavedDiscard(a, dialogParent(e), closeWindowTitle, closeWindowConfirm, unsaved) {
+		a.reg(func(st *regState) {
+			if w := st.windows[e.id]; w != nil {
+				w.settling = false
+			}
+		})
+		return false
+	}
 	a.reg(func(st *regState) {
 		if w := st.windows[e.id]; w != nil {
 			w.settled = true
 		}
 	})
-	application.InvokeAsync(func() { e.win.Close() })
+	return true
 }

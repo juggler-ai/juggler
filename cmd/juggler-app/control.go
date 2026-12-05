@@ -988,14 +988,18 @@ func (a *appState) controlQuit(w http.ResponseWriter, _ *http.Request, _ *winEnt
 var startQuit = func(a *appState) { go a.confirmThenQuit() }
 
 // controlDraftsFlushed is the page's reply to a close-requested announcement:
-// its composer drafts are rescued and the affected conversations are on disk,
-// so the pending close/quit may proceed. Unlike every other action this is a
-// reply to something the app asked, so it only counts when it quotes the token
-// from that announcement — a reply to an earlier one must not release a later
-// one. Always 204: the page has nothing to do about a mismatch, and the waiter
-// times out on its own.
+// its composer drafts are rescued and it has tried to put the affected
+// conversations on disk, so the pending close/quit may proceed — or ask first,
+// when unsaved names conversations it could not confirm saved. A reply without
+// unsaved (a page with no drafts, or one that predates the field) means all
+// saved. Unlike every other action this is a reply to something the app asked,
+// so it only counts when it quotes the token from that announcement — a reply
+// to an earlier one must not release a later one. Always 204: the page has
+// nothing to do about a mismatch, and the waiter times out on its own.
 func (a *appState) controlDraftsFlushed(w http.ResponseWriter, r *http.Request, e *winEntry) {
-	a.releaseFlushWait(e, r.URL.Query().Get("token"))
+	q := r.URL.Query()
+	unsaved, _ := strconv.Atoi(q.Get("unsaved"))
+	a.releaseFlushWait(e, q.Get("token"), unsaved)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -1256,8 +1260,12 @@ func (a *appState) controlRelaunch(w http.ResponseWriter, _ *http.Request, e *wi
 // working or another decision was already up, 500 with the reason when start
 // failed.
 //
-// CRITICAL sequencing: it authorises the quit (st.quitting + notify pages)
-// BEFORE calling start. start launches what comes next — the updater's swap
+// The pages put their drafts on disk first, and the user is asked about any
+// they could not (settleWindowsForQuit), before anything is authorised: keeping
+// working then has nothing to undo.
+//
+// CRITICAL sequencing: it authorises the quit (st.quitting) BEFORE calling
+// start. start launches what comes next — the updater's swap
 // helper, or the next launch of this app, which waits for this one to exit —
 // and then dispatches Host.Quit(); without a pre-authorised quit the
 // shouldQuitLater hook would hold that quit and ask again — double-prompting,
@@ -1266,7 +1274,13 @@ func (a *appState) controlRelaunch(w http.ResponseWriter, _ *http.Request, e *wi
 // running and the page can surface the reason.
 func (a *appState) quitInto(w http.ResponseWriter, e *winEntry, what string, action stoppingAction, start func() error) {
 	var err error
-	if _, went := a.decideStopping(dialogParent(e), action, func() { err = a.authoriseQuitInto(start) }); !went {
+	if _, went := a.decideStopping(dialogParent(e), action, func(agreed bool) bool {
+		if !a.settleWindowsForQuit(dialogParent(e), action, agreed) {
+			return false
+		}
+		err = a.authoriseQuitInto(start)
+		return true
+	}); !went {
 		writeJSON(w, http.StatusConflict, map[string]any{"status": "kept"})
 		return
 	}
@@ -1279,7 +1293,8 @@ func (a *appState) quitInto(w http.ResponseWriter, e *winEntry, what string, act
 }
 
 // authoriseQuitInto authorises the app's quit, then has start dispatch it
-// (see quitInto). A start that fails launched nothing: the authorisation it
+// (see quitInto). The caller has already had the pages flush their drafts
+// (settleWindowsForQuit). A start that fails launched nothing: the authorisation it
 // gave is rolled back, so the app stays runnable, and its error returned — but
 // not one given before it, by a quit the user had begun (confirmThenQuit).
 //
@@ -1293,7 +1308,9 @@ func (a *appState) authoriseQuitInto(start func() error) error {
 
 // authoriseQuitIntoUnlessQuitting is authoriseQuitInto for a start the app
 // makes on its own (follow): a quit already authorised — the user's, or another
-// start's — wins, and it runs nothing (errAppQuitting).
+// start's — wins, and it runs nothing (errAppQuitting). No user asked for it,
+// so nobody is asked about drafts: the pages flush them, and what they could
+// not save is only logged.
 func (a *appState) authoriseQuitIntoUnlessQuitting(start func() error) error {
 	return a.quitIntoOnce(start, true)
 }
@@ -1316,9 +1333,13 @@ func (a *appState) quitIntoOnce(start func() error, unlessQuitting bool) error {
 	case refused:
 		return errAppQuitting
 	}
-	// notifyAllWindowsCloseRequested also flushes page-owned workspace state so
-	// windows/projects restore after the relaunch.
-	a.notifyAllWindowsCloseRequested()
+	// A start the app makes on its own has had no settleWindowsForQuit, so the
+	// pages flush their drafts here.
+	if unlessQuitting {
+		if unsaved := a.notifyAllWindowsCloseRequested(); unsaved > 0 {
+			logf("relaunching with %d conversation(s) not confirmed on disk", unsaved)
+		}
+	}
 	a.saveWindowSpaces()
 	if err := start(); err != nil {
 		takeSavedSpaces(a.spacesPath) // no launch is coming to take them

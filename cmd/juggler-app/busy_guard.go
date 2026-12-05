@@ -61,26 +61,56 @@ func (a *appState) shouldQuitLater(decide func(quit bool)) {
 // approval it authorises the quit and issues it, and reports true. A quit asked
 // for while a decision is up — another Cmd+Q, the page's Exit — is that same
 // quit, and does nothing more; it reports false.
+//
+// The quit is committed (st.quitting) only once every page has put its drafts
+// on disk and the user, asked about any it could not, has agreed: keeping
+// working then leaves nothing authorised and nothing to undo.
 func (a *appState) confirmThenQuit() bool {
-	_, went := a.decideStopping(nil, quitAction, func() {
+	_, went := a.decideStopping(nil, quitAction, func(agreed bool) bool {
+		if !a.settleWindowsForQuit(nil, quitAction, agreed) {
+			return false
+		}
 		a.reg(func(st *regState) { st.quitting = true })
-		a.notifyAllWindowsCloseRequested()
-		application.InvokeAsync(func() { a.app.Quit() })
+		issueQuit(a)
+		return true
 	})
 	return went
 }
 
+// settleWindowsForQuit has every window's page put its drafts on disk ahead of
+// a quit that is not yet committed and, when some could not be confirmed
+// saved, asks the user — as a sheet on parent, or app-modal when nil — in
+// action's words. It reports whether the quit goes ahead. A quit already agreed
+// (the system's, or one already authorised) is not asked about: nothing the
+// user answers would stop it, so the loss is only logged.
+func (a *appState) settleWindowsForQuit(parent application.Window, action stoppingAction, agreed bool) bool {
+	unsaved := a.notifyAllWindowsCloseRequested()
+	if unsaved == 0 {
+		return true
+	}
+	if agreed {
+		logf("quitting with %d conversation(s) not confirmed on disk", unsaved)
+		return true
+	}
+	return confirmUnsavedDiscard(a, parent, action.title, action.confirm, unsaved)
+}
+
+// issueQuit dispatches the app's quit, once authorised, on the main thread. A
+// variable so a test can see a quit issued without quitting anything.
+var issueQuit = func(a *appState) { application.InvokeAsync(func() { a.app.Quit() }) }
+
 // decideStopping decides an action that lets the server go: it tallies what that
 // would stop, from one sessions list, and, if anything, asks the user — as a
 // sheet on parent, or app-modal when parent is nil — then, unless they keep
-// working, runs proceed, which authorises the action. A quit already authorised
-// has been agreed to, so proceed runs unasked.
+// working, runs proceed, which may still decline (reporting false) and
+// otherwise authorises the action. A quit already authorised has been agreed
+// to, so proceed runs unasked, told so (agreed).
 //
 // One decision at a time (regState.confirmingQuit), held through proceed so
 // that a quit asked for once proceed has authorised one is granted, never asked
 // again: asked while another is up, it reports claimed false and does nothing.
-// went reports whether proceed ran.
-func (a *appState) decideStopping(parent application.Window, action stoppingAction, proceed func()) (claimed, went bool) {
+// went reports whether proceed ran and went ahead.
+func (a *appState) decideStopping(parent application.Window, action stoppingAction, proceed func(agreed bool) bool) (claimed, went bool) {
 	agreed := false
 	a.reg(func(st *regState) {
 		if !st.confirmingQuit {
@@ -97,8 +127,7 @@ func (a *appState) decideStopping(parent application.Window, action stoppingActi
 			return true, false // user chose to keep working
 		}
 	}
-	proceed()
-	return true, true
+	return true, proceed(agreed)
 }
 
 // confirmStopsDiscard asks the user whether to go ahead with action though it
@@ -106,6 +135,19 @@ func (a *appState) decideStopping(parent application.Window, action stoppingActi
 // A variable so a test can answer it without a native dialog.
 var confirmStopsDiscard = func(a *appState, parent application.Window, action stoppingAction, stops machineserver.BusyWork) bool {
 	return a.confirmDiscard(parent, action.title, stops.Prompt(action.kind), action.confirm)
+}
+
+// confirmUnsavedDiscard asks the user whether to go ahead with a close or quit
+// though unsaved conversations' latest typing could not be confirmed on disk,
+// and blocks until they answer. title and confirm are the action's own words.
+// A variable so a test can answer it without a native dialog.
+var confirmUnsavedDiscard = func(a *appState, parent application.Window, title, confirm msg.Message, unsaved int) bool {
+	return a.confirmDiscard(parent, title, unsavedPrompt(unsaved), confirm)
+}
+
+// unsavedPrompt is the body of the question confirmUnsavedDiscard asks.
+func unsavedPrompt(unsaved int) msg.Message {
+	return msg.New("{n, plural, one {A conversation could not be saved. Your latest typing in it may be lost.} other {# conversations could not be saved. Your latest typing in them may be lost.}}", "n", unsaved)
 }
 
 // dialogParent is the native window a question about e's request is a sheet
@@ -154,6 +196,11 @@ var (
 	relaunchAction = stoppingAction{machineserver.StopByRelaunching, msg.New("Relaunch Juggler?"), msg.New("Relaunch anyway")}
 
 	keepWorkingLabel = msg.New("Keep working")
+
+	// The words of the question a window close asks when its page could not
+	// confirm its drafts saved (settleClose).
+	closeWindowTitle   = msg.New("Close this window?")
+	closeWindowConfirm = msg.New("Close anyway")
 )
 
 // confirmDiscard shows a modal question dialog and blocks (on its own goroutine)

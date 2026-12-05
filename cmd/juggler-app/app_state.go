@@ -233,14 +233,23 @@ type winEntry struct {
 	// the entry from that map partway through.
 	closing bool
 
-	// flushSeq counts close-requested announcements to this window; flushDone is
-	// the channel closed when the page answers the current one (nil between
+	// flushSeq counts close-requested announcements to this window; flush is the
+	// handshake awaiting the page's answer to the current one (nil between
 	// handshakes). The page quotes the sequence number back, which is what stops
 	// a reply to an earlier announcement from releasing a later one — the same
 	// notification is issued for a quit and for an updater restart. Owned by the
 	// registry goroutine.
-	flushSeq  int
-	flushDone chan struct{}
+	flushSeq int
+	flush    *flushWait
+}
+
+// flushWait is one close-requested handshake with one window's page. done
+// closes when the page answers; unsaved is what that answer reported — how many
+// conversations it could not confirm on disk — written before done closes and
+// read only after it has.
+type flushWait struct {
+	done    chan struct{}
+	unsaved int
 }
 
 // regState is the registry's owned data: the open windows, and what the next
@@ -1680,7 +1689,7 @@ func (a *appState) handleWindowClosed(e *winEntry) {
 }
 
 // armFlushWait registers a close-requested handshake for e and returns the token
-// the page must quote back, plus the channel closed when it does. Returns an
+// the page must quote back, plus the handshake its answer completes. Returns an
 // empty token, and nothing to wait on, when the window is no longer registered
 // or its page cannot answer (cannotAnswerFlush) — so a quit with a stand-in
 // open costs no timeout.
@@ -1691,105 +1700,137 @@ func (a *appState) handleWindowClosed(e *winEntry) {
 // it was last told. Re-arming would raise the sequence number under the reply
 // already on its way, so the answer would be refused as stale and the first
 // waiter would spend the whole deadline waiting for a reply that had already
-// come. Sharing the channel releases both on that one reply.
-func (a *appState) armFlushWait(e *winEntry) (string, chan struct{}) {
-	fresh := make(chan struct{})
+// come. Sharing the handshake releases both on that one reply.
+func (a *appState) armFlushWait(e *winEntry) (string, *flushWait) {
+	fresh := &flushWait{done: make(chan struct{})}
 	token := ""
-	var done chan struct{}
+	var fw *flushWait
 	a.reg(func(st *regState) {
 		w := st.windows[e.id]
 		if w == nil || cannotAnswerFlush(w) {
 			return
 		}
-		if w.flushDone == nil {
+		if w.flush == nil {
 			w.flushSeq++
-			w.flushDone = fresh
+			w.flush = fresh
 		}
-		done = w.flushDone
+		fw = w.flush
 		token = strconv.Itoa(w.flushSeq)
 	})
 	if token == "" {
 		return "", nil
 	}
-	return token, done
+	return token, fw
 }
 
 // releaseFlushWait completes the handshake for e when token names the current
-// announcement, unblocking whoever is waiting to close or quit. Anything else —
-// a stale sequence number, a repeat of one already answered — is ignored: the
-// waiter keeps waiting and eventually times out, which is the safe direction.
-func (a *appState) releaseFlushWait(e *winEntry, token string) {
+// announcement, recording unsaved — the conversations the page could not
+// confirm on disk — and unblocking whoever is waiting to close or quit.
+// Anything else — a stale sequence number, a repeat of one already answered —
+// is ignored: the waiter keeps waiting and eventually times out.
+func (a *appState) releaseFlushWait(e *winEntry, token string, unsaved int) {
 	a.reg(func(st *regState) {
 		w := st.windows[e.id]
-		if w == nil || w.flushDone == nil || token != strconv.Itoa(w.flushSeq) {
+		if w == nil || w.flush == nil || token != strconv.Itoa(w.flushSeq) {
 			return
 		}
-		close(w.flushDone)
-		w.flushDone = nil
+		w.flush.unsaved = max(unsaved, 0)
+		close(w.flush.done)
+		w.flush = nil
 	})
 }
 
 // notifyWindowCloseRequested tells one webview that its native window is about to
 // close, giving page-owned state a chance to flush before teardown. It returns
-// the channel that closes once the page reports it has finished; the caller does
-// the waiting, so several windows can flush concurrently.
+// the handshake the page's report completes; the caller does the waiting, so
+// several windows can flush concurrently.
 //
 // Nothing here can be inferred from ExecJS returning: it only schedules the
 // script (ExecJS → InvokeSync → InvokeAsync → an async WKWebView evaluate), so
 // the page's reply on /drafts-flushed is the only real evidence the flush ran.
-func (a *appState) notifyWindowCloseRequested(e *winEntry) chan struct{} {
-	if e == nil || e.win == nil {
+func (a *appState) notifyWindowCloseRequested(e *winEntry) *flushWait {
+	if e == nil || !canAnnounceClose(e) {
 		return nil
 	}
-	token, done := a.armFlushWait(e)
+	token, fw := a.armFlushWait(e)
 	if token == "" {
 		return nil
 	}
-	application.InvokeAsync(func() {
-		e.win.ExecJS("window.dispatchEvent(new CustomEvent('juggler:window-close-requested'," +
-			"{detail:{ackToken:'" + token + "'}}))")
-	})
-	return done
+	announceCloseRequested(e, token)
+	return fw
 }
+
+// canAnnounceClose reports whether e has a webview to announce a close to;
+// announceCloseRequested dispatches the announcement to e's page, which answers
+// on /drafts-flushed quoting token. Variables so a test can stand a page in.
+var (
+	canAnnounceClose       = func(e *winEntry) bool { return e.win != nil }
+	announceCloseRequested = func(e *winEntry, token string) {
+		application.InvokeAsync(func() {
+			e.win.ExecJS("window.dispatchEvent(new CustomEvent('juggler:window-close-requested'," +
+				"{detail:{ackToken:'" + token + "'}}))")
+		})
+	}
+)
 
 // notifyAllWindowsCloseRequested dispatches the close-requested lifecycle event
 // to every live window and waits for them all to report back before returning,
 // so app-wide termination can't outrun a page still writing its drafts to disk.
+// It returns how many conversations, across every window, the pages could not
+// confirm on disk.
 //
 // Every window is notified first and waited on afterwards, against one shared
 // deadline: the flushes are independent, so N windows should cost one timeout
-// rather than N. On expiry we quit anyway — a draft in flight is a smaller loss
-// than an app that won't close.
-func (a *appState) notifyAllWindowsCloseRequested() {
+// rather than N.
+func (a *appState) notifyAllWindowsCloseRequested() int {
 	var wins []*winEntry
 	a.reg(func(st *regState) { wins = sortedWindows(st) })
 
-	waits := make(map[string]chan struct{}, len(wins))
+	waits := make(map[string]*flushWait, len(wins))
 	for _, e := range wins {
-		if done := a.notifyWindowCloseRequested(e); done != nil {
-			waits[e.id] = done
+		if fw := a.notifyWindowCloseRequested(e); fw != nil {
+			waits[e.id] = fw
 		}
 	}
 
 	deadline := time.Now().Add(closeFlushTimeout)
-	for id, done := range waits {
-		a.awaitFlush(id, done, deadline)
+	unsaved := 0
+	for id, fw := range waits {
+		unsaved += a.awaitFlush(id, fw, deadline)
 	}
+	return unsaved
 }
 
-// awaitFlush blocks until the page answers the handshake on done, or deadline
-// passes. A nil channel means there was nothing to notify. Expiry is logged and
-// tolerated: losing a draft still in flight beats refusing to close. Callers
+// awaitFlush blocks until the page answers the handshake fw, or deadline
+// passes, and returns how many conversations the answer said were not
+// confirmed on disk. A nil fw means there was nothing to notify. Callers
 // waiting on several windows share one deadline, so the whole set costs at most
-// one timeout — an already-expired deadline returns immediately.
-func (a *appState) awaitFlush(id string, done chan struct{}, deadline time.Time) {
-	if done == nil {
-		return
+// one timeout — an already-expired deadline returns at once, with the answer if
+// it has come.
+//
+// A page that does not answer in time counts as nothing unsaved, and is only
+// logged. A live page always answers inside the deadline, its own flushes
+// bounded well within it: one whose worker is wedged, or whose disk is full,
+// answers with the conversations it could not save. Silence means its renderer
+// is gone or wedged, and then there is nothing a question could save: keeping
+// the window would hold up every close and quit on a page that can never answer.
+func (a *appState) awaitFlush(id string, fw *flushWait, deadline time.Time) int {
+	if fw == nil {
+		return 0
 	}
 	select {
-	case <-done:
-	case <-time.After(time.Until(deadline)):
-		logf("window %s did not confirm its draft flush; closing anyway", id)
+	case <-fw.done:
+		return fw.unsaved
+	default:
+	}
+	timer := time.NewTimer(time.Until(deadline))
+	defer timer.Stop()
+	select {
+	case <-fw.done:
+		return fw.unsaved
+	case <-timer.C:
+		logf("window %s did not answer its draft flush in time; closing anyway", id)
+		return 0
 	}
 }
 

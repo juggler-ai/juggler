@@ -91,6 +91,7 @@ import { normalizeAttachments } from './utils/attachments.js';
 import { itemField } from '../sdk/lib/message.js';
 import { showNotice } from './components/modal-dialog.js';
 import { failedModulesMessage, showConversationLimitAlert } from './services/app-notices.js';
+import { answerCloseRequest, flushRescuedDrafts } from './services/draft-close-flush.js';
 import { SESSION_MESSAGE_HANDLERS } from './protocol/session-message-handlers.js';
 import { markUntranslated } from '../sdk/lib/i18n.js';
 import { exportConversation } from './components/conversation-export-dialog.js';
@@ -227,8 +228,7 @@ class JugglerApp {
    * @private
    */
   async _flushDraftsForClose(token) {
-    await this.flushDraftsToDisk();
-    if (token) await reportDraftsFlushed(token);
+    await answerCloseRequest(token, this._draftFlushParts());
   }
 
   /**
@@ -241,15 +241,23 @@ class JugglerApp {
    * @returns {Promise<void>}
    */
   async flushDraftsToDisk() {
-    const rescued = [...this.flushComposerDrafts()];
-    // Comfortably inside the host's close wait: it would rather quit with a
-    // draft in flight than hang on a wedged worker.
-    const outcomes = await Promise.allSettled(
-      rescued.map((id) => workerManager.flushPersistence(id, CLOSE_FLUSH_ACK_TIMEOUT_MS))
-    );
-    outcomes.forEach((outcome, i) => {
-      if (outcome.status === 'rejected') reportFault('draft-flush', outcome.reason, { conversationId: rescued[i] });
-    });
+    await flushRescuedDrafts(this._draftFlushParts());
+  }
+
+  /**
+   * This page's parts of a draft flush (services/draft-close-flush.js).
+   * @returns {import('./services/draft-close-flush.js').DraftFlushParts} How
+   *   to rescue, flush and report this page's drafts.
+   * @private
+   */
+  _draftFlushParts() {
+    return {
+      rescue: () => this.flushComposerDrafts(),
+      // Comfortably inside the host's close wait: a wedged worker is answered
+      // for as unsaved well before the host would give up on this page.
+      flush: (id) => workerManager.flushPersistence(id, CLOSE_FLUSH_ACK_TIMEOUT_MS),
+      report: reportDraftsFlushed,
+    };
   }
 
   /**

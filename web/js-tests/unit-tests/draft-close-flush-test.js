@@ -20,6 +20,9 @@
  *     window. This is the sequence the close handler runs, asserted the only
  *     way that means anything: destroy the worker and reload from the backend.
  *
+ * It also pins the answer to the host: how many conversations could not be
+ * confirmed on disk, which is what makes the host ask before a window goes.
+ *
  * The debounce is deliberately never allowed to fire — if any assertion here
  * passes because the timer got there first, the test proves nothing.
  * @module unit-tests/draft-close-flush-test
@@ -32,6 +35,7 @@ import {
   waitFor,
 } from '../utilities/test-helpers.js';
 import workerManager from '../../js/services/worker-manager.js';
+import { answerCloseRequest } from '../../js/services/draft-close-flush.js';
 import logger from '../utilities/test-logger.js';
 import '../../js/components/conversation-tab.js';
 
@@ -129,6 +133,50 @@ export async function runTests() {
         `${JSON.stringify(typed)}, got ${JSON.stringify(persisted && persisted.text)}`
       );
     }
+
+    // ---- D: the host is told what could not be saved ------------------------
+    // The answer to the close-requested announcement names the conversations
+    // whose flush failed or went unanswered, so the host can ask before the
+    // window goes; an answer naming none lets it close unasked.
+    // A conversation's flush lands, fails (the worker's save failed), or goes
+    // unanswered (flushPersistence's own timeout) — the last two both reject.
+    /**
+     * @param {string} id
+     * @returns {Promise<void>}
+     */
+    const flush = (id) => (id === 'saved'
+      ? Promise.resolve()
+      : Promise.reject(new Error(id === 'failed' ? 'flush-persistence failed: disk full' : 'flush-persistence timed out')));
+    /** @type {string[]} - Each report as "token:unsaved". */
+    const reports = [];
+    /**
+     * @param {string | undefined} token
+     * @param {string[]} rescued
+     * @returns {Promise<void>}
+     */
+    const answer = (token, rescued) => answerCloseRequest(token, {
+      rescue: () => rescued,
+      flush,
+      report: async (t, unsaved) => { reports.push(`${t}:${unsaved}`); },
+    });
+
+    await answer('7', ['saved', 'failed', 'unanswered']);
+    check(
+      JSON.stringify(reports) === '["7:2"]',
+      `a failed and an unanswered flush must be answered as 2 unsaved under the ` +
+      `announcement's token; got ${JSON.stringify(reports)}`
+    );
+
+    reports.length = 0;
+    await answer('8', ['saved']);
+    check(
+      JSON.stringify(reports) === '["8:0"]',
+      `a close whose flushes all landed must be answered as 0 unsaved; got ${JSON.stringify(reports)}`
+    );
+
+    reports.length = 0;
+    await answer(undefined, ['failed']);
+    check(reports.length === 0, `with no announcement there is no host to answer; got ${JSON.stringify(reports)}`);
 
     if (failed === 0) {
       logger.info('[draft-close-flush-test] Test PASSED - draft rescued inside the debounce window reached disk');

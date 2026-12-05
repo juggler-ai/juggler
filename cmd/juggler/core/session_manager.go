@@ -106,12 +106,20 @@ func NewSessionManagerForPath(projectPath string) (*SessionManager, error) {
 	if err != nil {
 		return nil, err
 	}
-	return startManager(store, projectPath), nil
+	return openManager(store, projectPath)
 }
 
-func startManager(store *FileSessionStore, projectPath string) *SessionManager {
+// openManager loads the project's session and starts the manager on it. The
+// load happens here, before the actor exists, so that a project this build may
+// not write (*WrittenByNewerError) is refused to the caller with nothing having
+// run that could save it.
+func openManager(store *FileSessionStore, projectPath string) (*SessionManager, error) {
+	session, err := loadOrCreateSession(store)
+	if err != nil {
+		return nil, err
+	}
 	m := &SessionManager{
-		state:        &sessionState{store: store},
+		state:        &sessionState{store: store, session: session},
 		readChan:     make(chan sessionTask, 64),
 		writeChan:    make(chan sessionTask, 64),
 		shutdownChan: make(chan struct{}),
@@ -138,7 +146,28 @@ func startManager(store *FileSessionStore, projectPath string) *SessionManager {
 	}()
 	go func() { defer m.goroutines.Done(); m.runBinSizeMonitor(store) }()
 	go func() { defer m.goroutines.Done(); m.sweepOrphanedEmptyingDirs(orphans) }()
-	return m
+	return m, nil
+}
+
+// loadOrCreateSession loads the project's session. A manifest that cannot be
+// loaded for any other reason is replaced with an empty one; the conversation
+// folders on disk, not the manifest, say which conversations exist. A project
+// a newer build saved in a format this one may not write is never replaced.
+func loadOrCreateSession(store *FileSessionStore) (*Session, error) {
+	session, err := store.Load()
+	var newer *WrittenByNewerError
+	if errors.As(err, &newer) {
+		jlog.Error("[session] refusing to open %s: %v", store.projectPath, err)
+		return nil, err
+	}
+	if err != nil {
+		jlog.Error("[session] %v; starting from an empty session", err)
+		session = NewSession()
+		if err := store.Save(session); err != nil {
+			jlog.Error("[session] failed to create session: %v", err)
+		}
+	}
+	return session, nil
 }
 
 // backgroundTrash is the OS-trash step EmptyBin defers to a background
@@ -270,15 +299,6 @@ func (m *SessionManager) BinSizeBytes() int64 {
 // Reads are served before writes when both are pending — small in-memory
 // lookups never queue behind a disk-writing Save.
 func (m *SessionManager) run() {
-	session, err := m.state.store.Load()
-	if err != nil {
-		session = NewSession()
-		if err := m.state.store.Save(session); err != nil {
-			jlog.Error("[session] failed to create session: %v", err)
-		}
-	}
-	m.state.session = session
-
 	for {
 		// Drain pending reads before considering a write.
 		select {

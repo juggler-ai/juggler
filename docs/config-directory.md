@@ -6,7 +6,10 @@ delete.
 
 ```
 ~/.juggler/
+├── settings.json           settings that apply to every project
+├── accounts.json           provider accounts you added (no secrets)
 ├── credentials.json        API keys (owner-only, 0600)
+├── mcp.json                MCP servers for every project (see mcp.md)
 ├── default-model.json      your chosen default model
 ├── env.json                variables for every command, in every project (see project-env.md)
 ├── env-approvals.json      the project env.json files you approved
@@ -30,6 +33,10 @@ these files on demand, so you can delete the `cache/` folder at any time without
 losing anything important — the recents list repopulates as you open projects,
 and model specs re-learn on the next turn. When copying `~/.juggler` to another
 machine, you can safely skip `cache/`.
+
+What happens to these files, and to each project's, when you move between
+Juggler versions is in [Upgrading, downgrading and
+compatibility](./compatibility.md).
 
 ## Where logs are
 

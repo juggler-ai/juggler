@@ -50,7 +50,7 @@ The desktop app and browser tabs are clients of the same server, so several view
 - **Windows** — download `Juggler-<version>-setup.exe` and run it. The installer keeps the desktop app and matching `juggler.exe` server together, and can add `juggler` to your PATH.
 - **Linux** — download the tarball for your architecture. It contains `juggler`, the terminal server, and `juggler-app`, the GTK desktop client. Unpack it where it will live and run `./install.sh` to add Juggler, with its icon, to your application menu (`./install.sh --uninstall` removes it); either binary also runs straight from a terminal. For machines with no display, see [`docs/headless-linux.md`](docs/headless-linux.md).
 
-See [`docs/distribution.md`](docs/distribution.md) for the complete app/server layout.
+See [`docs/distribution.md`](docs/distribution.md) for the complete app/server layout, and [`docs/compatibility.md`](docs/compatibility.md) for what happens to your projects and settings when you upgrade or go back to an older version.
 
 ### Running the server directly
 

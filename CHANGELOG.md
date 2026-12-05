@@ -6,6 +6,7 @@ the current release). The project follows semantic versioning.
 
 ## [Unreleased]
 
+- Settings, accounts and MCP servers saved by newer versions survive using older ones
 - Suggested replies offer a standard "Go ahead" when the agent awaits your say-so
 - Long conversations get a suggested reply handing the task to a new conversation
 - New conversations suggest prompts from the project's git state, plus Juggler tips

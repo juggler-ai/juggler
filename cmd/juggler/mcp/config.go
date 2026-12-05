@@ -15,6 +15,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"juggler/internal/atomicio"
+	"juggler/internal/jsonkeep"
 	"juggler/internal/userpaths"
 )
 
@@ -237,7 +239,13 @@ func writeConfigFile(path string, servers map[string]ServerConfig) error {
 	if err != nil {
 		return err
 	}
-	return writePrivateFile(path, append(data, '\n'))
+	// Keys this build does not know, beside mcpServers or inside a server it
+	// keeps, are another build's or the user's: they stay.
+	prev, _ := atomicio.RobustReadFile(path)
+	if data, err = jsonkeep.Keep[Config](prev, append(data, '\n')); err != nil {
+		return err
+	}
+	return writePrivateFile(path, data)
 }
 
 // coerceServerConfig converts one JSON-decoded server entry (map[string]any)

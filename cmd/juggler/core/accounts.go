@@ -11,8 +11,10 @@ import (
 	"os"
 	"path/filepath"
 
+	"juggler/cmd/juggler/msg"
 	"juggler/internal/atomicio"
 	"juggler/internal/jlog"
+	"juggler/internal/jsonkeep"
 	"juggler/internal/userpaths"
 )
 
@@ -30,8 +32,16 @@ import (
 //
 // Secrets never go in here. Keys stay in credentials.json.
 
-// AccountsFileVersion is the schema version written into accounts.json.
+// AccountsFileVersion is the format written into accounts.json. Raise it only
+// for a change an older build would damage when it rewrites the file: an older
+// build refuses to write a newer format (UpdateAccounts). An additive change —
+// a new key in the document or in an account — needs no raise, because every
+// write keeps the keys the writer does not know (writeAccounts).
 const AccountsFileVersion = 1
+
+// errAccountsFromNewerFormat refuses a change to an accounts.json written in a
+// format newer than this build's.
+var errAccountsFromNewerFormat = msg.NewError("Your accounts were saved by a newer version of Juggler. Update Juggler to change them.")
 
 // AccountEntry is one account the user added.
 type AccountEntry struct {
@@ -138,6 +148,9 @@ func UpdateAccounts(mutate func(*AccountsFile) error) error {
 		if err != nil {
 			return err
 		}
+		if f.Version > AccountsFileVersion {
+			return errAccountsFromNewerFormat
+		}
 		if err := mutate(&f); err != nil {
 			return err
 		}
@@ -155,6 +168,10 @@ func writeAccounts(f AccountsFile) error {
 		return err
 	}
 	data = append(data, '\n')
+	prev, _ := atomicio.RobustReadFile(AccountsPath())
+	if data, err = jsonkeep.Keep[AccountsFile](prev, data); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(userpaths.ConfigDir(), 0o700); err != nil {
 		return err
 	}

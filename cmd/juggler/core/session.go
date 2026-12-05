@@ -97,7 +97,9 @@ type WindowState = windowstate.State
 // the on-disk folder name (.juggler/<sanitized-name>--<id>/) is the source of
 // truth, parsed by ScanConvDirs at load time.
 type Session struct {
-	Version              int                        `json:"version"`                // Schema version
+	Version              int                        `json:"version"`                // Newest manifest format any build has written here (see session_format.go)
+	MinReader            int                        `json:"minReader,omitempty"`    // Oldest format a build may have and still write this project; 0 in a manifest older than the stamp (see session_format.go)
+	WrittenBy            string                     `json:"writtenBy,omitempty"`    // Version of the build that last saved this project
 	ConversationOrder    []string                   `json:"conversationOrder"`      // Ordered list of conversation IDs (for tab ordering)
 	ActiveConversationID string                     `json:"activeConversationId"`   // Currently selected conversation tab (persisted for refresh)
 	MessageHistory       []json.RawMessage          `json:"messageHistory"`         // Session-level history of user messages for input navigation. Opaque JSON entries: the server stores and forwards them verbatim (the client owns the shape).
@@ -193,7 +195,8 @@ func (s Session) MarshalJSON() ([]byte, error) {
 // NewSession creates a new session with initial state
 func NewSession() *Session {
 	return &Session{
-		Version:           5,
+		Version:           sessionFormat,
+		MinReader:         sessionMinReader,
 		ConversationOrder: []string{},
 		MessageHistory:    []json.RawMessage{},
 	}
@@ -333,8 +336,11 @@ func (s *Session) setBoard(board Board) {
 
 // Validate checks if the session is valid
 func (s *Session) Validate() error {
-	if s.Version != 5 {
-		return fmt.Errorf("unsupported session version: %d (expected 5)", s.Version)
+	if s.Version < oldestReadableFormat {
+		return fmt.Errorf("unsupported session version: %d (oldest readable is %d)", s.Version, oldestReadableFormat)
+	}
+	if err := s.checkWritable(); err != nil {
+		return err
 	}
 	if s.ConversationOrder == nil {
 		return fmt.Errorf("session must have conversationOrder array (can be empty)")
@@ -370,7 +376,8 @@ var (
 // used everywhere in code.
 //
 // This struct has no goroutine of its own; all methods are called from
-// SessionManager's actor goroutine, which provides serialized access.
+// SessionManager's actor goroutine, which provides serialized access — apart
+// from the first Load, which openManager makes before the actor starts.
 // `index` mirrors the on-disk folder layout and is rebuilt on Load and
 // mutated by Save/Delete/Rename.
 type FileSessionStore struct {
@@ -890,6 +897,7 @@ func (fs *FileSessionStore) Save(session *Session) error {
 	if err := session.Validate(); err != nil {
 		return fmt.Errorf("invalid session: %w", err)
 	}
+	session.stampFormat()
 
 	globalsPath := fs.sessionGlobalsPath()
 	globalsData, err := json.MarshalIndent(session, "", "  ")
@@ -1416,6 +1424,12 @@ func (fs *FileSessionStore) Load() (*Session, error) {
 			jlog.Error("[session] session.json unparseable, rebuilding order from disk: %v", err)
 			session = *NewSession()
 			rebuilt = true
+		}
+		// Before anything below can save it: a project only a newer build may
+		// write is refused, not reconciled — reconciling saves, and saving in a
+		// format this build cannot write would damage it for the build that can.
+		if err := session.checkWritable(); err != nil {
+			return nil, err
 		}
 	case os.IsNotExist(readErr):
 		session = *NewSession()

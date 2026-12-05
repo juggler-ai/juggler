@@ -21,6 +21,7 @@ import (
 	"juggler/cmd/juggler/extmanifest"
 	"juggler/internal/atomicio"
 	"juggler/internal/jlog"
+	"juggler/internal/jsonkeep"
 	"juggler/internal/projectpaths"
 	"juggler/internal/userpaths"
 )
@@ -30,7 +31,8 @@ import (
 // $XDG_CONFIG_HOME/juggler/settings.json on Linux). It is distinct from the
 // per-project .juggler/config.json (Config): this file holds preferences that
 // apply to the user across every project. Built to grow — add new sections as
-// sibling fields; unknown keys are ignored on read, so the format is additive.
+// sibling fields; unknown keys are ignored on read and kept on write
+// (writeSettings), so the format is additive in both directions.
 type GlobalSettings struct {
 	Updates      UpdateSettings       `json:"updates"`
 	Connectivity ConnectivitySettings `json:"connectivity"`
@@ -589,6 +591,12 @@ func writeSettings(gs *GlobalSettings) error {
 
 	data, err := json.MarshalIndent(gs, "", "  ")
 	if err != nil {
+		return fmt.Errorf("failed to marshal settings: %w", err)
+	}
+	// Settings a newer build saved stay for it (see docs/compatibility.md). A
+	// file that cannot be read keeps nothing, as LoadGlobalSettings starts over.
+	prev, _ := atomicio.RobustReadFile(globalSettingsPath())
+	if data, err = jsonkeep.Keep[GlobalSettings](prev, data); err != nil {
 		return fmt.Errorf("failed to marshal settings: %w", err)
 	}
 

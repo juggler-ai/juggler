@@ -569,6 +569,11 @@ type openResult struct {
 // would (see awaitStarted). A wait ends early when caller ends. The server
 // shutting down refuses with 503.
 func (s *Server) openSession(caller context.Context, project string, wait bool) openResult {
+	var newer *core.WrittenByNewerError
+	if errors.As(core.CheckProjectWritable(project), &newer) {
+		jlog.Error("[machineserver] refusing to open %s: %v", project, newer)
+		return refused(http.StatusConflict, writtenByNewerMessage(newer))
+	}
 	sess, cl, err := s.reg.open(s.sessionLife(), project, &s.work)
 	if err != nil {
 		return refused(http.StatusServiceUnavailable, msg.New("the machine server is shutting down"))
@@ -623,6 +628,15 @@ func (s *Server) openSession(caller context.Context, project string, wait bool) 
 	s.rememberRecent(project)
 	sess, _ = s.reg.get(sess.ID)
 	return openResult{sess: sess, status: http.StatusCreated}
+}
+
+// writtenByNewerMessage says why a project a newer build saved will not open,
+// naming that build where the project records it.
+func writtenByNewerMessage(e *core.WrittenByNewerError) msg.Message {
+	if e.WrittenBy == "" {
+		return msg.New("This project was saved by a newer version of Juggler. Update Juggler to open it.")
+	}
+	return msg.New("This project was last saved by Juggler {version}. Update Juggler to open it.", "version", e.WrittenBy)
 }
 
 // refused is an openResult that refuses with status and m.

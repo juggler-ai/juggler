@@ -5,6 +5,7 @@
 package core
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -24,6 +25,16 @@ func newStoreForTest(t *testing.T) (*FileSessionStore, string) {
 		t.Fatalf("seed session: %v", err)
 	}
 	return store, dir
+}
+
+// startManager opens a manager on a store a test has already seeded, failing
+// loudly if the project cannot be opened.
+func startManager(store *FileSessionStore, projectPath string) *SessionManager {
+	m, err := openManager(store, projectPath)
+	if err != nil {
+		panic(fmt.Sprintf("openManager(%s): %v", projectPath, err))
+	}
+	return m
 }
 
 // binnedDirFor scans .juggler/trash and returns the on-disk folder path for id.

@@ -382,18 +382,29 @@ single source of truth.
 
 ## 4. Versioning / migration
 
-There is **no `version` field** on the doc today, and no in-place migration
-machinery. Compatibility is maintained by:
+There is **no `version` field** on the doc, and no in-place migration
+machinery. The gate between a doc and a build that does not understand it is
+the project's format stamp in `session.json` (`minReader`,
+`cmd/juggler/core/session_format.go`): a build that may not write the project
+never opens its session, so it never loads or saves any of its docs. Within
+that gate, compatibility is maintained by:
 
 - Additive changes only: new keys are introduced with safe defaults,
-  consumed defensively (`item.get(key) ?? fallback`).
+  consumed defensively (`item.get(key) ?? fallback`). Yjs keeps keys a build
+  does not know, and an item type a build does not know is left undrawn
+  (`createContextItemBubble` returns null), so an additive change needs nothing
+  more.
 - Removed keys are tolerated (old docs may still carry them; readers ignore).
-- Type changes are forbidden without a coordinated worker + UI deploy.
+- **A change an older build would damage** — a key whose meaning or type
+  changes, data moved out from under a key older builds still write — raises
+  `sessionMinReader` (and `sessionFormat`) in `session_format.go`, so no build
+  older than it opens the project again. That is the promise
+  `docs/compatibility.md` makes; do not make such a change without the raise.
 
-If a real migration is ever required, the path is: introduce a
-`metadata.schemaVersion` key on writes, gate readers behind it, and ship a
-one-shot rewrite step. This is intentionally unbuilt; do not paper over
-schema drift here without that step.
+A viewer never meets a doc from another build: its JavaScript is served by the
+server it talks to. A per-conversation `metadata.formatVersion` would only be
+needed if conversation folders came to move between projects outside the
+session; it is intentionally unbuilt.
 
 ---
 

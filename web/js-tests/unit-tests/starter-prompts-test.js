@@ -18,7 +18,7 @@
  */
 
 import { assert } from '../utilities/test-helpers.js';
-import { STARTER_PROMPTS } from '../../js/utils/starter-prompts.js';
+import { starterPrompts } from '../../js/utils/starter-prompts.js';
 import { MESSAGE_TYPES } from '../../sdk/lib/message.js';
 import '../../js/components/reply-suggestions-row.js';
 import '../../js/components/conversation-area.js';
@@ -46,7 +46,33 @@ export async function runTests() {
   container.style.cssText = 'position:absolute;left:-9999px;top:-9999px;width:600px;height:600px;';
   document.body.appendChild(container);
 
+  const STARTER_PROMPTS = starterPrompts(null);
+
   try {
+    // --- 0: the first two follow the tree's git state ------------------------
+    // What someone opening a conversation in that tree is most likely about to
+    // ask. The last two (Juggler tips, advanced features) are always there.
+    const tips = STARTER_PROMPTS.slice(-2);
+    /** @type {Array<[any, string[]]>} */
+    const cases = [
+      [null, ['Give me a tour of this project']],
+      [{ unread: true, total: 3 }, ['Give me a tour of this project']],
+      [{ total: 0, branch: 'main' }, ['Look at recent commits and suggest what to do next', 'Give me a tour of this project']],
+      [{ total: 2, branch: 'main' }, ['Review my uncommitted changes', 'Look at recent commits and suggest what to do next']],
+      [{ total: 0, branch: 'fix-login' }, ['Review the changes on this branch', 'Look at recent commits and suggest what to do next']],
+      [{ total: 0, branch: 'fix-login', detached: true }, ['Look at recent commits and suggest what to do next', 'Give me a tour of this project']],
+      [{ total: 4, conflicted: 1, branch: 'main' }, ['Help me resolve the merge conflicts', 'Review my uncommitted changes']],
+      [{ total: 5, initial: true, branch: 'main' }, ['Review my uncommitted changes', 'Give me a tour of this project']],
+    ];
+    for (const [repo, first] of cases) {
+      const got = starterPrompts(repo);
+      assert(JSON.stringify(got) === JSON.stringify([...first, ...tips]),
+        `for ${JSON.stringify(repo)} expected ${JSON.stringify([...first, ...tips])}, got ${JSON.stringify(got)}`);
+    }
+    assert(tips.length === 2 && tips.every((s) => /Juggler/.test(s)),
+      `the last two should be about Juggler, got ${JSON.stringify(tips)}`);
+    passed++;
+
     // --- 1: a seeded-but-unused conversation still counts as unstarted ------
     // These are the standing context items every new conversation is born
     // with. If any of them reads as history, the starter prompts never appear.

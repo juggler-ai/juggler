@@ -57,7 +57,10 @@ import { emptyHintStackMarkup } from './empty-hint-stack.js';
 import { reportInstructionFiles } from '../model/conversation-seeder.js';
 import { isFileDrag, installFileDropGuard, markFileDropAccepted } from '../utils/file-drop.js';
 import { ReplySuggestionsController } from '../services/reply-suggestions-controller.js';
-import { STARTER_PROMPTS } from '../utils/starter-prompts.js';
+import { isLongEnoughToHandOver } from '../services/reply-suggestions.js';
+import { splitToolsByStrategy } from '../services/thread-tool-inventory.js';
+import { starterPrompts } from '../utils/starter-prompts.js';
+import { clientOp } from '../services/api.js';
 import { FILE_REF_CLASS } from '../utils/file-refs.js';
 import { areReplySuggestionsEnabled, REPLY_SUGGESTIONS_SETTING_EVENT } from '../services/reply-suggestions-setting.js';
 import { GUIDANCE_CHANGED_EVENT } from '../services/guidance/nudge-engine.js';
@@ -193,6 +196,10 @@ class ConversationArea extends JugglerElement {
     this._replySuggestions = [];
     /** @type {import('../services/reply-suggestions-controller.js').ReplySuggestionsController|null} @private - Decides when to ask the cheap model for those */
     this._replySuggestionsCtl = null;
+    /** @type {{key: string, controller: AbortController}|null} @private - The git read the starter prompts are chosen from: which conversation and tree it is for */
+    this._starterRead = null;
+    /** @type {any} @private - That read's root repository (null: not a repository, or not read yet) */
+    this._starterRepo = null;
     /** @type {boolean} @private - True when this column IS a group's contents, so its rows are never re-folded */
     this._isGroupColumn = false;
     /** @type {any[]|null} @private - The folded rows this column shows, when it is a group column (null otherwise) */
@@ -291,6 +298,37 @@ class ConversationArea extends JugglerElement {
       this._unsubscribeSession = null;
     }
     if (this._replySuggestionsCtl) this._replySuggestionsCtl.detach();
+    this._starterRead?.controller.abort();
+    this._starterRead = null;
+  }
+
+  /**
+   * Read the git state the starter prompts are chosen from, once per
+   * conversation and tree: the row shows the prompts that need no git state at
+   * once, and redraws when the answer lands. A failed read (no project, not a
+   * repository) leaves those standing. The tree is not watched — a starter is
+   * a first guess at what to ask, and one a commit has just made stale is still
+   * only drafted, never sent.
+   * @private
+   */
+  _readStarterState() {
+    const conversation = this._conversation;
+    if (!conversation?.id || !this.isConnected) return;
+    const workspaceId = conversation.workingWorkspaceId || '';
+    const key = `${conversation.id}\u0000${workspaceId}`;
+    if (this._starterRead?.key === key) return;
+    this._starterRead?.controller.abort();
+    const controller = new AbortController();
+    this._starterRead = { key, controller };
+    this._starterRepo = null;
+    clientOp('git', 'status', {}, workspaceId, controller.signal)
+      .then((/** @type {any} */ status) => (status?.repos || []).find((/** @type {any} */ r) => r?.path === '') || null)
+      .catch(() => null)
+      .then((/** @type {any} */ repo) => {
+        if (this._starterRead?.controller !== controller) return;
+        this._starterRepo = repo;
+        if (repo) this.updateFooter();
+      });
   }
 
   /** @private */
@@ -323,6 +361,7 @@ class ConversationArea extends JugglerElement {
         // thread of the column to its left and carrying no composer of its own.
         // There is nowhere for a suggestion to go, so there is nothing to buy.
         isOffered: () => !this._isGroupColumn,
+        getStanding: () => this._standingReplySuggestions(),
         onChange: (/** @type {string[]} */ suggestions) => {
           this._replySuggestions = suggestions;
           this.updateFooter();
@@ -330,6 +369,27 @@ class ConversationArea extends JugglerElement {
       });
     }
     return this._replySuggestionsCtl;
+  }
+
+  /**
+   * Reply suggestions this column offers whatever the model says: handing a
+   * long conversation over to a fresh one. The words are a prompt, so the
+   * agent writes the new conversation's opening message with everything it
+   * knows and the user can add to them first — which needs its
+   * new_conversation tool, so a strategy that withholds it (Read-only, Chat)
+   * is offered nothing. Only on the root thread: a sub-thread reports to its
+   * parent, and is not the task to hand over.
+   * @returns {string[]} The suggestions.
+   * @private
+   */
+  _standingReplySuggestions() {
+    const thread = this._messageThread;
+    if (!thread || thread.threadItemId) return [];
+    if (!isLongEnoughToHandOver(this._getFooter()?.contextReading)) return [];
+    // The tool's category is what strategies filter on (write, for opening a tab).
+    const tool = { name: 'new_conversation', category: 'write' };
+    if (splitToolsByStrategy([tool], thread.strategy).offered.length === 0) return [];
+    return [t('Hand over to a new conversation to continue this task')];
   }
 
   /**
@@ -1960,7 +2020,9 @@ class ConversationArea extends JugglerElement {
     const started = this._hasConversationalHistory();
     // One switch ("Suggest prompts") governs both: the controller obeys it for
     // the replies, and this for the starters.
-    const starters = areReplySuggestionsEnabled() ? STARTER_PROMPTS.map((prompt) => t(prompt)) : [];
+    const offerStarters = !started && areReplySuggestionsEnabled();
+    if (offerStarters) this._readStarterState();
+    const starters = offerStarters ? starterPrompts(this._starterRepo).map((prompt) => t(prompt)) : [];
     const offered = started ? this._replySuggestions : starters;
     this.suggestionsRow?.update(
       canSuggest ? offered : [],

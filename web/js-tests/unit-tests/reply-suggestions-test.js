@@ -121,6 +121,7 @@ function fakeConversation({ items = [], completedTurns = 1 } = {}) {
  * @param {boolean} [opts.enabled] - The setting.
  * @param {boolean} [opts.offered] - Whether this column would draw a row at all.
  * @param {string[]} [opts.reply] - What the generator returns.
+ * @param {string[]} [opts.standing] - What the column offers whatever the generator says.
  * @param {number} [opts.stillnessMs] - Stillness before the poll offers anything. Defaults to
  *   longer than any test runs, so the poll is something a test opts into rather than something
  *   every other test has to be written around.
@@ -133,10 +134,11 @@ function makeController({
   enabled = true,
   offered = true,
   reply = ['add a test'],
+  standing = [],
   stillnessMs = 60000,
 } = {}) {
   const conv = conversation || fakeConversation({ items: [user('go'), agent('Done. Next?')] });
-  const state = { draft, live, enabled, offered, reply };
+  const state = { draft, live, enabled, offered, reply, standing };
   /** @type {string[][]} */
   const emitted = [];
   let calls = 0;
@@ -149,6 +151,7 @@ function makeController({
     isLive: () => state.live,
     isEnabled: () => state.enabled,
     isOffered: () => state.offered,
+    getStanding: () => state.standing,
     onChange: (/** @type {string[]} */ s) => emitted.push(s),
     dwellMs: 0,
     stillnessMs,
@@ -335,6 +338,19 @@ export async function runTests(_ctx) {
     const got = parseSuggestions('add a test.\nwhy did that fail?');
     assert(JSON.stringify(got) === JSON.stringify(['add a test', 'why did that fail?']),
       `plenty of real replies are questions, got ${JSON.stringify(got)}`);
+  });
+
+  await run('every wording of "go ahead" becomes the one standard chip', () => {
+    for (const line of ['go ahead', 'Yes, go ahead', 'ok go ahead with that', 'Yes please do it', 'sure, proceed with the plan', 'Go ahead!']) {
+      const got = parseSuggestions(`${line}\nuse the other file`);
+      assert(JSON.stringify(got) === JSON.stringify(['Go ahead', 'use the other file']),
+        `"${line}" is a plain yes, got ${JSON.stringify(got)}`);
+    }
+    assert(parseSuggestions('Go ahead\nyes, do it').length === 1, 'two plain yeses are one chip');
+    // These say something more, or answer a question that was not an offer.
+    for (const line of ['go ahead but skip the tests', 'yes', 'do it in the footer']) {
+      assert(parseSuggestions(line)[0] === line, `"${line}" must keep its own words`);
+    }
   });
 
   await run('an empty or junk answer produces nothing', () => {
@@ -626,6 +642,27 @@ export async function runTests(_ctx) {
     await waitFor(() => h.calls > 0, 'the request to go out');
     await h.quiet();
     assert((h.last() || []).length === 0, 'the model is allowed to have nothing to say');
+    h.controller.detach();
+  });
+
+  await run('a standing suggestion follows the model\'s, and needs none of them', async () => {
+    const h = makeController({ reply: [], stillnessMs: 0 });
+    h.controller.attach(h.conv);
+    h.conv.fire();
+    await waitFor(() => h.calls > 0, 'the request to go out');
+    await h.quiet();
+    assert((h.last() || []).length === 0, 'nothing to offer yet');
+
+    // The context meter is read after the turn ends, so this can become true
+    // once the model has already answered.
+    h.state.standing = ['hand over'];
+    await h.shown('the standing suggestion to reach the row');
+    assert(JSON.stringify(h.last()) === JSON.stringify(['hand over']), `got ${JSON.stringify(h.last())}`);
+    assert(h.calls === 1, `and it costs no second call, got ${h.calls}`);
+
+    h.state.draft = 'n';
+    h.controller.notifyTyping();
+    assert((h.last() || []).length === 0, 'it gets out of the way of real words like any other');
     h.controller.detach();
   });
 

@@ -876,6 +876,15 @@ class ConversationFooter extends JugglerElement {
   }
 
   /**
+   * The context meter's last reading for this footer's thread, or null before
+   * it has one. The column offers a hand-over from it (reply suggestions).
+   * @returns {{total: number, budget: number}|null} The reading.
+   */
+  get contextReading() {
+    return this._statusOnly ? null : this._nudgeTokens;
+  }
+
+  /**
    * The meter's reading, kept for the footer's guidance slot and the busy
    * spinner.
    * @param {{total: number, budget: number}} tokens

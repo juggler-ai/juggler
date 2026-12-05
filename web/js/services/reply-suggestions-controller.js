@@ -52,6 +52,13 @@
  * come back. Everything that comes back is fenced on the same pair and dropped
  * without a word if either moved while the request was in flight.
  *
+ * Beside what the model says, the column can name STANDING suggestions
+ * (`getStanding`): ones that follow from the column's state rather than from
+ * the last message, such as handing a long conversation over to a fresh one.
+ * They ride after the model's answer under every rule above, cost no call, and
+ * are asked for each time the row is offered — the poll re-offers the cached
+ * answer, so one that becomes true after the model answered still arrives.
+ *
  * Once shown, suggestions stay until the draft goes non-empty or a new turn
  * starts — there is no timer that takes them away again, because a row that
  * vanishes on its own is just flicker.
@@ -104,13 +111,14 @@ export class ReplySuggestionsController {
    * @param {() => boolean} opts.isLive - Whether the user is looking at this column right now.
    * @param {(suggestions: string[]) => void} opts.onChange - Called with the suggestions to show (`[]` to show none).
    * @param {() => boolean} [opts.isOffered] - Whether this column would show a row at all; a column that would not must not spend.
+   * @param {() => string[]} [opts.getStanding] - Suggestions the column offers whatever the model says, shown after its answer.
    * @param {(items: any[], opts: any) => Promise<string[]>} [opts.generate] - The generator (injectable for tests).
    * @param {() => boolean} [opts.isEnabled] - The setting (injectable for tests).
    * @param {number} [opts.dwellMs] - Dwell before asking (injectable for tests).
    * @param {number} [opts.stillnessMs] - Stillness before an at-rest conversation is offered anything (injectable for tests).
    * @param {number} [opts.pollMs] - How often stillness is checked (injectable for tests).
    */
-  constructor({ getItems, getDraft, isLive, onChange, isOffered, generate, isEnabled, dwellMs, stillnessMs, pollMs }) {
+  constructor({ getItems, getDraft, isLive, onChange, isOffered, getStanding, generate, isEnabled, dwellMs, stillnessMs, pollMs }) {
     /** @type {() => any[]} @private */
     this._getItems = getItems;
     /** @type {() => string} @private */
@@ -125,6 +133,8 @@ export class ReplySuggestionsController {
     this._isEnabled = isEnabled || areReplySuggestionsEnabled;
     /** @type {() => boolean} @private */
     this._isOffered = isOffered || (() => true);
+    /** @type {() => string[]} @private */
+    this._getStanding = getStanding || (() => []);
     /** @type {number} @private */
     this._dwellMs = typeof dwellMs === 'number' ? dwellMs : DWELL_MS;
     /** @type {number} @private */
@@ -267,7 +277,7 @@ export class ReplySuggestionsController {
     // the conditions come back round — after a draft is typed and deleted, or a
     // tab is left and returned to — and costs nothing to show.
     if (this._cache && this._cache.convId === conv.id && this._cache.turn === turn) {
-      if (this._shouldSuggest()) this._emit(this._cache.suggestions);
+      if (this._shouldSuggest()) this._offer(this._cache.suggestions);
       return;
     }
 
@@ -338,7 +348,18 @@ export class ReplySuggestionsController {
     this._cache = { convId: conv.id, turn, suggestions };
 
     if (!this._shouldSuggest()) return;
-    this._emit(suggestions);
+    this._offer(suggestions);
+  }
+
+  /**
+   * Show the model's answer for this turn, followed by the column's standing
+   * suggestions — any of those the model happened to write too only once.
+   * @param {string[]} suggestions - The model's answer.
+   * @private
+   */
+  _offer(suggestions) {
+    const standing = (this._getStanding() || []).filter((s) => !suggestions.includes(s));
+    this._emit([...suggestions, ...standing]);
   }
 
   /**

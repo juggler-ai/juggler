@@ -33,13 +33,15 @@
 
 import { isUserMessage, isAssistantMessage, isToolActionMessage, itemField } from '../../sdk/lib/message.js';
 import { generateText } from './ops-api.js';
+import { t } from '../../sdk/lib/i18n.js';
 
 /**
  * System prompt for the suggestion model.
  *
- * Silence is the default rather than an escape hatch: the prompt names the two
- * situations that earn a suggestion — an unanswered question, and specific work
- * the agent itself named as left to do — and tells the model to write nothing
+ * Silence is the default rather than an escape hatch: the prompt names the
+ * situations that earn a suggestion — a proposal waiting on the user's say-so
+ * (answered with the one standard "Go ahead"), an unanswered question, and
+ * specific work the agent itself named as left to do — and tells the model to write nothing
  * everywhere else, including when it can only fill two of the three lines. The
  * default failure of a small model on this task is confident filler: asked for
  * "up to three" it finds three, whatever the turn actually said. Three
@@ -54,13 +56,15 @@ You are given the tail of a conversation between a user and a coding agent worki
 The USER lines are already answered and shown only for the user's voice — never answer or continue them. Anything the agent might say is not a suggestion.
 
 Write a suggestion only when one of these holds:
-- The agent asked the user something. Then each line is a distinct answer to that question, and that is the whole job.
+- The agent proposed doing something and is waiting for the user's say-so — "Shall I…?", "Want me to…?", "Should I go ahead?", a plan or a recommended next step it is about to carry out. Then the first line is exactly: Go ahead
+  Write those two words and nothing else on that line, never a wording of your own ("Yes, do it", "Sounds good, proceed"). Further lines are only the alternatives the agent itself raised.
+- The agent asked the user something else. Then each line is a distinct answer to that question, and that is the whole job.
 - The agent named specific unfinished work — something it offered, deferred, skipped, or flagged as remaining. Then a line may ask for exactly that named work.
 
 Otherwise output nothing at all. In particular, output nothing when:
 - The agent's last message is short, or reports work finished without naming anything left to do.
 - You would have to invent a file, symbol, task, or intention that nobody mentioned, or guess at what the user wants next.
-- The only thing left to say is acknowledgement, thanks, praise, or a nudge — "sounds good", "thanks", "looks great", "continue", "go ahead".
+- The only thing left to say is acknowledgement, thanks, praise, or a nudge — "sounds good", "thanks", "looks great", "continue". "Go ahead" is for a proposal the agent is waiting on, and nothing else.
 
 Never pad. Three lines is a maximum, never a target: if only one message is genuinely likely, write that one and stop. A weak line alongside a strong one makes both worth less.
 
@@ -98,8 +102,38 @@ const PROMPT_CAPS = {
 /** @type {number} Longest a suggestion may be before it stops fitting on a chip. */
 const MAX_SUGGESTION_CHARS = 60;
 
-/** @type {number} Most suggestions ever offered at once. */
+/**
+ * A line that is nothing but a plain yes to a proposal — "go ahead", "yes,
+ * do it", "ok proceed with the plan". The prompt asks for exactly "Go ahead"
+ * and a small model rewords it anyway; each wording becomes the one chip, so
+ * the yes is always the same words in the same place. A bare "yes" is left
+ * alone: it is as often the answer to "did that fix it?" as to an offer.
+ * @type {RegExp}
+ */
+const PLAIN_GO_AHEAD = /^(?:(?:yes|yeah|yep|ok|okay|sure|please)[,!]?\s+)*(?:go[\s_]ahead|go for it|proceed|do it|do that)(?:,?\s+(?:please|with (?:it|that|this|the plan)))*!*$/i;
+
+/** @type {number} Most suggestions the model is ever allowed to offer at once. */
 export const MAX_SUGGESTIONS = 3;
+
+/**
+ * A conversation this long is offered a hand-over to a fresh one, as a reply
+ * suggestion: well before the footer's "getting long" hint (guidance), since by
+ * then every turn re-reads all of it. The fraction is of the model's context
+ * window, for a small one; the count is for a large one, where 60% would be
+ * far past the point a fresh start pays.
+ */
+const HAND_OVER_TOKENS = 200_000;
+const HAND_OVER_FRACTION = 0.6;
+
+/**
+ * Whether a thread's context reading is long enough to offer a hand-over.
+ * @param {{total: number, budget: number}|null|undefined} tokens - The context meter's reading.
+ * @returns {boolean} True when it is.
+ */
+export function isLongEnoughToHandOver(tokens) {
+  return !!tokens && (tokens.total >= HAND_OVER_TOKENS
+    || (tokens.budget > 0 && tokens.total / tokens.budget >= HAND_OVER_FRACTION));
+}
 
 /**
  * @type {number} Per-call bound. Shorter than the reviewer's 15s: nothing waits
@@ -209,7 +243,8 @@ export function buildSuggestionsPrompt(items) {
 }
 
 /**
- * Turn the model's answer into at most three chips.
+ * Turn the model's answer into at most three chips, every plain yes to a
+ * proposal written as the one standard "Go ahead" (in the UI language).
  *
  * Written to assume the instructions were disobeyed, because at this size they
  * often are: bullets, numbering, quotes, a "Here are some options:" preamble
@@ -241,6 +276,7 @@ export function parseSuggestions(text) {
     line = line.replace(/\.+$/, '').trim();
 
     if (!line) continue;
+    if (PLAIN_GO_AHEAD.test(line)) line = t('Go ahead');
     // A line ending in a colon is a preamble ("Here are three options:"), never
     // a thing anyone would send.
     if (line.endsWith(':')) continue;

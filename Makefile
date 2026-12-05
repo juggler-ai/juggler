@@ -973,15 +973,25 @@ lint: lint-fmt lint-go lint-deadcode lint-pruning lint-types lint-js lint-js-dea
 ## -ldflags=-dumpdep and pipe stderr to `go run
 ## github.com/aarzilli/whydeadcode@latest`, which names what keeps them
 ## (it also names encoding/json/v2's addressableValue methods, wrongly).
+##
+## An absent sentinel proves something only if the symbol table was read, so
+## nm failing fails the check, and so does a table without
+## PRUNING_CONTROL_SYMBOL, which every Go program links (a stripped or wrong
+## file). The server is built without RELEASE_LDFLAGS for that reason.
 PRUNING_SENTINEL_PKG := github.com/openai/openai-go/v3
 PRUNING_SENTINEL := VectorStoreFileService.Content
 PRUNING_SENTINEL_SYMBOL := $(PRUNING_SENTINEL_PKG).(*VectorStoreFileService).Content
+PRUNING_CONTROL_SYMBOL := main.main
 lint-pruning: app-icon-embed wails-runtime-embed
 	@$(GOCMD) doc $(PRUNING_SENTINEL_PKG) $(PRUNING_SENTINEL) >/dev/null 2>&1 \
 		|| { echo "lint-pruning: $(PRUNING_SENTINEL_PKG).$(PRUNING_SENTINEL) no longer exists — pick another method the server never calls"; exit 1; }
 	@tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
 	$(GOBUILD_RELEASE) -o "$$tmp/juggler$(BIN_EXT)" ./cmd/juggler || exit 1; \
-	if $(GOCMD) tool nm "$$tmp/juggler$(BIN_EXT)" | grep -qF '$(PRUNING_SENTINEL_SYMBOL)'; then \
+	$(GOCMD) tool nm "$$tmp/juggler$(BIN_EXT)" >"$$tmp/syms" \
+		|| { echo "lint-pruning: go tool nm could not read the release server's symbols, so nothing was checked" >&2; exit 1; }; \
+	awk -v s='$(PRUNING_CONTROL_SYMBOL)' '$$3 == s { found = 1 } END { exit !found }' "$$tmp/syms" \
+		|| { echo "lint-pruning: the release server's symbol table has no $(PRUNING_CONTROL_SYMBOL), so it was not read (stripped, or the wrong file) and nothing was checked" >&2; exit 1; }; \
+	if grep -qF '$(PRUNING_SENTINEL_SYMBOL)' "$$tmp/syms"; then \
 		echo "lint-pruning: the release server links $(PRUNING_SENTINEL_PKG).$(PRUNING_SENTINEL), which it never calls:"; \
 		echo "  something now looks methods up by name at run time, so the linker keeps every exported method (see this target's comment)"; \
 		exit 1; \

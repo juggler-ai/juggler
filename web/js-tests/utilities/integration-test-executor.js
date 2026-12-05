@@ -398,6 +398,7 @@ import { runTests as runSessionSwitcherViewTests } from '../unit-tests/session-s
 import { runTests as runSessionPopoverTests } from '../unit-tests/session-popover-test.js';
 import { runTests as runKeyShortcutManagerTests } from '../unit-tests/key-shortcut-manager-test.js';
 import { runTests as runEscapeBehaviourTests } from '../unit-tests/escape-behaviour-test.js';
+import { runTests as runEnterKeyTests } from '../unit-tests/enter-key-test.js';
 import { runTests as runHoldToCycleTests } from '../unit-tests/hold-to-cycle-test.js';
 import { runTests as runRecentModelsTests } from '../unit-tests/recent-models-test.js';
 import { runTests as runPinboardTests } from '../unit-tests/pinboard-test.js';
@@ -694,6 +695,7 @@ const UNIT_TEST_SUITES = [
   // Exclusive: the Escape preference is one localStorage key on an origin every
   // lane shares, so writing it mid-run would change a sibling's answer.
   { name: 'unit:escape-behaviour', run: runEscapeBehaviourTests, needsExclusiveRun: true },
+  { name: 'unit:enter-key', run: runEnterKeyTests },
   { name: 'unit:hold-to-cycle', run: runHoldToCycleTests },
   { name: 'unit:recent-models', run: runRecentModelsTests },
   { name: 'unit:pinboard', run: runPinboardTests },

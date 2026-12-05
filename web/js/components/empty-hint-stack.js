@@ -22,7 +22,8 @@
  * @module components/empty-hint-stack
  */
 
-import keyShortcutManager, { formatBindingLabel, isMac } from '../services/key-shortcut-manager.js';
+import keyShortcutManager from '../services/key-shortcut-manager.js';
+import { enterKeyLabels } from '../services/enter-key.js';
 import { escapeHtml } from '../../sdk/lib/html.js';
 import { t } from '../../sdk/lib/i18n.js';
 import './empty-hint-tips.js';
@@ -46,7 +47,9 @@ function pageKey(id) {
  * The hint's content as one block.
  *
  * The key glyphs come from the shortcut formatter, so they read ↵ / ⇧↵ on macOS
- * and Enter / Shift+Enter elsewhere. Neither row is true on a touch composer,
+ * and Enter / Shift+Enter elsewhere, and which chords they are is the user's
+ * Enter setting (services/enter-key.js): ⌘↵ / ↵ when Enter starts a new line.
+ * Neither row is true on a touch composer,
  * where Enter inserts a newline and sending is a button — those rows and the
  * drag-and-drop line are hidden by the same `(hover: none) and (pointer:
  * coarse)` media query the composer keys its behaviour off. So are the
@@ -58,9 +61,7 @@ function pageKey(id) {
  * @returns {string} The stack's markup.
  */
 export function emptyHintStackMarkup() {
-  const mac = isMac();
-  const send = formatBindingLabel({ key: 'Enter' }, mac);
-  const newline = formatBindingLabel({ key: 'Enter', shift: true }, mac);
+  const { send, newline } = enterKeyLabels();
   const prevTab = pageKey('prev-tab');
   const nextTab = pageKey('next-tab');
   const recentTab = keyShortcutManager.formatBinding('recent-tab');
@@ -77,10 +78,10 @@ export function emptyHintStackMarkup() {
       <p class="empty-hint-lead empty-hint-lead--title">${escapeHtml(t('Type your message below'))}</p>
       <div class="empty-hint-keys">
         <div class="empty-hint-row empty-hint-pointer">
-          <span class="empty-hint-key">${send}</span><span class="empty-hint-label">${escapeHtml(t('Send'))}</span>
+          <span class="empty-hint-key" data-enter-key="send">${escapeHtml(send)}</span><span class="empty-hint-label">${escapeHtml(t('Send'))}</span>
         </div>
         <div class="empty-hint-row empty-hint-pointer">
-          <span class="empty-hint-key">${newline}</span><span class="empty-hint-label">${escapeHtml(t('New line'))}</span>
+          <span class="empty-hint-key" data-enter-key="newline">${escapeHtml(newline)}</span><span class="empty-hint-label">${escapeHtml(t('New line'))}</span>
         </div>
         <div class="empty-hint-row">
           <span class="empty-hint-key">@</span><span class="empty-hint-label">${escapeHtml(t('Reference a file'))}</span>
@@ -93,4 +94,19 @@ export function emptyHintStackMarkup() {
       <empty-hint-tips class="empty-hint-tips"></empty-hint-tips>
     </div>
   `;
+}
+
+/**
+ * Re-label the Send and New line keys of every hint stack under `root` with the
+ * chords the user's Enter setting gives them now — for a stack already on show
+ * when the setting changes.
+ * @param {ParentNode} root - Where to look.
+ * @returns {void}
+ */
+export function syncEnterKeyHints(root) {
+  const labels = enterKeyLabels();
+  for (const el of root.querySelectorAll('.empty-hint-key[data-enter-key]')) {
+    const which = /** @type {HTMLElement} */ (el).dataset.enterKey === 'send' ? 'send' : 'newline';
+    el.textContent = labels[which];
+  }
 }

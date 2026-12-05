@@ -11,6 +11,7 @@
 
 import keyShortcutManager, { isMac } from '../../services/key-shortcut-manager.js';
 import { buildEscapeBehaviourRow } from '../../services/escape-behaviour.js';
+import { buildEnterKeyRow } from '../../services/enter-key.js';
 import { t } from '../../../sdk/lib/i18n.js';
 
 /** Category the Escape-behaviour row is appended to (home of the Pause chord). */
@@ -57,12 +58,22 @@ export class ShortcutsTab {
    * than one command, and its last two rungs are already configurable. Its row is
    * built by the module that owns that behaviour and joined onto the same category
    * as the Pause chord it trades places with.
+   *
+   * The message box's choice of what Enter does heads the list, under a heading
+   * of its own, for the same reason and to be found: it is the one key nearly
+   * every user presses, and the one setting here most people come looking for.
    * @private
    */
   renderShortcutsForm() {
     const container = this.host.querySelector('#shortcuts-form');
     if (!container) return;
     container.innerHTML = '';
+
+    const boxHeading = document.createElement('h3');
+    boxHeading.className = 'settings-section-heading caps-label-lg';
+    boxHeading.textContent = t('Message box');
+    container.appendChild(boxHeading);
+    container.appendChild(buildEnterKeyRow());
 
     for (const group of keyShortcutManager.byCategoryForPlatform(isMac())) {
       const heading = document.createElement('h3');

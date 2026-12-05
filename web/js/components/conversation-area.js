@@ -53,7 +53,8 @@ import { ColumnSelection } from './conversation-area-selection.js';
 import JugglerElement from './juggler-element.js';
 import { StatusMessageBuilder } from '../services/status-message-builder.js';
 import { guarded } from '../utils/fault-report.js';
-import { emptyHintStackMarkup } from './empty-hint-stack.js';
+import { emptyHintStackMarkup, syncEnterKeyHints } from './empty-hint-stack.js';
+import { ENTER_KEY_EVENT } from '../services/enter-key.js';
 import { reportInstructionFiles } from '../model/conversation-seeder.js';
 import { isFileDrag, installFileDropGuard, markFileDropAccepted } from '../utils/file-drop.js';
 import { ReplySuggestionsController } from '../services/reply-suggestions-controller.js';
@@ -1140,6 +1141,8 @@ class ConversationArea extends JugglerElement {
     const hintChanged = () => this._handleNewConversationHintChanged();
     this.onWindow(REPLY_SUGGESTIONS_SETTING_EVENT, hintChanged);
     this.onWindow(GUIDANCE_CHANGED_EVENT, hintChanged);
+    // Settings › Keyboard shortcuts swapped which of Enter / Shift+Enter sends.
+    this.onWindow(ENTER_KEY_EVENT, () => syncEnterKeyHints(this));
   }
 
   /**

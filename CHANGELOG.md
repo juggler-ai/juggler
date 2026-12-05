@@ -15,6 +15,9 @@ the current release). The project follows semantic versioning.
 - Z.AI conversations start on GLM-5.4 by default, not GLM-4.5
 - Fixed automatic compaction failing on long threads with "final call returned no summary"
 - `$` skills and `/` commands match anywhere in names, then descriptions
+- Enter can start a new line instead of sending (Settings › Keyboard shortcuts)
+- ⌘/Ctrl+Enter always sends a message; Alt+Enter still starts a new line
+- Fixed Enter sending the message while confirming Japanese, Chinese or Korean input
 
 ## [0.8.5] - 2026-12-04
 

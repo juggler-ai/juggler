@@ -12,6 +12,7 @@ import { menuOrderedCommands, buildCommandRow, buildCommandsSettingsRow, COMMAND
 import { isAnyPopupOpen } from '../utils/popup-manager.js';
 import { isTabListFocused } from '../services/tab-list-focus.js';
 import { handleEscapeKey } from '../services/escape-behaviour.js';
+import { enterKeyAction } from '../services/enter-key.js';
 import { COARSE_POINTER_QUERY } from '../utils/popup-surface.js';
 import { applyMenuRoles } from '../utils/menu-roles.js';
 import { ComposerPopup } from './composer-popup.js';
@@ -788,28 +789,35 @@ class Composer extends JugglerElement {
    * @private
    */
   _onTextareaKeydown(e, textarea) {
+    // A key the input method is using (Enter commits a Japanese/Chinese/Korean
+    // composition, the arrows pick a candidate, Escape cancels it) is the input
+    // method's alone: none of it may send, navigate a menu or stop the turn.
+    // WebKit delivers the committing Enter after compositionend, so isComposing
+    // is already false there and only keyCode 229 gives it away.
+    if (e.isComposing || e.keyCode === 229) return;
+
     // Completion menu (@ mentions / slash commands) owns navigation keys while
     // open — it consumes Arrow/Enter/Tab/Escape as needed and reports back.
     if (this._completions?.handleKeydown(e)) return;
 
     // Paste-placeholder atomicity: a token is many characters but acts like a
-    // single object under Backspace/Delete/Arrow. Skipped while composing (IME
-    // safety) and a fast no-op when the box holds no tokens.
-    if (!e.isComposing && this._handleTokenKeydown(e, textarea)) return;
+    // single object under Backspace/Delete/Arrow. A fast no-op when the box
+    // holds no tokens.
+    if (this._handleTokenKeydown(e, textarea)) return;
 
-    // Enter to send (without Shift, Alt/Option, or Meta/Command). On a touch
-    // composer Enter is the onscreen keyboard's return key, so a plain Enter
-    // inserts a newline (handled by the branch below) and the Send button is
-    // the send affordance instead.
-    if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.metaKey && !this._isTouchComposer()) {
+    // Whether a plain Enter sends is the user's choice; Shift+Enter never sends,
+    // ⌘/Ctrl+Enter always does and Alt+Enter always inserts a newline. On a
+    // touch composer Enter is the onscreen keyboard's return key, so it inserts
+    // a newline and the Send button is the send affordance instead. The whole
+    // rule: enterKeyAction.
+    const enterAction = enterKeyAction(e, { touch: e.key === 'Enter' && this._isTouchComposer() });
+    if (enterAction === 'send') {
       e.preventDefault();
       this.sendMessage();
       return;
     }
 
-    // Insert a newline: Alt+Enter / Cmd+Enter on any composer, plus a plain
-    // (unmodified) Enter on a touch composer.
-    if (e.key === 'Enter' && (e.altKey || e.metaKey || (this._isTouchComposer() && !e.shiftKey))) {
+    if (enterAction === 'newline') {
       e.preventDefault();
       const start = textarea.selectionStart;
       const end = textarea.selectionEnd;

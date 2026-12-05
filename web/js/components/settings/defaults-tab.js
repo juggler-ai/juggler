@@ -29,6 +29,7 @@ import {
   defaultDiffContext, setDefaultDiffContext,
 } from '../../utils/diff-view-prefs.js';
 import * as settingsApi from '../../services/settings-api.js';
+import wsService from '../../services/websocket.js';
 import { showAlert } from '../modal-dialog.js';
 import { getAppSession } from '../../utils/app-session.js';
 import { t } from '../../../sdk/lib/i18n.js';
@@ -72,15 +73,97 @@ export class DefaultsTab {
     this.cheapModel = { explicit: false };
     /** @type {{provider?: string, model?: string, explicit?: boolean, available?: boolean}} @private - Decision model for tasks that want one, such as Auto-approve. explicit=false means none is chosen and the cheap model is used instead; available=false on an explicit choice means it cannot serve right now. */
     this.decisionModel = { explicit: false };
+    /** @type {boolean} @private - Whether the model rows have been drawn, so a push has rows to redraw. */
+    this._fieldsRendered = false;
+    /** @type {{picker: any, offered: () => any[]}|null} @private - The open model picker and the providers its row offers. */
+    this._openPicker = null;
+    /** @type {boolean} @private - A push arrived while a picker was open, so the rows are redrawn when it closes. */
+    this._rowsStale = false;
+    /** @type {number} @private - Counts re-reads of the model choices and saves of one, so a re-read that was overtaken is dropped. */
+    this._choicesGeneration = 0;
+    /** @type {(() => void)|null} @private - Drops the providers-update subscription; null while not taken. */
+    this._providersUpdateOff = null;
   }
 
   /**
-   * Element disconnected: close the model picker if one is open. It is drawn
-   * into <body>, not this tab's section, so it would outlive the panel; every
-   * other listener this tab takes is on a control inside its own section.
+   * Follow the published provider list. The panel reads it once, when it first
+   * opens, but an account added from the Providers tab, a sign-in, or a model
+   * hidden in another window arrives later as a providers-update push — and a
+   * picker still offering the old list shows none of the new account's models.
+   * Idempotent; taken again after dispose().
+   */
+  connect() {
+    if (this._providersUpdateOff) return;
+    this._providersUpdateOff = wsService.on('providers-update', (/** @type {unknown} */ data) => {
+      this._adoptProviders(data);
+    });
+  }
+
+  /**
+   * Element disconnected: drop the providers-update subscription and close the
+   * model picker if one is open. The picker is drawn into <body>, not this tab's
+   * section, so it would outlive the panel; every other listener this tab takes
+   * is on a control inside its own section.
    */
   dispose() {
+    this._providersUpdateOff?.();
+    this._providersUpdateOff = null;
     closePopupById(MODEL_PICKER_POPUP_ID);
+  }
+
+  /**
+   * Adopt a pushed provider list: hand it to an open picker at once, then re-read
+   * the three model choices — what "Automatic" resolves to follows the list — and
+   * redraw the rows with both.
+   * @param {unknown} data - The pushed list.
+   * @private
+   */
+  _adoptProviders(data) {
+    if (!Array.isArray(data)) return;
+    // Sorted as the panel's own load sorts it, so the picker's groups keep their order.
+    this.providers = [...data].sort(
+      (/** @type {any} */ a, /** @type {any} */ b) => String(a.displayName).localeCompare(String(b.displayName))
+    );
+    if (this._openPicker) this._openPicker.picker.providers = this._openPicker.offered();
+    if (this._fieldsRendered) void this._refreshModelChoices();
+  }
+
+  /**
+   * Re-read the default, cheap and decision models and redraw their rows. A
+   * failed read keeps the value held; a read overtaken by a newer one or by a
+   * save is dropped. While a picker is open the rows are left alone — redrawing
+   * one would replace the chip the picker hangs from — and redrawn when it closes.
+   * @returns {Promise<void>}
+   * @private
+   */
+  async _refreshModelChoices() {
+    const generation = ++this._choicesGeneration;
+    const held = this.currentModelChoices();
+    const [defaultModel, cheapModel, decisionModel] = await Promise.all([
+      settingsApi.getDefaultModel({ fallback: held.defaultModel }),
+      settingsApi.getCheapModel({ fallback: held.cheapModel }),
+      settingsApi.getDecisionModel({ fallback: held.decisionModel }),
+    ]);
+    if (generation !== this._choicesGeneration) return;
+    this.defaultModel = defaultModel || held.defaultModel;
+    this.cheapModel = cheapModel || held.cheapModel;
+    this.decisionModel = decisionModel || held.decisionModel;
+    if (this._openPicker) {
+      this._rowsStale = true;
+      return;
+    }
+    this._renderModelRows();
+  }
+
+  /**
+   * Redraw the default, cheap and decision model rows.
+   * @private
+   */
+  _renderModelRows() {
+    this._rowsStale = false;
+    this.renderDefaultModelField();
+    this.renderCheapModelField();
+    this.renderDecisionModelField();
   }
 
   /**
@@ -113,10 +196,9 @@ export class DefaultsTab {
     // feature holds its tongue.
     setReplySuggestionsEnabledCached(!(/** @type {any} */ (this.config).replySuggestionsDisabled));
     if (renderFields) {
+      this._fieldsRendered = true;
       this.renderGlobalSettings();
-      this.renderDefaultModelField();
-      this.renderCheapModelField();
-      this.renderDecisionModelField();
+      this._renderModelRows();
       this.renderAutoNameSettings();
       this.renderReplySuggestionsSettings();
       this.renderNewConversationDefaults();
@@ -740,7 +822,7 @@ export class DefaultsTab {
       containerId: '#default-model-field-container',
       nameLabel: t('Default model for new conversations'),
       current: this.defaultModel || { provider: '', model: '', explicit: false },
-      pickerProviders: this._chatProviders(),
+      offeredProviders: () => this._chatProviders(),
       statusText: (ref) => this._defaultModelStatusText(ref),
       onSave: (config) => this._saveDefaultModel(config),
     });
@@ -763,7 +845,7 @@ export class DefaultsTab {
       nameLabel: t('Cheap model'),
       description: t('"Automatic" derives one from the model in use.'),
       current: this.cheapModel || { explicit: false },
-      pickerProviders: this._chatProviders(),
+      offeredProviders: () => this._chatProviders(),
       // The one row with a third state. Turning it off is a real answer — the
       // tasks it runs are optional — and recording it is what stops the server
       // deriving a model anyway, and stops it mentioning that it can't.
@@ -790,7 +872,7 @@ export class DefaultsTab {
       nameLabel: t('Decision model'),
       description: t('"Automatic" uses the cheap model instead.'),
       current: this.decisionModel || { explicit: false },
-      pickerProviders: this._decisionProviders(),
+      offeredProviders: () => this._decisionProviders(),
       statusText: (ref) => this._decisionModelStatusText(ref),
       onSave: (config) => this._saveDecisionModel(config),
     });
@@ -830,12 +912,12 @@ export class DefaultsTab {
    * @param {string} [opts.description] - Optional description under the label.
    * @param {{provider?: string, model?: string, thinking?: string, serviceTier?: string, explicit?: boolean, disabled?: boolean, autoResolved?: {provider: string, model: string}}} opts.current
    * @param {string} [opts.offLabel] - Label for the picker's Off row; omitted leaves the row out.
-   * @param {any[]} [opts.pickerProviders] - The providers the picker offers; defaults to every provider. The chip is always given the full list, so it can name a model the picker would not offer.
+   * @param {() => any[]} [opts.offeredProviders] - The providers the picker offers, read each time it opens so it follows the published list; defaults to every provider. The chip is always given the full list, so it can name a model the picker would not offer.
    * @param {(ref: any) => string} opts.statusText - Builds the status line.
    * @param {(config: import('../../model/model-config.js').ModelConfigShape) => void} opts.onSave - Persists the chosen config, or null for Automatic.
    * @private
    */
-  _renderModelRow({ containerId, nameLabel, description, current, offLabel, pickerProviders, statusText, onSave }) {
+  _renderModelRow({ containerId, nameLabel, description, current, offLabel, offeredProviders, statusText, onSave }) {
     const container = this.host.querySelector(containerId);
     if (!container) return;
     container.innerHTML = '';
@@ -878,7 +960,7 @@ export class DefaultsTab {
       buttonTitle: nameLabel,
       config,
     });
-    chip.addEventListener('chip-toggle', () => this._openModelPicker(chip, config, onSave, { offLabel, isOff, pickerProviders }));
+    chip.addEventListener('chip-toggle', () => this._openModelPicker(chip, config, onSave, { offLabel, isOff, offeredProviders }));
     // The pill promises its mini popover, so an open picker gets out of the way
     // first. Closing leaves the chip's DOM alone, so the pill is still the
     // anchor the popover then attaches to.
@@ -911,15 +993,16 @@ export class DefaultsTab {
    * @param {any} chip - The `<model-chip>` the picker anchors to.
    * @param {import('../../model/model-config.js').ModelConfigShape} value - The config in effect.
    * @param {(config: import('../../model/model-config.js').ModelConfigShape) => void} onSave
-   * @param {{offLabel?: string, isOff?: boolean, pickerProviders?: any[]}} [opts] - The Off row, for a row that has one, and the providers to offer.
+   * @param {{offLabel?: string, isOff?: boolean, offeredProviders?: () => any[]}} [opts] - The Off row, for a row that has one, and the providers to offer.
    * @private
    */
-  _openModelPicker(chip, value, onSave, { offLabel, isOff, pickerProviders } = {}) {
+  _openModelPicker(chip, value, onSave, { offLabel, isOff, offeredProviders } = {}) {
     // Second press on the same chip dismisses rather than re-opening.
     if (closePopupById(MODEL_PICKER_POPUP_ID)) return;
 
     const picker = /** @type {any} */ (document.createElement('model-picker'));
-    picker.providers = pickerProviders || this.providers;
+    const offered = offeredProviders || (() => this.providers);
+    picker.providers = offered();
     picker.value = value;
     picker.noneLabel = t('Automatic');
     if (offLabel) picker.offLabel = offLabel;
@@ -932,6 +1015,10 @@ export class DefaultsTab {
       if (release) {
         release();
         release = null;
+      }
+      if (this._openPicker?.picker === picker) {
+        this._openPicker = null;
+        if (this._rowsStale) this._renderModelRows();
       }
     };
 
@@ -948,6 +1035,7 @@ export class DefaultsTab {
       onClose: close,
       insideSelectors: ['model-chip', '.model-picker'],
     });
+    this._openPicker = { picker, offered };
     chip.expanded = true;
   }
 
@@ -984,6 +1072,8 @@ export class DefaultsTab {
    */
   async _saveCheapModel(config) {
     const previous = this.cheapModel;
+    // A re-read of the choices already in flight predates this one.
+    this._choicesGeneration++;
     const off = /** @type {any} */ (config) === MODEL_PICKER_OFF || !!(/** @type {any} */ (config)?.off);
     const body = off ? { provider: '', model: '', disabled: true } : this._modelRowBody(config);
     this.cheapModel = {
@@ -1023,6 +1113,8 @@ export class DefaultsTab {
    */
   async _saveDecisionModel(config) {
     const previous = this.decisionModel;
+    // A re-read of the choices already in flight predates this one.
+    this._choicesGeneration++;
     const body = this._modelRowBody(config);
     this.decisionModel = {
       provider: body.provider,
@@ -1130,6 +1222,8 @@ export class DefaultsTab {
    */
   async _saveDefaultModel(config) {
     const previous = this.defaultModel;
+    // A re-read of the choices already in flight predates this one.
+    this._choicesGeneration++;
     const body = this._modelRowBody(config);
     this.defaultModel = {
       provider: body.provider,

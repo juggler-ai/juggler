@@ -20,7 +20,10 @@ func Register() {
 		APIKeyURL:         "https://z.ai/manage-apikey/apikey-list",
 		DisplayProvider:   "Z.AI",
 		// "flash" is z.ai's own name for the cheap tier of the current line.
-		CheapModel:         "glm-5.3-flash",
+		CheapModel: "glm-5.3-flash",
+		// z.ai lists its catalogue oldest first, so without these the automatic
+		// default would be glm-4.5. Newest first.
+		DefaultModels:      []string{"glm-5.4", "glm-5.3"},
 		Filter:             openaibase.PrefixModelFilter("glm-", "-embedding", "-vision", "-tts"),
 		ContextWindowCaps:  contextWindowCaps,
 		InputModalitiesFn:  inputModalities,

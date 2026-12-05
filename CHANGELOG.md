@@ -10,6 +10,8 @@ the current release). The project follows semantic versioning.
 - Long conversations get a suggested reply handing the task to a new conversation
 - New conversations suggest prompts from the project's git state, plus Juggler tips
 - macOS: windows return to their own Spaces when Juggler restarts or updates
+- Settings' default-model picker lists accounts added since the panel opened
+- Z.AI conversations start on GLM-5.4 by default, not GLM-4.5
 
 ## [0.8.5] - 2026-12-04
 

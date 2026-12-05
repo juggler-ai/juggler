@@ -407,26 +407,30 @@ export async function runTests() {
   } catch (e) { failed++; errors.push(`conversation-tab re-parented: ${e.message}`); }
 
   try {
-    const events = ['providers-update', 'clients-changed', 'plugin-changed'];
+    // Two tabs follow the provider list — Providers for its cards, Defaults for
+    // its model pickers — so a mounted panel holds two of those.
+    const held = /** @type {Record<string, number>} */ ({ 'providers-update': 2, 'clients-changed': 1, 'plugin-changed': 1 });
+    const events = Object.keys(held);
+    const want = events.map((e) => `${e} +${held[e]}`).join(', ');
     const baseline = socketListeners(events);
     const panel = /** @type {any} */ (document.createElement('settings-panel'));
     const elsewhere = document.createElement('div');
     document.body.appendChild(elsewhere);
     try {
-      const holdsOneOfEach = () => socketDelta(events, baseline) === events.map((e) => `${e} +1`).join(', ');
+      const holdsItsOwn = () => socketDelta(events, baseline) === want;
       column.appendChild(panel);
-      if (!holdsOneOfEach()) throw new Error(`a mounted panel holds ${socketDelta(events, baseline)}, want +1 of each`);
+      if (!holdsItsOwn()) throw new Error(`a mounted panel holds ${socketDelta(events, baseline)}, want ${want}`);
       const drawn = document.createElement('span');
       drawn.className = 'teardown-drawn';
       panel.querySelector('#provider-fields-container').appendChild(drawn);
       elsewhere.appendChild(panel);
-      if (!holdsOneOfEach()) throw new Error(`after a move it holds ${socketDelta(events, baseline)}, want +1 of each`);
+      if (!holdsItsOwn()) throw new Error(`after a move it holds ${socketDelta(events, baseline)}, want ${want}`);
       panel.remove();
       if (socketDelta(events, baseline) !== events.map((e) => `${e} +0`).join(', ')) {
         throw new Error(`after removal it holds ${socketDelta(events, baseline)}, want none`);
       }
       elsewhere.appendChild(panel);
-      if (!holdsOneOfEach()) throw new Error(`reinserted after a removal it holds ${socketDelta(events, baseline)}, want +1 of each`);
+      if (!holdsItsOwn()) throw new Error(`reinserted after a removal it holds ${socketDelta(events, baseline)}, want ${want}`);
       // Nothing redraws a tab's fields after the first config load, so a reinsert
       // that re-rendered the shell would leave them empty for good.
       if (!panel.querySelector('.teardown-drawn')) throw new Error('reinserting the panel threw away the fields it had drawn');

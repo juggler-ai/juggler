@@ -22,6 +22,9 @@
  * level or serving tier to pin), and each picker offers only the providers that
  * suit it — chat models in the default and cheap rows, decision models in the
  * decision row — so a model that cannot do a row's job is never choosable there.
+ *
+ * The pickers follow the published provider list: an account added after the
+ * rows were drawn is offered by them, and by a picker that is already open.
  * @module unit-tests/defaults-model-host-test
  */
 
@@ -30,6 +33,7 @@ import { assertDialogPopover } from '../utilities/menu-assertions.js';
 import { DefaultsTab } from '../../js/components/settings/defaults-tab.js';
 import { MODEL_PICKER_OFF } from '../../js/components/model-picker/model-picker.js';
 import { closePopupById } from '../../js/utils/popup-manager.js';
+import wsService from '../../js/services/websocket.js';
 import { isPseudoLocalized } from '../../sdk/lib/i18n.js';
 import { underPseudoLocale, assertPseudoLocalized } from '../utilities/pseudo-locale.js';
 import strategyRegistry from '../../js/registries/strategy-registry.js';
@@ -593,6 +597,45 @@ export async function runTests(_ctx) {
         h.restore();
         document.querySelectorAll('.model-picker').forEach(node => node.remove());
       }
+    }
+  });
+
+  await run('a provider published after the row was drawn is offered by its picker', async () => {
+    // The row is drawn once, when the panel first opens; an account added from
+    // the Providers tab arrives afterwards as a providers-update push. A picker
+    // still offering the list from before that push shows none of the new
+    // account's models, and Automatic is then the only choice there is.
+    document.querySelectorAll('.model-picker').forEach(node => node.remove());
+    const h = makeTab({ connect: true });
+    h.tab.connect();
+    try {
+      h.tab.renderDefaultModelField();
+      const added = {
+        name: 'zai',
+        displayName: 'Z.AI GLM',
+        available: true,
+        modelsWithContext: [{ id: 'glm-5.4', displayName: 'GLM-5.4', contextWindow: 200000 }],
+      };
+      /** @type {any} */ (wsService)._emit('providers-update', [...providers(), decisionProvider(), added]);
+      await nextTask();
+
+      /** @type {any} */ (h.host.querySelector('#default-model-field-container model-chip')).button.click();
+      const picker = /** @type {any} */ (document.querySelector('.model-picker'));
+      assert(!!picker, 'pressing the chip opens the picker');
+      assert(!!picker.querySelector('.menu-item[data-model="glm-5.4"]'),
+        'the picker offers the model of the account added after the row was drawn');
+
+      // And a push that lands while the picker is open reaches it too.
+      const later = { ...added, name: 'later', displayName: 'Later', modelsWithContext: [{ id: 'later-1', displayName: 'Later 1', contextWindow: 1000 }] };
+      /** @type {any} */ (wsService)._emit('providers-update', [...providers(), added, later]);
+      await nextTask();
+      const open = /** @type {any} */ (document.querySelector('.model-picker'));
+      assert(!!open && !!open.querySelector('.menu-item[data-model="later-1"]'),
+        'an open picker is handed the newly published list');
+    } finally {
+      h.tab.dispose();
+      h.restore();
+      document.querySelectorAll('.model-picker').forEach(node => node.remove());
     }
   });
 

@@ -122,9 +122,11 @@ export async function runTests() {
       assert(realNames(typed).includes('commands'),
         `fetch("comm") must offer /commands itself, got ${JSON.stringify(realNames(typed))}`);
 
+      // Name-prefix matches lead; matches inside a name or description follow.
       const filtered = realNames(await slashCommandProvider.fetch('cl'));
-      assert(filtered.length > 0 && filtered.every((n) => n.startsWith('cl')),
-        `fetch("cl") must return only cl* commands, got ${JSON.stringify(filtered)}`);
+      const leading = filtered.findIndex((n) => !n.startsWith('cl'));
+      assert(filtered.length > 0 && filtered.slice(leading === -1 ? filtered.length : leading).every((n) => !n.startsWith('cl')),
+        `fetch("cl") must list every cl* command before any other match, got ${JSON.stringify(filtered)}`);
       assert(filtered.includes('clear'), `fetch("cl") must still offer /clear, got ${JSON.stringify(filtered)}`);
 
       // The pinned "New command…" row is last, carrying the typed query.

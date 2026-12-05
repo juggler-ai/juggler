@@ -13,6 +13,7 @@ the current release). The project follows semantic versioning.
 - Settings' default-model picker lists accounts added since the panel opened
 - Z.AI conversations start on GLM-5.4 by default, not GLM-4.5
 - Fixed automatic compaction failing on long threads with "final call returned no summary"
+- `$` skills and `/` commands match anywhere in names, then descriptions
 
 ## [0.8.5] - 2026-12-04
 

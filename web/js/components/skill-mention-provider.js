@@ -24,7 +24,7 @@
  * @module components/skill-mention-provider
  */
 
-import { longestCommonPrefix } from './completion-menu.js';
+import { prefixCompletion, rankMatches } from './completion-menu.js';
 import { getAvailableSkills } from '../services/skills.js';
 import { markForTranslation } from '../../sdk/lib/i18n.js';
 
@@ -97,11 +97,9 @@ export function createSkillMentionProvider(getSkills) {
     },
 
     async fetch(query) {
-      const skills = (await getSkills()) || [];
-      const q = query.toLowerCase();
-      return skills
-        .filter((s) => s.name.toLowerCase().startsWith(q))
+      const skills = [...((await getSkills()) || [])]
         .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+      return rankMatches(skills, query, (s) => [s.name], (s) => s.description);
     },
 
     renderItem(skill) {
@@ -113,8 +111,8 @@ export function createSkillMentionProvider(getSkills) {
     },
 
     tabCompleteReplacement(items, query) {
-      const lcp = longestCommonPrefix(items.map((s) => s.name));
-      return lcp.length > query.length ? '$' + lcp : null;
+      const name = prefixCompletion(items.map((s) => s.name), query);
+      return name ? '$' + name : null;
     },
   };
 }

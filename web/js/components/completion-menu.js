@@ -25,6 +25,69 @@ export function longestCommonPrefix(strs) {
 }
 
 /**
+ * The Tab extension for a name completion: the longest common prefix of the
+ * names that begin with the query, when it is longer than the query. Names
+ * matched elsewhere ({@link rankMatches}) take no part, so Tab never rewrites
+ * what was typed into a prefix it does not begin.
+ * @param {string[]} names - Names of the listed items
+ * @param {string} query - The typed query
+ * @returns {string|null} The extended name, or null when there is nothing to add
+ */
+export function prefixCompletion(names, query) {
+  const q = query.toLowerCase();
+  const lcp = longestCommonPrefix(names.filter((n) => n.toLowerCase().startsWith(q)));
+  return lcp.length > query.length ? lcp : null;
+}
+
+/**
+ * Splits text into the words a query may begin: runs of letters and digits, so
+ * `pr-summary` has the words `pr` and `summary`.
+ * @param {string} text - Lowercased text
+ * @returns {string[]} Its words
+ */
+function wordsOf(text) {
+  return text.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+}
+
+/**
+ * Filters and orders completion items by how well a query matches them, best
+ * first: a name that begins with the query, then a word in a name that does
+ * (`su` finds `pr-summary`), then the query anywhere in a name, then a word of
+ * the description that begins with it. The last two need two characters — one
+ * would match nearly everything. Items keep their given order within a rank,
+ * so callers sort by name beforehand.
+ * @template T
+ * @param {T[]} items - Candidates, in the order to keep within a rank
+ * @param {string} query - The typed query
+ * @param {(item: T) => Array<string|undefined>} names - The item's names (a name and a label, say)
+ * @param {(item: T) => string|undefined} [description] - The item's description, if it has one
+ * @returns {T[]} The matching items, best first
+ */
+export function rankMatches(items, query, names, description) {
+  const q = query.toLowerCase();
+  if (!q) return [...items];
+  /**
+   * @param {T} item - A candidate
+   * @returns {number} Its rank, or -1 when the query does not match it
+   */
+  const rank = (item) => {
+    const own = names(item).filter((n) => typeof n === 'string').map((n) => /** @type {string} */ (n).toLowerCase());
+    if (own.some((n) => n.startsWith(q))) return 0;
+    if (own.some((n) => wordsOf(n).some((w) => w.startsWith(q)))) return 1;
+    if (q.length < 2) return -1;
+    if (own.some((n) => n.includes(q))) return 2;
+    const desc = description?.(item);
+    if (desc && wordsOf(desc.toLowerCase()).some((w) => w.startsWith(q))) return 3;
+    return -1;
+  };
+  return items
+    .map((item, i) => ({ item, i, r: rank(item) }))
+    .filter((m) => m.r >= 0)
+    .sort((a, b) => a.r - b.r || a.i - b.i)
+    .map((m) => m.item);
+}
+
+/**
  * A completion provider describes ONE completion source (e.g. `@` file
  * mentions, `/` slash commands). The generic {@link CompletionMenu} owns the
  * popup, keyboard navigation and async fetch; the provider owns everything

@@ -3,7 +3,7 @@
 //   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   AGPL-3.0-or-later - see LICENSE
 
 import slashCommandHandler from '../services/slash-command-handler.js';
-import { longestCommonPrefix } from './completion-menu.js';
+import { prefixCompletion, rankMatches } from './completion-menu.js';
 import { withoutManagerCommand, buildCommandsSettingsRow, commandText, COMMANDS_SETTINGS_TAB } from '../services/command-manager-entry.js';
 import { openSettings } from '../services/settings-launcher.js';
 import { markForTranslation, t } from '../../sdk/lib/i18n.js';
@@ -92,9 +92,11 @@ export const slashCommandProvider = {
     // Items are opaque to the menu, and the list mixes real commands with the
     // synthetic rows, so it is typed loosely.
     const listed = q === '' ? withoutManagerCommand(commands) : commands;
-    const matches = /** @type {any[]} */ (listed
-      .filter(c => c.name.toLowerCase().startsWith(q) || (c.label?.toLowerCase().startsWith(q) ?? false))
-      .sort((a, b) => a.name.localeCompare(b.name)));
+    const sorted = [...listed].sort((a, b) => a.name.localeCompare(b.name));
+    // Descriptions are matched as drawn, translated, so the query is in the
+    // language the user reads.
+    const matches = /** @type {any[]} */ (rankMatches(sorted, q, c => [c.name, c.label],
+      c => (c.description ? commandText(c, c.description) : undefined)));
     // Lead a bare `/` with the button, in place of the `/commands` row just
     // dropped.
     if (q === '') matches.unshift({ ...COMMANDS_SETTINGS_SENTINEL });
@@ -177,8 +179,7 @@ export const slashCommandProvider = {
   tabCompleteReplacement(items, query) {
     // Only real commands participate in prefix completion — the synthetic rows
     // carry no name to complete to.
-    const names = items.filter(c => !isSynthetic(c)).map(c => c.name);
-    const lcp = longestCommonPrefix(names);
-    return lcp.length > query.length ? '/' + lcp : null;
+    const name = prefixCompletion(items.filter(c => !isSynthetic(c)).map(c => c.name), query);
+    return name ? '/' + name : null;
   },
 };

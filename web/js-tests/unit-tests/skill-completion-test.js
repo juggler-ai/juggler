@@ -157,6 +157,52 @@ export async function runTests() {
     }
   }
 
+  // ── Test 2b: fetch() matches inside names and descriptions, ranked ────────
+  {
+    try {
+      const ranked = createSkillMentionProvider(async () => /** @type {any} */ ([
+        { name: 'tdd', description: 'Test-driven development' },
+        { name: 'summarize', description: 'Condense a document' },
+        { name: 'issue-triage', description: 'Label new issues and propose a priority' },
+        { name: 'pr-summary', description: 'Summarise a pull request' },
+      ]));
+      const names = async (/** @type {string} */ q) => (await ranked.fetch(q)).map((s) => s.name);
+
+      const su = await names('su');
+      assert(JSON.stringify(su) === JSON.stringify(['summarize', 'pr-summary', 'issue-triage']),
+        `fetch("su") must rank name start, then name part, then anywhere in the name, got ${JSON.stringify(su)}`);
+
+      const mma = await names('mma');
+      assert(JSON.stringify(mma) === JSON.stringify(['pr-summary', 'summarize']),
+        `fetch("mma") must match inside names, got ${JSON.stringify(mma)}`);
+
+      const pr = await names('pr');
+      assert(JSON.stringify(pr) === JSON.stringify(['pr-summary', 'issue-triage']),
+        `fetch("pr") must list description matches after name matches, got ${JSON.stringify(pr)}`);
+
+      const pull = await names('pull');
+      assert(JSON.stringify(pull) === JSON.stringify(['pr-summary']),
+        `fetch("pull") must find a skill by a description word, got ${JSON.stringify(pull)}`);
+
+      // One character only matches name starts — anywhere-in-text would list everything.
+      const s = await names('s');
+      assert(JSON.stringify(s) === JSON.stringify(['summarize', 'pr-summary']),
+        `fetch("s") must match name starts only, got ${JSON.stringify(s)}`);
+
+      // Tab extends only over the names the query begins; a name matched in
+      // its middle must not rewrite what was typed.
+      const mixed = ranked.tabCompleteReplacement(
+        [{ name: 'code-gen' }, { name: 'code-review' }, { name: 'decode' }], 'co');
+      assert(mixed === '$code-', `tab must extend over the co* names only, got ${JSON.stringify(mixed)}`);
+      const inner = ranked.tabCompleteReplacement([{ name: 'pr-summary' }, { name: 'pr-subtask' }], 'su');
+      assert(inner === null, `tab must not rewrite "$su" to a shared prefix it does not begin, got ${JSON.stringify(inner)}`);
+      passed++;
+    } catch (e) {
+      failed++;
+      errors.push('skill-fetch-ranked: ' + (e instanceof Error ? e.message : String(e)));
+    }
+  }
+
   // ── Test 3: extractSkillMentions() — the send-time gate ───────────────────
   {
     try {

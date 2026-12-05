@@ -721,3 +721,34 @@ func TestBoundedReducerRejectsAnEchoedTranscript(t *testing.T) {
 		t.Fatalf("error = %#v (summary %d chars), want a no-progress failure", err, len(result.Summary))
 	}
 }
+
+// TestBoundedReducerAcceptsAFinalThatQuotesItsMapLayer pins that the echo check
+// measures a final call against the transcript being folded, not the map layer
+// it was handed. After a map pass that layer is already a dense summary, and an
+// honest handoff of it can run a little longer and quote it at length; that is
+// still a summary of the transcript many times its size, and rejecting it threw
+// a whole fold away as "no progress".
+func TestBoundedReducerAcceptsAFinalThatQuotesItsMapLayer(t *testing.T) {
+	records := reducerTestRecords(t, strings.Repeat("abcdefghij", 20000))
+	stub := &stubCompactionDispatcher{}
+	var handoff string
+	stub.handle = func(_ int, req hiddenLLMRequest) (*LLMResponse, error) {
+		content := req.Messages[0].Content
+		if isCompactionFinalRequest(req) {
+			handoff = "Handoff summary.\n" + content + "\nNext: carry on."
+			return compactionTextResponse(handoff, 50, 20), nil
+		}
+		runes := []rune(content)
+		return compactionTextResponse(string(runes[:len(runes)/10]), 50, 20), nil
+	}
+	result, err := newStubBoundedReducer(records, 200_000, 64_000, 500, stub).run(records)
+	if err != nil {
+		t.Fatalf("reducer rejected a final that quotes its map layer: %v", err)
+	}
+	if result.Passes == 0 {
+		t.Fatalf("result = %+v, want a map pass before the final call", result)
+	}
+	if result.Summary != handoff {
+		t.Fatalf("summary = %d chars, want the %d-char handoff", len(result.Summary), len(handoff))
+	}
+}

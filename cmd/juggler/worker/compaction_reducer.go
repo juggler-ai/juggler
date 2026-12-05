@@ -202,6 +202,10 @@ func (r *boundedReducer) run(records []string) (result CompactionResult, err err
 		result.DurationMs = time.Since(started).Milliseconds()
 	}()
 
+	// The final call's progress is measured against the whole transcript being
+	// folded, not the layer it is handed: after a map pass that layer is already
+	// a summary, and a handoff that quotes it at length still compresses the fold.
+	transcript := strings.Join(records, "\n")
 	layer := records
 	for pass := 0; ; pass++ {
 		if r.isCancelled() {
@@ -220,7 +224,7 @@ func (r *boundedReducer) run(records []string) (result CompactionResult, err err
 				if summary == "" {
 					return result, r.budget.err(BoundedCompactionEmptyOutput, pass, "bounded compaction final call returned empty output", nil)
 				}
-				if progressErr := r.summaryProgressErr(pass, joined, summary); progressErr != nil {
+				if progressErr := r.summaryProgressErr(pass, transcript, summary); progressErr != nil {
 					return result, progressErr
 				}
 				result.Summary = summary
@@ -355,7 +359,9 @@ func summaryEchoesSource(source, summary string) bool {
 }
 
 // summaryProgressErr rejects a final call that answered with something no
-// shorter than the transcript it was handed. A map pass must shrink its layer
+// shorter than the transcript being folded. source is that whole transcript,
+// never a map layer: a layer is already compressed, so a handoff quoting it
+// at length proves nothing about echoing. A map pass must shrink its layer
 // to continue; the final call owes the same, because a summary that saved
 // nothing is not a summary. The shape this catches is a model echoing the
 // transcript back — canonical records carry tool_use inputs verbatim, and a

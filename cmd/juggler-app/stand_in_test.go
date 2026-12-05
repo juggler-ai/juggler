@@ -31,16 +31,28 @@ func registerStandIn(a *appState, id string, spec windowSpec, si *standIn) *winE
 	return e
 }
 
-// addressWithNoServer is the address of a server that is not there.
+// addressWithNoServer is the address of a server that is not there: every ask
+// of it fails with no response, as an ask of a closed port does. The port is
+// held for the test's lifetime by a listener that closes each connection
+// unread, so nothing else on this machine — another test run's server — can
+// take it and answer there.
 func addressWithNoServer(t *testing.T) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	addr := ln.Addr().String()
-	ln.Close()
-	return "http://" + addr
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_ = c.Close()
+		}
+	}()
+	return "http://" + ln.Addr().String()
 }
 
 // replaced reads a server-lost answer.

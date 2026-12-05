@@ -74,12 +74,23 @@ func TestCLIWithNoServerSaysHowToStartOne(t *testing.T) {
 		t.Errorf("open with no server.json: exit %d, stderr %q", code, errOut)
 	}
 
+	// The server that has gone: its port is held for the test, closing every
+	// connection unanswered, so no other server on this machine can take it.
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_ = c.Close()
+		}
+	}()
 	dead := ln.Addr().String()
-	_ = ln.Close()
 	publishServerInfo(t, ServerInfo{PID: 1, Addr: dead, Token: testToken})
 	if code, _, errOut := runCLI(t, RunServerCommand, "status"); code != 1 || !strings.Contains(errOut, "juggler serve") {
 		t.Errorf("status against a server that has gone: exit %d, stderr %q", code, errOut)

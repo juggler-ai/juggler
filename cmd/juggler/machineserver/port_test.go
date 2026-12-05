@@ -87,10 +87,27 @@ func TestAStrictPortNeverMoves(t *testing.T) {
 		t.Fatalf("strict on busy port %d: error %q does not say that port is in use", busy, err)
 	}
 
+	// A port let go is free to anything on this machine — another test run's
+	// server — that binds it first. A refusal of a port something then answers
+	// on is listenAll right, and another freed port is tried; a refusal of one
+	// nothing answers on is the fault.
 	_ = held.Close()
-	ln, err := listenAll(busy, true)
-	if err != nil {
-		t.Fatalf("strict on free port %d: %v", busy, err)
+	var ln net.Listener
+	for range 8 {
+		if ln, err = listenAll(busy, true); err == nil {
+			break
+		}
+		conn, derr := net.Dial("tcp", "127.0.0.1:"+strconv.Itoa(busy))
+		if derr != nil {
+			t.Fatalf("strict on free port %d: %v", busy, err)
+		}
+		_ = conn.Close()
+		if busy, err = freedPort(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ln == nil {
+		t.Fatal("strict: every freed port was taken by something else before it could be bound")
 	}
 	got := ln.Addr().(*net.TCPAddr)
 	_ = ln.Close()
@@ -101,4 +118,14 @@ func TestAStrictPortNeverMoves(t *testing.T) {
 	if code := RunCommand([]string{"--port", "0", "--port-strict"}, nil, nil, nil); code != 2 {
 		t.Fatalf("serve --port 0 --port-strict exited %d, want 2 (usage)", code)
 	}
+}
+
+// freedPort is a port the OS gave a loopback listener, let go again.
+func freedPort() (int, error) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = ln.Close() }()
+	return ln.Addr().(*net.TCPAddr).Port, nil
 }

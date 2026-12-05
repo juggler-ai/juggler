@@ -7,6 +7,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -341,18 +342,19 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
+// The refusal is the transport's: a closed port on this machine is one any
+// other process may take, and answer on, before the ask.
 func TestReadWindowStateReportsARefusedServerUnreached(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	ln.Close()
+	prevHTTP := windowStateHTTP
+	t.Cleanup(func() { windowStateHTTP = prevHTTP })
+	windowStateHTTP = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}
+	})}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
-	if _, _, reached, _ := readWindowState(ctx, "http://"+addr, roleMain, untilCtxDone); reached {
-		t.Fatal("a refused connection was reported reached")
+	if _, _, reached, failed := readWindowState(ctx, "http://127.0.0.1:1", roleMain, untilCtxDone); reached || !errors.Is(failed.lastErr, syscall.ECONNREFUSED) {
+		t.Fatalf("a refused connection was reported reached=%v, last error %v", reached, failed.lastErr)
 	}
 }
 

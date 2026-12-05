@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -21,7 +22,17 @@ import (
 func TestASlowServerIsNeitherGoneNorGoing(t *testing.T) {
 	release := make(chan struct{})
 	opening := make(chan struct{}, 1)
+	// A server that is gone closes every connection unanswered. Its listener
+	// stays open, holding the port, so no other server on this machine can take
+	// it and answer in its place.
+	var gone atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if gone.Load() {
+			if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
+				_ = conn.Close()
+			}
+			return
+		}
 		_, _ = io.ReadAll(r.Body)
 		open := r.Method == http.MethodPost && r.URL.Path == "/api/server/sessions"
 		if open {
@@ -73,7 +84,7 @@ func TestASlowServerIsNeitherGoneNorGoing(t *testing.T) {
 		t.Fatalf("an open the server answered once it was done: %v", err)
 	}
 
-	srv.Close()
+	gone.Store(true)
 	if _, err := c.ListSessions(); !errors.Is(err, ErrNoServer) || !ServerGoing(err) {
 		t.Fatalf("a call to a server that is not there: %v; want ServerGoing", err)
 	}

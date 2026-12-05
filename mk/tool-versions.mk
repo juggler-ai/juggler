@@ -36,6 +36,9 @@ DEADCODE_VERSION := v0.53.0
 #     openaicodex.CodexHomes: where the CLIs keep the user's own transcripts,
 #     and which of them Juggler wrote, for a reader of those outside this
 #     module.
+#   - core.ProjectImportRecords: which transcripts a project has imported,
+#     read from disk without opening a session, for an importer outside this
+#     module.
 DEADCODE_SEAMS := \
 	cmd/juggler/tunnel/tunnel.go:RegisterMode \
 	cmd/juggler/tunnel/lan_announcer.go:RegisterLANAnnouncer \
@@ -43,4 +46,5 @@ DEADCODE_SEAMS := \
 	cmd/juggler/webui/webui.go:updateCatalogSources \
 	cmd/juggler/providers/claudecode/transcripts.go:ConfigDirs \
 	cmd/juggler/providers/claudecode/transcripts.go:JugglerSessionUUIDs \
-	cmd/juggler/providers/openaicodex/transcripts.go:CodexHomes
+	cmd/juggler/providers/openaicodex/transcripts.go:CodexHomes \
+	cmd/juggler/core/conv_import.go:ProjectImportRecords

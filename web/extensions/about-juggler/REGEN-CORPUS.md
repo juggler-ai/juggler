@@ -191,9 +191,11 @@ the corpus and finding it plausible. Each of these has been wrong before:
 | `web/sdk/` files cited | one per capability type |
 
 - Set the "Checked against source:" date in the header comment of `corpus.js`
-  to today (YYYY-MM-DD), once the counts above all match. Set it even when the
-  check changed nothing else: the date records that the whole corpus was
-  checked, and nothing else in the file shows that.
+  to now in UTC (`YYYY-MM-DD HH:MM UTC`, e.g. from `date -u '+%Y-%m-%d %H:%M UTC'`),
+  once the counts above all match. Set it even when the check changed nothing
+  else: the stamp records that the whole corpus was checked, and nothing else in
+  the file shows that. The time tells a check made after a release from one
+  made earlier the same day; a bare `YYYY-MM-DD` is still read.
 - Verify the string still parses (no stray backticks; balanced template literal).
 - Build the app so the new extension asset is embedded and served — from the
   parent repo run `make build` (per the parent's build convention), or build the

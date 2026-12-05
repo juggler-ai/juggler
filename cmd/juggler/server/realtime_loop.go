@@ -352,37 +352,8 @@ func (s *Server) runRealtimeClientLoop(ctx context.Context, client RealtimeClien
 
 		case shellReq := <-shellStartChan:
 			jlog.Debug("Shell start: shellID=%s", shellReq.ShellID)
-			// A viewer's shell is this connection's: it ends with it, and its
-			// output goes to it. The engine's outlives it (see engineRecipient):
-			// the server's lifetime bounds it, its output follows the engine to
-			// whichever connection it has, and it records its own completion,
-			// since this loop may be gone by then.
-			var (
-				ctx      context.Context
-				cancel   context.CancelFunc
-				started  bool
-				to       Sender = client
-				complete        = func(id string) {
-					select {
-					case shellCompleteChan <- id:
-					default:
-					}
-				}
-			)
-			if role == ClientRoleEngine {
-				ctx, cancel = s.serverLifetimeContext()
-				started = s.viewerStartEngineShell(shellReq.ShellID, cancel)
-				to = engineRecipient{s}
-				complete = func(id string) {
-					jlog.Debug("Shell complete: shellID=%s", id)
-					s.viewerCompleteShell(id)
-				}
-			} else {
-				ctx, cancel = context.WithCancel(clientCtx)
-				started = s.viewerStartShell(shellReq.ShellID, cancel)
-			}
+			run, started := s.startShellRun(role, clientCtx, client, shellReq.ShellID, shellCompleteChan)
 			if !started {
-				cancel()
 				jlog.Error("Shell start REJECTED (ID already in use): shellID=%s", shellReq.ShellID)
 				// Route the rejection to the requester (not the viewer group) so
 				// the engine's shellStreaming settles. Matches the
@@ -392,9 +363,65 @@ func (s *Server) runRealtimeClientLoop(ctx context.Context, client RealtimeClien
 			}
 			// Numbered here, in the order the requests arrive: the run's own
 			// goroutine can reach its start after a later request's has.
-			go s.processShellRequest(ops.WithRunOrder(ctx), shellReq, to, complete)
+			go s.processShellRequest(ops.WithRunOrder(run.ctx), shellReq, run.to, run.complete)
 		}
 	}
+}
+
+// shellRun is a streaming command registered to run: the context it runs
+// under, where its output goes, and what to call once it is over.
+type shellRun struct {
+	ctx      context.Context
+	to       Sender
+	complete func(shellID string)
+}
+
+// startShellRun registers a streaming command asked for by a client of the
+// given role, or reports false when its id is already in use.
+//
+// A viewer's shell is that connection's: it ends with it (clientCtx), its
+// output goes to it, and its completion is handed back to the connection's loop
+// on completeHere. The engine's outlives the connection (see engineRecipient):
+// the server's lifetime bounds it, its output follows the engine to whichever
+// connection it has, and it records its own completion, since the loop that
+// started it may be gone by then.
+//
+// Completion cancels the run's own context. The command is over by then, so
+// nothing is left to see the cancel, and it reaches no other run: a later run
+// under the same id has a context of its own. Without it the context outlives
+// the command — the engine's, with the goroutine serverLifetimeContext starts,
+// until the server exits.
+func (s *Server) startShellRun(role ClientRole, clientCtx context.Context, client Sender, shellID string, completeHere chan<- string) (shellRun, bool) {
+	run := shellRun{to: client}
+	var (
+		cancel  context.CancelFunc
+		started bool
+	)
+	if role == ClientRoleEngine {
+		run.ctx, cancel = s.serverLifetimeContext()
+		started = s.viewerStartEngineShell(shellID, cancel)
+		run.to = engineRecipient{s}
+		run.complete = func(id string) {
+			cancel()
+			jlog.Debug("Shell complete: shellID=%s", id)
+			s.viewerCompleteShell(id)
+		}
+	} else {
+		run.ctx, cancel = context.WithCancel(clientCtx)
+		started = s.viewerStartShell(shellID, cancel)
+		run.complete = func(id string) {
+			cancel()
+			select {
+			case completeHere <- id:
+			default:
+			}
+		}
+	}
+	if !started {
+		cancel()
+		return shellRun{}, false
+	}
+	return run, true
 }
 
 // inboundFrameRoles is which client roles may send each inbound frame. It is

@@ -61,8 +61,11 @@ export async function runTests() {
   /** @type {string[]} */
   const errors = [];
 
+  // Tall enough for the whole stack at its tallest — the AGENTS.md tip with
+  // its button, which the test project (no instruction file) leads with —
+  // under the seeded content above and the starter prompts and composer below.
   const container = document.createElement('div');
-  container.style.cssText = 'position:absolute;left:-9999px;top:-9999px;width:1200px;height:1000px;';
+  container.style.cssText = 'position:absolute;left:-9999px;top:-9999px;width:1200px;height:1200px;';
   document.body.appendChild(container);
 
   /** @type {any} */
@@ -115,7 +118,7 @@ export async function runTests() {
       'a conversation with no history should show the starting hint, but it is hidden or ' +
       `deemed not to fit (the column holds ${conversation.rootItems.length} seeded item(s))`);
     assert(!hint.classList.contains('no-room-for-tips'),
-      'the 1000px-tall test column should have room for the rolling tip, but it was shed');
+      'the 1200px-tall test column should have room for the rolling tip, but it was shed');
 
     // --- A conversation this page never seeded still learns its instruction files ---
     // One created before a reload has had no seeding here, so nothing reported
@@ -195,6 +198,19 @@ export async function runTests() {
     rootCol.style.width = '1100px';
     assert(hintWidth() >= 900,
       `test setup: the widened column should give the hint room to spare, but it is ${Math.round(hintWidth())}px`);
+    // The fit is re-decided by a ResizeObserver a lane may not deliver, and the
+    // content above the band wraps differently at this width; fit it to the
+    // column as it now is. A shed tip strip has no geometry to centre, so say
+    // so with the numbers rather than as an offset from a zero-size box.
+    rootCol._positionEmptyHint();
+    {
+      const bandNow = rootCol.querySelector('#message-list').getBoundingClientRect().bottom
+        - rootCol.querySelector('#message-list-inner').getBoundingClientRect().bottom;
+      const stackNow = /** @type {HTMLElement} */ (hint.querySelector('.empty-hint-stack')).offsetHeight;
+      assert(!hint.classList.contains('no-room') && !hint.classList.contains('no-room-for-tips'),
+        `test setup: the widened column should show the hint with its tip, but its ${Math.round(bandNow)}px band `
+        + `was judged too short for the ${stackNow}px stack (class "${hint.className}")`);
+    }
     const restingAt = buttonsAt();
     do {
       assert(Math.abs(tipsOffCentre()) <= 1,
@@ -255,7 +271,7 @@ export async function runTests() {
 
     const { top: bandTop, bottom: bandBottom } = band();
     assert(hint.classList.contains('no-room') === false,
-      'the 1000px-tall test column should have room for the hint, but it is marked no-room');
+      'the 1200px-tall test column should have room for the hint, but it is marked no-room');
     const hintTop = hint.getBoundingClientRect().top;
     const hintBottom = hint.getBoundingClientRect().bottom;
     assert(hintTop >= bandTop - 1 && hintBottom <= bandBottom + 1,

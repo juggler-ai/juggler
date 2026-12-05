@@ -267,11 +267,15 @@ func relaunchStops(c *Client) string {
 	return ".\n"
 }
 
-// cliState is what a session is doing, as the sessions page says it: a
-// running session is busy or idle.
+// cliState is what a session is doing: a running session is busy or idle, as
+// the sessions page says it, or not answering when its child did not answer
+// the latest poll (Session.Unanswered).
 func cliState(s Session) string {
 	if s.State != SessionRunning {
 		return string(s.State)
+	}
+	if s.Unanswered {
+		return "not answering"
 	}
 	if s.Busy {
 		return "busy"

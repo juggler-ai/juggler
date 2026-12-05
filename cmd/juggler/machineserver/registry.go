@@ -73,6 +73,12 @@ type Session struct {
 	// Busy is what the latest successful poll reported: a turn is running,
 	// not merely parked on a tool approval.
 	Busy bool `json:"busy"`
+	// Unanswered marks a running session whose child did not answer the
+	// latest activity poll — gone, stuck, or too loaded to answer in time — so
+	// what it runs now is not known. Busy and BackgroundTasks keep what the
+	// last answer said; a decision that would stop the session's work counts
+	// it as running a turn (BusyWork) until the child answers again.
+	Unanswered bool `json:"unanswered,omitempty"`
 	// BackgroundTasks is how many background tasks (bash run_in_background,
 	// Monitor) the latest successful poll found running. A task outlives the
 	// turn that started it, so it never makes the session Busy, but stopping the
@@ -340,8 +346,9 @@ func (r *registry) runningChildren() map[string]*child {
 }
 
 // busyWork counts the work the sessions run, as the latest polls found it
-// (Session.Busy, Session.BackgroundTasks), oldest session first. Call it on the
-// actor.
+// (Session.Busy, Session.BackgroundTasks), a session whose child did not answer
+// the latest (Session.Unanswered) counted as running a turn, oldest session
+// first. Call it on the actor.
 func busyWork(m map[string]*sessionEntry) BusyWork {
 	entries := slices.SortedFunc(maps.Values(m), func(x, y *sessionEntry) int { return x.StartedAt.Compare(y.StartedAt) })
 	var b BusyWork
@@ -537,6 +544,7 @@ func (e *sessionEntry) clearChild() {
 	e.Addr = ""
 	e.PID = 0
 	e.Busy = false
+	e.Unanswered = false
 	e.BackgroundTasks = 0
 	e.BackgroundTaskNames = nil
 	e.Attention = e.Attention.durable()

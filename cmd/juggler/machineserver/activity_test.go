@@ -228,8 +228,10 @@ func TestAnUnviewedSessionRunningATaskIsNotAskedToRetire(t *testing.T) {
 	}
 }
 
-// A poll that fails says nothing about the child, so it changes nothing: a
-// child that stops answering mid-turn stays busy rather than looking idle.
+// A poll that fails says nothing about what the child runs, so it changes
+// none of it: a child that stops answering mid-turn stays busy rather than
+// looking idle. It marks the session unanswered, which counts as busy, until
+// a poll answers again.
 func TestActivityPollFailureKeepsLastKnownState(t *testing.T) {
 	sc := newStubChild(t)
 	r, id, _ := runningSession(t, sc)
@@ -240,8 +242,16 @@ func TestActivityPollFailureKeepsLastKnownState(t *testing.T) {
 	sc.waitPolls(t, 1)
 	failed, _ := r.get(id)
 	sc.waitPolls(t, 2)
-	if s, _ := r.get(id); !s.Busy || !s.LastActive.Equal(*failed.LastActive) {
-		t.Fatalf("failing polls: session = %+v, want busy with last activity unchanged at %s", s, failed.LastActive)
+	if s, _ := r.get(id); !s.Busy || !s.LastActive.Equal(*failed.LastActive) || !s.Unanswered {
+		t.Fatalf("failing polls: session = %+v, want busy and unanswered with last activity unchanged at %s", s, failed.LastActive)
+	}
+	sc.busy.Store(false)
+	sc.failing.Store(false)
+	// The first may have been answered before the change, and the last may not
+	// be recorded yet; the one between is both.
+	sc.waitPolls(t, 3)
+	if s, _ := r.get(id); s.Busy || s.Unanswered {
+		t.Fatalf("answering again: session = %+v, want idle and answered", s)
 	}
 }
 

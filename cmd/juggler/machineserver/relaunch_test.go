@@ -463,6 +463,46 @@ func TestTheServerTakesUpABuildInstalledOnceItIsQuiet(t *testing.T) {
 	}
 }
 
+// TestAChildThatDoesNotAnswerHoldsTheRelaunch: a child whose activity cannot
+// be read when the server is about to relaunch counts as running a turn —
+// one may have started since its last poll found it idle — so the server waits
+// rather than stop it, and relaunches once the child answers that it is idle.
+func TestAChildThatDoesNotAnswerHoldsTheRelaunch(t *testing.T) {
+	sc := newStubChild(t)
+	s, _, id, ch := quietServer(t, sc)
+	s.reg.setActivity(id, ch, childActivityResponse{}, time.Now()) // the last poll found it idle
+	sc.busy.Store(true)                                            // a turn starts...
+	sc.failing.Store(true)                                         // ...and the child does not answer
+	looks := autoRelaunchLooks(t, s)
+	go s.autoRelaunch()
+	nextLook(t, looks)
+	build := "v9.9.9"
+	s.installed.Store(&build)
+	s.reg.touch()
+	nextLook(t, looks)
+	if s.ending.decided() || len(s.shutdownReq) != 0 {
+		t.Fatal("relaunched into the build installed while a child's activity could not be read")
+	}
+	if busy, ok := s.relaunchIfQuiet(false); ok || busy.Conversations != 1 {
+		t.Fatalf("quiet relaunch with a child unanswered: began %v, busy %+v; want refused, the child counted as working", ok, busy)
+	}
+	go func() {
+		for range looks {
+		}
+	}()
+	sc.busy.Store(false)
+	sc.failing.Store(false)
+	s.reg.setActivity(id, ch, childActivityResponse{}, time.Now()) // the next poll's news
+	select {
+	case <-s.shutdownReq:
+	case <-time.After(5 * time.Second):
+		t.Fatal("did not relaunch once the child answered that it was idle")
+	}
+	if !s.ending.relaunching() {
+		t.Fatal("the shutdown begun is no relaunch")
+	}
+}
+
 // TestAnAppStartedServerLeavesTheRelaunchToTheApp: a server the desktop app
 // started never relaunches into a build installed under it by itself, quiet
 // or not: the app offers the relaunch, and relaunches itself with it, when

@@ -470,8 +470,11 @@ func BusyWorkOf(sessions []Session) BusyWork {
 	return b
 }
 
+// add counts s's work. A session whose child did not answer its latest poll
+// (Session.Unanswered) counts as a conversation running a turn: one may have
+// started since it last answered, and stopping it would lose that turn.
 func (b *BusyWork) add(s Session) {
-	if s.Busy {
+	if s.Busy || s.Unanswered {
 		b.Conversations++
 	}
 	b.Tasks += s.BackgroundTasks
@@ -486,29 +489,51 @@ func (b BusyWork) Quiet() bool { return b.Conversations == 0 && b.Tasks == 0 }
 // refreshActivity asks every running session's child now whether it runs a
 // turn or a task, and records the answers, so a decision taken next reads
 // what runs now, not what the last poll found. A child that does not answer
-// keeps what it was last seen to be, as a poll leaves it.
-func (s *Server) refreshActivity() {
+// is recorded as unanswered (Session.Unanswered), which counts as busy. It
+// returns the children it asked, by session ID.
+func (s *Server) refreshActivity() map[string]*child {
+	asked := s.reg.runningChildren()
 	var wg sync.WaitGroup
-	for id, c := range s.reg.runningChildren() {
+	for id, c := range asked {
 		wg.Go(func() {
 			if activity, err := childActivity(c); err == nil {
 				s.reg.setActivity(id, c, activity, time.Now())
+			} else {
+				s.reg.setUnanswered(id, c)
 			}
 		})
 	}
 	wg.Wait()
+	return asked
+}
+
+// unasked counts the running sessions of m whose child is not the one asked
+// for it (refreshActivity) — started, or restarted, since — and not already
+// counted busy: none has said what it runs, so each counts as running a turn.
+// Call it on the actor.
+func unasked(m map[string]*sessionEntry, asked map[string]*child) int {
+	n := 0
+	for id, e := range m {
+		if e.State == SessionRunning && e.child != nil && asked[id] != e.child && !e.Busy && !e.Unanswered {
+			n++
+		}
+	}
+	return n
 }
 
 // relaunchIfQuiet begins a relaunch if no session runs a turn or a background
 // task, and returns the work that runs otherwise. It asks the children first
 // (refreshActivity); the decision and the end of sessionLife are then one step
-// on the registry actor, as endIf's are. Clients attached to the server hold
+// on the registry actor, as endIf's are. A session whose child did not answer,
+// or was not asked, counts as running a turn: the relaunch waits for it to say
+// otherwise, and autoRelaunch looks again when it does, its answer changing
+// the session's record. Clients attached to the server hold
 // nothing up: they follow it (attachEnd), and the handoff holds the new server
 // for them. A relaunch already decided on is reported as begun; once a stop is
 // decided on, nothing is. auto marks the relaunch as the server's own
 // (autoRelaunching).
 func (s *Server) relaunchIfQuiet(auto bool) (BusyWork, bool) {
-	s.refreshActivity()
+	asked := s.refreshActivity()
 	var busy BusyWork
 	ok := false
 	s.reg.do(func(m map[string]*sessionEntry) {
@@ -516,7 +541,9 @@ func (s *Server) relaunchIfQuiet(auto bool) (BusyWork, bool) {
 			ok = s.ending.relaunching()
 			return
 		}
-		if busy = busyWork(m); !busy.Quiet() {
+		busy = busyWork(m)
+		busy.Conversations += unasked(m, asked)
+		if !busy.Quiet() {
 			return
 		}
 		s.closing.Store(true)
@@ -539,7 +566,8 @@ const NoAutoRelaunchEnv = "JUGGLER_NO_AUTO_RELAUNCH"
 // autoRelaunch relaunches the server into a build installed at its path once
 // nothing would be lost by it: no session runs a turn or a background task
 // (relaunchIfQuiet). A server with work running waits — it looks again at each
-// change of its sessions, which the activity polls make as the work ends — and
+// change of its sessions, which the activity polls make as the work ends, or
+// as a child that did not answer (Session.Unanswered) answers again — and
 // says so meanwhile (installedBuild), for whoever offers the relaunch.
 //
 // What is installed has settled before it is seen (watchInstalledBuild): a

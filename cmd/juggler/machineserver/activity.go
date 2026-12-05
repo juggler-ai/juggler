@@ -24,16 +24,20 @@ const activityPollInterval = 2 * time.Second
 const retireRetryMax = 30 * time.Second
 
 // activityHTTP asks children for their activity. Its timeout keeps one stuck
-// child from stalling its poller past a couple of intervals; a poll decides
-// nothing, so one given up on costs only a sample.
+// child from stalling its poller past a couple of intervals. A poll given up
+// on stops nothing: the child counts as busy (Session.Unanswered) until a
+// later poll answers, so a healthy child too loaded to answer in time only
+// delays a relaunch.
 var activityHTTP = &http.Client{Timeout: activityPollInterval}
 
 // pollActivity asks c, every interval, whether it is running a turn and
 // records the answer on session id (Session.Busy, Session.LastActive,
 // Session.Conversations, Session.BackgroundTasks). It
-// returns when c exits. A poll that fails records nothing: an unreachable
-// child is either gone — which its supervisor records — or stuck, and a stuck child
-// stays whatever it was last seen to be rather than turning idle under a turn.
+// returns when c exits. A poll that fails records only that it went
+// unanswered (Session.Unanswered): an unreachable child is either gone — which
+// its supervisor records — or stuck, and a stuck child keeps what it was last
+// seen to be rather than turning idle under a turn, while a decision that
+// would stop its work counts it as busy until it answers again.
 //
 // Each answer carries the revision of the child's attention report, which is
 // fetched and recorded (Session.Attention) whenever the revision has moved
@@ -60,6 +64,7 @@ func (s *Server) pollActivity(id string, c *child, every time.Duration) {
 		}
 		activity, err := childActivity(c)
 		if err != nil {
+			s.reg.setUnanswered(id, c)
 			continue
 		}
 		now := time.Now()
@@ -139,11 +144,24 @@ func (r *registry) setActivity(id string, c *child, activity childActivityRespon
 			return
 		}
 		e.Busy = activity.Active
+		e.Unanswered = false
 		e.Conversations = activity.Conversations
 		e.BackgroundTasks = activity.BackgroundTasks
 		e.BackgroundTaskNames = activity.BackgroundTaskNames
 		if activity.Active {
 			e.LastActive = &at
+		}
+	})
+}
+
+// setUnanswered records that child c of session id did not answer an activity
+// poll (Session.Unanswered), leaving what it last answered as it was. A poll of
+// any child but the one the entry holds now is dropped, as setActivity drops
+// one.
+func (r *registry) setUnanswered(id string, c *child) {
+	r.do(func(m map[string]*sessionEntry) {
+		if e, ok := m[id]; ok && e.child == c {
+			e.Unanswered = true
 		}
 	})
 }

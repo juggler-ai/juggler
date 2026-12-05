@@ -8,6 +8,9 @@ import (
 	"encoding/json"
 	"os"
 	"strings"
+	"time"
+
+	"juggler/internal/projectpaths"
 )
 
 // ImportSource names the transcript an imported conversation was made from:
@@ -15,7 +18,8 @@ import (
 // and a digest of the content that was imported. The same Kind and ID with a
 // different Digest is the same session grown since, which imports again as a
 // conversation of its own rather than overwriting what the user has done with
-// the first.
+// the first; an importer that would not offer such a copy unasked tells it by
+// Kind and ID alone (ProjectImportRecords).
 type ImportSource struct {
 	Kind   string `json:"kind"`
 	ID     string `json:"id"`
@@ -60,6 +64,44 @@ func readConvImportRecord(convDir string) (ImportSource, bool) {
 		return ImportSource{}, false
 	}
 	return src, true
+}
+
+// ImportRecord is a conversation of a project that an import made: the
+// transcript it was made from, and when its record was written, which is when
+// it was imported.
+type ImportRecord struct {
+	Source ImportSource
+	ConvID string
+	At     time.Time
+}
+
+// ProjectImportRecords lists the import record of every conversation of
+// project that an import made, open ones and binned ones alike (as
+// ImportedSources counts them), read from the project's state folder on disk.
+// It needs no session, so an importer can tell which of another agent's
+// sessions a project already holds a copy of — under any digest — before
+// choosing what to offer. Empty for a project with no state folder.
+func ProjectImportRecords(project string) []ImportRecord {
+	var out []ImportRecord
+	stateDir := projectpaths.StateDir(project)
+	for _, dir := range []string{stateDir, ConvBinDir(stateDir)} {
+		idx, err := ScanConvDirs(dir)
+		if err != nil {
+			continue
+		}
+		for id, folder := range idx.ByID {
+			src, ok := readConvImportRecord(folder)
+			if !ok {
+				continue
+			}
+			rec := ImportRecord{Source: src, ConvID: id}
+			if info, err := os.Stat(ConvImportRecordPath(folder)); err == nil {
+				rec.At = info.ModTime()
+			}
+			out = append(out, rec)
+		}
+	}
+	return out
 }
 
 // ImportedSources maps the Key of every transcript this project has imported

@@ -310,7 +310,7 @@ func (c *Client) SessionURL(s Session) string {
 //
 // The call has no timeout of its own: it lasts while the server works on it,
 // which bounds every wait in an open itself (a stopping child's exit, a spawn
-// within childStartTimeout). A server that dies meanwhile drops the
+// — each for as long as the child makes progress, childProgressWindow). A server that dies meanwhile drops the
 // connection, which ends the call as ErrNoServer.
 func (c *Client) OpenSession(project string) (sess Session, opened bool, err error) {
 	return c.OpenSessionFor(project, nil)

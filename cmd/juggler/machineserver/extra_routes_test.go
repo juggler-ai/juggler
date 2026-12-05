@@ -91,7 +91,7 @@ func TestExtraRoutesSeam(t *testing.T) {
 		t.Fatalf("WriteMessageError wrote %d %+v", rec.Code, envelope)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), childStartTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), defaultChildProgressWindow)
 	defer cancel()
 	held, err := host.OpenSession(ctx, t.TempDir())
 	if err != nil {

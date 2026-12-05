@@ -360,7 +360,7 @@ func TestShutdownReturnsThoughAChildIsNeverReaped(t *testing.T) {
 	// this one hang, then ends rather than holding the package to its timeout.
 	t.Cleanup(func() { close(release) })
 	openStandIn(t, front)
-	shutDownWithin(t, s, 4*childStopGrace)
+	shutDownWithin(t, s, 4*childReapGrace)
 	supervisorsEnded(t, s, "after shutdown with an unreaped child")
 	if list := s.reg.snapshot(); len(list) != 0 {
 		t.Fatalf("after shutdown: sessions %+v, want none", list)

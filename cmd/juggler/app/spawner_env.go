@@ -16,7 +16,8 @@ import (
 // spawnerEnv is what a session child's spawner hands it in its environment
 // (internal/ingress): the ingress secret, the API token it minted, and — for a
 // machine server's child — that server's address, control token, the
-// session's id there, and the build the child must be.
+// session's id there, and the build the child must be — and whether it
+// follows the child's start and stop (ingress.LifecycleEnv).
 type spawnerEnv struct {
 	// ingressSecret is handed to the server as Config.IngressSecret.
 	ingressSecret string
@@ -29,6 +30,10 @@ type spawnerEnv struct {
 	// build is the Go build ID the machine server requires of its children
 	// (ingress.SupervisorBuildEnv); "" requires none.
 	build string
+	// lifecycle is whether the spawner follows this child's start and stop by
+	// its progress lines, and asks it to stop by closing its standard input
+	// (ingress.LifecycleEnv; see childLifecycle).
+	lifecycle bool
 }
 
 // takeSpawnerEnv takes every spawner variable out of this process's
@@ -36,7 +41,7 @@ type spawnerEnv struct {
 // login-shell probe — inherits them. Every launch calls it, before it spawns
 // anything; keep decides what the launch holds on to.
 func takeSpawnerEnv() spawnerEnv {
-	e := spawnerEnv{ingressSecret: ingress.TakeSecret(), apiToken: ingress.TakeToken(), build: ingress.TakeSupervisorBuild()}
+	e := spawnerEnv{ingressSecret: ingress.TakeSecret(), apiToken: ingress.TakeToken(), build: ingress.TakeSupervisorBuild(), lifecycle: ingress.TakeLifecycle()}
 	if addr, token, session := ingress.TakeSupervisor(); addr != "" && token != "" {
 		e.supervisor = server.Supervisor{Addr: addr, Token: token, Session: session}
 	}
@@ -68,6 +73,9 @@ func (e spawnerEnv) environ() []string {
 	}
 	if e.build != "" {
 		env = append(env, ingress.SupervisorBuildEnv+"="+e.build)
+	}
+	if e.lifecycle {
+		env = append(env, ingress.LifecycleEnv+"=1")
 	}
 	if s := e.supervisor; s.Addr != "" {
 		env = append(env,

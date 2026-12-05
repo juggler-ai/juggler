@@ -563,8 +563,8 @@ type openResult struct {
 
 // openSession spawns (or reuses) the session child for project, an absolute
 // folder (resolveProject). Reuse answers 200 with the live record; a fresh
-// spawn waits until the child reports its address (bounded by
-// childStartTimeout) and answers 201. A spawn already in flight answers
+// spawn waits until the child reports its address (for as long as it makes
+// progress, childProgressWindow) and answers 201. A spawn already in flight answers
 // "starting" at once, or with wait once that spawn has settled, as a fresh one
 // would (see awaitStarted). A wait ends early when caller ends. The server
 // shutting down refuses with 503.
@@ -648,8 +648,8 @@ func refused(status int, m msg.Message) openResult {
 // is spawning or has spawned: once the session is no longer starting, with
 // its record — 200 running, 502 errored — or 409 if a stop removed it. A
 // session waiting to restart is answered as it stands: its backoff is not a
-// spawn in flight. The wait is bounded by the spawn's own handshake timeout
-// and by the caller staying.
+// spawn in flight. The wait is bounded by the spawn's own no-progress
+// window and by the caller staying.
 func (s *Server) awaitStarted(caller context.Context, id string) openResult {
 	if started := s.reg.whenStarted(id); started != nil {
 		awaitingSpawn(id)

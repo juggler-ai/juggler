@@ -32,6 +32,12 @@ func (s *Server) initiateShutdown() {
 	})
 }
 
+// SetTeardownProgress has Shutdown call report with each teardown step's name
+// as it begins that step. Call it before Shutdown can run.
+func (s *Server) SetTeardownProgress(report func(step string)) {
+	s.teardownProgress = report
+}
+
 // ShutdownChan returns a channel that is closed when shutdown is requested
 func (s *Server) ShutdownChan() <-chan struct{} {
 	return s.shutdownChan
@@ -238,6 +244,15 @@ func (s *Server) Shutdown(ctx context.Context) error {
 				st.sessionManager.Shutdown()
 			}
 		}},
+	}
+
+	if report := s.teardownProgress; report != nil {
+		for i, step := range steps {
+			steps[i].run = func() {
+				report(step.name)
+				step.run()
+			}
+		}
 	}
 
 	release := func() error {

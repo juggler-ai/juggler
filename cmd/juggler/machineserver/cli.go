@@ -35,7 +35,7 @@ var ErrNoServer = errors.New("no Juggler server is running on this machine; star
 // cliTimeout bounds one control-API call other than an open: the longest
 // answers once its work is done (a stop waits out its child's exit). An open
 // has no such bound (OpenSession). A call that outlasts it is ErrServerSlow.
-const cliTimeout = childStartTimeout + 10*time.Second
+const cliTimeout = defaultChildProgressWindow + 10*time.Second
 
 const serverUsage = `Usage: juggler server <command>
 

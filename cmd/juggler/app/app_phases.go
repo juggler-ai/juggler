@@ -266,6 +266,7 @@ func (a *App) initServer() error {
 		accounts.ApplyDefaultNames()
 		srv.RefreshProviders()
 	})
+	srv.SetTeardownProgress(func(step string) { a.lifecycle.progress("stopping: " + step) })
 	a.pushCleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), serverShutdownTimeout)
 		defer cancel()

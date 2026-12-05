@@ -173,6 +173,7 @@ type Server struct {
 	startTime        time.Time // Server start time for health/instance endpoint
 	shutdownChan     chan struct{}
 	shutdownOnce     sync.Once
+	teardownProgress func(step string)   // Told each teardown step as Shutdown begins it (SetTeardownProgress); nil tells no one
 	workerManager    *worker.Manager     // Go worker manager
 	stopWake         func()              // Drops the system-wake subscription New took for workerManager; nil before New finishes
 	stopProcessWatch func()              // Drops the process-inventory subscription New took; nil before New finishes

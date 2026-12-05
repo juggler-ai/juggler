@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -45,6 +46,55 @@ const helperRetireEnv = "JUGGLER_MACHINESERVER_HELPER_RETIRE"
 // ExitOtherBuild, as a child of another build than its server's does.
 const helperOtherBuildEnv = "JUGGLER_MACHINESERVER_HELPER_OTHER_BUILD"
 
+// helperStartForEnv, set to a duration, makes the stand-in child spend that
+// long starting, printing a progress line every helperPace, before it
+// listens.
+const helperStartForEnv = "JUGGLER_MACHINESERVER_HELPER_START_FOR"
+
+// helperStallEnv, set to 1, makes the stand-in child print a few progress
+// lines as it starts, then hang, never reporting its address.
+const helperStallEnv = "JUGGLER_MACHINESERVER_HELPER_STALL"
+
+// helperStopForEnv, set to a duration, makes the stand-in child spend that
+// long shutting down once asked to stop, printing a progress line every
+// helperPace, then write helperFlushedEnv's file and exit 0.
+const helperStopForEnv = "JUGGLER_MACHINESERVER_HELPER_STOP_FOR"
+
+// helperFlushedEnv names the file the stand-in child writes once its shutdown
+// is complete, standing in for the state a real child flushes.
+const helperFlushedEnv = "JUGGLER_MACHINESERVER_HELPER_FLUSHED"
+
+// helperStopWedgedEnv, set to 1, makes the stand-in child ignore a request to
+// stop and print nothing more, as a wedged child would.
+const helperStopWedgedEnv = "JUGGLER_MACHINESERVER_HELPER_STOP_WEDGED"
+
+// helperPace is how often a stand-in child that is starting or stopping
+// slowly prints a progress line.
+const helperPace = 20 * time.Millisecond
+
+// helperProgressFor prints a progress line for stage every helperPace for d.
+func helperProgressFor(stage string, d time.Duration) {
+	for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(helperPace) {
+		fmt.Printf("%s%s\n", ingress.ProgressPrefix, stage)
+	}
+}
+
+// helperShutDown is the stand-in child's answer to a request to stop: it
+// spends helperStopForEnv's span shutting down, if set, records that it
+// finished (helperFlushedEnv), and exits 0.
+func helperShutDown() {
+	if span := os.Getenv(helperStopForEnv); span != "" {
+		d, _ := time.ParseDuration(span)
+		helperProgressFor("stopping", d)
+	}
+	if flushed := os.Getenv(helperFlushedEnv); flushed != "" {
+		if err := os.WriteFile(flushed, []byte("flushed\n"), 0o644); err != nil {
+			os.Exit(1)
+		}
+	}
+	os.Exit(0)
+}
+
 // TestHelperSessionChild is not a test: it is the session child that
 // spawnHelperChildren execs, this test binary run again with helperChildEnv
 // set. It does what a child must for spawnChild — prints JUGGLER_ADDR= once it
@@ -53,12 +103,30 @@ const helperOtherBuildEnv = "JUGGLER_MACHINESERVER_HELPER_OTHER_BUILD"
 // /exit/<code> makes it answer, then exit with that code, as a crash (non-zero)
 // or a deliberate shutdown (0) would. With helperHangEnv set it never gets as
 // far as listening, and with helperOtherBuildEnv it exits before it starts.
+// Spawned under ingress.LifecycleEnv, it shuts down once its standard input
+// ends (helperShutDown); helperStartForEnv, helperStallEnv, helperStopForEnv
+// and helperStopWedgedEnv set how it paces its start and stop.
 func TestHelperSessionChild(t *testing.T) {
 	if os.Getenv(helperChildEnv) != "1" {
 		t.Skip("run only as the stand-in session child")
 	}
 	if os.Getenv(helperOtherBuildEnv) == "1" {
 		os.Exit(ExitOtherBuild)
+	}
+	if os.Getenv(ingress.LifecycleEnv) == "1" && os.Getenv(helperStopWedgedEnv) != "1" {
+		go func() {
+			_, _ = io.Copy(io.Discard, os.Stdin)
+			helperShutDown()
+		}()
+	}
+	if span := os.Getenv(helperStartForEnv); span != "" {
+		d, _ := time.ParseDuration(span)
+		helperProgressFor("starting", d)
+	}
+	if os.Getenv(helperStallEnv) == "1" {
+		helperProgressFor("starting", 3*helperPace)
+		time.Sleep(time.Hour)
+		os.Exit(0)
 	}
 	if addr := os.Getenv(helperHangEnv); addr != "" {
 		conn, err := net.Dial("tcp", addr) //nolint:gosec // the test's own loopback listener

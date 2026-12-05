@@ -55,6 +55,11 @@ type App struct {
 	// launch but a session child.
 	spawner spawnerEnv
 
+	// lifecycle reports this session child's progress to its spawner and
+	// hears it ask for a stop (childLifecycle); set by Run, and nil, doing
+	// nothing, before then.
+	lifecycle *childLifecycle
+
 	serverErrChan chan error
 	cleanups      []func()
 
@@ -72,10 +77,12 @@ type App struct {
 // shutdown trigger fires. All allocated resources are released by the deferred
 // cleanup walk, regardless of how Run exits.
 func (a *App) Run() error {
+	a.lifecycle = newChildLifecycle(a.spawner.lifecycle)
 	defer a.runCleanups()
 
 	phases := a.startupPhases()
 	for _, p := range phases {
+		a.lifecycle.progress("starting: " + p.name)
 		if err := p.fn(); err != nil {
 			a.startupFailed = true
 			return fmt.Errorf("%s: %w", p.name, err)
@@ -133,6 +140,7 @@ func (a *App) pushCleanup(fn func()) {
 func (a *App) runCleanups() {
 	a.cleanupOnce.Do(func() {
 		for i := len(a.cleanups) - 1; i >= 0; i-- {
+			a.lifecycle.progress(fmt.Sprintf("stopping: teardown %d of %d", len(a.cleanups)-i, len(a.cleanups)))
 			a.cleanups[i]()
 		}
 	})
@@ -159,6 +167,7 @@ func (a *App) releaseResources() {
 // end. Teardown must therefore be complete before quitNative is called.
 func (a *App) beginShutdown(quitNative func()) {
 	a.releaseResources()
+	a.lifecycle.progress("stopping: native quit")
 	quitNative()
 }
 

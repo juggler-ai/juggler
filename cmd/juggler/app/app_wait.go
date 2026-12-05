@@ -153,6 +153,19 @@ func (a *App) waitForExit() {
 			func(line string) { jlog.Info("%s", line) }, quit)
 	}
 
+	// A session child's spawner asks it to stop by closing its standard input
+	// (childLifecycle), which owes the same teardown a Ctrl-C does — on
+	// Windows, where a spawner cannot signal its child, it is the only way to
+	// ask.
+	if asked := a.lifecycle.stopRequested(); asked != nil {
+		go func() {
+			<-asked
+			jlog.Info("📴 Asked to stop by the process that spawned this session, shutting down...")
+			a.lifecycle.progress("stopping: requested")
+			quit()
+		}()
+	}
+
 	devMode := a.devModeEnabled()
 	selected := selectedEngineHost{}
 	if !a.flags.testMode {

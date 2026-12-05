@@ -103,9 +103,9 @@ func heldRetirement(t *testing.T, accepted bool) (*Server, Session, *child, *cla
 	return s, sess, c, cl, release, polled
 }
 
-// stopBound is what an explicit stop owes its caller: the child's interrupt
-// grace, then its kill grace (child.stop), with one more for the bookkeeping.
-const stopBound = 3 * childStopGrace
+// stopBound is what an explicit stop owes its caller: the child's no-progress
+// window, then its kill grace (child.stop), with one more for the bookkeeping.
+const stopBound = defaultChildProgressWindow + 2*childReapGrace
 
 // A stop or shutdown that meets a decision the child never answers does not
 // wait on it: it stops the child itself, and the child's exit ends the

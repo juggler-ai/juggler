@@ -9,12 +9,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"juggler/cmd/juggler/childcontain"
@@ -24,13 +26,22 @@ import (
 	"juggler/internal/logpaths"
 )
 
-// childStartTimeout bounds how long a freshly spawned session child may take
-// to print its bound address before the spawn is abandoned.
-const childStartTimeout = 20 * time.Second
+// defaultChildProgressWindow is childProgressWindow outside tests.
+const defaultChildProgressWindow = 20 * time.Second
 
-// childStopGrace is how long a child gets to exit after a graceful interrupt
-// before its process tree is killed.
-const childStopGrace = 3 * time.Second
+// childProgressWindow is how long a session child may go without printing a
+// line while it starts or stops before it is taken as wedged and its process
+// tree is killed. A child prints a line as it passes each stage of either
+// (ingress.ProgressPrefix), so the time it takes in all is bounded only by its
+// progress. The window must outlast the longest stage a child bounds itself:
+// the native quit that follows its teardown, which it gives 15 s. A variable
+// so tests can shorten it.
+var childProgressWindow = defaultChildProgressWindow
+
+// childReapGrace is how long a child gets to be reaped once it has been
+// killed, or has closed its output on its way out, before it is given up on
+// (awaitKilled) or killed (awaitProgressing).
+const childReapGrace = 3 * time.Second
 
 // ExitOtherBuild is the status a session child exits with, before its
 // handshake, when it is not the build its machine server spawns children from
@@ -68,6 +79,18 @@ type child struct {
 	// apiToken is the child's API token, minted here and handed to it in its
 	// environment (ingress.TokenEnv): what its spawner sends to call its API.
 	apiToken string
+	// stdin is the write end of the child's standard input. Closing it asks
+	// the child to stop (ingress.LifecycleEnv).
+	stdin io.Closer
+	// progress receives a token for each line the child prints. It holds one,
+	// and a line printed while one is waiting adds none.
+	progress chan struct{}
+	// outputEnded closes once the child's standard output has ended, after
+	// which nothing more can show progress.
+	outputEnded chan struct{}
+	// lastStage is the stage the child last reported (ingress.ProgressPrefix),
+	// named when it is killed for making no progress.
+	lastStage atomic.Pointer[string]
 }
 
 // newChildCommand builds the exec.Cmd for a session child. A package variable
@@ -148,6 +171,7 @@ func spawnChild(ctx context.Context, bin, project string, extra, env []string) (
 	}
 	cmd.Env = slices.DeleteFunc(cmd.Env, func(kv string) bool { return isLaunchIdentity(kv) || isSupervisorLink(kv) })
 	cmd.Env = append(cmd.Env, ingress.SecretEnv+"="+secret, ingress.TokenEnv+"="+token)
+	cmd.Env = append(cmd.Env, ingress.LifecycleEnv+"=1")
 	cmd.Env = append(cmd.Env, env...)
 
 	// The child's stderr carries only genuine panics / pre-logging output;
@@ -164,6 +188,10 @@ func spawnChild(ctx context.Context, bin, project string, extra, env []string) (
 	if err != nil {
 		return nil, fmt.Errorf("session child stdout pipe: %w", err)
 	}
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, fmt.Errorf("session child stdin pipe: %w", err)
+	}
 
 	childcontain.Prepare(cmd)
 	if err := cmd.Start(); err != nil {
@@ -174,7 +202,8 @@ func spawnChild(ctx context.Context, bin, project string, extra, env []string) (
 		jlog.Error("[machineserver] child containment incomplete for %s: %v", project, err)
 	}
 
-	c := &child{cmd: cmd, contained: contained, exited: make(chan struct{}), ingressSecret: secret, apiToken: token}
+	c := &child{cmd: cmd, contained: contained, exited: make(chan struct{}), ingressSecret: secret, apiToken: token,
+		stdin: stdin, progress: make(chan struct{}, 1), outputEnded: make(chan struct{})}
 
 	// Monitor: reap the process and release containment resources exactly once,
 	// whatever caused the exit. Everyone else observes c.exited.
@@ -182,41 +211,71 @@ func spawnChild(ctx context.Context, bin, project string, extra, env []string) (
 	go func() {
 		exit, err := reap(cmd.Process)
 		c.contained.Cleanup()
+		_ = stdin.Close()
 		c.end(exit, err)
 	}()
 
-	// Scan stdout for the ready handshake, then keep draining so the child
-	// never blocks on a full pipe. The scanner exits on EOF when the child does.
+	// Scan stdout for the ready handshake, taking every line as progress, then
+	// keep draining so the child never blocks on a full pipe. A line too long
+	// to scan ends the scan, not the draining. Both end at EOF, when the child
+	// exits.
 	addrCh := make(chan string, 1)
 	go func() {
+		defer close(c.outputEnded)
 		sc := bufio.NewScanner(stdout)
 		for sc.Scan() {
-			if addr, ok := strings.CutPrefix(sc.Text(), "JUGGLER_ADDR="); ok {
+			line := sc.Text()
+			if addr, ok := strings.CutPrefix(line, "JUGGLER_ADDR="); ok {
 				select {
 				case addrCh <- strings.TrimSpace(addr):
 				default:
 				}
 			}
+			if stage, ok := strings.CutPrefix(line, ingress.ProgressPrefix); ok {
+				c.lastStage.Store(&stage)
+			}
+			select {
+			case c.progress <- struct{}{}:
+			default:
+			}
 		}
+		_, _ = io.Copy(io.Discard, stdout)
 	}()
 
-	select {
-	case addr := <-addrCh:
-		c.addr = addr
-		return c, nil
-	case <-c.exited:
-		if c.exit != nil && c.exit.ExitCode() == ExitOtherBuild {
-			return nil, fmt.Errorf("session child for %s: %w", project, errOtherBuild)
+	window := childProgressWindow
+	quiet := time.NewTimer(window)
+	defer quiet.Stop()
+	for {
+		select {
+		case addr := <-addrCh:
+			c.addr = addr
+			return c, nil
+		case <-c.exited:
+			if c.exit != nil && c.exit.ExitCode() == ExitOtherBuild {
+				return nil, fmt.Errorf("session child for %s: %w", project, errOtherBuild)
+			}
+			return nil, fmt.Errorf("session child for %s exited before reporting its address (see %s)",
+				project, logpaths.StderrLogPath(project))
+		case <-ctx.Done():
+			c.kill()
+			return nil, fmt.Errorf("session child for %s cancelled before reporting its address: %w", project, ctx.Err())
+		case <-c.progress:
+			quiet.Reset(window)
+		case <-quiet.C:
+			c.kill()
+			return nil, fmt.Errorf("session child for %s made no progress for %s while starting%s, and was killed (see %s)",
+				project, window, c.lastStageNote(), logpaths.ServerLogPath(project))
 		}
-		return nil, fmt.Errorf("session child for %s exited before reporting its address (see %s)",
-			project, logpaths.StderrLogPath(project))
-	case <-ctx.Done():
-		c.kill()
-		return nil, fmt.Errorf("session child for %s cancelled before reporting its address: %w", project, ctx.Err())
-	case <-time.After(childStartTimeout):
-		c.kill()
-		return nil, fmt.Errorf("session child for %s did not report its address within %s", project, childStartTimeout)
 	}
+}
+
+// lastStageNote names the stage the child last reported, for a message that
+// follows another clause, or is "" if it reported none.
+func (c *child) lastStageNote() string {
+	if stage := c.lastStage.Load(); stage != nil {
+		return fmt.Sprintf(" (its last stage: %s)", *stage)
+	}
+	return ""
 }
 
 // SessionChild is a session child spawned for a caller of its own rather than
@@ -249,8 +308,8 @@ func (s *SessionChild) Token() string { return s.c.apiToken }
 // Exited closes when the child process has ended.
 func (s *SessionChild) Exited() <-chan struct{} { return s.c.exited }
 
-// Stop interrupts the child, gives it its grace to shut down, then kills its
-// process tree, and returns once it has exited.
+// Stop asks the child to shut down, waits while it makes progress, kills its
+// process tree if it stops making any, and returns once it has exited.
 func (s *SessionChild) Stop() { s.c.stop() }
 
 // end records how the child ended and closes exited, once: the first of the
@@ -270,7 +329,7 @@ func (c *child) end(exit *os.ProcessState, err error) {
 func (c *child) awaitKilled() {
 	select {
 	case <-c.exited:
-	case <-time.After(childStopGrace):
+	case <-time.After(childReapGrace):
 		jlog.Error("[machineserver] session child pid %d did not exit after kill; giving up on it", c.cmd.Process.Pid)
 		c.end(nil, errUnreaped)
 	}
@@ -283,25 +342,57 @@ func (c *child) kill() {
 	c.awaitKilled()
 }
 
-// stop tears the child down: graceful interrupt, a grace period, then a
-// process-tree kill. It returns once the process has exited, or has been given
-// up on as unreapable (awaitKilled). On Windows, where signalling another
-// process is unsupported, it tree-kills immediately.
+// stop tears the child down: it asks the child to stop by closing its
+// standard input (ingress.LifecycleEnv), waits while the child shuts down and
+// goes on reporting progress (awaitProgressing), and kills its process tree
+// only once it has gone childProgressWindow without a line. It returns once
+// the process has exited, or has been given up on as unreapable
+// (awaitKilled).
 func (c *child) stop() {
 	if c == nil || c.cmd == nil || c.cmd.Process == nil {
 		return
 	}
-	if err := c.cmd.Process.Signal(os.Interrupt); err != nil {
+	if c.stdin != nil {
+		_ = c.stdin.Close()
+	}
+	if !c.awaitProgressing() {
 		_ = c.contained.Terminate()
-	} else {
-		select {
-		case <-c.exited:
-			return
-		case <-time.After(childStopGrace):
-			_ = c.contained.Terminate()
-		}
 	}
 	c.awaitKilled()
+}
+
+// awaitProgressing waits for a child asked to stop to exit, for as long as it
+// goes on printing lines. It reports true once the child has exited. It
+// reports false, having logged why, when childProgressWindow passes with no
+// line from it, or when its output has ended and it is not reaped within
+// childReapGrace after.
+func (c *child) awaitProgressing() bool {
+	window := childProgressWindow
+	quiet := time.NewTimer(window)
+	defer quiet.Stop()
+	ended := c.outputEnded
+	for {
+		select {
+		case <-c.exited:
+			return true
+		case <-c.progress:
+			if ended != nil {
+				quiet.Reset(window)
+			}
+		case <-ended:
+			// A child that has closed its output is on its way out; nothing
+			// more it does can show.
+			ended = nil
+			quiet.Reset(childReapGrace)
+		case <-quiet.C:
+			if ended == nil {
+				jlog.Error("[machineserver] session child pid %d closed its output but was not reaped within %s; killing its process tree", c.cmd.Process.Pid, childReapGrace)
+			} else {
+				jlog.Error("[machineserver] session child pid %d made no progress for %s while stopping%s; killing its process tree", c.cmd.Process.Pid, window, c.lastStageNote())
+			}
+			return false
+		}
+	}
 }
 
 // exitedCleanly reports whether the exited process ended with status 0: a

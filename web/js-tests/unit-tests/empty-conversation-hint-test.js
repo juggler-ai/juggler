@@ -47,7 +47,7 @@ import '../../js/components/conversation-tab.js';
 import { setGuidanceShown } from '../../js/services/guidance/nudge-engine.js';
 import { setReplySuggestionsEnabledCached } from '../../js/services/reply-suggestions-setting.js';
 import { isolatePrefs } from '../utilities/pref-isolation.js';
-import { facts } from '../../js/services/guidance/facts.js';
+import { facts, reportFact } from '../../js/services/guidance/facts.js';
 import { reportInstructionFiles } from '../../js/model/conversation-seeder.js';
 
 /**
@@ -258,16 +258,19 @@ export async function runTests() {
         && Math.abs((r.top + r.bottom) / 2 - (top + bottom) / 2) <= 1;
     };
 
-    // The placement above is the FIRST one, and the band moves under it: each
-    // standing context item that renders pushes the content's bottom down, and
-    // the hint is repositioned after. So a placement centred in the band as it
-    // was is exactly what a lane sharing a machine with eight others reads —
-    // the geometry is right, just one render behind. Wait for the two to agree
-    // instead. Non-throwing on the deadline, so a hint that genuinely never
-    // settles is reported by the assertions below, with the numbers.
-    try {
-      await waitFor(centredInBand, { description: 'the starting hint to settle in the clear band' });
-    } catch { /* fall through — the assertions report the exact geometry */ }
+    // The band moves under the hint as content renders: the standing items and
+    // footer above it, the starter prompts and composer below. The app re-fits
+    // on a ResizeObserver, which a lane may not deliver at all, so wait for
+    // that content to be there, then fit and measure in one task, where nothing
+    // can move the band in between. The starters wait on the "Suggest prompts"
+    // setting, which the column's suggestions controller reads from the server
+    // when it attaches.
+    const row = /** @type {HTMLElement|null} */ (rootCol.suggestionsRow);
+    await waitFor(() => !!row && row.hidden === false && row.querySelectorAll('.reply-suggestion').length > 0
+      && !!inner.querySelector('conversation-footer'),
+    { description: 'the footer above the band and the starter prompts below it to render' });
+    rootCol._positionEmptyHint();
+    assert(centredInBand() || hint.classList.contains('no-room'), 'test setup: a fresh fit should centre the hint');
 
     const { top: bandTop, bottom: bandBottom } = band();
     assert(hint.classList.contains('no-room') === false,
@@ -314,15 +317,37 @@ export async function runTests() {
     assert(hint.classList.contains('no-room') === false && !hint.classList.contains('no-room-for-tips'),
       'the hint, tip and all, should come back when the viewport has room for it again');
 
+    // --- The strip changing height on its own re-decides the fit ---
+
+    // A fact arriving rebuilds the strip, and nothing about the band moves, so
+    // no ResizeObserver re-fits it: here the project gaining an instruction
+    // file drops the tall AGENTS.md tip with its button. Aimed a pixel short of
+    // holding the stack with that tip, the band holds the stack without it.
+    reportFact('instruction-files', conversation.id, 0);
+    rootCol._positionEmptyHint();
+    assert(tips.classList.contains('empty-hint-tips--tall'),
+      'test setup: with no instruction files the strip should lead with the tall AGENTS.md tip');
+    const tallStack = stack.offsetHeight;
+    container.style.height = `${parseFloat(fullHeight) - ((band().bottom - band().top) - (tallStack + 31))}px`;
+    rootCol._positionEmptyHint();
+    assert(hint.classList.contains('no-room-for-tips'),
+      `test setup: a ${Math.round(band().bottom - band().top)}px band should not hold the ${tallStack}px stack `
+      + 'with its clearance, so the tip should be shed');
+    reportFact('instruction-files', conversation.id, 1);
+    assert(!tips.classList.contains('empty-hint-tips--tall'),
+      'test setup: once the project has an instruction file the strip should carry no tall tip');
+    assert(hint.classList.contains('no-room') === false && !hint.classList.contains('no-room-for-tips'),
+      'a tip strip rebuilt shorter should be fitted again at once, and now fit with its tip, '
+      + `but the hint is "${hint.className}" (stack ${stack.offsetHeight}px, `
+      + `band ${Math.round(band().bottom - band().top)}px)`);
+    container.style.height = fullHeight;
+    rootCol._positionEmptyHint();
+
     // --- The tip and the starter prompts can each be switched off ---
 
     // Each switch takes effect in the conversation already on screen, and takes
     // only its own half: the composer gestures stay whatever either says. The
-    // starters wait on the "Suggest prompts" setting, which the column's
-    // suggestions controller reads from the server when it attaches.
-    const row = /** @type {HTMLElement|null} */ (rootCol.suggestionsRow);
-    await waitFor(() => !!row && row.hidden === false && row.querySelectorAll('.reply-suggestion').length > 0,
-      { description: 'a fresh conversation to offer starter prompts above its composer' });
+    // starter prompts were waited for above, before the band was measured.
 
     setGuidanceShown(false);
     assert(getComputedStyle(/** @type {HTMLElement} */ (tips)).display === 'none',

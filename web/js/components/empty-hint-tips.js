@@ -51,6 +51,13 @@ const ROTATE_MS = 8000;
 /** How long one tip takes to slide out and the next in (ms). */
 const SLIDE_MS = 350;
 
+/**
+ * Fired (bubbling) from the strip each time it is rebuilt or taken down, which
+ * can change its height: the hint around it fits itself to the room it has, and
+ * nothing about that room moved.
+ */
+export const EMPTY_HINT_TIPS_CHANGED_EVENT = 'empty-hint-tips-changed';
+
 /** The query the starting hint hides its keyboard-only rows by. */
 const TOUCH_QUERY = '(hover: none) and (pointer: coarse)';
 
@@ -146,6 +153,7 @@ class EmptyHintTips extends JugglerElement {
     if (!shown) {
       this._stopRotation();
       this.replaceChildren();
+      this._announceChange();
       return;
     }
     const tips = rotation(this._context);
@@ -153,6 +161,12 @@ class EmptyHintTips extends JugglerElement {
     this._stopRotation();
     this.replaceChildren();
     this._build(tips);
+    this._announceChange();
+  }
+
+  /** @private */
+  _announceChange() {
+    this.dispatchEvent(new CustomEvent(EMPTY_HINT_TIPS_CHANGED_EVENT, { bubbles: true }));
   }
 
   /**

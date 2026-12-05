@@ -54,6 +54,7 @@ import JugglerElement from './juggler-element.js';
 import { StatusMessageBuilder } from '../services/status-message-builder.js';
 import { guarded } from '../utils/fault-report.js';
 import { emptyHintStackMarkup, syncEnterKeyHints } from './empty-hint-stack.js';
+import { EMPTY_HINT_TIPS_CHANGED_EVENT } from './empty-hint-tips.js';
 import { ENTER_KEY_EVENT } from '../services/enter-key.js';
 import { reportInstructionFiles } from '../model/conversation-seeder.js';
 import { isFileDrag, installFileDropGuard, markFileDropAccepted } from '../utils/file-drop.js';
@@ -1143,6 +1144,13 @@ class ConversationArea extends JugglerElement {
     this.onWindow(GUIDANCE_CHANGED_EVENT, hintChanged);
     // Settings › Keyboard shortcuts swapped which of Enter / Shift+Enter sends.
     this.onWindow(ENTER_KEY_EVENT, () => syncEnterKeyHints(this));
+    // The tip strip rebuilt (a fact arrived, the tips went off or on): the
+    // stack's height may have changed with the band standing still, which no
+    // ResizeObserver here sees, so the fit is decided again.
+    this.on(this, EMPTY_HINT_TIPS_CHANGED_EVENT, () => {
+      const hint = this.querySelector('conversation-empty-hint');
+      if (hint && !hint.classList.contains('hidden')) this._positionEmptyHint();
+    });
   }
 
   /**

@@ -77,7 +77,7 @@ func TestRetireScheduledSendOnlyHoldsWhenDue(t *testing.T) {
 			if w.sessionHeld() {
 				t.Fatal("fixture has a claim or live turn; this case must exercise pending work alone")
 			}
-			if accepted, err := m.TryRetire(); err != nil || accepted == due {
+			if accepted, err := m.TryRetire(nil); err != nil || accepted == due {
 				t.Errorf("TryRetire = %v, %v; want accepted=%v", accepted, err, !due)
 			}
 			if !w.hasPendingItems("") {

@@ -169,17 +169,17 @@ type Server struct {
 	// import 404s unless the two serve identical assets. A client that reconnects and reads an unchanged boot
 	// id knows the link merely blipped and can catch up with a Yjs state-vector
 	// resync; a changed one means the page itself is stale and must be reloaded.
-	bootID           string
-	startTime        time.Time // Server start time for health/instance endpoint
-	shutdownChan     chan struct{}
-	shutdownOnce     sync.Once
-	teardownProgress func(step string)   // Told each teardown step as Shutdown begins it (SetTeardownProgress); nil tells no one
-	workerManager    *worker.Manager     // Go worker manager
-	stopWake         func()              // Drops the system-wake subscription New took for workerManager; nil before New finishes
-	stopProcessWatch func()              // Drops the process-inventory subscription New took; nil before New finishes
-	extraRoutes      func(r *mux.Router) // Optional Config.ExtraRoutes hook, invoked at the end of setupRoutes
-	ingressSecret    string              // Config.IngressSecret: the supervisor's proof that a caller is off loopback ("" when there is no supervisor)
-	supervisor       Supervisor          // Config.Supervisor: the machine server this session's exposure switches go to (zero when there is none)
+	bootID            string
+	startTime         time.Time // Server start time for health/instance endpoint
+	shutdownChan      chan struct{}
+	shutdownOnce      sync.Once
+	lifecycleProgress func(stage string)  // Told each stage of a retirement decision or of Shutdown as it begins (SetLifecycleProgress); nil tells no one
+	workerManager     *worker.Manager     // Go worker manager
+	stopWake          func()              // Drops the system-wake subscription New took for workerManager; nil before New finishes
+	stopProcessWatch  func()              // Drops the process-inventory subscription New took; nil before New finishes
+	extraRoutes       func(r *mux.Router) // Optional Config.ExtraRoutes hook, invoked at the end of setupRoutes
+	ingressSecret     string              // Config.IngressSecret: the supervisor's proof that a caller is off loopback ("" when there is no supervisor)
+	supervisor        Supervisor          // Config.Supervisor: the machine server this session's exposure switches go to (zero when there is none)
 
 	// conversationCache holds the per-conversation Provider.Conversation
 	// handles: one handle per (convID, providerName, model), opened lazily

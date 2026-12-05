@@ -31,9 +31,10 @@ const defaultChildProgressWindow = 20 * time.Second
 
 // childProgressWindow is how long a session child may go without printing a
 // line while it starts or stops before it is taken as wedged and its process
-// tree is killed. A child prints a line as it passes each stage of either
-// (ingress.ProgressPrefix), so the time it takes in all is bounded only by its
-// progress. The window must outlast the longest stage a child bounds itself:
+// tree is killed, or while it decides whether to retire before it is given up
+// on and stopped (requestRetirement). A child prints a line as it passes each
+// stage of any of them (ingress.ProgressPrefix), so the time each takes in all
+// is bounded only by its progress. The window must outlast the longest stage a child bounds itself:
 // the native quit that follows its teardown, which it gives 15 s. A variable
 // so tests can shorten it.
 var childProgressWindow = defaultChildProgressWindow
@@ -91,6 +92,10 @@ type child struct {
 	// lastStage is the stage the child last reported (ingress.ProgressPrefix),
 	// named when it is killed for making no progress.
 	lastStage atomic.Pointer[string]
+	// stopAsked closes once stop has asked the child to stop, from when stop
+	// alone reads progress; stopOnce closes it.
+	stopAsked chan struct{}
+	stopOnce  sync.Once
 }
 
 // newChildCommand builds the exec.Cmd for a session child. A package variable
@@ -203,7 +208,7 @@ func spawnChild(ctx context.Context, bin, project string, extra, env []string) (
 	}
 
 	c := &child{cmd: cmd, contained: contained, exited: make(chan struct{}), ingressSecret: secret, apiToken: token,
-		stdin: stdin, progress: make(chan struct{}, 1), outputEnded: make(chan struct{})}
+		stdin: stdin, progress: make(chan struct{}, 1), outputEnded: make(chan struct{}), stopAsked: make(chan struct{})}
 
 	// Monitor: reap the process and release containment resources exactly once,
 	// whatever caused the exit. Everyone else observes c.exited.
@@ -351,6 +356,9 @@ func (c *child) kill() {
 func (c *child) stop() {
 	if c == nil || c.cmd == nil || c.cmd.Process == nil {
 		return
+	}
+	if c.stopAsked != nil {
+		c.stopOnce.Do(func() { close(c.stopAsked) })
 	}
 	if c.stdin != nil {
 		_ = c.stdin.Close()

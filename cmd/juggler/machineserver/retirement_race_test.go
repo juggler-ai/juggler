@@ -146,6 +146,37 @@ func TestRetirementRaceStopOrShutdown(t *testing.T) {
 	}
 }
 
+// A child that accepts a retirement request and then makes no progress, alive
+// but never answering, is wedged. The wait for its answer gives up once its
+// no-progress window passes and stops the child, so an open of its project
+// that joined the decision gets a fresh child rather than waiting for good.
+// The stand-in's answer is never released.
+func TestAnOpenDuringAWedgedRetirementGetsAFreshChild(t *testing.T) {
+	window := childProgressWindow
+	childProgressWindow = testProgressWindow
+	t.Cleanup(func() { childProgressWindow = window })
+	s, sess, c, _, _, polled := heldRetirement(t, true)
+
+	type opened struct{ res openResult }
+	done := make(chan opened, 1)
+	go func() { done <- opened{s.openSession(t.Context(), sess.Project, false)} }()
+	var got openResult
+	select {
+	case o := <-done:
+		got = o.res
+	case <-time.After(stopBound):
+		t.Fatalf("an open waited %s on a retirement the child never answers (child exited: %v)", stopBound, closed(c.exited))
+	}
+	if got.status != http.StatusCreated || got.sess.ID == sess.ID {
+		t.Fatalf("open during a wedged retirement = %d for session %q, want a fresh child (201) in place of %q", got.status, got.sess.ID, sess.ID)
+	}
+	retirementRaceWait(t, c.exited, "the wedged child's stop")
+	retirementRaceWait(t, polled, "retirement poller after giving up")
+	if _, ok := s.reg.get(sess.ID); ok {
+		t.Fatal("the wedged retirement left its session")
+	}
+}
+
 // A child that exits while it decides has decided by exiting: the wait for its
 // answer ends with the process, never left hanging. A clean exit is the end of
 // the session; a crash goes back to its supervisor, which restarts it.

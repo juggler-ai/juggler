@@ -40,12 +40,14 @@ type retirementResult struct {
 // commits: from its true answer on, the manager admits no work. The decision
 // runs to its end whatever the caller does — the session child's supervisor
 // learns it from the answer or, gone, from the child's exit — and its waits
-// are bounded by the workers' progress, never by a clock. An error (the
-// manager or a worker stopping meanwhile) commits nothing.
-func (m *Manager) TryRetire() (bool, error) {
+// are bounded by the workers' progress, never by a clock. progress, if not
+// nil, is told as each worker answers, on the manager actor, so it must not
+// block: by it a caller can tell a decision still under way from a wedged one.
+// An error (the manager or a worker stopping meanwhile) commits nothing.
+func (m *Manager) TryRetire(progress func(answered, total int)) (bool, error) {
 	result := make(chan retirementResult, 1)
 	select {
-	case m.ops <- managerOp{kind: mgrTryRetire, retireResult: result}:
+	case m.ops <- managerOp{kind: mgrTryRetire, retireResult: result, retireProgress: progress}:
 	case <-m.ctx.Done():
 		return false, m.ctx.Err()
 	}
@@ -67,8 +69,9 @@ func (m *Manager) TryRetire() (bool, error) {
 // turn after voting idle, and the commit would then kill that turn. Parked, it
 // runs nothing until the decision: on a refusal it resumes, on a commit it
 // stays parked until it is stopped, and whatever was due waits in its
-// document for the next session.
-func (m *Manager) probeWorkers(workers map[string]*ConversationWorker) (held bool, err error) {
+// document for the next session. progress, if not nil, is told after each
+// idle vote.
+func (m *Manager) probeWorkers(workers map[string]*ConversationWorker, progress func(answered, total int)) (held bool, err error) {
 	decision := &retirementDecision{done: make(chan struct{})}
 	defer func() {
 		decision.commit = !held && err == nil
@@ -79,13 +82,16 @@ func (m *Manager) probeWorkers(workers map[string]*ConversationWorker) (held boo
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
-	for _, id := range ids {
+	for i, id := range ids {
 		p := &workerProbe{answer: make(chan bool, 1), decision: decision}
 		workers[id].inbox.push(workerMessage{Probe: p})
 		select {
 		case held := <-p.answer:
 			if held {
 				return true, nil
+			}
+			if progress != nil {
+				progress(i+1, len(ids))
 			}
 		case <-m.ctx.Done():
 			return false, m.ctx.Err()

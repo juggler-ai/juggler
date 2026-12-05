@@ -101,15 +101,15 @@ func TakeSupervisor() (addr, token, session string) {
 const SupervisorBuildEnv = "JUGGLER_SUPERVISOR_BUILD"
 
 // LifecycleEnv, set to 1, tells a session child that its spawner follows its
-// start and stop by what it prints, and asks it to stop by closing its
-// standard input. Such a child prints a ProgressPrefix line as it passes each
-// stage of starting and of shutting down, and shuts down gracefully once its
-// standard input ends. A child spawned without it does neither.
+// start, its stop and its retirement decisions by what it prints, and asks it
+// to stop by closing its standard input. Such a child prints a ProgressPrefix
+// line as it passes each stage of starting, of deciding whether to retire, and
+// of shutting down, and shuts down gracefully once its standard input ends. A child spawned without it does neither.
 const LifecycleEnv = "JUGGLER_SUPERVISOR_LIFECYCLE"
 
 // ProgressPrefix begins a line a session child under LifecycleEnv prints on
-// its standard output as it passes a stage of starting or stopping; the rest
-// of the line names the stage.
+// its standard output as it passes a stage of starting, of deciding whether to
+// retire, or of stopping; the rest of the line names the stage.
 const ProgressPrefix = "JUGGLER_PROGRESS="
 
 // TakeLifecycle reports whether LifecycleEnv is set to 1, and removes it from

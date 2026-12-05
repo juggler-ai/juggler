@@ -14,8 +14,9 @@ import (
 )
 
 // childLifecycle is a session child's half of ingress.LifecycleEnv: it
-// prints a progress line as the child passes each stage of starting and
-// stopping, by which its spawner tells a slow child from a wedged one, and
+// prints a progress line as the child passes each stage of starting, of
+// deciding whether to retire, and of stopping, by which its spawner tells a
+// slow child from a wedged one, and
 // it hears the spawner ask it to stop, by closing its standard input. For a
 // launch whose spawner does not follow it, every method does nothing.
 type childLifecycle struct {

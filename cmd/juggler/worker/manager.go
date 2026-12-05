@@ -107,6 +107,9 @@ type managerOp struct {
 	backgroundTask *BackgroundTaskSnapshot
 
 	retireResult chan retirementResult
+	// retireProgress is told of each worker's answer to a retirement probe
+	// (TryRetire); nil tells no one.
+	retireProgress func(answered, total int)
 
 	// Response channels
 	workerResult chan *ConversationWorker
@@ -475,7 +478,7 @@ func (m *Manager) run() {
 			held := len(removing) > 0
 			var err error
 			if !held {
-				held, err = m.probeWorkers(workers)
+				held, err = m.probeWorkers(workers, op.retireProgress)
 			}
 			// Committed and closed in the same actor step: no op runs between.
 			retired = !held && err == nil

@@ -132,6 +132,13 @@ func (s *Server) retireForRelocation(id string) bool {
 					return true
 				}
 				s.reg.retirementRefused(id, c)
+			case retireStalled:
+				// Wedged, and never handed back running (Server.retire).
+				if taken, ok := s.reg.takeRetirement(id); ok {
+					taken.stop()
+					s.reg.remove(id)
+				}
+				return true
 			default:
 				s.reg.retirementRefused(id, c)
 			}

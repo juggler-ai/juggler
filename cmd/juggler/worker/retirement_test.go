@@ -12,7 +12,7 @@ func TestRetireIdleCommitsAdmission(t *testing.T) {
 		if withWorker {
 			m.GetOrCreate("idle", "user:test")
 		}
-		ok, err := m.TryRetire()
+		ok, err := m.TryRetire(nil)
 		if err != nil || !ok {
 			m.Shutdown()
 			t.Fatalf("retire idle (worker=%v) = %v, %v", withWorker, ok, err)
@@ -27,7 +27,7 @@ func TestRetireIdleCommitsAdmission(t *testing.T) {
 			t.Error("committed idle manager must answer health without asking parked workers")
 		}
 		// Shutdown joins parked workers; it and a second retirement are idempotent.
-		if again, err := m.TryRetire(); !again || err != nil {
+		if again, err := m.TryRetire(nil); !again || err != nil {
 			t.Errorf("repeated retirement = %v, %v", again, err)
 		}
 		m.Shutdown()
@@ -44,7 +44,7 @@ func TestRetireApprovalRefusesAndResumes(t *testing.T) {
 	if !busy.requestLLM("") {
 		t.Fatal("claim refused")
 	}
-	if ok, err := m.TryRetire(); ok || err != nil {
+	if ok, err := m.TryRetire(nil); ok || err != nil {
 		t.Fatalf("approval retirement = %v, %v; want refusal", ok, err)
 	}
 	if m.AnyActive() {
@@ -60,7 +60,7 @@ func TestRetireApprovalRefusesAndResumes(t *testing.T) {
 	}
 	// Released, the approval no longer holds the session.
 	busy.releaseLLM("")
-	if ok, err := m.TryRetire(); !ok || err != nil {
+	if ok, err := m.TryRetire(nil); !ok || err != nil {
 		t.Errorf("retirement after the approval ended = %v, %v", ok, err)
 	}
 }

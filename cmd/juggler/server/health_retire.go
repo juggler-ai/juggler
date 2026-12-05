@@ -5,6 +5,7 @@
 package server
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 
@@ -34,10 +35,19 @@ func (s *Server) handleHealthRetire(w http.ResponseWriter, r *http.Request) {
 		handlers.WriteJSON(w, r, http.StatusConflict, map[string]any{"status": "held"})
 		return
 	}
+	// The spawner waits on the decision for as long as it goes on reporting
+	// progress (lifecycleProgress), and stops a child that goes quiet in it.
+	report := s.lifecycleProgress
+	if report == nil {
+		report = func(string) {}
+	}
+	report("retiring: deciding")
 	accepted := true
 	if s.workerManager != nil {
 		var err error
-		accepted, err = s.workerManager.TryRetire()
+		accepted, err = s.workerManager.TryRetire(func(answered, total int) {
+			report(fmt.Sprintf("retiring: %d of %d conversations idle", answered, total))
+		})
 		if err != nil {
 			handlers.WriteJSON(w, r, http.StatusServiceUnavailable, map[string]any{"status": "unavailable"})
 			return

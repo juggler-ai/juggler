@@ -32,10 +32,12 @@ func (s *Server) initiateShutdown() {
 	})
 }
 
-// SetTeardownProgress has Shutdown call report with each teardown step's name
-// as it begins that step. Call it before Shutdown can run.
-func (s *Server) SetTeardownProgress(report func(step string)) {
-	s.teardownProgress = report
+// SetLifecycleProgress has report told each stage of the server's ending as
+// it begins: "retiring: …" as a retirement request is decided
+// (handleHealthRetire), and "stopping: <step>" as Shutdown begins each
+// teardown step. Call it before either can run.
+func (s *Server) SetLifecycleProgress(report func(stage string)) {
+	s.lifecycleProgress = report
 }
 
 // ShutdownChan returns a channel that is closed when shutdown is requested
@@ -246,10 +248,10 @@ func (s *Server) Shutdown(ctx context.Context) error {
 		}},
 	}
 
-	if report := s.teardownProgress; report != nil {
+	if report := s.lifecycleProgress; report != nil {
 		for i, step := range steps {
 			steps[i].run = func() {
-				report(step.name)
+				report("stopping: " + step.name)
 				step.run()
 			}
 		}

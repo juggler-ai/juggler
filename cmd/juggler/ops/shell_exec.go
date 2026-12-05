@@ -235,12 +235,11 @@ func (ops *ShellOperations) startBackground(params map[string]any) (any, error) 
 				// puts the handle in reach of a reader with nothing ordering it
 				// after that write. A kill arriving in the gap reaches only the
 				// context: before Start that is enough, since a command built with
-				// CommandContext dies there, but after it the context's kill takes
-				// the leader alone, and a child the shell forked would outlive the
-				// stop holding the output pipe. So a task stopped before the
-				// registry held its command has its group taken here — at once,
-				// since the leader has had no polite signal to answer, only the
-				// context's kill.
+				// CommandContext dies there; after it, the context's cancel goes
+				// to the whole tree, but the registry, which held no command to
+				// stop, armed no escalation of its own. So a task stopped before
+				// the registry held its command has its group taken here — at
+				// once, since the stop has already been asked for.
 				if updateShellCmd(shellID, cmd) {
 					task.forceKillGroup()
 				}

@@ -98,12 +98,12 @@ func TestStartBackground_NoDeadlineStillKillable(t *testing.T) {
 // ordinary duration — a task asked to stop soon must still stop soon, and take
 // what it started with it.
 //
-// The command backgrounds a subshell that keeps writing to a file, because the
-// deadline is enforced by exec.CommandContext, which kills only the `sh` it
-// started. setProcGroup put that shell in its own process group, so a child it
-// leaves behind survives the leader — and holds the output pipe's write end open,
-// which is what cmd.Wait() waits on. Both halves are asserted here: the task
-// reaches a terminal status, and the file stops growing once it has.
+// The command backgrounds a subshell that keeps writing to a file: a child the
+// shell leaves behind is part of the task, and holds the output pipe's write end
+// open, which is what cmd.Wait() waits on. The deadline has to reach it through
+// the process group setProcGroup made, not just the `sh` the command started.
+// Both halves are asserted here: the task reaches a terminal status, and the
+// file stops growing once it has.
 func TestStartBackground_OrdinaryTimeoutStillExpires(t *testing.T) {
 	requirePOSIXShell(t)
 	dir := t.TempDir()

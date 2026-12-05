@@ -163,11 +163,12 @@ const (
 	killTreeAtOnce killPolicy = iota
 	// killTreeOnDeadline takes the tree when the deadline ends the command, and
 	// leaves a cancel to whoever cancelled: a background task is stopped by the
-	// registry's kill op, which has sent the polite SIGTERM itself and takes the
-	// group after killEscalationGrace.
+	// registry's kill op, which takes the group after killEscalationGrace.
 	killTreeOnDeadline
 	// termThenKillTree sends the leader SIGTERM, so a command can clean up, and
-	// takes the tree after the kill grace unless it has been reaped by then.
+	// takes the tree after the kill grace unless it has been reaped by then. On
+	// Unix the context's cancel has already sent the whole group SIGTERM
+	// (takeGroupOnCancel), and takes what outlives a reaped leader.
 	termThenKillTree
 )
 

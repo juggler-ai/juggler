@@ -181,8 +181,10 @@ func TestStreamingCancelStillForceKillsWhatOutlivesTheGrace(t *testing.T) {
 	}()
 
 	// The backgrounded child inherits the leader's process group and the pipe's
-	// write end, so killing the leader alone leaves cmd.Wait blocked.
-	shellOps.ExecuteStreaming(ctx, "shell-cancel-child", "", "sleep 5 & echo ready; wait", "", 10000, out)
+	// write end, and ignores the SIGTERM the cancel sends the group, so it
+	// outlives the leader and leaves cmd.Wait blocked. It says "ready" itself,
+	// once the trap is set: said by the leader, a cancel could beat the trap.
+	shellOps.ExecuteStreaming(ctx, "shell-cancel-child", "", "(trap '' TERM; echo ready; exec sleep 5) & wait", "", 10000, out)
 	<-drained
 	if !sawReady.Load() {
 		t.Fatalf("the command never said its child was up, so it was never cancelled")
@@ -252,10 +254,23 @@ func TestKilledBackgroundTaskIsNotForceKilledAfterItIsReaped(t *testing.T) {
 func TestKilledBackgroundTaskStillForceKillsSurvivors(t *testing.T) {
 	requireGracefulStop(t)
 
-	// startTestTask returns once its `sleep 30` child exists, so the polite
-	// stop — which signals only the shell — always leaves it behind.
+	// The child says "ready" once it ignores SIGTERM, so the polite stop always
+	// leaves it behind.
 	root := t.TempDir()
-	id := startTestTask(t, root, "conv-survivor")
+	shellOps := NewShellOperations(NewPathScope(root, nil))
+	res, err := shellOps.startBackground(map[string]any{
+		"command": "(trap '' TERM; echo ready; exec sleep 30) & wait",
+		"convId":  "conv-survivor",
+	})
+	if err != nil {
+		t.Fatalf("startBackground failed: %v", err)
+	}
+	id, _ := res.(map[string]any)["task_id"].(string)
+	if id == "" {
+		t.Fatalf("startBackground returned no task_id: %+v", res)
+	}
+	t.Cleanup(func() { KillTask(id) })
+	waitForOutput(t, id, "ready", stopBudget)
 	escalations := countEscalations(t, root)
 
 	if !KillTask(id) {
@@ -267,9 +282,9 @@ func TestKilledBackgroundTaskStillForceKillsSurvivors(t *testing.T) {
 
 // TestKillBeforeTheRegistryHoldsTheCommandTakesItsGroup covers a stop landing
 // after the command has started but before the registry holds it — the window
-// afterStart runs in. That stop reaches only the command's context, whose kill
-// takes the leader alone, so a child the shell forked would live on holding the
-// output pipe. The spawner must take the group once it hands the command over.
+// afterStart runs in. That stop reaches only the command's context, and the
+// registry, holding no command yet, arms no escalation for it. The spawner must
+// take the group once it hands the command over.
 //
 // The escalation, which the hook counts and does not perform, comes before the
 // spawner waits on the command at all, so it is counted by the time the task

@@ -38,7 +38,7 @@ import {
  */
 function mount() {
   const host = document.createElement('div');
-  host.innerHTML = '<div id="notifications-form"></div><div id="tab-behaviour-form"></div>';
+  host.innerHTML = '<div id="notifications-form"></div>';
   document.body.appendChild(host);
   const tab = new NotificationsTab(host);
   tab.render();

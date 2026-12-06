@@ -87,7 +87,6 @@
     "../web/js-tests/unit-tests/custom-providers-test.js", // 8
     "../web/js-tests/unit-tests/debounce-test.js", // 9
     "../web/js-tests/unit-tests/decide-op-test.js", // 18
-    "../web/js-tests/unit-tests/defaults-model-host-test.js", // 21
     "../web/js-tests/unit-tests/delete-selection-neighbour-test.js", // 4
     "../web/js-tests/unit-tests/dialog-aria-test.js", // 12
     "../web/js-tests/unit-tests/diff-review-test.js", // 1
@@ -144,6 +143,7 @@
     "../web/js-tests/unit-tests/model-limits-test.js", // 46
     "../web/js-tests/unit-tests/model-picker-test.js", // 8
     "../web/js-tests/unit-tests/model-selector-hud-test.js", // 3
+    "../web/js-tests/unit-tests/models-tab-test.js", // 21
     "../web/js-tests/unit-tests/new-conversation-system-prompt-test.js", // 2
     "../web/js-tests/unit-tests/new-tab-ux-test.js", // 16
     "../web/js-tests/unit-tests/new-thread-focus-test.js", // 2

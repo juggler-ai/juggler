@@ -13,8 +13,6 @@ import {
   getAttentionPrefs,
   setSoundEnabled,
   setNotifyEnabled,
-  setTabHighlightEnabled,
-  setTabReorderEnabled,
   setChimeParam,
   resetChimeParams,
   randomizeChimeParams,
@@ -29,9 +27,8 @@ let toggleRowCount = 0;
 
 /**
  * Build a labelled on/off toggle row matching the keyless-provider toggle markup
- * (`.provider-toggle-wrapper` > checkbox + `.toggle-switch` label). Shared by the
- * Notifications and Info cards tabs, so it lives at module scope rather than on
- * either tab. The checkbox id is a counter, not derived from the label: a
+ * (`.provider-toggle-wrapper` > checkbox + `.toggle-switch` label). Shared by
+ * most settings tabs, so it lives at module scope rather than on any one tab. The checkbox id is a counter, not derived from the label: a
  * translated label may have no Latin letters to make one from.
  * @param {string} name - Control label, already translated.
  * @param {string} description - Sub-label hint, already translated.
@@ -78,8 +75,8 @@ export function buildToggleRow(name, description, checked, onChange) {
 
 /**
  * Notifications tab: this machine's attention prefs (sound, notify) with abstract
- * rotary controls for the chime voice, plus a Tabs section for what a
- * conversation's tab may do to get noticed (flash, move to the top). All values
+ * rotary controls for the chime voice. What a conversation's tab may do to get
+ * noticed is on the Conversations tab (conversations-tab.js). All values
  * are read synchronously from the attention-manager's cache, so it renders
  * eagerly with no server fetch, and keeps its controls in sync with the header bell via
  * ATTENTION_PREFS_EVENT.
@@ -120,8 +117,7 @@ export class NotificationsTab {
 
   /**
    * Render the Notifications tab: this machine's attention prefs (sound,
-   * notify), abstract rotary controls for the chime voice, and the Tabs section
-   * below them. Reads initial values from {@link getAttentionPrefs} (cached, no
+   * notify) and abstract rotary controls for the chime voice. Reads initial values from {@link getAttentionPrefs} (cached, no
    * server fetch) and keeps every control in sync with prefs changed elsewhere
    * via {@link ATTENTION_PREFS_EVENT} — so the sound toggle and the header bell
    * always reflect the same `sound` pref.
@@ -164,9 +160,6 @@ export class NotificationsTab {
     const chimeRow = this._buildChimeControlsRow(prefs.chime);
     container.appendChild(chimeRow.row);
 
-    // ── Tab behaviour (its own section below the alert surfaces) ───────
-    const tabRows = this._renderTabBehaviourForm(prefs);
-
     // Keep this tab's controls in sync when prefs change elsewhere (the header
     // bell, or another open settings panel). The listener writes to the controls
     // this render drew, so a render replaces it.
@@ -175,49 +168,11 @@ export class NotificationsTab {
       const p = getAttentionPrefs();
       soundRow.input.checked = p.sound;
       notifyRow.input.checked = p.notify;
-      if (tabRows) {
-        tabRows.highlight.input.checked = p.tabHighlight;
-        tabRows.reorder.input.checked = p.tabReorder;
-      }
       chimeRow.controls.pattern.setValue(p.chime.pattern);
       chimeRow.controls.sound.setValue(p.chime.sound);
       chimeRow.controls.volume.setValue(p.chime.volume);
     };
     this.connect();
-  }
-
-  /**
-   * Render the Tabs section: what a conversation's tab in the sidebar is allowed
-   * to do to get noticed. Both toggles are per-machine, like the alert prefs above
-   * them, and both are on by default — a tab announcing itself is the norm, and
-   * these opt out of it.
-   * @param {import('../../utils/attention-manager.js').AttentionPrefs} prefs
-   * @returns {{highlight: {row: HTMLElement, input: HTMLInputElement}, reorder: {row: HTMLElement, input: HTMLInputElement}}|null} The
-   *   built rows, or null when the section's container isn't present.
-   * @private
-   */
-  _renderTabBehaviourForm(prefs) {
-    const container = this.host.querySelector('#tab-behaviour-form');
-    if (!container) return null;
-
-    container.innerHTML = '';
-
-    const highlightRow = buildToggleRow(
-      t('Highlight conversations that need attention'),
-      t('Flash and tint a conversation’s tab when it needs you while you’re elsewhere. With this off the tab stays plain, though its status circle still shows when it’s waiting, and the “Jump to conversation needing attention” shortcut still finds it.'),
-      prefs.tabHighlight,
-      (on) => setTabHighlightEnabled(on),
-    );
-    const reorderRow = buildToggleRow(
-      t('Updated conversations move to the top'),
-      t('Float a conversation’s tab up the list when you send to it, when it finishes, and when it needs your approval. Output arriving mid-turn leaves the order alone. With this off, tabs only move when you drag them.'),
-      prefs.tabReorder,
-      (on) => setTabReorderEnabled(on),
-    );
-    container.appendChild(highlightRow.row);
-    container.appendChild(reorderRow.row);
-
-    return { highlight: highlightRow, reorder: reorderRow };
   }
 
   /**

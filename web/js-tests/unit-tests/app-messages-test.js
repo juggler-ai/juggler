@@ -115,7 +115,7 @@ export async function runTests(_ctx) {
   });
 
   await run('a server notice: its English without a message, translated with one', async () => {
-    const english = 'No cheap model is set, so background tasks like naming tabs can\'t run. Pick one in Settings → Defaults.';
+    const english = 'No cheap model is set, so background tasks like naming tabs can\'t run. Pick one in Settings → Models.';
     const frame = { type: 'notice', message: english, text: { key: english } };
     assert(noticeText({ type: 'notice', message: english }) === english, 'a frame with no message shows its English');
     assert(noticeText({ type: 'notice' }) === '', 'a frame with nothing shows nothing');

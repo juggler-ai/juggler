@@ -39,7 +39,7 @@ const t = translator('@juggler/core');
  * is showing the conversation that asked and its composer is empty (see
  * `Session.shouldFollowRequest`). Anyone else just gains a new tab.
  *
- * Unless the user has turned it off (Settings → Defaults), the new conversation
+ * Unless the user has turned it off (Settings → Sub-agents), the new conversation
  * starts with the settings of the thread that called the tool: its strategy,
  * model, system prompt and conversation-scoped permissions
  * (`Conversation.copySettingsTo`), and the skills loaded in it, loaded again

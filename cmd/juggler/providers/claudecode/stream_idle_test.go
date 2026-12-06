@@ -15,7 +15,7 @@ import (
 	"juggler/cmd/juggler/providers/utils"
 )
 
-// TestStreamIdleTimeoutHonoursUserSetting pins the promise the Defaults tab
+// TestStreamIdleTimeoutHonoursUserSetting pins the promise the Connectivity tab
 // makes: the stream idle timeout is a global setting, applying to every
 // streaming provider. The claude CLI is one of them — a user who shrinks the
 // window (or raises it for a slow upstream) must get the window they asked for

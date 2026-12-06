@@ -163,7 +163,14 @@ async function commandModelConfig(name, fm, thread) {
     return { config: buildModelConfig(m.provider, m.model, fm.thinking || m.thinking, fm.serviceTier || m.serviceTier) };
   }
   if (isTier) {
-    return { config: null, error: t('/{name} runs on your "{model}" model, and none is available right now. Choose one in Settings → Defaults.', { name, model: spec }) };
+    // The default and cheap models are set on the Models tab, the two an agent
+    // asks for when it delegates on the Sub-agents tab.
+    return {
+      config: null,
+      error: spec === 'standard' || spec === 'advanced'
+        ? t('/{name} runs on your "{model}" model, and none is available right now. Choose one in Settings → Sub-agents.', { name, model: spec })
+        : t('/{name} runs on your "{model}" model, and none is available right now. Choose one in Settings → Models.', { name, model: spec }),
+    };
   }
   if (answer.candidates?.length) {
     return { config: null, error: t('/{name} names the model "{model}", which matches more than one: {candidates}. Name one of them exactly.', { name, model: spec, candidates: formatList(answer.candidates) }) };

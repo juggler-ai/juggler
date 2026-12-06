@@ -75,7 +75,7 @@ import { WRITE_FILE_ITEM_TYPE, isFileEditingAllowed } from '../../../js/services
  * reaches the two hard-coded exclusions below — file edits and calls marked
  * non-auto-approvable never go to the reviewer at any level.
  *
- * **A decision model, when the user has chosen one** (Settings → Defaults →
+ * **A decision model, when the user has chosen one** (Settings → Models →
  * Decision model), is asked instead of the cheap model. It answers one yes/no
  * question with a probability rather than writing a verdict, so the call is
  * approved only when that probability reaches `DECISION_ALLOW_THRESHOLD`, and

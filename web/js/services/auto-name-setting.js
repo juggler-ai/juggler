@@ -34,7 +34,7 @@ export function isAutoNameEnabled() {
 }
 
 /**
- * Update the cached state directly (used by the Defaults tab after load/toggle,
+ * Update the cached state directly (used by the Conversations tab after load/toggle,
  * so the bar sees a change without re-fetching).
  * @param {boolean} enabled - The new enabled state.
  */

@@ -15,6 +15,7 @@ the current release). The project follows semantic versioning.
 - New conversations suggest prompts from the project's git state, plus Juggler tips
 - macOS: windows return to their own Spaces when Juggler restarts or updates
 - Settings' default-model picker lists accounts added since the panel opened
+- Settings' Defaults tab is split into Models, Conversations and Sub-agents tabs
 - Z.AI conversations start on GLM-5.4 by default, not GLM-4.5
 - Fixed automatic compaction failing on long threads with "final call returned no summary"
 - `$` skills and `/` commands match anywhere in names, then descriptions

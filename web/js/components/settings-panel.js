@@ -18,7 +18,9 @@
 
 import { provideSettingsTabs } from './settings-panel-shell.js';
 import { ProvidersTab } from './settings/providers-tab.js';
-import { DefaultsTab } from './settings/defaults-tab.js';
+import { ModelsTab } from './settings/models-tab.js';
+import { ConversationsTab } from './settings/conversations-tab.js';
+import { SubagentsTab } from './settings/subagents-tab.js';
 import { ConnectivityTab } from './settings/connectivity-tab.js';
 import { AppearanceTab } from './settings/appearance-tab.js';
 import { LanguageTab } from './settings/language-tab.js';
@@ -34,15 +36,17 @@ import { ProjectFilesTab } from './settings/project-files-tab.js';
 
 provideSettingsTabs('session', (panel) => {
   const providersTab = new ProvidersTab(panel);
-  const defaultsTab = new DefaultsTab(panel);
+  const modelsTab = new ModelsTab(panel);
   const connectivityTab = new ConnectivityTab(panel);
   return {
     providersTab,
-    defaultsTab,
+    modelsTab,
     connectivityTab,
     tabs: {
       providers: providersTab,
-      defaults: defaultsTab,
+      models: modelsTab,
+      conversations: new ConversationsTab(panel),
+      'sub-agents': new SubagentsTab(panel),
       connectivity: connectivityTab,
       'web-search': new WebSearchTab(panel),
       mcp: new McpTab(panel),

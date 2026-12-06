@@ -67,7 +67,7 @@ export function isReplySuggestionsSettingSeeded() {
 }
 
 /**
- * Update the cached state directly (used by the Defaults tab after load/toggle,
+ * Update the cached state directly (used by the Conversations tab after load/toggle,
  * so the change takes effect without re-fetching). Also counts as seeding.
  * @param {boolean} enabled - The new enabled state.
  */

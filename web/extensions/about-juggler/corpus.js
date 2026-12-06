@@ -31,7 +31,7 @@
  * The date below is when the whole corpus was last checked against the source
  * by the REGEN-CORPUS.md procedure. Set it on every full check, even one that
  * changes nothing else; an edit to a single section leaves it alone.
- * Checked against source: 2026-12-04
+ * Checked against source: 2026-12-06 18:16 UTC
  * @module about-juggler/corpus
  */
 
@@ -114,8 +114,9 @@ last one. Built-in pins:
   review compares the working tree against HEAD by default, or staged, a
   branch, the last commit or any git diff range. History rewrites a commit one
   step at a time (reword, fix up with what is staged, move up or down, drop,
-  squash a marked run), each with an Undo. Line comments go to the
-  conversation as one message. Files left in conflict show in a banner whose
+  squash a marked run), each with an Undo. Auto-generate writes the commit
+  message from a conversation, the staged diff or an exploring agent. Line
+  comments go to the conversation as one message. Files left in conflict show in a banner whose
   Resolve with an agent starts a new conversation to resolve them. Refs nests
   repositories inside their parent, colour-codes refs and shows what each
   branch tracks. It reads git, so edits made by hand show too.
@@ -164,7 +165,7 @@ may withhold some. Juggler Core provides:
   the user can open and steer.
 - **new_conversation** — an independent peer conversation in its own tab. It
   starts with the calling thread's strategy, model, system prompt, permissions
-  and loaded skills, unless turned off in Settings → Defaults.
+  and loaded skills, unless turned off in Settings → Sub-agents.
 - **todo** — a lightweight checklist; **plan** — an approval-gated plan whose
   steps are then tracked.
 - **memory** — remember or forget durable project facts.
@@ -187,9 +188,13 @@ configured).
 - **Default** — standard general-purpose coding-assistant behaviour.
 - **Auto-approve** — like Default, but a cheap model auto-approves routine
   prompts it is sure are safe, so you are asked only about risky ones (review
-  level balanced, relaxed or custom, in Juggler Core's settings).
+  level balanced, relaxed or custom, in Juggler Core's settings). A decision
+  model, if set in Settings → Models → Decision model, is asked instead.
 - **Read-only** — any action that may change files is automatically refused.
 - **YOLO** — auto-approves every tool use. Use at your own risk.
+- **Commit message (sub-agent)** — hidden, never in the switcher: the run the
+  Git pin's Auto-generate starts to write a commit message from the staged
+  changes, with read-only tools and read-only git.
 - **Chat** (from the Chat extension) — a plain conversation that can search the
   web, but cannot read or change the project. It offers only WebSearch,
   WebFetch and AskUserQuestion, runs the web tools without asking, starts
@@ -224,7 +229,7 @@ already waiting.
 Type "/" in the composer. Built in: **/new** (new empty conversation),
 **/duplicate** (clone this one), **/clear** (clear messages), **/compact**
 (fold older turns into a summary thread, keeping recent ones as Settings →
-Defaults → Keep recent conversation says; **/compact all** folds everything),
+Conversations → Keep recent conversation says; **/compact all** folds everything),
 **/handoff** (summarise into a new
 conversation to continue), **/thread** (new sub-conversation thread),
 **/export** (save as an HTML page to share), **/commands** (manage custom
@@ -333,12 +338,17 @@ Shortcuts are customisable. The current bindings for this platform:
 
 Plus any number of **custom endpoints** (gateways, tenants, regions, local
 servers), each with its own base URL, credentials, headers and models, and each
-its own provider in the picker. Keys are stored locally.
+its own provider in the picker. Settings → Providers lists your accounts: Add
+account adds one (a custom endpoint is an OpenAI-compatible endpoint account),
+and logins, CLIs and local servers found on this machine are offered there too.
+Many providers take more than one account, each its own provider in the
+picker. Keys are stored locally.
 
 ### Model tiers
 
-Besides the default model, Settings → Defaults has a **cheap model** (tab names
-and other small tasks), a **standard model** and an **advanced model**. An
+Besides the default model, Settings → Models has a **cheap model** (tab names
+and other small tasks); Settings → Sub-agents has a **standard model** and an
+**advanced model**. An
 agent's create_thread and new_conversation calls, and a custom command's
 'model:' line, may name a tier (cheap, standard, advanced, default) instead of
 a model. On Automatic:
@@ -355,7 +365,7 @@ A tier you set is used as set, thinking level included, while its provider is
 available; otherwise the Automatic choice stands in, and you (for a command) or
 the agent are told what ran instead.
 
-**Let agents choose a model** (Settings → Defaults) decides how far an agent may
+**Let agents choose a model** (Settings → Sub-agents) decides how far an agent may
 choose: Off; **Cheap and standard models**, the default, since unless you set
 them neither costs more than a model you chose; or **Any model**, which adds
 advanced, default and models named outright. A command you write is not held
@@ -365,8 +375,11 @@ to it.
 
 Per-user state lives in ~/.juggler:
 
-- **credentials.json** — API keys, owner-only. **default-model.json** — your
-  default model. **custom-providers.json** — your custom endpoints.
+- **settings.json** — settings that apply to every project.
+- **accounts.json** — provider accounts you added, custom endpoints included
+  (no secrets). **credentials.json** — API keys, owner-only.
+  **default-model.json** — your default model.
+- **mcp.json** — MCP servers for every project.
 - **env.json** — variables for every command, in every project.
 - **env-approvals.json** — the project env.json contents you approved.
 - **workspace.json** — the desktop app's open windows and theme.
@@ -376,7 +389,10 @@ Per-user state lives in ~/.juggler:
   delete.
 
 Everything directly under ~/.juggler is durable and worth copying to a new
-machine; cache/ is not. Logs are elsewhere (see Troubleshooting).
+machine; cache/ is not. Logs are elsewhere (see Troubleshooting). Newer
+versions open what older ones saved; an older version keeps what it does not
+understand, or refuses to open a project a newer one changed incompatibly
+(docs/compatibility.md).
 JUGGLER_CONFIG_DIR moves ~/.juggler and JUGGLER_LOG_DIR the logs.
 
 Per-project files live in <project>/.juggler. Some are meant to be committed:
@@ -423,8 +439,8 @@ An edited server from a project's file waits to be trusted again.
 
 ## Extensions
 
-Built in: Juggler Core (@juggler/core — tools, strategies, commands, pins,
-viewers, workspace providers), Juggler MCP (@juggler/mcp), Chat (@juggler/chat
+Built in: Juggler Core (@juggler/core — tools, strategies, commands, hooks,
+cards, pins, viewers, workspace providers), Juggler MCP (@juggler/mcp), Chat (@juggler/chat
 — the Chat strategy and its assistant preset), Web Search Services
 (@juggler/search-backends — keys for the WebSearch services) and About Juggler
 (@juggler/about — this manual; turning it off removes this tool). User
@@ -577,7 +593,8 @@ https://github.com/juggler-ai/juggler/blob/develop/docs/extension_guide.md.
   (proxies, certificate authorities, the Codex endpoint).
 - **Features** — docs/custom-commands.md, docs/hooks.md, docs/memory.md,
   docs/context-window.md (measuring, budgeting, compacting), docs/mcp.md.
-- **Running** — docs/logging.md, docs/headless-linux.md, docs/distribution.md,
+- **Running** — docs/compatibility.md (upgrading and going back a version),
+  docs/logging.md, docs/headless-linux.md, docs/distribution.md,
   docs/sandboxing.md (running Juggler or one MCP server under the nono
   sandbox); README.md covers building from source. docs/translating.md for the
   UI.

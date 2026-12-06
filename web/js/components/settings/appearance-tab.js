@@ -13,6 +13,11 @@ import { getMode, setMode, MODES, THEME_MODE_EVENT } from '../../utils/theme-man
 import { t, markForTranslation } from '../../../sdk/lib/i18n.js';
 import { guidanceShown, setGuidanceShown } from '../../services/guidance/nudge-engine.js';
 import { buildToggleRow } from './notifications-tab.js';
+import { appendSectionHeading } from './number-field.js';
+import {
+  CONTEXT_CHOICES, contextLabel, defaultDiffView, setDefaultDiffView,
+  defaultDiffContext, setDefaultDiffContext,
+} from '../../utils/diff-view-prefs.js';
 
 /**
  * The three modes in menu order. Labels are English source text, translated
@@ -87,9 +92,10 @@ export function buildSelectRow({ id, name, description, options, value }) {
 }
 
 /**
- * Appearance tab: the explicit theme mode, and whether tips and hints are shown
- * (services/guidance/nudge-engine.js). The UI language has a tab of its
- * own (language-tab.js).
+ * Appearance tab: the explicit theme mode, whether tips and hints are shown
+ * (services/guidance/nudge-engine.js), and how diffs are drawn
+ * (utils/diff-view-prefs.js). The UI language has a tab of its own
+ * (language-tab.js).
  *
  * The header button is a two-state light switch and never says the word
  * "system" — it picks the mode for you, following the OS unless you ask for the
@@ -99,19 +105,22 @@ export function buildSelectRow({ id, name, description, options, value }) {
  * the theme-manager (no server fetch) and stays in sync with the header button
  * via THEME_MODE_EVENT.
  *
- * The sessions page's Settings has no tips switch: tips and hints are a
- * session's (`tips` false).
+ * The sessions page's Settings has no tips switch and no diff rows: tips and
+ * hints are a session's, and so are the diffs those rows draw (`tips` and
+ * `diffs` false).
  */
 export class AppearanceTab {
   /**
    * @param {HTMLElement} host - The settings-panel element (DOM query scope).
-   * @param {{tips?: boolean}} [options] - Whether to offer the tips switch.
+   * @param {{tips?: boolean, diffs?: boolean}} [options] - Whether to offer the tips switch and the diff rows.
    */
-  constructor(host, { tips = true } = {}) {
+  constructor(host, { tips = true, diffs = true } = {}) {
     /** @type {HTMLElement} @private */
     this.host = host;
     /** @type {boolean} @private */
     this._tips = tips;
+    /** @type {boolean} @private */
+    this._diffs = diffs;
     /** @type {((e: Event) => void)|null} @private - Re-syncs the menu when the theme changes elsewhere (the header button, the OS). */
     this._onThemeMode = null;
     /** @type {(() => void)|null} @private - Detaches `_onThemeMode`; null while it is not listening. */
@@ -140,7 +149,8 @@ export class AppearanceTab {
   }
 
   /**
-   * Render the Appearance tab: the theme mode menu and the tips switch.
+   * Render the Appearance tab: the theme mode menu, the tips switch and the
+   * diff rows.
    * @private
    */
   renderAppearanceForm() {
@@ -159,6 +169,7 @@ export class AppearanceTab {
       guidanceShown(),
       (on) => setGuidanceShown(on),
     ).row);
+    if (this._diffs) this._appendDiffSettings(container);
 
     // Keep the menu in step with the header button, which changes the same
     // setting, and with the OS while the mode is System. The listener writes to
@@ -168,6 +179,53 @@ export class AppearanceTab {
       themeRow.select.value = getMode();
     };
     this.connect();
+  }
+
+  /**
+   * How diffs are drawn, everywhere one is shown: the two-column layout, and how
+   * much of the file to show around each change.
+   *
+   * These are what a NEW diff starts on. Any diff can be set on its own from the
+   * controls on it, and while it is, it stops following these — so changing one
+   * here moves every diff the reader has not already had an opinion about. They
+   * take effect in every diff already on screen, not on the next turn.
+   * @param {Element} container - The form to append to.
+   * @private
+   */
+  _appendDiffSettings(container) {
+    appendSectionHeading(container, t('Diffs'));
+
+    const { row: splitRow } = buildToggleRow(
+      t('Side-by-side diffs'),
+      t('Show the old and new file in two columns instead of one combined list. ' +
+      'Needs a wide enough panel — a diff with no room for two columns shows the ' +
+      'combined list whatever this says.'),
+      defaultDiffView() === 'split',
+      (on) => setDefaultDiffView(on ? 'split' : 'inline'),
+    );
+    container.appendChild(splitRow);
+
+    const context = buildSelectRow({
+      id: 'diff-context-select',
+      name: t('Lines of context'),
+      description: t(
+        'Unchanged lines shown above and below each change, so you can see what it ' +
+        'sits in. More is more to read; the whole file is every line of it.'),
+      options: [],
+      value: '',
+    });
+    // The labels are already in the UI language (contextLabel), so the options
+    // are built here rather than by fillSelect, which would translate them again.
+    const current = defaultDiffContext();
+    for (const lines of CONTEXT_CHOICES) {
+      const option = document.createElement('option');
+      option.value = String(lines);
+      option.textContent = contextLabel(lines);
+      if (lines === current) option.selected = true;
+      context.select.appendChild(option);
+    }
+    context.select.addEventListener('change', () => setDefaultDiffContext(Number(context.select.value)));
+    container.appendChild(context.row);
   }
 
   /**

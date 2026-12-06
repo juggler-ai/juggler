@@ -91,7 +91,8 @@ writes with `define_command`) needs nothing else.
 
 `model` may also name one of your model tiers instead of a model: `cheap`,
 `standard`, `advanced` or `default`. The command then runs on whatever that tier
-is set to in Settings → Defaults when you invoke it, so it keeps working as
+is set to when you invoke it (`default` and `cheap` in Settings → Models,
+`standard` and `advanced` in Settings → Sub-agents), so it keeps working as
 models come and go. On Automatic, `standard` and `advanced` are the model of the
 conversation you run the command in, except that `standard` steps a premium
 model down to its vendor's everyday one (Fable to Opus, for example). Either

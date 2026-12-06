@@ -15,6 +15,7 @@ import { ProxySettings } from './proxy-settings.js';
 import * as settingsApi from '../../services/settings-api.js';
 import { t } from '../../../sdk/lib/i18n.js';
 import { ExposureView } from '../connectivity/exposure-view.js';
+import { appendNumberField } from './number-field.js';
 
 /** Polling interval (ms) for refreshing the Connectivity tab while it's open. */
 const CONNECTIVITY_POLL_MS = 2000;
@@ -203,9 +204,42 @@ const sessionExposureApi = {
 };
 
 /**
+ * Draw the stream idle timeout: the window a streaming provider waits for the
+ * next event before declaring the connection dead ("stream stalled: no data
+ * for 3m0s"). Raising it helps gateways whose cold starts exceed the 180s
+ * default. Persists to credentials.json via PUT /api/config; the server reads
+ * it live.
+ * @param {Element} container - The form to draw into.
+ * @param {any} config - The loaded /api/config object; a save writes the new value back onto it.
+ */
+export function renderStreamIdleTimeoutField(container, config) {
+  container.innerHTML = '';
+  appendNumberField(container, {
+    heading: t('Stream idle timeout'),
+    name: t('Seconds to wait'),
+    description: t(
+      'Seconds to wait for the next stream event before treating the connection ' +
+      'as dropped ("stream stalled"). Raise it for gateways with slow cold ' +
+      'starts. Leave blank for the default (180).'),
+    inputId: 'stream-idle-timeout-input',
+    placeholder: '180',
+    current: () => config.streamIdleTimeout || '',
+    validate: (value) => (parseInt(value, 10) <= 0 ? t('Must be greater than zero.') : ''),
+    save: async (value) => {
+      await settingsApi.setConfig('stream_idle_timeout', value);
+      config.streamIdleTimeout = value;
+      return value ? t('Saved. Waiting up to {value}s.', { value }) : t('Saved. Using default (180s).');
+    },
+    failureLog: 'stream idle timeout',
+  });
+}
+
+/**
  * Connectivity tab: where the server is relative to this window, who else is
- * connected to the session, how other devices reach it, and the outbound
- * proxy box.
+ * connected to the session, how other devices reach it, the outbound proxy
+ * box, and how long to wait on a stalled model stream. The last is a
+ * session's (it comes with the shared config load), so the sessions page's
+ * Settings, which has no such load, does not draw it.
  *
  * Where the server is comes from this window's own entry in the clients
  * list, whose origin the server judged from how this window reached it, so a
@@ -300,13 +334,17 @@ export class ConnectivityTab {
   /**
    * Receive the shared loadConfig() payload: store the connectivity state and
    * (on a full render) build the fields.
-   * @param {{connectivity: object}} data
+   * @param {{connectivity: object, config?: object}} data
    * @param {boolean} renderFields
    */
   onConfigLoaded(data, renderFields) {
     this.connectivity = /** @type {any} */ (data.connectivity);
     this._loaded = true;
-    if (renderFields) this.renderConnectivityFields();
+    if (renderFields) {
+      this.renderConnectivityFields();
+      const streamIdle = this.host.querySelector('#stream-idle-form');
+      if (streamIdle && data.config) renderStreamIdleTimeoutField(streamIdle, data.config);
+    }
     // Shown before this first load landed (the panel opened straight onto
     // this tab): show() could not poll then, so it starts now.
     if (this._visible && this._connectivityPollId === undefined) this._startPoll();

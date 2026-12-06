@@ -225,7 +225,7 @@ because a refusal you cannot explain reads as a bug. A tool that can also run
 without a sub-thread, such as `WebFetch`, simply runs without one — you asked
 for it, and only the delegation is in question.
 
-**Settings → Defaults → Sub-agent limits → Per conversation** sets it, in
+**Settings → Sub-agents → Sub-agent limits → Per conversation** sets it, in
 millions of new input tokens. Blank uses the default of 10 million, `0` removes
 the ceiling entirely. A long session of ordinary work lands well inside that; a
 fan-out reaches it quickly, because every fresh transcript is content the
@@ -255,7 +255,7 @@ is too small to be worth a summary, it folds nothing and says so.
 
 Both kinds of fold keep the same tail, decided the same way:
 
-- **A share of the conversation.** Settings → Defaults → Context → **Keep
+- **A share of the conversation.** Settings → Conversations → Context → **Keep
   recent conversation** sets it, from 0 to 60 percent; blank is the default of
   30. A fold keeps the newest messages that fit within that share of the
   conversation's size.

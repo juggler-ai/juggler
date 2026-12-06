@@ -407,9 +407,9 @@ export async function runTests() {
   } catch (e) { failed++; errors.push(`conversation-tab re-parented: ${e.message}`); }
 
   try {
-    // Two tabs follow the provider list — Providers for its cards, Defaults for
-    // its model pickers — so a mounted panel holds two of those.
-    const held = /** @type {Record<string, number>} */ ({ 'providers-update': 2, 'clients-changed': 1, 'plugin-changed': 1 });
+    // Three tabs follow the provider list — Providers for its cards, Models and
+    // Sub-agents for their model pickers — so a mounted panel holds three of those.
+    const held = /** @type {Record<string, number>} */ ({ 'providers-update': 3, 'clients-changed': 1, 'plugin-changed': 1 });
     const events = Object.keys(held);
     const want = events.map((e) => `${e} +${held[e]}`).join(', ');
     const baseline = socketListeners(events);

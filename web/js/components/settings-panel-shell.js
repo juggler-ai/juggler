@@ -137,8 +137,8 @@ class SettingsPanel extends JugglerElement {
     this._connectivityTab = built.connectivityTab;
     /** @type {import('./settings/providers-tab.js').ProvidersTab|null} @private */
     this._providersTab = built.providersTab ?? null;
-    /** @type {import('./settings/defaults-tab.js').DefaultsTab|null} @private */
-    this._defaultsTab = built.defaultsTab ?? null;
+    /** @type {import('./settings/models-tab.js').ModelsTab|null} @private */
+    this._modelsTab = built.modelsTab ?? null;
     /** @type {Record<string, SettingsTabController>} @private */
     this._tabs = built.tabs;
   }
@@ -206,7 +206,9 @@ class SettingsPanel extends JugglerElement {
                         <!-- First, and marked by its icon: whoever needs this tab may not read the language the rest are in. -->
                         <button class="settings-tab settings-tab-language" data-tab="language"><span class="icon-language" aria-hidden="true"></span><span>${escapeHtml(t('Language'))}</span></button>
                         <button class="settings-tab is-active" data-tab="providers">${escapeHtml(t('Providers'))}</button>
-                        <button class="settings-tab" data-tab="defaults">${escapeHtml(t('Defaults'))}</button>
+                        <button class="settings-tab" data-tab="models">${escapeHtml(t('Models'))}</button>
+                        <button class="settings-tab" data-tab="conversations">${escapeHtml(t('Conversations'))}</button>
+                        <button class="settings-tab" data-tab="sub-agents">${escapeHtml(t('Sub-agents'))}</button>
                         <button class="settings-tab" data-tab="connectivity">${escapeHtml(t('Connectivity'))}</button>
                         <button class="settings-tab" data-tab="web-search">${escapeHtml(t('Web search'))}</button>
                         <button class="settings-tab" data-tab="extensions">${escapeHtml(t('Extensions'))}</button>
@@ -239,24 +241,21 @@ class SettingsPanel extends JugglerElement {
                         </div>
                     </section>
 
-                    <section class="settings-tab-content" id="tab-defaults">
-                        <div class="settings-section-heading caps-label-lg">${escapeHtml(t('New conversation defaults'))}</div>
-                        <div class="settings-form" id="new-conversation-defaults-form">
+                    <section class="settings-tab-content" id="tab-models">
+                        <div class="settings-section-heading caps-label-lg">${escapeHtml(t('Default model'))}</div>
+                        <div class="settings-form" id="default-model-form">
                             <div class="settings-card">
                                 <div id="default-model-field-container"></div>
-                                <div id="new-conversation-defaults-fields"></div>
                             </div>
                         </div>
 
                         <div class="settings-section-heading caps-label-lg">${escapeHtml(t('Cheap model'))}</div>
                         <p class="settings-description">
-                            ${escapeHtml(t('A small, fast model for the background jobs below. Extensions can use it too. Never used for your conversations.'))}
+                            ${escapeHtml(t('A small, fast model for background jobs, such as naming conversations and suggesting prompts (switched on the Conversations tab). Extensions can use it too. Never used for your conversations.'))}
                         </p>
                         <div class="settings-form" id="cheap-model-form">
                             <div class="settings-card">
                                 <div id="cheap-model-field-container"></div>
-                                <div id="auto-name-form"></div>
-                                <div id="reply-suggestions-field-container"></div>
                             </div>
                         </div>
 
@@ -269,7 +268,34 @@ class SettingsPanel extends JugglerElement {
                                 <div id="decision-model-field-container"></div>
                             </div>
                         </div>
+                    </section>
 
+                    <section class="settings-tab-content" id="tab-conversations">
+                        <div class="settings-section-heading caps-label-lg">${escapeHtml(t('New conversation defaults'))}</div>
+                        <p class="settings-description">${escapeHtml(t('These apply to this project only.'))}</p>
+                        <div class="settings-form" id="new-conversation-defaults-form">
+                            <div class="settings-card">
+                                <div id="new-conversation-defaults-fields"></div>
+                            </div>
+                        </div>
+
+                        <div class="settings-section-heading caps-label-lg">${escapeHtml(t('Naming and suggestions'))}</div>
+                        <p class="settings-description">${escapeHtml(t('These run on the cheap model, set on the Models tab.'))}</p>
+                        <div class="settings-form" id="naming-suggestions-form">
+                            <div class="settings-card">
+                                <div id="auto-name-form"></div>
+                                <div id="reply-suggestions-field-container"></div>
+                            </div>
+                        </div>
+
+                        <div class="settings-section-heading caps-label-lg">${escapeHtml(t('Context'))}</div>
+                        <div class="settings-form" id="context-settings-form"></div>
+
+                        <div class="settings-section-heading caps-label-lg">${escapeHtml(t('Conversation tabs'))}</div>
+                        <div class="settings-form" id="tab-behaviour-form"></div>
+                    </section>
+
+                    <section class="settings-tab-content" id="tab-sub-agents">
                         <div class="settings-section-heading caps-label-lg">${escapeHtml(t('Models for delegated work'))}</div>
                         <p class="settings-description">
                             ${escapeHtml(t('When the agent starts a thread or opens a conversation, it can ask for one of these instead of its own model.'))}
@@ -282,7 +308,11 @@ class SettingsPanel extends JugglerElement {
                             </div>
                         </div>
 
-                        <div class="settings-form settings-global-form" id="global-settings"></div>
+                        <div class="settings-section-heading caps-label-lg">${escapeHtml(t('Conversations the agent opens'))}</div>
+                        <div class="settings-form" id="agent-conversations-form"></div>
+
+                        <div class="settings-section-heading caps-label-lg">${escapeHtml(t('Sub-agent limits'))}</div>
+                        <div class="settings-form" id="subagent-limits-form"></div>
                     </section>
 
                      <section class="settings-tab-content" id="tab-extensions">
@@ -319,6 +349,7 @@ class SettingsPanel extends JugglerElement {
                         </div>
                         <div class="settings-section-heading caps-label-lg">${escapeHtml(t('Proxy Settings'))}</div>
                         <div class="settings-form" id="proxy-form"></div>
+                        <div class="settings-form settings-form-headed" id="stream-idle-form"></div>
                     </section>
 
                     <section class="settings-tab-content" id="tab-web-search">
@@ -338,8 +369,6 @@ class SettingsPanel extends JugglerElement {
 
                     <section class="settings-tab-content" id="tab-notifications">
                         <div class="settings-form" id="notifications-form"></div>
-                        <div class="settings-section-heading caps-label-lg">${escapeHtml(t('Tabs'))}</div>
-                        <div class="settings-form" id="tab-behaviour-form"></div>
                     </section>
 
                     <section class="settings-tab-content" id="tab-shortcuts">
@@ -496,11 +525,11 @@ class SettingsPanel extends JugglerElement {
     if (!tabName) return;
 
     // Back-compat: the Extensions tab was historically the "context-items" tab
-    // (it hosts <plugin-catalog>), and the Defaults tab was the "default-model"
-    // tab. Accept the old ids so any saved/deep-linked caller still lands on the
-    // right tab.
+    // (it hosts <plugin-catalog>), and the Models tab's rows were on a tab
+    // called "default-model" and then "defaults". Accept the old ids so any
+    // saved/deep-linked caller still lands on the right tab.
     if (tabName === 'context-items') tabName = 'extensions';
-    if (tabName === 'default-model') tabName = 'defaults';
+    if (tabName === 'default-model' || tabName === 'defaults') tabName = 'models';
 
     const prevTab = this.currentTab;
     this.currentTab = tabName;
@@ -744,13 +773,13 @@ class SettingsPanel extends JugglerElement {
   async loadConfig(renderFields = true) {
     // The sessions page's tabs read only the settings document, which reaches
     // them through onSettingsChanged.
-    if (this._machine || !this._defaultsTab) return true;
+    if (this._machine || !this._modelsTab) return true;
     try {
       // Load config, providers, the default model, and connectivity state.
       // Config and providers are required — a failure aborts the whole load;
       // the other three fall back to the tab's current value, so a blip leaves
       // the already-rendered picker alone rather than blanking it.
-      const held = this._defaultsTab.currentModelChoices();
+      const held = this._modelsTab.currentModelChoices();
       const [config, providersData, defaultModel, cheapModel, decisionModel, connectivity] = await Promise.all([
         // Both prefixes reach only the console: the catch below shows its own message.
         settingsApi.getConfig({ errorPrefix: markUntranslated("Couldn't load config") }),
@@ -797,7 +826,7 @@ class SettingsPanel extends JugglerElement {
  * @property {Record<string, SettingsTabController>} tabs - Every tab, by id.
  * @property {import('./settings/connectivity-tab.js').ConnectivityTab} connectivityTab - The Connectivity tab.
  * @property {import('./settings/providers-tab.js').ProvidersTab} [providersTab] - The Providers tab, on a session's page.
- * @property {import('./settings/defaults-tab.js').DefaultsTab} [defaultsTab] - The Defaults tab, on a session's page.
+ * @property {import('./settings/models-tab.js').ModelsTab} [modelsTab] - The Models tab, on a session's page.
  */
 
 /**

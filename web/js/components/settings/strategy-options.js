@@ -4,7 +4,7 @@
 
 /**
  * The options of a "default strategy" select, shared by the project's default
- * (Settings → Defaults) and a group's (the group settings dialog), so the two
+ * (Settings → Conversations) and a group's (the group settings dialog), so the two
  * name and order the strategies the same way.
  * @module components/settings/strategy-options
  */

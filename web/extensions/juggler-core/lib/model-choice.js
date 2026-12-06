@@ -8,7 +8,7 @@
  * `create_thread` and `new_conversation` — and how it reads to the model.
  *
  * The model names a tier, never an id it would have to be told: the tiers are
- * the user's settings (Settings → Defaults), resolved server-side, so no list
+ * the user's settings (Settings → Models and Sub-agents), resolved server-side, so no list
  * of models ever enters the context. An id is accepted only for a model the
  * user named, and one that matches nothing comes back with the few that come
  * close. Both tools describe it in the same words, so the choice reads as one

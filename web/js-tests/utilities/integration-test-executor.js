@@ -416,7 +416,7 @@ import { runTests as runItemSelectionFollowUpsTests } from '../unit-tests/item-s
 import { runTests as runModelSelectorHudTests } from '../unit-tests/model-selector-hud-test.js';
 import { runTests as runModelPickerTests } from '../unit-tests/model-picker-test.js';
 import { runTests as runCustomProvidersTests } from '../unit-tests/custom-providers-test.js';
-import { runTests as runDefaultsModelHostTests } from '../unit-tests/defaults-model-host-test.js';
+import { runTests as runModelsTabTests } from '../unit-tests/models-tab-test.js';
 import { runTests as runDecisionProvidersTests } from '../unit-tests/decision-providers-test.js';
 import { runTests as runDecideOpTests } from '../unit-tests/decide-op-test.js';
 import { runTests as runReplySuggestionsTests } from '../unit-tests/reply-suggestions-test.js';
@@ -715,7 +715,7 @@ const UNIT_TEST_SUITES = [
   { name: 'unit:model-selector-hud', run: runModelSelectorHudTests },
   { name: 'unit:model-picker', run: runModelPickerTests },
   { name: 'unit:custom-providers', run: runCustomProvidersTests },
-  { name: 'unit:defaults-model-host', run: runDefaultsModelHostTests },
+  { name: 'unit:models-tab', run: runModelsTabTests },
   { name: 'unit:decision-providers', run: runDecisionProvidersTests },
   { name: 'unit:decide-op', run: runDecideOpTests },
   { name: 'unit:reply-suggestions', run: runReplySuggestionsTests },

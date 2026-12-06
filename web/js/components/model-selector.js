@@ -506,7 +506,7 @@ class ModelSelector extends JugglerElement {
     }
     if (id === 'defaults') {
       this.closeDropdown();
-      openSettings('defaults');
+      openSettings('models');
     }
   }
 

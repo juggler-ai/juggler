@@ -3,7 +3,8 @@
 //   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   AGPL-3.0-or-later - see LICENSE
 
 /**
- * Settings › Defaults model-row tests.
+ * Settings › Models model-row tests, and the strings of the Conversations and
+ * Sub-agents tabs drawn beside them.
  *
  * The two rows are hosts for the same picker the composer uses, so the only
  * thing left to get wrong is the request they turn a choice into. Three rules
@@ -25,12 +26,15 @@
  *
  * The pickers follow the published provider list: an account added after the
  * rows were drawn is offered by them, and by a picker that is already open.
- * @module unit-tests/defaults-model-host-test
+ * @module unit-tests/models-tab-test
  */
 
 import { assert, nextTask } from '../utilities/test-helpers.js';
 import { assertDialogPopover } from '../utilities/menu-assertions.js';
-import { DefaultsTab } from '../../js/components/settings/defaults-tab.js';
+import { ModelsTab } from '../../js/components/settings/models-tab.js';
+import { ConversationsTab } from '../../js/components/settings/conversations-tab.js';
+import { SubagentsTab } from '../../js/components/settings/subagents-tab.js';
+import { renderStreamIdleTimeoutField } from '../../js/components/settings/connectivity-tab.js';
 import { MODEL_PICKER_OFF } from '../../js/components/model-picker/model-picker.js';
 import { closePopupById } from '../../js/utils/popup-manager.js';
 import wsService from '../../js/services/websocket.js';
@@ -119,7 +123,7 @@ function makeTab({ connect } = {}) {
     return { ok: true, status: 200, json: async () => ({ explicit: false, autoResolved: { provider: 'p', model: 'other' } }) };
   });
 
-  const tab = /** @type {any} */ (new DefaultsTab(host));
+  const tab = /** @type {any} */ (new ModelsTab(host));
   tab.providers = [...providers(), decisionProvider()];
   return {
     tab,
@@ -418,8 +422,9 @@ export async function runTests(_ctx) {
     const h = makeTab();
     __resetReplySuggestionsSettingForTests();
     try {
-      h.tab.config = {};
-      h.tab.renderReplySuggestionsSettings();
+      const conversations = /** @type {any} */ (new ConversationsTab(h.host));
+      conversations.config = {};
+      conversations.renderReplySuggestionsSettings();
       const input = /** @type {HTMLInputElement} */ (
         h.host.querySelector('#reply-suggestions-field-container .provider-toggle'));
       assert(!!input, 'the section carries a switch for the suggestions');
@@ -664,13 +669,20 @@ export async function runTests(_ctx) {
   // Writes are recorded, never sent.
   await run('under en-XA every string the tab shows is pseudo-localised', async () => {
     const host = document.createElement('div');
-    host.innerHTML = '<div id="global-settings"></div>'
-      + '<div id="default-model-field-container"></div>'
+    host.innerHTML = '<div id="default-model-field-container"></div>'
       + '<div id="cheap-model-field-container"></div>'
       + '<div id="decision-model-field-container"></div>'
+      + '<div id="new-conversation-defaults-fields"></div>'
       + '<div id="auto-name-form"></div>'
       + '<div id="reply-suggestions-field-container"></div>'
-      + '<div id="new-conversation-defaults-fields"></div>';
+      + '<div id="context-settings-form"></div>'
+      + '<div id="tab-behaviour-form"></div>'
+      + '<div id="agent-model-choice-container"></div>'
+      + '<div id="standard-model-field-container"></div>'
+      + '<div id="advanced-model-field-container"></div>'
+      + '<div id="agent-conversations-form"></div>'
+      + '<div id="subagent-limits-form"></div>'
+      + '<div id="stream-idle-form"></div>';
     document.body.appendChild(host);
 
     let fail = false;
@@ -702,17 +714,30 @@ export async function runTests(_ctx) {
       { id: 'other', manifest: { name: 'Other' } },
     ];
 
+    /** @type {Array<() => void>} */
+    const cleanups = [];
     try {
-      await underPseudoLocale('defaults-model-host-test', async () => {
+      await underPseudoLocale('models-tab-test', async () => {
         stubFetch();
-        const tab = /** @type {any} */ (new DefaultsTab(host));
-        tab.onConfigLoaded({
-          config: { autoNameDefaultPrompt: '4', streamIdleTimeout: '9', spendLimitTokens: '5000000', runBudgetTokens: '500000' },
+        const tab = /** @type {any} */ (new ModelsTab(host));
+        const conversations = new ConversationsTab(host);
+        const subagents = new SubagentsTab(host);
+        const config = { autoNameDefaultPrompt: '4', streamIdleTimeout: '9', spendLimitTokens: '5000000', runBudgetTokens: '500000' };
+        const loaded = {
+          config,
           providers: digitProviders(),
           defaultModel: { provider: 'p', model: 'm', explicit: false },
           cheapModel: { explicit: false },
           decisionModel: { explicit: false },
-        }, true);
+        };
+        tab.onConfigLoaded(loaded, true);
+        conversations.render();
+        conversations.onConfigLoaded(loaded, true);
+        subagents.onConfigLoaded(loaded, true);
+        cleanups.push(() => conversations.dispose(), () => subagents.dispose());
+        renderStreamIdleTimeoutField(/** @type {Element} */ (host.querySelector('#stream-idle-form')), config);
+        // The tier rows fill in from their own read.
+        await nextTask();
 
         const strategySelect = /** @type {HTMLSelectElement} */ (host.querySelector('#default-strategy-select'));
         const builtin = [...strategySelect.options].find(o => o.value === 'default');
@@ -827,6 +852,7 @@ export async function runTests(_ctx) {
         assertPseudoLocalized(host, { skip: pinnedSkip, where: 'after the saves' });
       }, { '@test/xa': ['Default', 'Other'] });
     } finally {
+      for (const cleanup of cleanups) cleanup();
       registry.getAllManifests = originalManifests;
       window.fetch = originalFetch;
       win.showModal = originalShowModal;

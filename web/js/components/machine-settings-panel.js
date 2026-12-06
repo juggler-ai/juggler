@@ -31,7 +31,7 @@ provideSettingsTabs('machine', (panel) => {
     connectivityTab,
     tabs: {
       language: new LanguageTab(panel),
-      appearance: new AppearanceTab(panel, { tips: false }),
+      appearance: new AppearanceTab(panel, { tips: false, diffs: false }),
       connectivity: connectivityTab,
       'project-files': new ProjectFilesTab(panel, { project: false }),
       updates: new UpdatesTab(panel, { machineVersion: machineSettingsInfo().version }),

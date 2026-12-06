@@ -124,7 +124,7 @@ Paths are relative to the `juggler/` repo root.
   `agentChoiceRefusal` in `cmd/juggler/server/model_policy.go`; the vendor
   lines a standard tier steps down between are `vendorStepDowns` in
   `cmd/juggler/providers/provider/model_family.go`. The Settings labels come
-  from `web/js/components/settings/defaults-tab.js`, and a command's `model:`
+  from `web/js/components/settings/models-tab.js` and `subagents-tab.js`, and a command's `model:`
   from `docs/custom-commands.md`. Say what each tier is on Automatic and what
   the default agent-choice level allows; do not describe the resolution order.
 - **Configuration & data locations** — `docs/config-directory.md` (the

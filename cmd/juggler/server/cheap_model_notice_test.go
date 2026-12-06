@@ -187,7 +187,7 @@ func TestNoticeFrameCarriesAMessage(t *testing.T) {
 			if !strings.Contains(string(wire), `"type":"notice"`) {
 				continue
 			}
-			want := `"text":{"key":"No cheap model is set, so background tasks like naming tabs can't run. Pick one in Settings → Defaults."}`
+			want := `"text":{"key":"No cheap model is set, so background tasks like naming tabs can't run. Pick one in Settings → Models."}`
 			if !strings.Contains(string(wire), want) || !strings.Contains(string(wire), `"message":"No cheap model is set`) {
 				t.Fatalf("notice frame = %s, want the English message and %s", wire, want)
 			}

@@ -326,7 +326,7 @@ func (r *run) announceSpendCeiling() {
 func spendCeilingRefusal(toolName string, spent, ceiling int64) string {
 	return fmt.Sprintf("%s refused: this conversation has spent %s input tokens, past its %s spend "+
 		"ceiling. Do this work inline in the current thread, and if it genuinely needs more than that, "+
-		"say so in your reply — raising or removing the ceiling is the user's call, in Settings → Defaults.",
+		"say so in your reply — raising or removing the ceiling is the user's call, in Settings → Sub-agents.",
 		toolName, formatTokenCount(spent), formatTokenCount(ceiling))
 }
 

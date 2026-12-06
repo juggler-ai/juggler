@@ -8,7 +8,7 @@
  *
  * Lifecycle: every tab the panel holds implements dispose(), the panel calls
  * each one when it leaves the document, and a tab that holds something outside
- * its own DOM gives it back — the Logs tab's tail poll, the Defaults tab's model
+ * its own DOM gives it back — the Logs tab's tail poll, a model tab's
  * picker (drawn into <body>), the Skills tab's preview (a popup-manager token and
  * a focus trap).
  *
@@ -22,7 +22,8 @@ import { budgetFor } from '../utilities/test-deadline.js';
 import { registerOpenPopup } from '../../js/utils/popup-manager.js';
 import { ProvidersTab } from '../../js/components/settings/providers-tab.js';
 import { accountsBackend } from '../utilities/accounts-backend.js';
-import { DefaultsTab } from '../../js/components/settings/defaults-tab.js';
+import { ModelsTab } from '../../js/components/settings/models-tab.js';
+import { SubagentsTab } from '../../js/components/settings/subagents-tab.js';
 import { LogsTab } from '../../js/components/settings/logs-tab.js';
 import { SkillsTab } from '../../js/components/settings/skills-tab.js';
 import '../../js/components/settings-panel.js';
@@ -168,16 +169,18 @@ export async function runTests(_ctx) {
     }
   });
 
-  await run('the Defaults tab’s dispose closes its open model picker', async () => {
-    let closed = 0;
-    const release = registerOpenPopup({ id: 'settings-model-picker', onClose: () => { closed++; } });
-    try {
-      new DefaultsTab(document.createElement('div')).dispose();
-      assert(closed === 1, `the picker drawn into <body> was closed ${closed} times`);
-    } finally {
-      release();
-    }
-  });
+  for (const Tab of [ModelsTab, SubagentsTab]) {
+    await run(`the ${Tab.name}’s dispose closes its open model picker`, async () => {
+      let closed = 0;
+      const release = registerOpenPopup({ id: 'settings-model-picker', onClose: () => { closed++; } });
+      try {
+        new Tab(document.createElement('div')).dispose();
+        assert(closed === 1, `the picker drawn into <body> was closed ${closed} times`);
+      } finally {
+        release();
+      }
+    });
+  }
 
   await run('the Skills tab’s dispose releases an open preview', async () => {
     const tab = /** @type {any} */ (new SkillsTab(document.createElement('div')));

@@ -280,7 +280,18 @@ func (api *SessionAPI) HandlePinboardOperations(w http.ResponseWriter, r *http.R
 		return
 	}
 	if len(req.Operations) == 0 {
-		WriteMessageError(w, r, http.StatusBadRequest, msg.New("operations is required"))
+		// A reveal on its own shows a pin already there — the agent asking for
+		// one the user has pinned under an id of their own — and writes nothing,
+		// so no viewer is told the board changed.
+		if req.Reveal == nil || strings.TrimSpace(req.Reveal.Pin) == "" {
+			WriteMessageError(w, r, http.StatusBadRequest, msg.New("operations is required"))
+			return
+		}
+		pins, _ := api.manager().GetPinboardState(board)
+		WriteJSON(w, r, http.StatusOK, map[string]any{"board": board, "pins": pins})
+		if api.broadcaster != nil {
+			api.broadcastReveal(board, pins, req.Reveal.Pin, req.Reveal.From)
+		}
 		return
 	}
 	pins, err := api.manager().ApplyPinboardOps(board, req.Operations)
@@ -294,16 +305,23 @@ func (api *SessionAPI) HandlePinboardOperations(w http.ResponseWriter, r *http.R
 	if api.broadcaster != nil {
 		api.broadcaster.BroadcastPinboardChanged(board, pins)
 		if req.Reveal != nil {
-			pin := strings.TrimSpace(req.Reveal.Pin)
-			from := strings.TrimSpace(req.Reveal.From)
-			if from != "" {
-				for _, candidate := range pins {
-					if candidate.ID == pin {
-						api.broadcaster.BroadcastPinboardReveal(board, pin, from)
-						break
-					}
-				}
-			}
+			api.broadcastReveal(board, pins, req.Reveal.Pin, req.Reveal.From)
+		}
+	}
+}
+
+// broadcastReveal asks viewers to show one pin, when it is on the board as it
+// stands and the request says whose it is.
+func (api *SessionAPI) broadcastReveal(board string, pins []core.Pin, pin, from string) {
+	pin = strings.TrimSpace(pin)
+	from = strings.TrimSpace(from)
+	if from == "" {
+		return
+	}
+	for _, candidate := range pins {
+		if candidate.ID == pin {
+			api.broadcaster.BroadcastPinboardReveal(board, pin, from)
+			return
 		}
 	}
 }

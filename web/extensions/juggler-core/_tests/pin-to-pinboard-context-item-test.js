@@ -141,7 +141,9 @@ export async function runTests(_ctx) {
     const originalFetch = globalThis.fetch;
     /** @type {any} */
     let requestBody = null;
-    globalThis.fetch = /** @type {any} */ (async (/** @type {unknown} */ _url, /** @type {{body: string}} */ options) => {
+    globalThis.fetch = /** @type {any} */ (async (/** @type {unknown} */ _url, /** @type {{body?: string}|undefined} */ options) => {
+      // The read for a pin already on the board: this one is empty.
+      if (!options?.body) return { ok: true, json: async () => ({ pins: [] }) };
       requestBody = JSON.parse(options.body);
       const op = requestBody.operations[0];
       return { ok: true, json: async () => ({ pins: [{ id: op.id, type: op.type, config: op.config }] }) };
@@ -170,7 +172,8 @@ export async function runTests(_ctx) {
   // or the board fills with copies of a file it was asked to show once.
   await test('every spelling of one file is one pin', async () => {
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = /** @type {any} */ (async (/** @type {unknown} */ _url, /** @type {{body: string}} */ options) => {
+    globalThis.fetch = /** @type {any} */ (async (/** @type {unknown} */ _url, /** @type {{body?: string}|undefined} */ options) => {
+      if (!options?.body) return { ok: true, json: async () => ({ pins: [] }) };
       const op = JSON.parse(options.body).operations[0];
       return { ok: true, json: async () => ({ pins: [{ id: op.id, type: op.type, config: op.config }] }) };
     });
@@ -222,13 +225,56 @@ export async function runTests(_ctx) {
     }
   });
 
+  // The agent's own id only dedupes the agent against itself. A file the user
+  // pinned first carries an id of the user's, and asking for it again must show
+  // that pin rather than put a second copy beside it.
+  await test('a file the user already pinned is revealed, not pinned again', async () => {
+    const originalFetch = globalThis.fetch;
+    /** @type {any[]} */
+    let board = [
+      { id: 'pin_user', type: 'file', config: { path: '/home/jules/proj/scratch/mockup.html', expanded: [] } },
+      { id: 'pin_other', type: 'file', config: { path: '/home/jules/proj/scratch/other.html' } },
+    ];
+    /** @type {any[]} */
+    const posted = [];
+    globalThis.fetch = /** @type {any} */ (async (/** @type {unknown} */ _url, /** @type {{body?: string}|undefined} */ options) => {
+      const body = options?.body ? JSON.parse(options.body) : null;
+      if (body) {
+        posted.push(body);
+        for (const op of body.operations || []) {
+          if (op.op === 'add' && !board.some((pin) => pin.id === op.id)) board = [...board, { id: op.id, type: op.type, config: op.config }];
+        }
+      }
+      return { ok: true, json: async () => ({ pins: board }) };
+    });
+    const asker = new PinToPinboardContextItem(/** @type {any} */ ({
+      id: 'PIN_user_first',
+      session: {},
+      conversation: { id: 'conversation-one', workspaceRoot: '/home/jules/proj' },
+      messageThread: {},
+    }));
+    try {
+      const result = await asker.execute({ type: 'file', parameters: { path: 'scratch/mockup.html' } });
+      const adds = posted.flatMap((body) => body.operations || []).filter((op) => op.op === 'add');
+      assert(adds.length === 0, `nothing should be added for a file already on the board, but ${JSON.stringify(adds)} was`);
+      assert(board.length === 2, `the board should still hold two pins, not ${board.length}`);
+      assert(posted.some((body) => body.reveal?.pin === 'pin_user' && body.reveal.from === 'conversation-one'),
+        'the user\'s pin should be the one revealed, attributed to the asking conversation');
+      assert(result.pin === 'pin_user', `the card should link to the pin it showed, not ${result.pin}`);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   // A type with no descriptor: the id is deliberately one no extension can install,
   // so this stays the "unknown type" path on a machine with extra extensions.
   await test('execute forwards an undescribed type\'s own parameters as its config', async () => {
     const originalFetch = globalThis.fetch;
     /** @type {any} */
     let requestBody = null;
-    globalThis.fetch = /** @type {any} */ (async (/** @type {unknown} */ _url, /** @type {{body: string}} */ options) => {
+    globalThis.fetch = /** @type {any} */ (async (/** @type {unknown} */ _url, /** @type {{body?: string}|undefined} */ options) => {
+      // The read for a pin already on the board: this one is empty.
+      if (!options?.body) return { ok: true, json: async () => ({ pins: [] }) };
       requestBody = JSON.parse(options.body);
       const op = requestBody.operations[0];
       return { ok: true, json: async () => ({ pins: [{ id: op.id, type: op.type, config: op.config }] }) };

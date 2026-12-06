@@ -7,6 +7,19 @@ import { apiUrl } from '../utils/api-url.js';
 import { markUntranslated } from '../../sdk/lib/i18n.js';
 
 /**
+ * Read one pinboard's pins, realm-neutrally like {@link applyPinboardOperations}.
+ * A board that cannot be read reads as empty: the one caller, the agent's pin
+ * request, would rather risk a second copy of a pin than show nothing.
+ * @param {string} board - Board id.
+ * @param {AbortSignal} [signal] - Cancels the request with its owning action.
+ * @returns {Promise<any[]>} The board's pins.
+ */
+export async function readPinboardPins(board, signal) {
+  const data = await fetchJson(apiUrl(`/session/pinboard?board=${encodeURIComponent(board)}`), { signal, fallback: null });
+  return Array.isArray(data?.pins) ? data.pins : [];
+}
+
+/**
  * Apply semantic edits to one pinboard. This transport is realm-neutral: the
  * viewer store uses it for user edits, and an engine tool can use it without
  * importing the viewer-only pin registry or presentation state. The tool hands

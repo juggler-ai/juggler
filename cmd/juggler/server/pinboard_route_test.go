@@ -174,6 +174,38 @@ func TestPinboardOperationsBroadcastRequestedReveal(t *testing.T) {
 	}
 }
 
+// The agent asking for a pin the user already has is shown that pin, not given a
+// second copy. That takes a reveal with nothing to write: the board is left as
+// it was and no viewer is told it changed.
+func TestPinboardRevealWithoutOperations(t *testing.T) {
+	s, bc := newPinboardTestServer(t)
+	pinboardRequest(t, s, http.MethodPost, "/api/session/pinboard/operations",
+		`{"operations":[{"op":"add","id":"pin_user","type":"file","config":{"path":"/p/report.html"}}]}`)
+	bc.boards = nil
+
+	rec := pinboardRequest(t, s, http.MethodPost, "/api/session/pinboard/operations",
+		`{"operations":[],"reveal":{"pin":"pin_user","from":"conversation-one"}}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("reveal-only request: got %d (%s), want 200", rec.Code, rec.Body.String())
+	}
+	if got := pinOrder(decodePins(t, rec)); got != "pin_user" {
+		t.Fatalf("the response should be the board as it stands: got %q", got)
+	}
+	if len(bc.boards) != 0 {
+		t.Fatalf("nothing was written, so nothing should be broadcast as changed; got %d", len(bc.boards))
+	}
+	if len(bc.reveals) != 1 || bc.reveals[0] != (pinboardReveal{board: core.MainBoardID, pin: "pin_user", from: "conversation-one"}) {
+		t.Fatalf("reveal broadcast: got %+v", bc.reveals)
+	}
+
+	// A pin removed in between is not revealed, and says so by its absence.
+	rec = pinboardRequest(t, s, http.MethodPost, "/api/session/pinboard/operations",
+		`{"reveal":{"pin":"pin_gone","from":"conversation-one"}}`)
+	if rec.Code != http.StatusOK || len(bc.reveals) != 1 {
+		t.Fatalf("reveal of an absent pin: got %d, %d reveals; want 200 and none new", rec.Code, len(bc.reveals))
+	}
+}
+
 // Two viewers editing at once is not a conflict to arbitrate: each op names its
 // pin, so both land. This is what buys the protocol its freedom from revisions.
 func TestPinboardConcurrentViewersBothLand(t *testing.T) {
@@ -215,6 +247,7 @@ func TestPinboardOperationsRejectBadRequests(t *testing.T) {
 	}{
 		{"no operations key", `{}`},
 		{"empty operations", `{"operations":[]}`},
+		{"a reveal naming no pin", `{"operations":[],"reveal":{"pin":" ","from":"conversation-one"}}`},
 		{"unknown op", `{"operations":[{"op":"explode","id":"pin_a"}]}`},
 		{"add without a type", `{"operations":[{"op":"add","id":"pin_a"}]}`},
 		{"illegal pin id", `{"operations":[{"op":"add","id":"../etc","type":"file"}]}`},

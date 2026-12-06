@@ -200,7 +200,7 @@ class PinToPinboardContextItem extends ContextItem {
       .map((d) => `- \`${d.id}\` — ${d.description} ${describeParameters(d.parameters)}`)
       .join('\n');
     const description = [
-      'Attach something to the user’s Pinboard and bring it into view. This is a one-way display action: you cannot list or read the user’s existing pins, and repeating a request reveals the existing pin instead of adding another.',
+      'Attach something to the user’s Pinboard and bring it into view. This is a one-way display action: you cannot list or read the user’s existing pins, and asking for something already on the board — pinned by you or by the user — reveals that pin instead of adding another.',
       'Choose the type that is *for* the thing you are showing, not the one that will accept it — several types accept a path, and the specific one knows how to run, render or summarize what is at the end of it.',
       'It is also how to show the user something you have made rather than describe it: write it to a file in the project and pin that file. An HTML file is shown as the rendered page, scripts running, with its source a click away — so a report, chart or mock-up can be looked at, not just read.',
       listed ? `Installed types:\n${listed}` : '',
@@ -267,23 +267,37 @@ class PinToPinboardContextItem extends ContextItem {
     if (!parameters) throw new Error(markUntranslated(`${params.type} parameters are invalid`));
 
     const config = pinConfig(parameters);
-    const pin = await pinIdFor(params.type, identityOf(descriptor, parameters));
+    const identity = identityOf(descriptor, parameters);
+    const pin = await pinIdFor(params.type, identity);
     const from = this.conversation?.id || '';
     if (!from) throw new Error(markUntranslated('No conversation available to attribute the Pinboard request'));
+    const origin = this.requestOrigin();
     const data = await pinToPinboard({
       id: pin,
       type: params.type,
       config,
       from,
       signal: this.signal,
+      // The id above only matches the agent's own earlier pins. A pin the user
+      // made carries an id of theirs, and is the same pin when the type reads its
+      // config as the same request.
+      isSame: (stored) => {
+        const { agentRequested: _agentRequested, ...request } = stored;
+        const theirs = normalizeParameters(descriptor, request, origin);
+        return !!theirs && identityOf(descriptor, theirs) === identity;
+      },
     });
+    const shown = data.pin;
     const kept = Array.isArray(data?.pins)
-      ? data.pins.find((candidate) => candidate?.id === pin)
+      ? data.pins.find((candidate) => candidate?.id === shown)
       : null;
-    if (!kept || kept.type !== params.type || JSON.stringify(kept.config) !== JSON.stringify(config)) {
+    // A pin of the user's keeps the config they gave it; only one this call
+    // wrote is held to the config it asked for.
+    if (!kept || kept.type !== params.type
+      || (shown === pin && JSON.stringify(kept.config) !== JSON.stringify(config))) {
       throw new Error(markUntranslated('The pinboard did not keep the requested pin'));
     }
-    return { pin, type: params.type, parameters };
+    return { pin: shown, type: params.type, parameters };
   }
 
   /**

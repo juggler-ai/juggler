@@ -12,24 +12,63 @@
  * @module sdk/pinboard
  */
 
-import { applyPinboardOperations } from '../js/services/pinboard-operations-api.js';
+import { applyPinboardOperations, readPinboardPins } from '../js/services/pinboard-operations-api.js';
 import { getExtensionCapabilities, fetchDisabledPluginIds } from '../js/services/extensions.js';
 import { resolveAssetUrl, importModuleUrl } from '../js/utils/asset-url.js';
+
+/** @typedef {import('../js/services/pinboard-store.js').Pin} Pin */
+
+/**
+ * The pin already on the board under another id that shows what this request
+ * would, if `isSame` says one does. Asked of every pin of the type, and answered
+ * by the type's own code: what comes back is one id, never the board.
+ * @param {string} id - The requested pin's id.
+ * @param {string} type - Its item-type id.
+ * @param {(config: Record<string, unknown>) => boolean} isSame - The type's test.
+ * @param {AbortSignal} [signal] - Cancels the read.
+ * @returns {Promise<string|null>} The existing pin's id, or null.
+ */
+async function samePinUnderAnotherId(id, type, isSame, signal) {
+  const pins = /** @type {Pin[]} */ (await readPinboardPins('main', signal));
+  // The request's own pin is the one to restore and show, whatever else matches.
+  if (pins.some((pin) => pin?.id === id)) return null;
+  for (const pin of pins) {
+    if (pin?.type !== type || !pin.config || typeof pin.config !== 'object') continue;
+    try {
+      if (isSame(pin.config)) return pin.id;
+    } catch (err) {
+      console.error(`[Pinboard] Item type "${type}" failed to compare a pin:`, err);
+    }
+  }
+  return null;
+}
 
 /**
  * Add or restore one pin on the shared main board and ask eligible viewers to
  * reveal it. `id` must be stable for an idempotent retry. The update following
  * the add also restores the expected config if that id was already present.
- * @param {{id: string, type: string, config: Record<string, unknown>, from: string, signal?: AbortSignal}} request - Pin request.
- * @returns {Promise<{board?: string, pins?: import('../js/services/pinboard-store.js').Pin[]}>} Resulting board.
+ *
+ * `isSame`, when given, is how a pin the user put there under an id of their own
+ * is recognised: if one answers yes, that pin is revealed and nothing is written.
+ * @param {{id: string, type: string, config: Record<string, unknown>, from: string, signal?: AbortSignal,
+ *   isSame?: (config: Record<string, unknown>) => boolean}} request - Pin request.
+ * @returns {Promise<{board?: string, pins?: Pin[], pin: string}>} Resulting board,
+ *   and the id of the pin it was asked to reveal.
  */
-export function pinToPinboard(request) {
-  const { id, type, config, from, signal } = request;
+export async function pinToPinboard(request) {
+  const { id, type, config, from, signal, isSame } = request;
   if (!id || !type || !from) throw new Error('id, type and from are required');
-  return applyPinboardOperations('main', [
+  const existing = isSame ? await samePinUnderAnotherId(id, type, isSame, signal) : null;
+  if (existing) {
+    const data = await applyPinboardOperations('main', [], { pin: existing, from }, signal);
+    // Removed between the read and the reveal: fall through and add this one.
+    if (data?.pins?.some((/** @type {Pin} */ pin) => pin.id === existing)) return { ...data, pin: existing };
+  }
+  const data = await applyPinboardOperations('main', [
     { op: 'add', id, type, config },
     { op: 'update', id, config },
   ], { pin: id, from }, signal);
+  return { ...data, pin: id };
 }
 
 /**

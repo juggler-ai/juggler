@@ -21,6 +21,7 @@ the current release). The project follows semantic versioning.
 - Enter can start a new line instead of sending (Settings › Keyboard shortcuts)
 - ⌘/Ctrl+Enter always sends a message; Alt+Enter still starts a new line
 - Fixed Enter sending the message while confirming Japanese, Chinese or Korean input
+- Fixed the agent pinning a second copy of something you'd already pinned
 
 ## [0.8.5] - 2026-12-04
 

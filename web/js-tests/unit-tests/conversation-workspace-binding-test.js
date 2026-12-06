@@ -677,6 +677,26 @@ export async function runTests() {
       }
     });
 
+    await run('the user\'s skill folders are read without asking, but not written', async () => {
+      // The server's read scope admits the user's skill folders, so a loaded
+      // skill's own files are reads it will serve without a grant.
+      const saved = session.skillDirs;
+      session.skillDirs = ['/tmp/user-config/skills'];
+      try {
+        const conv = await makeConversation(session, 'reads-skills');
+        release(conv);
+        const item = { messageThread: conv.rootMessageThread, session };
+        assert(isPathAllowed(item, '/tmp/user-config/skills/review/HTML-REPORT.md'),
+          `a read in a skill folder is not asked about, read roots ${JSON.stringify(conv.rootMessageThread.getReadablePaths())}`);
+        assert(!isPathAllowed(item, '/tmp/user-config/credentials.json'),
+          'while the rest of the config folder still is');
+        assert(!conv.rootMessageThread.getAllowedPaths().includes('/tmp/user-config/skills'),
+          'and writing there is still asked about');
+      } finally {
+        session.skillDirs = saved;
+      }
+    });
+
     await run('a bound conversation\'s shell commands are judged in the tree they run in', async () => {
       // The server runs a bound conversation's commands at the workspace root
       // (ops.scope.Root()), so that is the radius a destructive one has to be

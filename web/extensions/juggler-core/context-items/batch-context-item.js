@@ -8,7 +8,7 @@ import { createTextBlock, formatFileContentForLLM } from 'juggler/item-utils';
 import { translator, markUntranslated } from 'juggler/i18n';
 import { formatGrepResults } from './search/grep-format.js';
 import { creditProgramRead } from './read-history.js';
-import { absolutePathKey } from './path-approval.js';
+import { absolutePathKey, isPathAllowed, folderGrantSuggestions, dirname } from './path-approval.js';
 import { extractErrorMessage } from 'juggler/ui';
 
 const t = translator('@juggler/core');
@@ -62,7 +62,10 @@ class BatchContextItem extends ContextItem {
     version: '1.0.0',
     description: 'Batch read and grep operations for context efficiency',
     author: 'Juggler Team',
-    requiresApproval: false
+    // Gated like read and search: isPermitted auto-approves a batch whose every
+    // path is inside the project or a granted folder, so only a batch reaching
+    // outside them asks — and, once approved, execute() tells the backend so.
+    requiresApproval: true
   };
 
   /**
@@ -169,6 +172,82 @@ class BatchContextItem extends ContextItem {
   }
 
   /**
+   * The paths a batch reaches outside the readable roots, each paired with the
+   * folder that would grant it: a read's parent folder, a search's directory.
+   * A search with no path or a glob path stays in the project (the backend
+   * confines a glob), so it reaches nothing outside.
+   * @param {Record<string, unknown>} toolInput - Raw tool input
+   * @returns {Array<{path: string, folder: string}>} Out-of-root targets, in input order
+   * @private
+   */
+  _outOfRootTargets(toolInput) {
+    const files = BatchContextItem._coerceArray(toolInput?.files);
+    const searches = BatchContextItem._coerceArray(toolInput?.searches);
+    /** @type {Array<{path: string, folder: string}>} */
+    const targets = [];
+    if (Array.isArray(files)) {
+      for (const f of files) {
+        const p = f?.file_path;
+        if (typeof p === 'string' && p && !isPathAllowed(this, p)) targets.push({ path: p, folder: dirname(p) });
+      }
+    } else if (Array.isArray(searches)) {
+      for (const s of searches) {
+        const p = s?.path;
+        if (typeof p === 'string' && p && !BatchContextItem._isGlobPath(p) && !isPathAllowed(this, p)) {
+          targets.push({ path: p, folder: p });
+        }
+      }
+    }
+    return targets;
+  }
+
+  /**
+   * Whether a search path is a glob pattern rather than a concrete directory.
+   * @param {string} p - Search path
+   * @returns {boolean} True when it holds glob metacharacters
+   * @private
+   */
+  static _isGlobPath(p) {
+    return /[*?[]/.test(p);
+  }
+
+  /**
+   * A batch is auto-approved when every path in it is inside the project or a
+   * granted folder. One path outside them puts the whole call to approval.
+   * @override
+   * @param {Record<string, unknown>} toolInput - Tool input parameters
+   * @returns {boolean} True if the batch is auto-approved
+   */
+  isPermitted(toolInput) {
+    if (!this.messageThread) return false;
+    return this._outOfRootTargets(toolInput).length === 0;
+  }
+
+  /**
+   * Offer one "don't ask again" grant covering every folder the batch reaches
+   * outside the roots, each once. Folders that can't safely be granted are left
+   * out; with none left the user still gets a one-shot Yes / No.
+   * @override
+   * @param {Record<string, unknown>} toolInput - Tool input parameters
+   * @returns {import('juggler/context-item').ApprovalSuggestion[]} Suggestions (0 or 1)
+   */
+  getApprovalSuggestions(toolInput) {
+    if (!this.messageThread) return [];
+    const home = this.session?.home || '';
+    /** @type {import('juggler/context-item').ApprovalSuggestion[]} */
+    const grants = [];
+    for (const { folder } of this._outOfRootTargets(toolInput)) {
+      const grant = folderGrantSuggestions(folder, home)[0];
+      if (grant && !grants.some(g => g.allowedPaths?.[0] === grant.allowedPaths?.[0])) grants.push(grant);
+    }
+    if (grants.length <= 1) return grants;
+    return [{
+      allowedPaths: grants.flatMap(g => g.allowedPaths || []),
+      label: grants.map(g => g.label).join(', ')
+    }];
+  }
+
+  /**
    * Validate input parameters
    * @override
    * @param {Record<string, unknown>} toolInput - Raw parameters from LLM
@@ -235,6 +314,9 @@ class BatchContextItem extends ContextItem {
         try {
           /** @type {Record<string, unknown>} */
           const readParams = { path: f.file_path };
+          // Reaching execute() means an out-of-root path was approved with the
+          // rest of the batch; the backend admits it only with this flag.
+          if (!isPathAllowed(this, f.file_path)) readParams.outOfRootApproved = true;
           if (f.offset !== undefined || f.limit !== undefined) {
             const offset = f.offset || 1;
             const limit = f.limit || 2000;
@@ -265,6 +347,9 @@ class BatchContextItem extends ContextItem {
           /** @type {Record<string, unknown>} */
           const searchParams = { pattern: s.pattern };
           if (s.path) searchParams.path = s.path;
+          if (s.path && !BatchContextItem._isGlobPath(s.path) && !isPathAllowed(this, s.path)) {
+            searchParams.outOfRootApproved = true;
+          }
           if (s.glob) searchParams.include = s.glob;
           const result = await this.ops.grep(/** @type {any} */ (searchParams), this.signal);
           return { pattern: s.pattern, success: true, result, outputMode: s.output_mode || 'files_with_matches' };

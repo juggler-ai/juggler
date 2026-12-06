@@ -73,6 +73,7 @@ const RENAME_ERROR_CODES = new Map(/** @type {const} */ ([
  * @property {string} activeConversationId - Active conversation ID
  * @property {string} [home] - Backend user-home directory (e.g. /Users/jules)
  * @property {string[]} [instructionDirs] - Folders holding the user's global AGENTS.md, widest first
+ * @property {string[]} [skillDirs] - The user's skill folders, readable without a grant
  * @property {ProviderInfo} providerInfo - Provider information
  * @property {Array<string|HistoryMessage>} [messageHistory] - Session-level message history for input navigation. Entries may be legacy bare strings until normalized.
  * @property {Record<string, unknown>} [metadata] - General-purpose key-value store for frontend flags
@@ -325,6 +326,14 @@ class Session {
      * @type {string[]}
      */
     this.instructionDirs = [];
+
+    /**
+     * The user's skill folders (`instructionfiles.SkillDirs` on the server).
+     * The server's read scope admits everything under them, so read tools treat
+     * them as readable roots (`getReadablePaths`).
+     * @type {string[]}
+     */
+    this.skillDirs = [];
 
     /**
      * Provider information (provider, model, contextWindow)

@@ -57,6 +57,7 @@ import { takeDeepLinkConversationId } from '../utils/view-mode.js';
  * @property {string} platform - darwin/linux/windows
  * @property {string} home - The backend user's home directory
  * @property {string[]} instructionDirs - The folders holding the user's global instruction files
+ * @property {string[]} skillDirs - The user's skill folders, readable without a grant
  * @property {HistoryMessage[]} messageHistory - The prompt history
  * @property {Record<string, unknown>} metadata - The frontend flags
  */
@@ -206,6 +207,7 @@ export default class SessionPersistence {
     if (data.platform) state.platform = data.platform;
     if (data.home) state.home = data.home;
     if (Array.isArray(data.instructionDirs)) state.instructionDirs = data.instructionDirs;
+    if (Array.isArray(data.skillDirs)) state.skillDirs = data.skillDirs;
     state.messageHistory = Array.isArray(data.messageHistory)
       ? data.messageHistory.map(normalizeHistoryEntry)
       : [];

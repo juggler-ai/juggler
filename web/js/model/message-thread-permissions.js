@@ -370,8 +370,12 @@ export function getAllowedPaths(mt) {
 }
 
 /**
- * The roots a read may reach without asking: the allowed paths, plus the
- * project when the conversation works in a workspace it can honour.
+ * The roots a read may reach without asking: the allowed paths, the user's
+ * skill folders, and the project when the conversation works in a workspace it
+ * can honour.
+ *
+ * The skill folders (`session.skillDirs`) are in the server's read scope
+ * everywhere (`PathScope.Resolve`), so a loaded skill's own files never prompt.
  *
  * This is the read half of the boundary the server draws for a workspace
  * (`workspace/local.go` scope): rooted at the workspace, with the project
@@ -382,11 +386,12 @@ export function getAllowedPaths(mt) {
  * @param {MessageThread} mt @returns {string[]}
  */
 export function getReadablePaths(mt) {
-  const allowed = getAllowedPaths(mt);
   const conversation = mt?.conversation;
+  const skillDirs = conversation?.session?.skillDirs;
+  const readable = [...getAllowedPaths(mt), ...(Array.isArray(skillDirs) ? skillDirs : [])];
   const project = conversation?.session?.projectPath;
-  if (!conversation?.workspaceId || !getWorkingRoot(mt) || !project) return allowed;
-  return allowed.includes(project) ? allowed : [...allowed, project];
+  if (!conversation?.workspaceId || !getWorkingRoot(mt) || !project) return readable;
+  return readable.includes(project) ? readable : [...readable, project];
 }
 
 /**

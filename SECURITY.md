@@ -168,7 +168,10 @@ behalf can be steered toward arbitrary readable files via a crafted
 @-mention. Every such read is logged at INFO level for audit. The LLM
 itself cannot set the flag: its own file tools read outside the project only
 with your approval for that read or under a folder you granted, and a shell
-command (below) is not confined to the project at all.
+command (below) is not confined to the project at all. Your skill folders
+(`skills` in Juggler's config folder and in `~/.agents`) are the exception:
+they are readable without asking, so a loaded skill's own files can be read.
+Writing there still asks.
 
 ### Shell execution
 

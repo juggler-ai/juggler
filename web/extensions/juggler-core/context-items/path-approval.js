@@ -5,11 +5,12 @@
 
 /**
  * Shared out-of-root approval helpers for the read-family tools (read, search,
- * glob). Each is approval-gated but auto-approves any target inside the project
+ * glob, batch_read, batch_grep). Each is approval-gated but auto-approves any
+ * target inside the project
  * root or a granted allowed path (the common case), and prompts only for a
  * target outside those roots — offering to grant the folder rather than
  * hard-failing the model. This module centralises the containment check and the
- * folder-grant suggestion so all three tools behave identically and one folder
+ * folder-grant suggestion so all of them behave identically and one folder
  * grant widens read, write, and shell access alike.
  *
  * The write tools have their own copies of the containment/grant logic in

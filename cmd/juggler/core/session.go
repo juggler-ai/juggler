@@ -50,6 +50,10 @@ type RuntimeInfo struct {
 	// widest first (instructionfiles.Dirs). The read scope admits exactly the
 	// instruction files in them, so a conversation can be seeded with them.
 	InstructionDirs []string `json:"instructionDirs"`
+	// SkillDirs are the user's skill folders (instructionfiles.SkillDirs). The
+	// read scope admits everything under them, so a loaded skill's own files
+	// can be read without a grant.
+	SkillDirs []string `json:"skillDirs"`
 }
 
 // GetRuntimeInfo returns current runtime environment info
@@ -62,6 +66,7 @@ func GetRuntimeInfo(projectPath string) RuntimeInfo {
 		Home:        home,
 
 		InstructionDirs: instructionfiles.Dirs(),
+		SkillDirs:       instructionfiles.SkillDirs(),
 	}
 }
 

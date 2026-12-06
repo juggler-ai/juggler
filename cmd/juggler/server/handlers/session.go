@@ -476,6 +476,7 @@ func (api *SessionAPI) HandleGetSession(w http.ResponseWriter, r *http.Request) 
 		"platform":             runtime.Platform,
 		"home":                 runtime.Home,
 		"instructionDirs":      runtime.InstructionDirs,
+		"skillDirs":            runtime.SkillDirs,
 		"conversationOrder":    sess.ConversationOrder,
 		"conversationNames":    api.manager().ConvNames(),
 		"activeConversationId": sess.ActiveConversationID,

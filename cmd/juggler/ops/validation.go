@@ -126,7 +126,11 @@ func (s PathScope) ProjectRoot() string {
 // be seeded with them. Nothing else in those folders is admitted — <ConfigDir>
 // also holds credentials (instructionfiles.IsGlobalFile).
 //
-// The other is the project's state folder when it lives outside the project
+// Another is the user's own skill folders (instructionfiles.SkillDirs): a
+// loaded skill points the model at the files beside its SKILL.md. Reading
+// only — writes there still need approval (withinScope leaves them out).
+//
+// The last is the project's state folder when it lives outside the project
 // (projectpaths.For): it is what <project>/.juggler holds otherwise — the
 // spill files a command tells the model to read back, memory, sandboxes — so
 // it is admitted exactly as it would be there. Only this project's folder: a
@@ -136,10 +140,16 @@ func (s PathScope) Resolve(requestedPath string) (*PathValidationResult, error) 
 		abs := filepath.Clean(requestedPath)
 		return &PathValidationResult{AbsPath: abs, RelPath: requestedPath, IsValid: true}, nil
 	}
-	if state := s.outsideStateRoot(); state != "" && filepath.IsAbs(requestedPath) {
+	if filepath.IsAbs(requestedPath) {
 		abs := filepath.Clean(requestedPath)
-		if pathWithinRootFold(resolveExistingPrefix(abs), state) {
+		target := resolveExistingPrefix(abs)
+		if state := s.outsideStateRoot(); state != "" && pathWithinRootFold(target, state) {
 			return &PathValidationResult{AbsPath: abs, RelPath: requestedPath, IsValid: true}, nil
+		}
+		for _, dir := range instructionfiles.SkillDirs() {
+			if root := canonicalizeRoot(dir); root != "" && pathWithinRootFold(target, root) {
+				return &PathValidationResult{AbsPath: abs, RelPath: requestedPath, IsValid: true}, nil
+			}
 		}
 	}
 	return ValidateFilePathWithRoots(s.root, s.allowedRoots, requestedPath)

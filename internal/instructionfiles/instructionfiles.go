@@ -3,8 +3,8 @@
 //   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   AGPL-3.0-or-later - see LICENSE
 
 // Package instructionfiles names the user's global agent instruction files —
-// the AGENTS.md a user keeps for every project — and is the one place that
-// decides where they live.
+// the AGENTS.md a user keeps for every project — and the user skill folders
+// beside them, and is the one place that decides where they live.
 //
 // Two folders hold them, widest first:
 //
@@ -54,6 +54,18 @@ func Dirs() []string {
 		dirs = append(dirs, filepath.Join(home, ".agents"))
 	}
 	return dirs
+}
+
+// SkillDirs returns the user's skill roots — a skills folder inside each of
+// Dirs, in the same order: user-juggler, then user-agents. The read scope
+// admits everything under them, so a loaded skill's own files can be read.
+func SkillDirs() []string {
+	dirs := Dirs()
+	skills := make([]string, len(dirs))
+	for i, d := range dirs {
+		skills[i] = filepath.Join(d, "skills")
+	}
+	return skills
 }
 
 // IsGlobalFile reports whether absPath names one of the global instruction

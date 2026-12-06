@@ -14,7 +14,7 @@ import (
 	"strings"
 
 	"juggler/internal/frontmatter"
-	"juggler/internal/userpaths"
+	"juggler/internal/instructionfiles"
 )
 
 // Agent Skills are directories following the open Agent Skills standard
@@ -142,16 +142,13 @@ func SkillRoots(projectPath string) []SkillRoot {
 // skill would auto-instantiate a Skills context item into every conversation and
 // perturb assertions on thread item counts, making tests pass or fail by the
 // host's installed skills. Unset (production), behavior is unchanged.
+//
+// The folders come from instructionfiles.SkillDirs, which the read scope shares.
 func userSkillRoots() []SkillRoot {
-	if base := os.Getenv("JUGGLER_SKILLS_USER_DIR"); base != "" {
-		return []SkillRoot{
-			{Scope: "user", Source: "juggler", Dir: filepath.Join(base, "juggler", "skills")},
-			{Scope: "user", Source: "agents", Dir: filepath.Join(base, "agents", "skills")},
-		}
-	}
-	roots := []SkillRoot{{Scope: "user", Source: "juggler", Dir: filepath.Join(userpaths.ConfigDir(), "skills")}}
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		roots = append(roots, SkillRoot{Scope: "user", Source: "agents", Dir: filepath.Join(home, ".agents", "skills")})
+	sources := []string{"juggler", "agents"}
+	var roots []SkillRoot
+	for i, dir := range instructionfiles.SkillDirs() {
+		roots = append(roots, SkillRoot{Scope: "user", Source: sources[i], Dir: dir})
 	}
 	return roots
 }

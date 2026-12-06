@@ -106,10 +106,9 @@ func descriptor(name, shownAs, codexHome string) openaibase.Descriptor {
 		// The catalog's priority order puts gpt-6-astra, its most expensive
 		// model, first, and the automatic default would then spend plan quota
 		// on it that the user never chose to. Sol is the everyday line, so the
-		// default is the standard tier's rule: the newest Sol the account's
-		// catalog lists.
-		DefaultModels:    provider.VendorStandardModels("gpt"),
-		StandardModels:   provider.VendorStandardModels("gpt"),
+		// default is the newest Sol the account's catalog lists.
+		DefaultModels:    []string{"gpt-*-sol"},
+		StepDowns:        provider.VendorStepDowns("gpt"),
 		UnauthorizedHint: hint,
 		ListModelsOverride: func(ctx context.Context, bearerToken string, headers map[string]string) ([]provider.ModelInfo, error) {
 			return listModels(ctx, hint, bearerToken, headers)

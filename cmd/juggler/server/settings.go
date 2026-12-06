@@ -332,7 +332,7 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	// default. An unknown word would read as the default anyway, so it is refused
 	// rather than stored as a choice that does nothing.
 	switch incoming.Models.AgentChoice {
-	case "", core.AgentModelChoiceOff, core.AgentModelChoiceCheap, core.AgentModelChoiceAny:
+	case "", core.AgentModelChoiceOff, core.AgentModelChoiceCheapStandard, core.AgentModelChoiceAny:
 	default:
 		handlers.WriteMessageError(w, r, http.StatusBadRequest, msg.New("invalid agent model choice"))
 		return

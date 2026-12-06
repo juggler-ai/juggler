@@ -120,6 +120,13 @@ Paths are relative to the `juggler/` repo root.
   number of gateways, tenants, regions or local servers, each appearing as its
   own provider (`customprovider/config.go:5-20`). Mention that capability; do not
   invent a name for it.
+- **Model tiers** — the doc comments of `cheapModelFor`, `tierModelFor` and
+  `agentChoiceRefusal` in `cmd/juggler/server/model_policy.go`; the vendor
+  lines a standard tier steps down between are `vendorStepDowns` in
+  `cmd/juggler/providers/provider/model_family.go`. The Settings labels come
+  from `web/js/components/settings/defaults-tab.js`, and a command's `model:`
+  from `docs/custom-commands.md`. Say what each tier is on Automatic and what
+  the default agent-choice level allows; do not describe the resolution order.
 - **Configuration & data locations** — `docs/config-directory.md` (the
   `~/.juggler` layout, durable-vs-cache split, and that logs live elsewhere);
   `docs/memory.md` for the project-level `.juggler/MEMORY.md`;

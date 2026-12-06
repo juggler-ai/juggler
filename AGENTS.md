@@ -131,9 +131,11 @@ line you already had and cuts the assertion that says what broke.
   `TestCatalogInvariants`, runs every time and checks every catalogued model for
   limits that cannot be right.
 - **A model picked on the user's behalf is named by family, not id**
-  (`CheapModels` / `StandardModels` / `DefaultModels`, resolved by
-  `provider.ResolveModelHints`), so a new version is picked up without an edit.
-  The advanced tier is never derived: unset, it is the user's default model.
+  (`CheapModels` / `DefaultModels` / `StepDowns`, resolved by
+  `provider.ResolveModelHints`), so a new version is picked up without an
+  edit. Unset, the standard and advanced tiers are the asking conversation's
+  own model, except that standard steps a premium line down to its vendor's
+  everyday one (`provider.StepDown`) — never to anything dearer.
   What can still fall behind — a family renamed, a model named outright — is
   checked by `TestTierHintsPickNewestCatalogued` (every run, against the
   catalogs), by `TestCatalogDrift` (live lists), and by `make models-sync`,

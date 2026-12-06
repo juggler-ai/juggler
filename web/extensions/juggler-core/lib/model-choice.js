@@ -25,6 +25,6 @@ import { markUntranslated } from 'juggler/i18n';
 export function modelChoiceProperty(omitted) {
   return {
     type: 'string',
-    description: markUntranslated('Optional model to run on, chosen by the user\'s settings: "cheap" for mechanical or bulk work (searching, summarising, sweeping edits), "standard" for everyday work, "advanced" for hard reasoning or design (the same as "default" unless the user has set a more capable model), "default" for the user\'s default for new conversations. Pass a model id only when the user named that model. Unless the user has allowed more, only "cheap" is accepted: anything else is refused, and the refusal says what to pass. The result says which model it got. Omit it and ') + omitted + '.'
+    description: markUntranslated('Optional model to run on, chosen by the user\'s settings: "cheap" for mechanical or bulk work (searching, summarising, sweeping edits), "standard" for other delegated work that does not need your full capability (unless the user has set it, never a model that costs more than yours, and on a premium model that vendor\'s everyday one), "advanced" for hard reasoning or design (your own model unless the user has set one), "default" for the user\'s default for new conversations. Pass a model id only when the user named that model. Unless the user has allowed more, only "cheap" and "standard" are accepted: anything else is refused, and the refusal says what to pass. The result says which model it got. Omit it and ') + omitted + '.'
   };
 }

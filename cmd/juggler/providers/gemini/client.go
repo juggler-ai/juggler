@@ -844,8 +844,6 @@ func Info() provider.ProviderInfo {
 		// rule never takes a Flash, and a "-tts" or "-image" variant is a
 		// different model (provider.ResolveModelHints).
 		CheapModels: []string{"gemini-*-flash-lite"},
-		// The agent-facing standard tier: Flash's line, everyday work.
-		StandardModels: provider.VendorStandardModels("gemini"),
 		// The thinkingLevel sets of the 3.x and 4 models (levelSpecs), which are
 		// the API's own values; 2.5's levels name token budgets, not wire values.
 		ThinkingLevels: func(model string) []string {

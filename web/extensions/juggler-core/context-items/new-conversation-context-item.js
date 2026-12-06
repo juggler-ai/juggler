@@ -169,7 +169,7 @@ class NewConversationContextItem extends ContextItem {
 
     // A model the call asks for is resolved before anything is created, so a
     // refusal leaves no empty tab behind, and against the caller's own model,
-    // whose provider a tier follows.
+    // which an unset tier resolves to (or steps down from).
     const spec = typeof params.model === 'string' ? params.model.trim() : '';
     /** @type {{provider: string, model: string, thinking?: string, serviceTier?: string}|undefined} */
     let chosenModel;

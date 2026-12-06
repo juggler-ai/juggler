@@ -18,20 +18,18 @@ import (
 type ModelTier string
 
 const (
-	// ModelTierStandard is the everyday working model. It is deliberately not
-	// the default model: a user may start every conversation on their most
-	// capable model and still want delegated work done on a lesser one.
+	// ModelTierStandard is the everyday working model.
 	ModelTierStandard ModelTier = "standard"
 	// ModelTierAdvanced is the most capable model the user wants spent, for
-	// hard reasoning and design. Only the user names it: unset, it is their
-	// default model, never one derived for being more capable (and so dearer).
+	// hard reasoning and design.
 	ModelTierAdvanced ModelTier = "advanced"
 )
 
 // ModelTierStore persists the model the user chose for one tier, in
 // ~/.juggler/<tier>-model.json (0600, owner-only). An absent file means "Auto":
-// the server derives the standard model from the providers' hints, and takes
-// the default model for advanced (server.tierModelFor).
+// the model of the conversation that asks, which the standard tier steps down
+// from a premium line to its vendor's everyday one (server.tierModelFor). An
+// unset tier never costs more than a model the user chose.
 //
 // The whole ModelRef is kept, reasoning level and serving tier included, so a
 // tier can mean "this model at high thinking" rather than only a model id.

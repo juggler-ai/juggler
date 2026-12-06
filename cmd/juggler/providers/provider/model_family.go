@@ -47,101 +47,82 @@ import (
 // says which model ran, and carries its own reasoning levels — and only failing
 // that the newest id that carries nothing but a date.
 
-// StandardTierModels is the ranked list of hints the standard tier resolves
-// on this provider: StandardModels, or DefaultModels standing in for it.
-func (info ProviderInfo) StandardTierModels() []string {
-	if len(info.StandardModels) > 0 {
-		return info.StandardModels
-	}
-	return info.DefaultModels
-}
-
-// vendorStandardModels is each vendor's standard-tier rule — its everyday
-// line — written once. The vendor's own providers take theirs
-// (VendorStandardModels), and a provider serving several vendors tries them
-// all (AggregatorStandardModels), so the two cannot drift apart.
-var vendorStandardModels = []struct {
-	stem  string
-	hints []string
-}{
-	{"claude", []string{"claude-sonnet-*"}},
-	{"gpt", []string{"gpt-*-sol"}},
-	// Gemini 4 names its models by codename, which no version rule can read,
-	// so Hydrogen, which Google gives as the upgrade path from Flash, is named
-	// outright; the Flash family stands in for an account without it.
-	{"gemini", []string{"gemini-4-hydrogen", "gemini-*-flash"}},
-	// Small, not Medium: Mistral deprecated the Medium line on 31 October
-	// 2026, and its lineup features Small 4 and Large 4 alone.
-	{"mistral", []string{"mistral-small-*"}},
-}
-
-// VendorStandardModels returns the standard-tier hints of the vendor whose
-// model ids start with stem ("claude", "gpt"), or nil for a vendor with no
-// shared rule.
-func VendorStandardModels(stem string) []string {
-	for _, v := range vendorStandardModels {
-		if v.stem == stem {
-			return v.hints
+// ResolveModelHints returns the id among ids that the first resolving hint
+// resolves to, or "" when none does. Each hint is resolved on its own (a
+// family to its newest member, any other hint by exact id and then by prefix).
+// ids are returned as given, not normalised.
+func ResolveModelHints(hints, ids []string) string {
+	for _, hint := range hints {
+		if id := resolveModelHint(hint, ids); id != "" {
+			return id
 		}
 	}
-	return nil
-}
-
-// AggregatorStandardModels are the standard-tier hints of a provider that
-// serves several vendors' lines side by side (Copilot, OpenRouter, OpenCode
-// Zen, a custom endpoint): every vendor's rule. Each line's rule is tried; the
-// one matching the vendor of the model the caller runs on wins
-// (ResolveModelHints), and otherwise the first in this order that the provider
-// lists.
-var AggregatorStandardModels = func() []string {
-	var hints []string
-	for _, v := range vendorStandardModels {
-		hints = append(hints, v.hints...)
-	}
-	return hints
-}()
-
-// ResolveModelHints returns the id among ids that hints resolve to, or "" when
-// none does. Each hint is resolved on its own (a family to its newest member,
-// any other hint by exact id and then by prefix). The first hint whose vendor
-// stem is the first of preferStems wins, then the second, and so on; otherwise
-// the first hint that resolves at all. preferStems are normally ModelStem of
-// the model the caller runs on, then of the user's default; an empty one is
-// skipped. ids are returned as given, not normalised.
-func ResolveModelHints(hints, ids []string, preferStems ...string) string {
-	resolved := make([]string, len(hints))
-	first := ""
-	for i, hint := range hints {
-		resolved[i] = resolveModelHint(hint, ids)
-		if first == "" {
-			first = resolved[i]
-		}
-	}
-	for _, stem := range preferStems {
-		if stem == "" {
-			continue
-		}
-		for i, hint := range hints {
-			if resolved[i] != "" && ModelStem(hint) == stem {
-				return resolved[i]
-			}
-		}
-	}
-	return first
-}
-
-// ModelStem is the vendor word a model id starts with once normalised —
-// "claude", "gpt", "gemini" — or "" for an empty id.
-func ModelStem(id string) string {
-	norm, _ := normalizeModelID(id)
-	stem, _, _ := strings.Cut(norm, "-")
-	return stem
+	return ""
 }
 
 // IsModelFamily reports whether a hint is a family pattern rather than an id.
 func IsModelFamily(hint string) bool {
 	return strings.Contains(hint, "*")
 }
+
+// MatchesModelHint reports whether id is a model hint names: a member of the
+// family it patterns, or the id it names (exactly, or as a prefix), read
+// through the same spellings ResolveModelHints reads.
+func MatchesModelHint(hint, id string) bool {
+	return resolveModelHint(hint, []string{id}) != ""
+}
+
+// StepDown is one vendor's rule for the standard tier: the line it sells for
+// everyday work, and the lines it prices above that one. A conversation on an
+// Above line that asks for its standard model gets the newest Standard model
+// instead of its own; on any other line, it keeps its own. Listing the dearer
+// lines rather than the cheaper ones is what makes the rule fail safe: a line
+// the vendor launches tomorrow is in neither list, and a conversation on it
+// keeps its own model rather than moving to one that might cost more.
+type StepDown struct {
+	// Standard ranks the hints naming the everyday line, as ResolveModelHints
+	// reads them.
+	Standard []string
+	// Above names the lines priced above Standard, each a hint a caller's
+	// model is matched against (MatchesModelHint).
+	Above []string
+}
+
+// vendorStepDowns is each vendor's StepDown, written once. The vendor's own
+// providers take theirs (VendorStepDowns), and a provider serving several
+// vendors takes them all (AggregatorStepDowns), so the two cannot drift apart.
+// A vendor with no rule here has no step-down: its conversations' standard
+// model is their own.
+var vendorStepDowns = []struct {
+	stem string
+	rule StepDown
+}{
+	{"claude", StepDown{Standard: []string{"claude-opus-*"}, Above: []string{"claude-fable-*", "claude-mythos-*"}}},
+	{"gpt", StepDown{Standard: []string{"gpt-*-sol"}, Above: []string{"gpt-*-astra"}}},
+}
+
+// VendorStepDowns returns the step-down rules of the vendor whose model ids
+// start with stem ("claude", "gpt"), or nil for a vendor with none.
+func VendorStepDowns(stem string) []StepDown {
+	for _, v := range vendorStepDowns {
+		if v.stem == stem {
+			return []StepDown{v.rule}
+		}
+	}
+	return nil
+}
+
+// AggregatorStepDowns are the step-down rules of a provider that serves
+// several vendors' lines side by side (Copilot, OpenRouter, OpenCode Zen, a
+// custom endpoint): every vendor's. The rule whose Above line the caller is on
+// decides, so a step-down never crosses to another vendor.
+var AggregatorStepDowns = func() []StepDown {
+	rules := make([]StepDown, 0, len(vendorStepDowns))
+	for _, v := range vendorStepDowns {
+		rules = append(rules, v.rule)
+	}
+	return rules
+}()
 
 // normalizeModelID lower-cases id and drops its routing prefix and a leading
 // "~". tagged is true when the id carries a ":" variant tag (":free"), which

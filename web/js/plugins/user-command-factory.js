@@ -122,10 +122,11 @@ const MODEL_TIERS = new Set(['cheap', 'standard', 'advanced', 'default']);
  * the providers on hand when it names one they list, and otherwise by the
  * server — a tier name, or an id or name only the server can match. The server
  * resolves it as the user's own choice, so the rule for how far agents may
- * choose does not apply, and against the thread's model, whose provider a tier
- * follows. A thinking level or serving tier the frontmatter names wins over the
- * one a tier carries. A tier the server could answer only with a stand-in (its
- * fallback) still runs, and a notice says on what.
+ * choose does not apply, and against the thread's model, which an unset tier
+ * resolves to (or steps down from). A thinking level or serving tier the
+ * frontmatter names wins over the one a tier carries. A tier whose set model
+ * cannot run is answered with a stand-in (its fallback), which still runs, and
+ * a notice says on what.
  *
  * A model nothing resolves is an error: running the command on the parent's
  * model instead would spend a model the user did not choose. The error is the
@@ -154,10 +155,10 @@ async function commandModelConfig(name, fm, thread) {
   if (answer.model) {
     const m = answer.model;
     if (isTier && answer.fallback) {
-      // The tier resolved only to a stand-in — nothing set for it, or nothing
-      // that can run. The command still runs, as the user chose it to, but the
-      // user is told on what; the server's own note is written for a model.
-      uiPort()?.notice(t('/{name} asked for your "{tier}" model; none is set or available, so it runs on {model}.', { name, tier: spec, model: m.model }));
+      // The model set for the tier cannot run, so a stand-in was chosen. The
+      // command still runs, as the user chose it to, but the user is told on
+      // what; the server's own note is written for a model.
+      uiPort()?.notice(t('/{name} asked for your "{tier}" model, which isn\'t available, so it runs on {model}.', { name, tier: spec, model: m.model }));
     }
     return { config: buildModelConfig(m.provider, m.model, fm.thinking || m.thinking, fm.serviceTier || m.serviceTier) };
   }

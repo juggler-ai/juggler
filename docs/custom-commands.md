@@ -92,9 +92,10 @@ writes with `define_command`) needs nothing else.
 `model` may also name one of your model tiers instead of a model: `cheap`,
 `standard`, `advanced` or `default`. The command then runs on whatever that tier
 is set to in Settings → Defaults when you invoke it, so it keeps working as
-models come and go. With `standard` on Automatic, the model is picked from the
-provider of the conversation you run the command in; `advanced` on Automatic is
-your default model, since only you decide to pay for a more capable one. A tier
+models come and go. On Automatic, `standard` and `advanced` are the model of the
+conversation you run the command in, except that `standard` steps a premium
+model down to its vendor's everyday one (Fable to Opus, for example). Either
+way, a tier you have not set never costs more than a model you chose. A tier
 name written with a `provider` beside it is read as a model id on that provider,
 not as the tier.
 

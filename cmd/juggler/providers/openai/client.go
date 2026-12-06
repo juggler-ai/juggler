@@ -29,8 +29,8 @@ func Register() {
 		// Luna is OpenAI's small/fast line, for out-of-band micro-tasks
 		// (auto-naming a tab): the newest Luna listed.
 		CheapModels: []string{"gpt-*-luna"},
-		// The agent-facing standard tier: Sol, the everyday line.
-		StandardModels: provider.VendorStandardModels("gpt"),
+		// Astra steps down to the newest Sol for the standard tier.
+		StepDowns: provider.VendorStepDowns("gpt"),
 		Quirks: openaibase.Quirks{
 			UseDeveloperRole:          true,
 			MaxTokensParamName:        "max_completion_tokens",

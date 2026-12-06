@@ -133,7 +133,7 @@ func (s *Server) tierModelStore(tier core.ModelTier) *core.ModelTierStore {
 
 // resolveTierModel returns the concrete model the standard or advanced tier
 // resolves to for a thread running on caller, in tierModelFor's order, plus
-// whether there is one. The settings rows pass the resolved default as caller.
+// whether there is one.
 func (s *Server) resolveTierModel(ctx context.Context, tier core.ModelTier, caller core.ModelRef) (core.ResolvedModel, bool) {
 	s.awaitProvidersReady(ctx)
 	var stored core.ModelRef
@@ -167,23 +167,20 @@ const (
 // hold.
 func (s *Server) resolveAgentModel(ctx context.Context, spec string, caller core.ModelRef) (core.ResolvedModel, error) {
 	spec = strings.TrimSpace(spec)
-	choice := core.AgentModelChoiceCheap
+	choice := core.AgentModelChoiceCheapStandard
 	if s.settings != nil {
 		choice = s.settings.get().Models.AgentModelChoice()
 	}
-	switch {
-	case choice == core.AgentModelChoiceOff:
-		return core.ResolvedModel{}, errors.New("the user does not let agents choose a model; leave `model` unset")
-	case choice == core.AgentModelChoiceCheap && spec != modelSpecCheap:
-		return core.ResolvedModel{}, errors.New(`the user lets agents choose only the cheap model; pass model: "cheap", or leave ` + "`model`" + ` unset`)
+	if err := agentChoiceRefusal(choice, spec); err != nil {
+		return core.ResolvedModel{}, err
 	}
 	return s.resolveModelSpec(ctx, spec, caller)
 }
 
 // resolveModelSpec answers the model a spec names: a tier name, "default", or
 // a model named by id or display name. caller is the model the asking thread
-// runs on, which a tier follows to its provider (tierModelFor) and which
-// settles a name two providers list.
+// runs on, which an unset tier resolves to (tierModelFor) and which settles a
+// name two providers list.
 //
 // It applies no rule about who may ask. A user command the user wrote is
 // resolved through this directly; an agent's request goes through

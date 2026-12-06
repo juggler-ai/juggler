@@ -493,7 +493,7 @@ func (s *Server) newServerAPIs(credStore *core.CredentialsStore, systemPromptPre
 		modelPrefsAPI:     handlers.NewModelPreferencesAPI(s.defaultModelStore, s.cheapModelStore, s.recentModelsStore, s.resolveDefaultModel, s.resolveCheapModel),
 		decisionModelAPI:  handlers.NewDecisionModelAPI(s.decisionModelStore, s.resolveDecisionModel),
 		modelTierAPI: handlers.NewModelTierAPI([]*core.ModelTierStore{s.standardModelStore, s.advancedModelStore},
-			s.resolveDefaultModel, s.resolveTierModel, s.resolveAgentModel, s.resolveModelSpec),
+			s.resolveAgentModel, s.resolveModelSpec),
 
 		systemPromptPresetsAPI: handlers.NewSystemPromptPresetsAPI(systemPromptPresetStore),
 	}

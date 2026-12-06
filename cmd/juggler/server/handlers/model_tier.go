@@ -17,16 +17,11 @@ import (
 // id — the standard and advanced models — and answers what a tier or a named
 // model resolves to for an agent that asked.
 //
-// What a tier resolves to when nothing is pinned, and whether the agent may ask
-// at all, come from the live provider list and the settings the server holds,
-// so the server hands those in as resolveTier and resolveAgent.
+// What a spec resolves to, and whether the agent may ask at all, come from
+// the live provider list and the settings the server holds, so the server
+// hands those in as resolveAgent and resolveSpec.
 type ModelTierAPI struct {
 	stores map[core.ModelTier]*core.ModelTierStore
-	// resolveDefault answers the default model, which a settings row reads a
-	// tier's Auto against.
-	resolveDefault func(ctx context.Context) (core.ModelRef, bool)
-	// resolveTier answers the model tier resolves to for a thread on caller.
-	resolveTier func(ctx context.Context, tier core.ModelTier, caller core.ModelRef) (core.ResolvedModel, bool)
 	// resolveAgent answers the model an agent's spec resolves to, or the
 	// refusal to give the agent.
 	resolveAgent func(ctx context.Context, spec string, caller core.ModelRef) (core.ResolvedModel, error)
@@ -39,8 +34,6 @@ type ModelTierAPI struct {
 // whose store is nil reports Auto on GET and is unavailable on PUT.
 func NewModelTierAPI(
 	stores []*core.ModelTierStore,
-	resolveDefault func(ctx context.Context) (core.ModelRef, bool),
-	resolveTier func(ctx context.Context, tier core.ModelTier, caller core.ModelRef) (core.ResolvedModel, bool),
 	resolveAgent func(ctx context.Context, spec string, caller core.ModelRef) (core.ResolvedModel, error),
 	resolveSpec func(ctx context.Context, spec string, caller core.ModelRef) (core.ResolvedModel, error),
 ) *ModelTierAPI {
@@ -50,14 +43,13 @@ func NewModelTierAPI(
 			byTier[s.Tier()] = s
 		}
 	}
-	return &ModelTierAPI{stores: byTier, resolveDefault: resolveDefault, resolveTier: resolveTier, resolveAgent: resolveAgent, resolveSpec: resolveSpec}
+	return &ModelTierAPI{stores: byTier, resolveAgent: resolveAgent, resolveSpec: resolveSpec}
 }
 
 // HandleGet returns tier's model. When the user has pinned one it is returned
-// as-is (explicit:true), dials included. Otherwise `autoResolved` names what
-// the tier resolves to for a thread on the default model — a fallback
-// included, since that is what such a thread gets — or is omitted when nothing
-// does, so the row can show a plain "Auto".
+// as-is (explicit:true), dials included. Otherwise the body is
+// {"explicit": false}: unset, a tier follows whichever conversation asks
+// (server.tierModelFor), so there is no one model to name.
 func (api *ModelTierAPI) HandleGet(tier core.ModelTier) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var stored core.ModelRef
@@ -75,12 +67,7 @@ func (api *ModelTierAPI) HandleGet(tier core.ModelTier) http.HandlerFunc {
 			WriteJSON(w, r, 0, body)
 			return
 		}
-		body := map[string]any{"explicit": false}
-		primary, _ := api.resolveDefault(r.Context())
-		if ref, ok := api.resolveTier(r.Context(), tier, primary); ok {
-			body["autoResolved"] = map[string]any{"provider": ref.Provider, "model": ref.Model}
-		}
-		WriteJSON(w, r, 0, body)
+		WriteJSON(w, r, 0, map[string]any{"explicit": false})
 	}
 }
 

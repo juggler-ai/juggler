@@ -5,6 +5,8 @@
 package server
 
 import (
+	"errors"
+	"slices"
 	"sort"
 	"strings"
 
@@ -277,112 +279,93 @@ func cheapModelFor(providers []ProviderStatus, infoOf providerInfoLookup, stored
 	return core.ModelRef{}, false
 }
 
-// standardHintIn resolves a provider's standard-tier hints
-// (ProviderInfo.StandardTierModels) against its live list, among
-// choosableModels (provider.ResolveModelHints: a family hint picks the newest
-// of its line). A hint of a vendor preferStems names wins over the
-// order, so on a provider serving several vendors the tier follows the
-// caller's own. ok=false when the provider advertises no standard tier, is
-// unavailable, or publishes nothing matching it. The model runs at its own
-// default level.
-func standardHintIn(providers []ProviderStatus, infoOf providerInfoLookup, providerName string, preferStems ...string) (core.ModelRef, bool) {
-	info, found := infoOf(providerName)
+// tierModelFor returns the model an agent's request for the standard or
+// advanced tier resolves to, plus whether one was resolved at all:
+//
+//  1. The user's pin, when its provider is available: used as-is, reasoning
+//     level and serving tier included.
+//  2. The model the asking conversation is on (caller), as it runs there.
+//  3. The default model, for a caller with no model that can run.
+//
+// The standard tier then steps a model on one of its vendor's premium lines
+// down to the vendor's everyday line (stepDownIn), so a conversation on Fable
+// delegates to Opus. Nothing else is derived: every other model stays as it
+// is, so an unset tier never costs more than a model the user chose. The
+// advanced tier never steps down.
+//
+// Only a pin that cannot run makes the answer a fallback
+// (ResolvedModel.Fallback), naming the pin, so the agent knows it did not get
+// the model the user set. What an unset tier resolves to is what the tier
+// means, not a stand-in for it.
+//
+// Nothing resolving → ok=false. stored is the user's setting for the tier
+// (zero when Automatic), caller the asking thread's model, and defaultRef the
+// user's default model.
+func tierModelFor(tier core.ModelTier, providers []ProviderStatus, infoOf providerInfoLookup, stored, caller core.ModelRef, defaultRef func() core.ModelRef) (core.ResolvedModel, bool) {
+	pinned := stored.Provider != "" && stored.Model != ""
+	if pinned && providerAvailableIn(providers, stored.Provider) {
+		return core.ResolvedModel{ModelRef: stored}, true
+	}
+	why := ""
+	if pinned {
+		why = "the " + string(tier) + " model " + stored.Provider + "/" + stored.Model + " is not available"
+	}
+	answer := func(ref core.ModelRef, where string) core.ResolvedModel {
+		if tier == core.ModelTierStandard {
+			if down, ok := stepDownIn(providers, infoOf, ref); ok {
+				return resolvedStandIn(down, why, "stepping down to")
+			}
+		}
+		return resolvedStandIn(ref, why, where)
+	}
+	if caller.Provider != "" && caller.Model != "" && providerAvailableIn(providers, caller.Provider) {
+		return answer(caller, "staying on"), true
+	}
+	if def := defaultRef(); def.Provider != "" && def.Model != "" && providerAvailableIn(providers, def.Provider) {
+		return answer(def, "using the default"), true
+	}
+	return core.ResolvedModel{}, false
+}
+
+// stepDownIn returns the model ref steps down to for the standard tier: when
+// ref is on a line one of its provider's StepDowns prices above the everyday
+// line, the newest model of that line the provider lets be chosen
+// (choosableModels), on the same provider. ok=false when ref is on no such
+// line, or its provider lists nothing of the everyday line — the caller then
+// keeps its own model, which is never dearer than itself.
+//
+// The model runs at its own default level and standard serving: the caller's
+// reasoning level is named in another model's vocabulary, and a paid serving
+// tier is spent only where the user chose it.
+func stepDownIn(providers []ProviderStatus, infoOf providerInfoLookup, ref core.ModelRef) (core.ModelRef, bool) {
+	info, found := infoOf(ref.Provider)
 	if !found {
 		return core.ModelRef{}, false
 	}
-	hints := info.StandardTierModels()
-	if len(hints) == 0 {
-		return core.ModelRef{}, false
-	}
-	for _, p := range providers {
-		if p.Name != providerName {
+	for _, rule := range info.StepDowns {
+		if !slices.ContainsFunc(rule.Above, func(hint string) bool { return provider.MatchesModelHint(hint, ref.Model) }) {
 			continue
 		}
-		if !p.Available {
-			return core.ModelRef{}, false
-		}
-		if id := provider.ResolveModelHints(hints, choosableModels(p), preferStems...); id != "" {
-			return core.ModelRef{Provider: providerName, Model: id}, true
+		for _, p := range providers {
+			if p.Name != ref.Provider || !p.Available {
+				continue
+			}
+			if id := provider.ResolveModelHints(rule.Standard, choosableModels(p)); id != "" {
+				return core.ModelRef{Provider: ref.Provider, Model: id}, true
+			}
 		}
 		return core.ModelRef{}, false
 	}
 	return core.ModelRef{}, false
 }
 
-// tierModelFor returns the model an agent's request for the standard or
-// advanced tier resolves to, plus whether one was resolved at all.
-//
-// Either tier is first the user's pin, when its provider is available: used
-// as-is, reasoning level and serving tier included.
-//
-// Standard is then derived, because it exists to spend less than a capable
-// default:
-//
-//  1. The caller's provider — the provider of the model the asking thread runs
-//     on advertises the tier and lists a match. Delegated work then stays on
-//     the account its parent already bills.
-//  2. Borrowed — the default model's provider advertises it, when that is a
-//     different provider.
-//  3. The default model, saying it is a fallback (ResolvedModel.Fallback), so
-//     the agent is never told it got a tier it did not.
-//
-// Advanced is never derived: a model picked on the user's behalf for being
-// more capable is a model that costs more than the one they chose, and the
-// choice to spend that is theirs. Unpinned, it is the default model the user
-// chose, as they set it, and says so; with no default available, the caller's
-// own model.
-//
-// Nothing resolving → ok=false. stored is the user's setting for the tier
-// (zero when Automatic), caller the asking thread's model, and defaultRef the
-// user's default model.
-func tierModelFor(tier core.ModelTier, providers []ProviderStatus, infoOf providerInfoLookup, stored, caller core.ModelRef, defaultRef func() core.ModelRef) (core.ResolvedModel, bool) {
-	if stored.Provider != "" && stored.Model != "" && providerAvailableIn(providers, stored.Provider) {
-		return core.ResolvedModel{ModelRef: stored}, true
+// resolvedStandIn is ref as tierModelFor answers it: plain when why is empty
+// (no pin was passed over), and otherwise saying why and where it went instead.
+func resolvedStandIn(ref core.ModelRef, why, where string) core.ResolvedModel {
+	if why == "" {
+		return core.ResolvedModel{ModelRef: ref}
 	}
-	if tier == core.ModelTierAdvanced {
-		return advancedFallbackFor(providers, stored, caller, defaultRef())
-	}
-	if caller.Provider != "" {
-		if ref, ok := standardHintIn(providers, infoOf, caller.Provider, provider.ModelStem(caller.Model)); ok {
-			return core.ResolvedModel{ModelRef: ref}, true
-		}
-	}
-	fallback := defaultRef()
-	hasDefault := fallback.Provider != "" && fallback.Model != ""
-	if hasDefault && fallback.Provider != caller.Provider {
-		// Borrowed: the caller's vendor if this provider serves it, and
-		// otherwise the vendor of the default the user chose to run there.
-		if ref, ok := standardHintIn(providers, infoOf, fallback.Provider,
-			provider.ModelStem(caller.Model), provider.ModelStem(fallback.Model)); ok {
-			return core.ResolvedModel{ModelRef: ref}, true
-		}
-	}
-	if hasDefault && providerAvailableIn(providers, fallback.Provider) {
-		return core.ResolvedModel{ModelRef: fallback,
-			Fallback: "no " + string(tier) + " model available, using the default " + fallback.Provider + "/" + fallback.Model}, true
-	}
-	return core.ResolvedModel{}, false
-}
-
-// advancedFallbackFor is the advanced tier when the user has pinned no model
-// that can run: their default model, and with none available the caller's own.
-// Either way it says so, naming the pin (stored) when there is one whose
-// provider is unavailable, so the agent knows it did not get the model the user
-// set for the tier.
-func advancedFallbackFor(providers []ProviderStatus, stored, caller, defaultModel core.ModelRef) (core.ResolvedModel, bool) {
-	why := "no advanced model is set"
-	if stored.Provider != "" && stored.Model != "" {
-		why = "the advanced model " + stored.Provider + "/" + stored.Model + " is not available"
-	}
-	if defaultModel.Provider != "" && defaultModel.Model != "" && providerAvailableIn(providers, defaultModel.Provider) {
-		return core.ResolvedModel{ModelRef: defaultModel,
-			Fallback: why + ", using the default " + defaultModel.Provider + "/" + defaultModel.Model}, true
-	}
-	if caller.Provider != "" && caller.Model != "" && providerAvailableIn(providers, caller.Provider) {
-		return core.ResolvedModel{ModelRef: caller,
-			Fallback: why + ", staying on " + caller.Provider + "/" + caller.Model}, true
-	}
-	return core.ResolvedModel{}, false
+	return core.ResolvedModel{ModelRef: ref, Fallback: why + ", " + where + " " + ref.Provider + "/" + ref.Model}
 }
 
 // maxModelCandidates bounds the list namedModelFor offers back, so a short
@@ -652,4 +635,28 @@ func normalizeOutputLimit(capabilities provider.ModelCapabilities) provider.Mode
 	capabilities.MaxOutputTokens = int64(utils.ClampOutputToWindow(
 		int(capabilities.ContextWindowTokens), int(capabilities.MaxOutputTokens)))
 	return capabilities
+}
+
+// agentChoiceRefusal returns why the user's agent-choice level (choice, an
+// AgentModelChoice) refuses an agent the model spec it asked for, or nil when
+// the level allows it. The refusal is English written for the model that
+// asked, saying what to pass instead.
+//
+// The default level allows the cheap and standard tiers. Unset, neither costs
+// more than a model the user chose (cheapModelFor, tierModelFor) — though the
+// cheap model may be billed where the asking conversation's model is not, when
+// it is borrowed from the default model's provider; set, each is the model the
+// user chose for exactly this. Advanced, the default and models named outright
+// can cost more, so they need the user's leave.
+func agentChoiceRefusal(choice, spec string) error {
+	switch choice {
+	case core.AgentModelChoiceOff:
+		return errors.New("the user does not let agents choose a model; leave `model` unset")
+	case core.AgentModelChoiceCheapStandard:
+		if spec == modelSpecCheap || spec == modelSpecStandard {
+			return nil
+		}
+		return errors.New(`the user lets agents choose only the cheap and standard models; pass model: "cheap" or "standard", or leave ` + "`model`" + ` unset`)
+	}
+	return nil
 }

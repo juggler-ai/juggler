@@ -29,8 +29,8 @@ func Register() {
 		MaxOutputCaps:     maxOutputCaps,
 		ThinkingSpecFn:    thinkingSpec,
 		BaseURL:           "https://opencode.ai/zen/v1",
-		// Several vendors' lines side by side, so the shared tier families: the
-		// line of the caller's own vendor wins (provider.ResolveModelHints).
-		StandardModels: provider.AggregatorStandardModels,
+		// Several vendors' lines side by side, so every vendor's step-down rule;
+		// the one whose premium line the caller is on decides.
+		StepDowns: provider.AggregatorStepDowns,
 	})
 }

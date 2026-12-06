@@ -333,8 +333,8 @@ func (s *Server) setupConfigRoutes(configAPI *handlers.ConfigAPI) {
 	api.HandleFunc("/decision-model", s.decisionModelAPI.HandleSet).Methods("PUT")
 
 	// Standard and advanced models: the tiers an agent may ask a thread or
-	// conversation it starts to run on. GET returns the pinned value or, when
-	// unset, what the tier resolves to for a thread on the default model; PUT
+	// conversation it starts to run on. GET returns the pinned value, or
+	// explicit:false when unset (it follows the asking conversation); PUT
 	// persists the user's choice (empty clears back to Auto). POST
 	// /models/resolve answers what an agent's tier or named model resolves to,
 	// or the refusal to give it.

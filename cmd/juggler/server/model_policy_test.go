@@ -105,31 +105,34 @@ func TestModelPolicyCheapModelOrder(t *testing.T) {
 }
 
 // TestModelPolicyTierModelOrder pins tierModelFor's resolution order, each rung
-// against the one below it. Standard: the user's pin, then the caller's own
-// provider's hint, then the default model's provider's hint, then the default,
-// saying so. Following the caller's provider is the point of the second rung —
-// delegated work stays on the account its parent runs on. Advanced is never
-// derived: the user's pin, and otherwise the default model they chose, saying
-// so, so an agent never spends more than the user picked without their say.
+// against the one below it: the user's pin, then the model the asking
+// conversation is on, then the default model. For the standard tier, a model
+// on one of its vendor's premium lines (provider.StepDown) steps down to the
+// vendor's everyday line on the same provider, and no other model moves, so
+// an unset tier never costs more than a model the user chose. Only a pin that
+// cannot run makes the answer a fallback the agent is told about.
 func TestModelPolicyTierModelOrder(t *testing.T) {
 	infoOf := policyRegistry(
-		provider.ProviderInfo{Name: "alpha", StandardModels: []string{"a-mid"}},
-		provider.ProviderInfo{Name: "beta", DefaultModels: []string{"b-mid"}},
+		provider.ProviderInfo{Name: "alpha"},
 		provider.ProviderInfo{Name: "plain"},
-		provider.ProviderInfo{Name: "agg", StandardModels: provider.AggregatorStandardModels},
+		provider.ProviderInfo{Name: "claude", StepDowns: provider.VendorStepDowns("claude")},
+		provider.ProviderInfo{Name: "veiled", StepDowns: provider.VendorStepDowns("claude")},
+		provider.ProviderInfo{Name: "agg", StepDowns: provider.AggregatorStepDowns},
 	)
 	providers := []ProviderStatus{
 		{Name: "alpha", Available: true, ModelsWithContext: []ModelWithContext{
-			{ID: "a-top-2026"}, {ID: "a-mid"}, {ID: "a-small"},
-		}},
-		{Name: "beta", Available: true, ModelsWithContext: []ModelWithContext{
-			{ID: "b-top", Hidden: true}, {ID: "b-mid"},
+			{ID: "a-top"}, {ID: "a-mid"}, {ID: "a-small"},
 		}},
 		{Name: "plain", Available: true, ModelsWithContext: []ModelWithContext{{ID: "p1"}, {ID: "p-big"}}},
+		{Name: "claude", Available: true, ModelsWithContext: []ModelWithContext{
+			{ID: "claude-fable-5-2"}, {ID: "claude-opus-5"}, {ID: "claude-opus-5-5"}, {ID: "claude-sonnet-5-5"}, {ID: "claude-haiku-5-5"},
+		}},
+		{Name: "veiled", Available: true, ModelsWithContext: []ModelWithContext{
+			{ID: "claude-fable-5-2"}, {ID: "claude-opus-5-5", Hidden: true},
+		}},
 		{Name: "agg", Available: true, ModelsWithContext: []ModelWithContext{
-			{ID: "claude-sonnet-4.6"}, {ID: "claude-opus-4.8"},
-			{ID: "gpt-6.1-sol", ThinkingLevels: []string{"low", "medium", "high"}},
-			{ID: "gpt-6.2-astra", ThinkingLevels: []string{"low", "medium", "high", "xhigh", "max"}},
+			{ID: "anthropic/claude-fable-5.2"}, {ID: "anthropic/claude-opus-5.5"},
+			{ID: "openai/gpt-6.2-astra"}, {ID: "openai/gpt-6.2-sol"},
 		}},
 		{Name: "gone", Available: false, ModelsWithContext: []ModelWithContext{{ID: "g"}}},
 	}
@@ -150,46 +153,49 @@ func TestModelPolicyTierModelOrder(t *testing.T) {
 		ok     bool
 	}{
 		{"an available pin is used as-is, dials included", core.ModelTierAdvanced,
-			core.ModelRef{Provider: "plain", Model: "p1", Thinking: "high"}, ref("alpha", "a-small"), ref("beta", "b-mid"),
+			core.ModelRef{Provider: "plain", Model: "p1", Thinking: "high"}, ref("alpha", "a-small"), ref("alpha", "a-mid"),
 			got(core.ModelRef{Provider: "plain", Model: "p1", Thinking: "high"}), true},
-		{"a standard pin is used as-is", core.ModelTierStandard,
-			ref("plain", "p1"), ref("alpha", "a-small"), ref("beta", "b-mid"), got(ref("plain", "p1")), true},
-		{"the caller's provider beats the default's", core.ModelTierStandard,
-			core.ModelRef{}, ref("alpha", "a-small"), ref("beta", "b-mid"), got(ref("alpha", "a-mid")), true},
-		{"standard falls back to the provider's DefaultModels", core.ModelTierStandard,
-			core.ModelRef{}, ref("beta", "b-top"), ref("alpha", "a-mid"), got(ref("beta", "b-mid")), true},
-		{"a caller without a standard tier borrows the default's provider's", core.ModelTierStandard,
-			core.ModelRef{}, ref("plain", "p1"), ref("alpha", "a-top-2026"), got(ref("alpha", "a-mid")), true},
-		{"an aggregator follows the caller's vendor", core.ModelTierStandard,
-			core.ModelRef{}, ref("agg", "gpt-6.2-astra"), ref("agg", "claude-sonnet-4.6"), got(ref("agg", "gpt-6.1-sol")), true},
-		{"advanced is the default model the user chose, dials included, and says so", core.ModelTierAdvanced,
-			core.ModelRef{}, ref("alpha", "a-small"), core.ModelRef{Provider: "agg", Model: "claude-opus-4.8", Thinking: "max"},
-			fellBack(core.ModelRef{Provider: "agg", Model: "claude-opus-4.8", Thinking: "max"},
-				"no advanced model is set, using the default agg/claude-opus-4.8"), true},
-		{"advanced is never derived from the caller's provider", core.ModelTierAdvanced,
-			core.ModelRef{}, ref("agg", "gpt-6.1-sol"), ref("plain", "p1"),
-			fellBack(ref("plain", "p1"), "no advanced model is set, using the default plain/p1"), true},
-		{"a pin on an unavailable provider falls to the default, naming the pin", core.ModelTierAdvanced,
-			ref("gone", "g"), ref("alpha", "a-small"), ref("beta", "b-mid"),
-			fellBack(ref("beta", "b-mid"), "the advanced model gone/g is not available, using the default beta/b-mid"), true},
-		{"a pin on an unavailable provider with no default stays on the caller, naming the pin", core.ModelTierAdvanced,
-			ref("gone", "g"), ref("plain", "p1"), core.ModelRef{},
-			fellBack(ref("plain", "p1"), "the advanced model gone/g is not available, staying on plain/p1"), true},
-		{"advanced with no default stays on the caller", core.ModelTierAdvanced,
-			core.ModelRef{}, core.ModelRef{Provider: "plain", Model: "p-big", Thinking: "max"}, core.ModelRef{},
-			fellBack(core.ModelRef{Provider: "plain", Model: "p-big", Thinking: "max"}, "no advanced model is set, staying on plain/p-big"), true},
-		{"advanced with its default unavailable stays on the caller", core.ModelTierAdvanced,
-			core.ModelRef{}, ref("plain", "p1"), ref("gone", "g"),
-			fellBack(ref("plain", "p1"), "no advanced model is set, staying on plain/p1"), true},
-		{"standard with nothing to resolve takes the default, and says so", core.ModelTierStandard,
-			core.ModelRef{}, ref("plain", "p-big"), ref("plain", "p1"),
-			fellBack(ref("plain", "p1"), "no standard model available, using the default plain/p1"), true},
-		{"standard with no default resolves nothing", core.ModelTierStandard,
-			core.ModelRef{}, ref("plain", "p1"), core.ModelRef{}, core.ResolvedModel{}, false},
-		{"a default on an unavailable provider is not used", core.ModelTierStandard,
-			core.ModelRef{}, ref("plain", "p1"), ref("gone", "g"), core.ResolvedModel{}, false},
-		{"a caller on an unavailable provider is not stayed on", core.ModelTierAdvanced,
-			core.ModelRef{}, ref("gone", "g"), core.ModelRef{}, core.ResolvedModel{}, false},
+		{"a standard pin is used as-is, even on a premium line", core.ModelTierStandard,
+			ref("plain", "p1"), ref("claude", "claude-fable-5-2"), ref("alpha", "a-mid"), got(ref("plain", "p1")), true},
+		{"standard is the conversation's own model, dials included, over the default", core.ModelTierStandard,
+			core.ModelRef{}, core.ModelRef{Provider: "alpha", Model: "a-top", Thinking: "max"}, ref("plain", "p1"),
+			got(core.ModelRef{Provider: "alpha", Model: "a-top", Thinking: "max"}), true},
+		{"standard on a premium line steps down to the newest everyday model, without the caller's dials", core.ModelTierStandard,
+			core.ModelRef{}, core.ModelRef{Provider: "claude", Model: "claude-fable-5-2", Thinking: "max", ServiceTier: "priority"}, ref("plain", "p1"),
+			got(ref("claude", "claude-opus-5-5")), true},
+		{"standard on the everyday line stays on it", core.ModelTierStandard,
+			core.ModelRef{}, core.ModelRef{Provider: "claude", Model: "claude-opus-5", Thinking: "high"}, ref("plain", "p1"),
+			got(core.ModelRef{Provider: "claude", Model: "claude-opus-5", Thinking: "high"}), true},
+		{"standard on a line below the everyday one never steps up", core.ModelTierStandard,
+			core.ModelRef{}, ref("claude", "claude-sonnet-5-5"), ref("claude", "claude-fable-5-2"), got(ref("claude", "claude-sonnet-5-5")), true},
+		{"a premium caller whose everyday line is hidden keeps its own model", core.ModelTierStandard,
+			core.ModelRef{}, ref("veiled", "claude-fable-5-2"), ref("plain", "p1"), got(ref("veiled", "claude-fable-5-2")), true},
+		{"an aggregator steps down within the caller's own vendor", core.ModelTierStandard,
+			core.ModelRef{}, ref("agg", "anthropic/claude-fable-5.2"), ref("plain", "p1"), got(ref("agg", "anthropic/claude-opus-5.5")), true},
+		{"an aggregator steps another vendor's premium line down to that vendor's", core.ModelTierStandard,
+			core.ModelRef{}, ref("agg", "openai/gpt-6.2-astra"), ref("plain", "p1"), got(ref("agg", "openai/gpt-6.2-sol")), true},
+		{"advanced never steps down", core.ModelTierAdvanced,
+			core.ModelRef{}, ref("claude", "claude-fable-5-2"), ref("plain", "p1"), got(ref("claude", "claude-fable-5-2")), true},
+		{"advanced is the conversation's own model, over the default", core.ModelTierAdvanced,
+			core.ModelRef{}, ref("alpha", "a-small"), ref("plain", "p-big"), got(ref("alpha", "a-small")), true},
+		{"with no conversation model, a tier is the default model", core.ModelTierAdvanced,
+			core.ModelRef{}, core.ModelRef{}, core.ModelRef{Provider: "plain", Model: "p-big", Thinking: "high"},
+			got(core.ModelRef{Provider: "plain", Model: "p-big", Thinking: "high"}), true},
+		{"with no conversation model, standard steps a premium default down", core.ModelTierStandard,
+			core.ModelRef{}, core.ModelRef{}, ref("claude", "claude-fable-5-2"), got(ref("claude", "claude-opus-5-5")), true},
+		{"a conversation model on an unavailable provider gives way to the default", core.ModelTierAdvanced,
+			core.ModelRef{}, ref("gone", "g"), ref("plain", "p1"), got(ref("plain", "p1")), true},
+		{"a pin on an unavailable provider stays on the conversation's model, naming the pin", core.ModelTierStandard,
+			ref("gone", "g"), ref("alpha", "a-mid"), ref("plain", "p1"),
+			fellBack(ref("alpha", "a-mid"), "the standard model gone/g is not available, staying on alpha/a-mid"), true},
+		{"a pin on an unavailable provider steps a premium caller down, naming the pin", core.ModelTierStandard,
+			ref("gone", "g"), ref("claude", "claude-fable-5-2"), ref("plain", "p1"),
+			fellBack(ref("claude", "claude-opus-5-5"), "the standard model gone/g is not available, stepping down to claude/claude-opus-5-5"), true},
+		{"a pin on an unavailable provider with no conversation model uses the default, naming the pin", core.ModelTierAdvanced,
+			ref("gone", "g"), core.ModelRef{}, ref("plain", "p1"),
+			fellBack(ref("plain", "p1"), "the advanced model gone/g is not available, using the default plain/p1"), true},
+		{"nothing available resolves nothing", core.ModelTierStandard,
+			core.ModelRef{}, ref("gone", "g"), ref("gone", "g"), core.ResolvedModel{}, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -198,6 +204,34 @@ func TestModelPolicyTierModelOrder(t *testing.T) {
 				t.Fatalf("tierModelFor = %+v, %v; want %+v, %v", got, ok, tc.want, tc.ok)
 			}
 		})
+	}
+}
+
+// TestModelPolicyAgentChoice pins which specs each level of the agent-choice
+// setting lets an agent ask for. The default level must accept "standard":
+// it is what lets a conversation on a premium model hand delegated work to the
+// vendor's everyday one with nothing set up, and an unset standard tier never
+// costs more than the asking conversation's model.
+func TestModelPolicyAgentChoice(t *testing.T) {
+	cases := []struct {
+		choice, spec string
+		allowed      bool
+	}{
+		{core.AgentModelChoiceCheapStandard, "cheap", true},
+		{core.AgentModelChoiceCheapStandard, "standard", true},
+		{core.AgentModelChoiceCheapStandard, "advanced", false},
+		{core.AgentModelChoiceCheapStandard, "default", false},
+		{core.AgentModelChoiceCheapStandard, "claude-opus-5-5", false},
+		{core.AgentModelChoiceOff, "cheap", false},
+		{core.AgentModelChoiceOff, "standard", false},
+		{core.AgentModelChoiceAny, "advanced", true},
+		{core.AgentModelChoiceAny, "claude-opus-5-5", true},
+	}
+	for _, tc := range cases {
+		err := agentChoiceRefusal(tc.choice, tc.spec)
+		if (err == nil) != tc.allowed {
+			t.Errorf("agentChoiceRefusal(%q, %q) = %v; want allowed=%v", tc.choice, tc.spec, err, tc.allowed)
+		}
 	}
 }
 

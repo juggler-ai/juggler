@@ -26,19 +26,33 @@ var tierLists = []struct {
 	name  string
 	hints func(provider.ProviderInfo) []string
 }{
-	{"standard", provider.ProviderInfo.StandardTierModels},
 	{"cheap", func(info provider.ProviderInfo) []string { return info.CheapModels }},
 	{"default", func(info provider.ProviderInfo) []string { return info.DefaultModels }},
+	{"standard", stepDownStandards},
+}
+
+// stepDownStandards is every everyday line a provider's StepDowns step a
+// premium model down to, in rule order.
+func stepDownStandards(info provider.ProviderInfo) []string {
+	var hints []string
+	for _, rule := range info.StepDowns {
+		hints = append(hints, rule.Standard...)
+	}
+	return hints
 }
 
 // TestTierHintsPickNewestCatalogued checks the hint lists of every provider
 // with a catalog (tierLists) against that catalog, without the network: each
 // list must resolve to a catalogued model, and to the newest of its line.
 //
-// A list that has fallen behind has no symptom. The agent asks for "standard"
-// and gets last generation's model, which works, so nobody notices. This is
-// what turns a vendor shipping a newer model into a failure at the moment the
-// catalog learns of it.
+// A list that has fallen behind has no symptom. A tab is named, a new
+// conversation starts, or delegated work runs, on last generation's model,
+// which works, so nobody notices. This is what turns a vendor shipping a newer
+// model into a failure at the moment the catalog learns of it.
+//
+// A provider with one vendor's step-down rule must also list a model of each
+// premium line it names: a line renamed under the rule stops stepping down,
+// which is just as silent.
 //
 // "Newest of its line" is judged by looseNewerThan, which is deliberately more
 // generous than the resolver: it reads any version after the vendor stem and
@@ -96,6 +110,16 @@ func checkTierHints(t *testing.T, info provider.ProviderInfo, ids []string) int 
 			}
 			if own := provider.ResolveModelHints([]string{hint}, ids); own != "" && own != pick {
 				checkPickIsNewest(t, info.Name, tier.name+" "+hint, own, ids)
+			}
+		}
+	}
+	// An aggregator need not serve every vendor's premium lines, so only a
+	// single vendor's rule is held to naming models it lists.
+	if len(info.StepDowns) == 1 {
+		for _, hint := range info.StepDowns[0].Above {
+			if !slices.ContainsFunc(ids, func(id string) bool { return provider.MatchesModelHint(hint, id) }) {
+				t.Errorf("%s: the step-down rule's premium line %q names none of its models — renamed or retired? A conversation on its successor would no longer step down",
+					info.Name, hint)
 			}
 		}
 	}

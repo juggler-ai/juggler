@@ -109,8 +109,8 @@ type ModelSettings struct {
 	Limits map[string]map[string]ModelLimits `json:"limits,omitempty"`
 
 	// AgentChoice is how far an agent may pick the model of a thread or
-	// conversation it starts (AgentModelChoiceOff, …Cheap, …Any). Empty is
-	// AgentModelChoiceCheap; read it through AgentModelChoice.
+	// conversation it starts (AgentModelChoiceOff, …CheapStandard, …Any).
+	// Empty is AgentModelChoiceCheapStandard; read it through AgentModelChoice.
 	AgentChoice string `json:"agentChoice,omitempty"`
 }
 
@@ -119,23 +119,25 @@ const (
 	// AgentModelChoiceOff refuses every model an agent asks for: what it
 	// starts runs on the model it would have had anyway.
 	AgentModelChoiceOff = "off"
-	// AgentModelChoiceCheap lets an agent ask for the cheap model and nothing
-	// else. It is the default because it can only lower what delegated work
-	// costs; whether any other model is cheaper than the one the agent runs on
-	// cannot be known in general, so nothing else is allowed without asking.
-	AgentModelChoiceCheap = "cheap"
+	// AgentModelChoiceCheapStandard lets an agent ask for the cheap and standard
+	// models and nothing else. It is the default because, unset, neither costs
+	// more than a model the user chose (server.cheapModelFor,
+	// server.tierModelFor), and set, each is the model the user chose for
+	// delegated work; whether any other model is cheaper cannot be known in
+	// general, so nothing else is allowed without asking.
+	AgentModelChoiceCheapStandard = "cheap-standard"
 	// AgentModelChoiceAny lets an agent ask for any tier or any model by name.
 	AgentModelChoiceAny = "any"
 )
 
 // AgentModelChoice returns the user's AgentChoice level, with an empty or
-// unrecognised value read as the default, AgentModelChoiceCheap.
+// unrecognised value read as the default, AgentModelChoiceCheapStandard.
 func (ms ModelSettings) AgentModelChoice() string {
 	switch ms.AgentChoice {
 	case AgentModelChoiceOff, AgentModelChoiceAny:
 		return ms.AgentChoice
 	}
-	return AgentModelChoiceCheap
+	return AgentModelChoiceCheapStandard
 }
 
 // ModelLimits is a user-supplied replacement for a model's token limits. The

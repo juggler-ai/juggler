@@ -67,12 +67,12 @@ func descriptor(name, shownAs, authSource string, base func() string) openaibase
 		// stays nil, so the menu publishes no fallback rows) — connecting is
 		// pointless if we can't enumerate what's actually callable.
 		DisplayProvider: "GitHub Copilot",
+		// Several vendors' lines side by side, so every vendor's step-down rule;
+		// the one whose premium line the caller is on decides.
+		StepDowns: provider.AggregatorStepDowns,
 		ListModelsOverride: func(ctx context.Context, bearerToken string, headers map[string]string) ([]provider.ModelInfo, error) {
 			return listModelsAt(ctx, base(), bearerToken, headers)
 		},
-		// Several vendors' lines side by side, so the shared tier families: the
-		// line of the caller's own vendor wins (provider.ResolveModelHints).
-		StandardModels: provider.AggregatorStandardModels,
 		ThinkingSpecFn: openaibase.OpenAIThinkingSpec,
 		Quirks: openaibase.Quirks{
 			MaxTokensParamName:        "max_tokens",

@@ -23,9 +23,7 @@ func Register() {
 		// Flash listed. "-flashx" is a different, dearer model.
 		CheapModels: []string{"glm-*-flash"},
 		// z.ai lists its catalogue oldest first, so without this the automatic
-		// default would be glm-4.5: the newest GLM instead. It is the standard
-		// tier too (ProviderInfo.StandardTierModels), as GLM has one line and
-		// no family tells everyday work from the hardest.
+		// default would be glm-4.5: the newest GLM instead.
 		DefaultModels:      []string{"glm-*"},
 		Filter:             openaibase.PrefixModelFilter("glm-", "-embedding", "-vision", "-tts"),
 		ContextWindowCaps:  contextWindowCaps,

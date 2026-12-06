@@ -32,9 +32,9 @@ func Register() {
 		BaseURL:            baseURL,
 		ListModelsOverride: listModels,
 		UsageStatsOverride: usageStats,
-		// Several vendors' lines side by side, so the shared tier families: the
-		// line of the caller's own vendor wins (provider.ResolveModelHints).
-		StandardModels: provider.AggregatorStandardModels,
+		// Several vendors' lines side by side, so every vendor's step-down rule;
+		// the one whose premium line the caller is on decides.
+		StepDowns: provider.AggregatorStepDowns,
 	})
 }
 

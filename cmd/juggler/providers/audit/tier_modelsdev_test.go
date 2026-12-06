@@ -14,18 +14,6 @@ import (
 	"juggler/cmd/juggler/providers/provider"
 )
 
-// tierModelsDevIDs maps each provider whose tier hints are audited against
-// models.dev to the models.dev provider listing the same models: every table
-// modelsDevIDs maps, plus the gateways whose models come only from a live list,
-// which models.dev lists too.
-var tierModelsDevIDs = func() map[string]string {
-	ids := map[string]string{"openrouter": "openrouter", "copilot": "github-copilot"}
-	for name, devID := range modelsDevIDs {
-		ids[name] = devID
-	}
-	return ids
-}()
-
 // tierAuditExceptions records the tier findings against models.dev that are
 // decisions rather than drift, keyed "provider/tier", each with the reason.
 var tierAuditExceptions = map[string]string{}
@@ -55,13 +43,13 @@ type modelsDevModel struct {
 //
 // It fails when:
 //
-//   - a tier of a single-vendor provider resolves to nothing at all, or a hint
-//     naming one model outright names nothing (it was retired or renamed);
+//   - a tier resolves to nothing at all, or a hint naming one model outright
+//     names nothing (it was retired or renamed);
 //   - a family hint's pick is not the newest of its line by models.dev's own
 //     `family` field: a member released later, at another version, means the
 //     vendor shipped a newer model the rule does not read (a new spelling, a
 //     new suffix);
-//   - a hint naming one model outright ("gemini-4-hydrogen") has a later major
+//   - a hint naming one model outright ("gemini-4-carbon") has a later major
 //     version of its vendor listed beside it, which it will never move to.
 //
 // tierAuditExceptions records the findings that are decisions. Opt-in, like
@@ -88,21 +76,21 @@ func TestModelTiersAgainstModelsDev(t *testing.T) {
 		infos[info.Name] = info
 	}
 
-	names := make([]string, 0, len(tierModelsDevIDs))
-	for name := range tierModelsDevIDs {
+	names := make([]string, 0, len(modelsDevIDs))
+	for name := range modelsDevIDs {
 		names = append(names, name)
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		devID := tierModelsDevIDs[name]
+		devID := modelsDevIDs[name]
 		t.Run(name, func(t *testing.T) {
 			info, ok := infos[name]
 			if !ok {
-				t.Fatalf("no built-in provider %q is registered; update tierModelsDevIDs", name)
+				t.Fatalf("no built-in provider %q is registered; update modelsDevIDs", name)
 			}
 			dev, ok := upstream[devID]
 			if !ok {
-				t.Fatalf("models.dev has no provider %q any more; update tierModelsDevIDs", devID)
+				t.Fatalf("models.dev has no provider %q any more; update modelsDevIDs", devID)
 			}
 			current := map[string]modelsDevModel{}
 			for id, m := range dev.Models {
@@ -129,22 +117,22 @@ func TestModelTiersAgainstModelsDev(t *testing.T) {
 				auditTierAgainstModelsDev(t, key, hints, ids, current)
 			}
 			auditCheapIsCheaper(t, name, info, ids, current)
+			auditStepDownsPriced(t, name, info, ids, current)
 		})
 	}
 }
 
 // auditCheapIsCheaper fails when a provider's cheap tier resolves to a model
-// models.dev prices above its standard tier's pick per input or per output
-// token, or the same on both. (Ministral 8B and Mistral Small share an input
-// price; the cheap one is a quarter of the price per output token.) The cheap
-// rule names the line a vendor sells as its small one
-// rather than any price, so this is what catches a vendor repricing that line,
-// or a rule landing on the wrong model, before the cheap tier quietly costs
-// more than the everyday one. A price of zero (a plan that bills no tokens) is
-// no evidence either way.
+// models.dev prices above the median of the provider's current chat models per
+// input or per output token, or at the median on both. (Ministral 8B sits at
+// Mistral's median input price; its output is under half the median.) The cheap rule names the line a vendor
+// sells as its small one rather than any price, so this is what catches a
+// vendor repricing that line, or a rule landing on the wrong model, before the
+// cheap tier quietly costs as much as the models it is meant to undercut. A
+// price of zero (a plan that bills no tokens) is no evidence either way.
 func auditCheapIsCheaper(t *testing.T, name string, info provider.ProviderInfo, ids []string, current map[string]modelsDevModel) {
 	t.Helper()
-	if len(info.CheapModels) == 0 || len(info.StandardTierModels()) == 0 {
+	if len(info.CheapModels) == 0 {
 		return
 	}
 	key := name + "/cheap-price"
@@ -153,44 +141,99 @@ func auditCheapIsCheaper(t *testing.T, name string, info provider.ProviderInfo, 
 		return
 	}
 	cheap := provider.ResolveModelHints(info.CheapModels, ids)
-	standard := provider.ResolveModelHints(info.StandardTierModels(), ids, provider.ModelStem(cheap))
-	if cheap == "" || standard == "" {
+	if cheap == "" {
 		return
 	}
-	c, s := current[cheap].Cost, current[standard].Cost
-	if c.Input <= 0 || c.Output <= 0 || s.Input <= 0 || s.Output <= 0 {
+	c := current[cheap].Cost
+	if c.Input <= 0 || c.Output <= 0 {
 		return
 	}
-	if c.Input > s.Input || c.Output > s.Output || (c.Input == s.Input && c.Output == s.Output) {
-		t.Errorf("%s: the cheap tier picks %s ($%g/$%g per 1M), no cheaper than the standard tier's %s ($%g/$%g) — fix the cheap rule, or record why in tierAuditExceptions",
-			key, cheap, c.Input, c.Output, standard, s.Input, s.Output)
+	var inputs, outputs []float64
+	for _, id := range ids {
+		if m := current[id].Cost; m.Input > 0 && m.Output > 0 {
+			inputs = append(inputs, m.Input)
+			outputs = append(outputs, m.Output)
+		}
+	}
+	if len(inputs) < 3 {
 		return
 	}
-	t.Logf("%s: cheap %s ($%g/$%g) is below standard %s ($%g/$%g)", key, cheap, c.Input, c.Output, standard, s.Input, s.Output)
+	in, out := median(inputs), median(outputs)
+	if c.Input > in || c.Output > out || (c.Input == in && c.Output == out) {
+		t.Errorf("%s: the cheap tier picks %s ($%g/$%g per 1M), no cheaper than the median of the provider's models ($%g/$%g) — fix the cheap rule, or record why in tierAuditExceptions",
+			key, cheap, c.Input, c.Output, in, out)
+		return
+	}
+	t.Logf("%s: cheap %s ($%g/$%g) is below the provider's median ($%g/$%g)", key, cheap, c.Input, c.Output, in, out)
+}
+
+// auditStepDownsPriced fails when a step-down rule's premium line is not
+// priced above the everyday line it steps down to — dearer per input or per
+// output token, and cheaper on neither — by models.dev's prices for the newest
+// model of each. The rule is written as the vendor's line names, not prices,
+// so this is what keeps a step-down from moving delegated work to a model
+// that costs as much or more. A line models.dev does not list, or a price of
+// zero, is no evidence either way (TestTierHintsPickNewestCatalogued checks
+// the names).
+func auditStepDownsPriced(t *testing.T, name string, info provider.ProviderInfo, ids []string, current map[string]modelsDevModel) {
+	t.Helper()
+	for _, rule := range info.StepDowns {
+		standard := provider.ResolveModelHints(rule.Standard, ids)
+		if standard == "" {
+			continue
+		}
+		s := current[standard].Cost
+		if s.Input <= 0 || s.Output <= 0 {
+			continue
+		}
+		for _, hint := range rule.Above {
+			above := provider.ResolveModelHints([]string{hint}, ids)
+			if above == "" {
+				continue
+			}
+			key := name + "/step-down " + hint
+			if reason, decided := tierAuditExceptions[key]; decided {
+				t.Logf("%s: not audited, on purpose: %s", key, reason)
+				continue
+			}
+			a := current[above].Cost
+			if a.Input <= 0 || a.Output <= 0 {
+				continue
+			}
+			if a.Input < s.Input || a.Output < s.Output || (a.Input == s.Input && a.Output == s.Output) {
+				t.Errorf("%s: %s ($%g/$%g per 1M) is not priced above %s ($%g/$%g), the everyday model it steps down to — fix the rule (provider.vendorStepDowns), or record why in tierAuditExceptions",
+					key, above, a.Input, a.Output, standard, s.Input, s.Output)
+				continue
+			}
+			t.Logf("%s: %s ($%g/$%g) steps down to %s ($%g/$%g)", key, above, a.Input, a.Output, standard, s.Input, s.Output)
+		}
+	}
+}
+
+// median returns the middle value of xs (the mean of the two middle values when
+// there is an even number), sorting xs in place.
+func median(xs []float64) float64 {
+	sort.Float64s(xs)
+	mid := len(xs) / 2
+	if len(xs)%2 == 0 {
+		return (xs[mid-1] + xs[mid]) / 2
+	}
+	return xs[mid]
 }
 
 func auditTierAgainstModelsDev(t *testing.T, key string, hints, ids []string, current map[string]modelsDevModel) {
 	t.Helper()
-	singleVendor := true
-	for _, hint := range hints {
-		if provider.ModelStem(hint) != provider.ModelStem(hints[0]) {
-			singleVendor = false
-		}
-	}
-
 	pick := provider.ResolveModelHints(hints, ids)
-	switch {
-	case pick != "":
-		t.Logf("%s resolves to %s", key, pick)
-	case singleVendor:
+	if pick == "" {
 		t.Errorf("%s: no hint (%v) resolves to anything models.dev lists as current — the tier names a retired line", key, hints)
 		return
 	}
+	t.Logf("%s resolves to %s", key, pick)
 
 	for _, hint := range hints {
 		own := provider.ResolveModelHints([]string{hint}, ids)
 		if own == "" {
-			if singleVendor && !provider.IsModelFamily(hint) {
+			if !provider.IsModelFamily(hint) {
 				t.Errorf("%s: %q names nothing models.dev lists as current — retired or renamed?", key, hint)
 			}
 			continue

@@ -25,8 +25,9 @@ type ModelRef struct {
 type ResolvedModel struct {
 	ModelRef
 	// Fallback is empty when the model is what the spec asked for. Otherwise
-	// it says so, in English written for the model that asked: "no advanced
-	// model available, staying on copilot/claude-opus-4.8".
+	// it says so, in English written for the model that asked: "the advanced
+	// model openai/gpt-6.2-astra is not available, staying on
+	// copilot/claude-opus-4.8".
 	Fallback string `json:"fallback,omitempty"`
 }
 

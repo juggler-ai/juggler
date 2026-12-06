@@ -153,11 +153,13 @@ export default function systemPromptContribution({ enabledPluginIds, projectPath
     toolUsage.push(
       '### Choosing a model for work you start\n' +
       'A thread or conversation you start runs on your model unless you pass `model`. Pass `cheap` for ' +
-      'mechanical or bulk work when the task plainly calls for it, and leave it out otherwise. The user decides ' +
-      'how far you may choose, and unless they have allowed more, `cheap` is the only choice accepted: ask for ' +
-      'another tier (`advanced` for hard reasoning or design, which is the default model unless the user has set ' +
-      'a more capable one) only when it plainly matters, and take a refusal ' +
-      'as final — it says what to pass instead. Pass a model id only when the user named that model.'
+      'mechanical or bulk work, and `standard` for other delegated work that does not need your full capability: ' +
+      'unless the user has set it, `standard` never costs more than your model, and on a premium model it is ' +
+      'that vendor\'s everyday one. Leave `model` out when the work needs you at full strength. The user decides ' +
+      'how far you may choose, and unless they have allowed more, only `cheap` and `standard` are accepted: ask ' +
+      'for `advanced` (hard reasoning or design, which is your own model unless the user has set a more capable ' +
+      'one) only when it plainly matters, and take a refusal as final — it says what to pass instead. Pass a ' +
+      'model id only when the user named that model.'
     );
   }
 

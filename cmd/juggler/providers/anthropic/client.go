@@ -1164,8 +1164,8 @@ func Info() provider.ProviderInfo {
 		// micro-tasks: the newest Haiku the live Models API lists, dated ids
 		// included (provider.ResolveModelHints).
 		CheapModels: []string{"claude-haiku-*"},
-		// The agent-facing standard tier: the newest Sonnet the live list has.
-		StandardModels: provider.VendorStandardModels("claude"),
+		// Fable and Mythos step down to the newest Opus for the standard tier.
+		StepDowns: provider.VendorStepDowns("claude"),
 		// message_delta carries per-call authoritative prompt-token usage (see the
 		// transient `usage` chunk emitted in the stream handler), so the footer
 		// meter can grow against it live through a turn.

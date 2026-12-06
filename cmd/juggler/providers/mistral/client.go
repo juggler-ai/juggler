@@ -7,7 +7,6 @@ package mistral
 import (
 	"juggler/cmd/juggler/msg"
 	"juggler/cmd/juggler/providers/openaibase"
-	"juggler/cmd/juggler/providers/provider"
 )
 
 // Register adds the Mistral AI provider to the global registry. Called
@@ -29,9 +28,7 @@ func Register() {
 		// this model has to write a coherent tab title, not merely a short one.
 		// A family over the date Mistral versions it by: the -latest alias, or
 		// failing that the newest dated id (provider.ResolveModelHints).
-		CheapModels: []string{"ministral-8b-*"},
-		// The agent-facing standard tier: Small, the everyday line.
-		StandardModels:    provider.VendorStandardModels("mistral"),
+		CheapModels:       []string{"ministral-8b-*"},
 		ContextWindowCaps: contextWindowCaps,
 		MaxOutputCaps:     maxOutputCaps,
 		InputModalitiesFn: inputModalities,

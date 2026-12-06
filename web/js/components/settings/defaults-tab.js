@@ -77,10 +77,10 @@ export class DefaultsTab {
     this.cheapModel = { explicit: false };
     /** @type {{provider?: string, model?: string, explicit?: boolean, available?: boolean}} @private - Decision model for tasks that want one, such as Auto-approve. explicit=false means none is chosen and the cheap model is used instead; available=false on an explicit choice means it cannot serve right now. */
     this.decisionModel = { explicit: false };
-    /** @type {Record<'standard'|'advanced', import('../../services/settings-api.js').ModelChoice>} @private - The models an agent gets when it asks for a tier. explicit=false means Automatic, whose pick is autoResolved. */
+    /** @type {Record<'standard'|'advanced', import('../../services/settings-api.js').ModelChoice>} @private - The models an agent gets when it asks for a tier. explicit=false means Automatic, which follows the conversation that asks and so names no model. */
     this.tierModels = { standard: { explicit: false }, advanced: { explicit: false } };
-    /** @type {string} @private - How far agents may choose a model: 'off', 'cheap' or 'any' (settings.json models.agentChoice; empty reads as 'cheap'). */
-    this.agentChoice = 'cheap';
+    /** @type {string} @private - How far agents may choose a model: 'off', 'cheap-standard' or 'any' (settings.json models.agentChoice; empty reads as 'cheap-standard'). */
+    this.agentChoice = 'cheap-standard';
     /** @type {number} @private - Counts re-reads of the agent model section and saves in it, so a re-read that was overtaken is dropped. */
     this._agentModelsGeneration = 0;
     /** @type {boolean} @private - Whether the model rows have been drawn, so a push has rows to redraw. */
@@ -123,8 +123,8 @@ export class DefaultsTab {
 
   /**
    * Adopt a pushed provider list: hand it to an open picker at once, then re-read
-   * the three model choices — what "Automatic" resolves to follows the list — and
-   * redraw the rows with both.
+   * the model choices — what the default and cheap models' "Automatic" resolves
+   * to follows the list — and redraw the rows with both.
    * @param {unknown} data - The pushed list.
    * @private
    */
@@ -142,11 +142,11 @@ export class DefaultsTab {
   }
 
   /**
-   * Re-read the standard and advanced models and redraw their rows. What each
-   * tier's Automatic resolves to follows the provider list, so this runs on
-   * every push as the other model rows do, under the same rules: a failed read
-   * keeps what is held, a read overtaken by a newer one or by a save is
-   * dropped, and an open picker defers the redraw until it closes.
+   * Re-read the standard and advanced models and redraw their rows: on load,
+   * and with the other model rows on every provider push, which also brings in
+   * a tier set in another window. The same rules hold: a failed read keeps what
+   * is held, a read overtaken by a newer one or by a save is dropped, and an
+   * open picker defers the redraw until it closes.
    * @returns {Promise<void>}
    * @private
    */
@@ -172,7 +172,7 @@ export class DefaultsTab {
    * @param {any} settings - The whole settings document.
    */
   onSettingsChanged(settings) {
-    this.agentChoice = settings?.models?.agentChoice || 'cheap';
+    this.agentChoice = settings?.models?.agentChoice || 'cheap-standard';
     const select = this.host.querySelector('#agent-model-choice-select');
     if (select && document.activeElement !== select) /** @type {HTMLSelectElement} */ (select).value = this.agentChoice;
   }
@@ -248,7 +248,7 @@ export class DefaultsTab {
     name.textContent = t('Let agents choose a model');
     const desc = document.createElement('div');
     desc.className = 'provider-description';
-    desc.textContent = t('"Cheap model only" lets delegated work cost less, never more.');
+    desc.textContent = t('"Cheap and standard models" lets agents run work they start on your cheap or standard model. Unless you set those, neither costs more than a model you chose.');
     infoColumn.appendChild(name);
     infoColumn.appendChild(desc);
 
@@ -260,7 +260,7 @@ export class DefaultsTab {
     /** @type {Array<[string, string]>} */
     const choices = [
       ['off', t('Off — always their own model')],
-      ['cheap', t('Cheap model only')],
+      ['cheap-standard', t('Cheap and standard models')],
       ['any', t('Any model')],
     ];
     for (const [value, label] of choices) {
@@ -281,7 +281,7 @@ export class DefaultsTab {
   /**
    * Persist how far agents may choose a model. Applied optimistically and put
    * back as it was if the save fails.
-   * @param {string} choice - 'off', 'cheap' or 'any'.
+   * @param {string} choice - 'off', 'cheap-standard' or 'any'.
    * @private
    */
   async _saveAgentChoice(choice) {
@@ -301,11 +301,11 @@ export class DefaultsTab {
 
   /**
    * Render the Standard or Advanced model row: what an agent gets when it asks
-   * for that tier. Standard on "Automatic" follows the provider the agent runs
-   * on, so the status line names what it gives a thread on the default model;
-   * Advanced on "Automatic" is the default model itself, since a model picked
-   * for being more capable is one the user should choose to pay for. Persists
-   * via PUT /api/standard-model or /api/advanced-model.
+   * for that tier. On "Automatic" either tier follows the conversation that
+   * asks — standard stepping a premium model down to its vendor's everyday one
+   * — so there is no one model for the status line to name, and an agent never
+   * spends more than a model the user chose. Persists via PUT
+   * /api/standard-model or /api/advanced-model.
    * @param {'standard'|'advanced'} tier
    * @private
    */
@@ -315,8 +315,8 @@ export class DefaultsTab {
       containerId: `#${tier}-model-field-container`,
       nameLabel: standard ? t('Standard model') : t('Advanced model'),
       description: standard
-        ? t('For everyday work. "Automatic" follows the provider the agent runs on.')
-        : t('For hard reasoning and design. "Automatic" uses your default model.'),
+        ? t('For everyday work. "Automatic" uses the conversation\'s model, or its vendor\'s everyday model in place of a premium one.')
+        : t('For hard reasoning and design. "Automatic" uses the model the conversation is on.'),
       current: this.tierModels[tier] || { explicit: false },
       offeredProviders: () => this._chatProviders(),
       statusText: (ref) => this._tierModelStatusText(ref),
@@ -325,21 +325,14 @@ export class DefaultsTab {
   }
 
   /**
-   * A tier row's status line. Automatic with nothing resolved means no
-   * provider is configured: a tier with no hint of its own falls back to the
-   * default model, so nothing resolving leaves nothing to fall back to.
+   * A tier row's status line. Automatic names no model: it follows whichever
+   * conversation asks.
    * @param {import('../../services/settings-api.js').ModelChoice} ref
    * @returns {string} short status describing the tier's current state
    * @private
    */
   _tierModelStatusText(ref) {
-    if (!ref || !ref.explicit) {
-      const auto = ref && ref.autoResolved;
-      if (auto && auto.provider && auto.model) {
-        return t('Auto — currently {model}.', { model: modelLabelFromList(this.providers, auto.provider, auto.model) });
-      }
-      return t('Auto — no provider is configured yet.');
-    }
+    if (!ref || !ref.explicit) return t('Auto — follows the conversation\'s model.');
     return this._explicitModelStatusText(/** @type {{provider?: string, model?: string}} */ (ref));
   }
 

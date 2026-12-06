@@ -335,6 +335,32 @@ Plus any number of **custom endpoints** (gateways, tenants, regions, local
 servers), each with its own base URL, credentials, headers and models, and each
 its own provider in the picker. Keys are stored locally.
 
+### Model tiers
+
+Besides the default model, Settings → Defaults has a **cheap model** (tab names
+and other small tasks), a **standard model** and an **advanced model**. An
+agent's create_thread and new_conversation calls, and a custom command's
+'model:' line, may name a tier (cheap, standard, advanced, default) instead of
+a model. On Automatic:
+
+- **Cheap** is the small line of the conversation's provider (Claude Haiku on
+  Anthropic), borrowed from the default model's provider when it has none.
+- **Standard** is the conversation's own model, except that a vendor's premium
+  line steps down to its everyday one on the same provider: Claude Fable or
+  Mythos to the newest Opus, GPT Astra to the newest Sol. The stepped-down model
+  runs at its own default thinking level.
+- **Advanced** is the conversation's own model.
+
+A tier you set is used as set, thinking level included, while its provider is
+available; otherwise the Automatic choice stands in, and you (for a command) or
+the agent are told what ran instead.
+
+**Let agents choose a model** (Settings → Defaults) decides how far an agent may
+choose: Off; **Cheap and standard models**, the default, since unless you set
+them neither costs more than a model you chose; or **Any model**, which adds
+advanced, default and models named outright. A command you write is not held
+to it.
+
 ## Configuration and data locations
 
 Per-user state lives in ~/.juggler:

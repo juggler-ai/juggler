@@ -36,7 +36,7 @@ import { settingsUrl, settingsHeaders } from './settings-endpoint.js';
  * @property {boolean} [explicit] - False when the server chooses (Automatic).
  * @property {boolean} [disabled] - Cheap model only: the user wants none.
  * @property {boolean} [available] - Decision model only: whether it can serve now.
- * @property {{provider: string, model: string}} [autoResolved] - Cheap, standard and advanced models: what Automatic resolved to.
+ * @property {{provider: string, model: string}} [autoResolved] - The cheap model: what Automatic resolved to.
  */
 
 /**
@@ -257,8 +257,8 @@ export function setDecisionModel(choice) {
 
 /**
  * GET /api/standard-model or /api/advanced-model: the model an agent gets when
- * it asks for that tier. `autoResolved` is what Automatic gives a thread on the
- * default model.
+ * it asks for that tier. Unset, it is `{explicit: false}`: the model of the
+ * conversation that asks.
  * @param {'standard'|'advanced'} tier
  * @param {RequestPolicy} [policy]
  * @returns {Promise<ModelChoice|null>} The choice.

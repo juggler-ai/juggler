@@ -1047,16 +1047,16 @@ type ProviderInfo struct {
 	// CheapModels names, in order of preference, this provider's low-cost /
 	// fast model line, used for out-of-band micro-tasks (e.g. auto-naming a tab)
 	// and an agent's "cheap" tier when the user has not pinned a cheap model.
-	// Each entry is read like StandardModels: normally the vendor's small line
-	// as a family ("claude-haiku-*"), resolved to the newest of it the live
-	// catalog lists. It names a line the vendor sells as its cheap one — never
-	// a guess from a price or a size. Empty ⇒ this provider offers no cheap tier
-	// and never auto-derives (callers then fall through to the next resolution
-	// step, or no-op).
+	// Each entry is normally the vendor's small line as a family
+	// ("claude-haiku-*"), resolved to the newest of it the live catalog lists;
+	// an entry without "*" names a model outright (ResolveModelHints). It names
+	// a line the vendor sells as its cheap one — never a guess from a price or
+	// a size. Empty ⇒ this provider offers no cheap tier and never auto-derives
+	// (callers then fall through to the next resolution step, or no-op).
 	CheapModels []string
 	// DefaultModels names, in order of preference, the models a new
 	// conversation starts on when the user has no explicit default and this is
-	// the preferred provider. Read like StandardModels: normally a family
+	// the preferred provider. Read like CheapModels: normally a family
 	// ("gpt-*-sol"), resolved to the newest of its line the provider's live
 	// catalog lists and the user has not hidden; with nothing matching, the
 	// provider's first visible model is used. Empty ⇒ always that first model.
@@ -1064,18 +1064,11 @@ type ProviderInfo struct {
 	// This exists because a catalog's own order puts its flagship first, and
 	// the automatic default is spent without the user ever choosing it.
 	DefaultModels []string
-	// StandardModels names, in order of preference, this provider's everyday
-	// working models: what an agent gets when it asks for the "standard" tier
-	// and the user has not chosen one. Each entry is normally a model family
-	// ("claude-sonnet-*"), which resolves to the newest of its line the live
-	// catalog lists and the user has not hidden; an entry without "*" names a
-	// model outright (ResolveModelHints). Empty ⇒ DefaultModels stands in, and
-	// with both empty the provider offers no standard tier of its own.
-	//
-	// There is no advanced counterpart: a model picked on the user's behalf for
-	// being more capable costs more than the one they chose, so the advanced
-	// tier is only ever the user's own choice (server.tierModelFor).
-	StandardModels []string
+	// StepDowns are the vendor rules (StepDown) by which a conversation on one
+	// of this provider's premium lines gets the vendor's everyday line when an
+	// agent asks for the standard tier the user has not set. Empty ⇒ the
+	// standard tier is always the conversation's own model here.
+	StepDowns []StepDown
 	// Decisions marks a provider whose models can answer decision requests (it
 	// implements Decider). It is declared here as well as in the type so the
 	// settings UI can tell which providers offer a decision model without

@@ -47,10 +47,9 @@ type Descriptor struct {
 	// start on when the user has no explicit default. Surfaced on
 	// ProviderInfo.DefaultModels.
 	DefaultModels []string
-	// StandardModels ranks the model families (or ids) an agent's "standard"
-	// tier resolves to on this provider. Surfaced on ProviderInfo under the
-	// same name.
-	StandardModels []string
+	// StepDowns are the vendor rules for the standard tier. Surfaced on
+	// ProviderInfo.StepDowns.
+	StepDowns []provider.StepDown
 	// FreeToRun marks a local runtime that bills nothing per token, so a
 	// micro-task may re-run the conversation's own model rather than needing a
 	// CheapModels of its own. Surfaced on ProviderInfo.FreeToRun.
@@ -215,7 +214,7 @@ func Build(d Descriptor) (provider.ProviderInfo, provider.ProviderInitializer) {
 		RejectsContextOverflow: d.RejectsContextOverflow,
 		CheapModels:            d.CheapModels,
 		DefaultModels:          d.DefaultModels,
-		StandardModels:         d.StandardModels,
+		StepDowns:              d.StepDowns,
 		FreeToRun:              d.FreeToRun,
 		Successor:              d.Successor,
 		// A provider that does not opt into forced tool choice cannot reliably

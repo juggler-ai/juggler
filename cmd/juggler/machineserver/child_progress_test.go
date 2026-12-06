@@ -77,11 +77,14 @@ func TestAChildThatStopsProgressingAtStartIsKilled(t *testing.T) {
 // TestAChildFlushingAtStopIsNotKilled: a child asked to stop may need far
 // longer than usual to write its state on a loaded machine. One that keeps
 // reporting progress is waited for until it exits by itself, cleanly, with
-// its state written, rather than having its tree killed under it.
+// its state written, rather than having its tree killed under it — however
+// long its last step before exiting takes, as a -race build's exit takes the
+// whole of testProgressWindow.
 func TestAChildFlushingAtStopIsNotKilled(t *testing.T) {
 	flushed := filepath.Join(t.TempDir(), "flushed")
 	span := 3 * testProgressWindow
-	c, err := spawnPacedChild(t, helperStopForEnv+"="+span.String(), helperFlushedEnv+"="+flushed)
+	c, err := spawnPacedChild(t, helperStopForEnv+"="+span.String(), helperFlushedEnv+"="+flushed,
+		helperLastStepEnv+"="+(2*testProgressWindow).String())
 	if err != nil {
 		t.Fatalf("spawn stand-in child: %v", err)
 	}

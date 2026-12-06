@@ -56,13 +56,20 @@ const helperStartForEnv = "JUGGLER_MACHINESERVER_HELPER_START_FOR"
 const helperStallEnv = "JUGGLER_MACHINESERVER_HELPER_STALL"
 
 // helperStopForEnv, set to a duration, makes the stand-in child spend that
-// long shutting down once asked to stop, printing a progress line every
-// helperPace, then write helperFlushedEnv's file and exit 0.
+// long shutting down once asked to stop, then write helperFlushedEnv's file
+// and exit 0, reporting progress all the while (helperShutDown).
 const helperStopForEnv = "JUGGLER_MACHINESERVER_HELPER_STOP_FOR"
 
 // helperFlushedEnv names the file the stand-in child writes once its shutdown
 // is complete, standing in for the state a real child flushes.
 const helperFlushedEnv = "JUGGLER_MACHINESERVER_HELPER_FLUSHED"
+
+// helperLastStepEnv, set to a duration, makes the stand-in child's last step
+// of shutting down, after its flush and before it exits, take that long. It
+// stands in for what the runtime does inside os.Exit, which no line can
+// report: built with -race, a clean exit sleeps a second first (the race
+// detector's atexit_sleep_ms).
+const helperLastStepEnv = "JUGGLER_MACHINESERVER_HELPER_LAST_STEP"
 
 // helperStopWedgedEnv, set to 1, makes the stand-in child ignore a request to
 // stop and print nothing more, as a wedged child would.
@@ -81,16 +88,31 @@ func helperProgressFor(stage string, d time.Duration) {
 
 // helperShutDown is the stand-in child's answer to a request to stop: it
 // spends helperStopForEnv's span shutting down, if set, records that it
-// finished (helperFlushedEnv), and exits 0.
+// finished (helperFlushedEnv), takes helperLastStepEnv's span, if set, and
+// exits 0. Throughout, until the process has gone, it prints a progress line
+// every helperPace from a goroutine of its own, as a real child reports every
+// stage of its stop: one printed only while it waited out its span would fall
+// silent for whatever followed, and inside os.Exit a -race build is silent for
+// as long as testProgressWindow.
 func helperShutDown() {
+	go func() {
+		for {
+			fmt.Printf("%s%s\n", ingress.ProgressPrefix, "stopping")
+			time.Sleep(helperPace)
+		}
+	}()
 	if span := os.Getenv(helperStopForEnv); span != "" {
 		d, _ := time.ParseDuration(span)
-		helperProgressFor("stopping", d)
+		time.Sleep(d)
 	}
 	if flushed := os.Getenv(helperFlushedEnv); flushed != "" {
 		if err := os.WriteFile(flushed, []byte("flushed\n"), 0o644); err != nil {
 			os.Exit(1)
 		}
+	}
+	if span := os.Getenv(helperLastStepEnv); span != "" {
+		d, _ := time.ParseDuration(span)
+		time.Sleep(d)
 	}
 	os.Exit(0)
 }

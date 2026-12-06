@@ -127,16 +127,22 @@ var (
 )
 
 // thinkingSpec returns the reasoning-effort spec for an OpenCode Zen model.
-// Most models support low/medium/high; DeepSeek V4 models use high/xhigh.
-// Each level string is the native reasoning_effort the gateway expects on the
-// wire and the label shown in the UI.
+// Each level string is the native reasoning_effort Zen relays to the vendor,
+// and the label shown in the UI. Zen's model list gives each model's accepted
+// efforts (models.dev's entry for it), and they differ by vendor: Kimi K3 and
+// GLM take low/high/max with no "medium", DeepSeek high/max, Qwen none at all.
+// So only the lines whose every model takes low/medium/high offer them —
+// Claude, Gemini, and GPT but for its -pro models, which take a narrower set
+// — and every other model runs at its own default rather than be sent a value
+// it may reject. TestThinkingLevelsAgainstModelsDev checks the rule against
+// that list.
 func thinkingSpec(modelID string) openaibase.ThinkingSpec {
 	m := strings.ToLower(modelID)
-
-	if strings.HasPrefix(m, "deepseek-v4") {
-		return openaibase.EffortSpec("high", "high", "xhigh")
+	switch {
+	case strings.HasPrefix(m, "gpt-") && strings.Contains(m, "-pro"):
+		return openaibase.ThinkingSpec{}
+	case strings.HasPrefix(m, "claude-"), strings.HasPrefix(m, "gemini-"), strings.HasPrefix(m, "gpt-"):
+		return openaibase.EffortSpec("medium", "low", "medium", "high")
 	}
-
-	// All other models on this gateway support low/medium/high.
-	return openaibase.EffortSpec("medium", "low", "medium", "high")
+	return openaibase.ThinkingSpec{}
 }

@@ -106,6 +106,9 @@ export {
   // LLM (out-of-band text generation, and decisions from a decision model)
   generateText,
   decide,
+  // The model an agent asked a thread or conversation it starts to run on: a
+  // tier of the user settings, or a model the user named
+  resolveAgentModel,
   // OS integration
   openPath,
   revealPath,

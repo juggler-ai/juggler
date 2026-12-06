@@ -207,8 +207,15 @@ func allocateSessionName(taken map[string]bool, base, requested string) string {
 // the run's status whenever that was anything other than rest. It replaces the
 // thread header for a session, and it is read on every delegated call — so it
 // is information, kept terse and machine-shaped.
-func sessionPreamble(name string, call int, status string) string {
+//
+// modelChoice is the thread's ModelChoice. It is named on the call that started
+// the thread only: the model cannot change after that, and the caller has been
+// told.
+func sessionPreamble(name string, call int, status, modelChoice string) string {
 	head := name + " · new"
+	if modelChoice != "" {
+		head += " · on " + modelChoice
+	}
 	if call > 1 {
 		head = fmt.Sprintf("%s · resumed, call %d", name, call)
 	}

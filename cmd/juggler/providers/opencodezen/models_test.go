@@ -112,22 +112,22 @@ func TestOutputCapFitsWindow(t *testing.T) {
 	}
 }
 
-// TestThinkingSpecNativeLevels pins the thinking contract: each model advertises
-// its native reasoning_effort levels directly (the level name IS the wire value),
-// DeepSeek V4 exposes high/xhigh, and everything else low/medium/high.
+// TestThinkingSpecNativeLevels pins the thinking contract: a level name IS the
+// wire value Zen relays to the vendor, so only the lines whose every model
+// takes low/medium/high (Claude, Gemini, GPT) offer them. Every other model —
+// and a GPT -pro model, which takes a narrower set — gets no control, since
+// the vendors' sets differ (Kimi K3 and GLM take no "medium") and an unlisted
+// value is a rejected request.
 func TestThinkingSpecNativeLevels(t *testing.T) {
-	ds := thinkingSpec("deepseek-v4-pro")
-	if !slices.Equal(ds.Levels, []string{"high", "xhigh"}) {
-		t.Errorf("deepseek-v4 levels = %v, want [high xhigh]", ds.Levels)
-	}
-	if ds.Default != "high" {
-		t.Errorf("deepseek-v4 default = %q, want high", ds.Default)
-	}
-
-	for _, model := range []string{"gpt-5", "claude-opus-4-5", "glm-5"} {
+	for _, model := range []string{"gpt-5", "claude-opus-4-5", "gemini-3.1-pro"} {
 		spec := thinkingSpec(model)
 		if !slices.Equal(spec.Levels, []string{"low", "medium", "high"}) {
 			t.Errorf("thinkingSpec(%q) levels = %v, want [low medium high]", model, spec.Levels)
+		}
+	}
+	for _, model := range []string{"deepseek-v4-pro", "glm-5.3", "kimi-k3", "qwen3.8-flash", "gpt-5.4-pro"} {
+		if spec := thinkingSpec(model); len(spec.Levels) != 0 {
+			t.Errorf("thinkingSpec(%q) levels = %v, want no control", model, spec.Levels)
 		}
 	}
 }

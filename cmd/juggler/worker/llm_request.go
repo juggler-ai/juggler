@@ -927,7 +927,7 @@ func buildRunToolResultMap(thread ConversationItem, run threadRun, call int) map
 	}
 	content := fmt.Sprintf("[Completed Thread: %s]\n%s", resolvedRunGoal(run.call, thread.Goal), run.result)
 	if thread.SessionName != "" {
-		content = sessionPreamble(thread.SessionName, call, run.status) + "\n\n" + run.result
+		content = sessionPreamble(thread.SessionName, call, run.status, thread.ModelChoice) + "\n\n" + run.result
 	}
 	return map[string]any{
 		"type":      "tool-result",

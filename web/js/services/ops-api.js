@@ -1570,6 +1570,71 @@ export async function generateText(params, signal) {
 }
 
 /**
+ * What an agent's model request resolved to: the model, or the refusal to give
+ * the agent instead. The refusal is English written for the model that asked.
+ * @typedef {object} AgentModelResolution
+ * @property {import('../model/model-config.js').ConcreteModelConfig} [model] - The model, when it resolved.
+ * @property {string} [fallback] - With a model that only stands in for what was asked, the sentence that says so, written for the model that asked ("no advanced model available, staying on …").
+ * @property {string} [refusal] - Why not, when it did not.
+ * @property {string[]} [candidates] - With a refusal for a name that matched several models: the "provider/id" pairs it could have meant.
+ */
+
+/**
+ * Resolve the model an agent asked something it starts to run on: a tier
+ * ("cheap", "standard", "advanced", "default") or a model the user named, for
+ * an agent running on `caller`. Backed by POST /api/models/resolve, which
+ * applies the user's setting for how far agents may choose.
+ * @param {string} spec - What the agent passed.
+ * @param {import('../model/model-config.js').ModelConfigShape} caller - The model the asking thread runs on.
+ * @param {AbortSignal} [signal] - Abort signal for cancellation
+ * @returns {Promise<AgentModelResolution>} The model or the refusal
+ */
+export function resolveAgentModel(spec, caller, signal) {
+  return resolveModel(spec, caller, false, signal);
+}
+
+/**
+ * Resolve a model the user wrote themselves — a user command's `model:` — the
+ * way resolveAgentModel does, but as the user's own choice: the rule for how
+ * far agents may choose does not apply. Internal to the app; the SDK exports
+ * only resolveAgentModel.
+ * @param {string} spec - What the user wrote.
+ * @param {import('../model/model-config.js').ModelConfigShape} caller - The model of the thread it runs from.
+ * @param {AbortSignal} [signal] - Abort signal for cancellation
+ * @returns {Promise<AgentModelResolution>} The model or the refusal
+ */
+export function resolveUserModel(spec, caller, signal) {
+  return resolveModel(spec, caller, true, signal);
+}
+
+/**
+ * POST /api/models/resolve, for resolveAgentModel and resolveUserModel.
+ * @param {string} spec
+ * @param {import('../model/model-config.js').ModelConfigShape} caller
+ * @param {boolean} forUser - Whether the spec is the user's own.
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<AgentModelResolution>} The model or the refusal
+ */
+async function resolveModel(spec, caller, forUser, signal) {
+  const answer = /** @type {{refusal?: string, candidates?: string[], provider?: string, model?: string, thinking?: string, serviceTier?: string, fallback?: string}} */ (
+    await opsFetch(apiUrl('/models/resolve'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ spec, caller: caller || {}, ...(forUser ? { forUser: true } : {}) })
+    }, { failMessage: 'Failed to resolve the model', detailOnly: true, signal, read: (/** @type {Response} */ res) => res.json() }));
+  if (answer.refusal) {
+    return { refusal: answer.refusal, ...(answer.candidates?.length ? { candidates: answer.candidates } : {}) };
+  }
+  // The dials are carried only when set: their absence is the model's default
+  // level and standard serving.
+  /** @type {import('../model/model-config.js').ConcreteModelConfig} */
+  const model = { provider: answer.provider || '', model: answer.model || '' };
+  if (answer.thinking) model.thinking = answer.thinking;
+  if (answer.serviceTier) model.serviceTier = answer.serviceTier;
+  return answer.fallback ? { model, fallback: answer.fallback } : { model };
+}
+
+/**
  * One option of a choice question, or one level of a score question.
  * @typedef {object} DecisionOption
  * @property {string} [name] - Identifies a choice option in the answer. A score level has no name: its position in the list is its score, counting from zero.

@@ -1160,10 +1160,12 @@ func Info() provider.ProviderInfo {
 		EnvVarName:          "ANTHROPIC_API_KEY",
 		APIKeyURL:           "https://console.anthropic.com/settings/keys",
 		ModelContextWindows: ModelContextWindows,
-		// Latest Haiku family for out-of-band micro-tasks. Matched by prefix
-		// against the live Models API list (which returns dated ids such as
-		// claude-haiku-4-5-20251001), so this need not be an exact id.
-		CheapModel: "claude-haiku-4-5",
+		// The Haiku line is Anthropic's small/fast tier, for out-of-band
+		// micro-tasks: the newest Haiku the live Models API lists, dated ids
+		// included (provider.ResolveModelHints).
+		CheapModels: []string{"claude-haiku-*"},
+		// The agent-facing standard tier: the newest Sonnet the live list has.
+		StandardModels: provider.VendorStandardModels("claude"),
 		// message_delta carries per-call authoritative prompt-token usage (see the
 		// transient `usage` chunk emitted in the stream handler), so the footer
 		// meter can grow against it live through a turn.

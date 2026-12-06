@@ -15,9 +15,20 @@
 import CommandType from 'juggler/command-type';
 import providersCache from '../services/providers-cache.js';
 import { buildModelConfig } from '../model/model-config.js';
-import { t } from '../../sdk/lib/i18n.js';
+import { resolveUserModel } from '../services/ops-api.js';
+import { uiPort } from '../services/ui-port.js';
+import { t, formatList } from '../../sdk/lib/i18n.js';
+import { extractErrorMessage } from '../../sdk/lib/error-utils.js';
 
 const DEFAULT_ICON = 'icon-slash';
+
+/**
+ * How a command's `model:` is resolved by the server when the providers on
+ * hand cannot: a tier name, or an id or name nothing here lists exactly. The
+ * user's own resolution, not an agent's: the user wrote the command. A holder
+ * rather than a bare import so a test can stand in for the server.
+ */
+export const commandModelResolver = { resolve: resolveUserModel };
 
 /**
  * Expand a prompt template's placeholders against invocation args.
@@ -84,10 +95,10 @@ function providerFor(providerName, modelId) {
 }
 
 /**
- * Resolve a command's model override to a concrete config, carrying the thinking
- * level and serving tier the user picked. Returns null when no provider offers
- * the model (the subthread then inherits the parent's model rather than failing)
- * — the same lenience the rest of the app applies to a model that has gone away.
+ * Resolve a command's model override to a concrete config from the providers
+ * on hand, carrying the thinking level and serving tier the user picked.
+ * Returns null when no provider here lists the model; running the command then
+ * asks the server, which also knows the tiers (commandModelConfig).
  *
  * Exported so the editor dialog seeds its model chip from the same resolution
  * the command will actually run with: a file whose provider has to be inferred
@@ -101,6 +112,62 @@ export function resolveModelConfig(fm) {
   const provider = providerFor(fm.provider || '', modelId);
   if (!provider) return null;
   return buildModelConfig(provider, modelId, fm.thinking, fm.serviceTier);
+}
+
+/** The `model:` values that name one of the user's tiers rather than a model. */
+const MODEL_TIERS = new Set(['cheap', 'standard', 'advanced', 'default']);
+
+/**
+ * The model a subthread command runs on: the frontmatter's model resolved from
+ * the providers on hand when it names one they list, and otherwise by the
+ * server — a tier name, or an id or name only the server can match. The server
+ * resolves it as the user's own choice, so the rule for how far agents may
+ * choose does not apply, and against the thread's model, whose provider a tier
+ * follows. A thinking level or serving tier the frontmatter names wins over the
+ * one a tier carries. A tier the server could answer only with a stand-in (its
+ * fallback) still runs, and a notice says on what.
+ *
+ * A model nothing resolves is an error: running the command on the parent's
+ * model instead would spend a model the user did not choose. The error is the
+ * user's message, in their language; the server's refusal is written for a
+ * model and is not shown.
+ *
+ * A tier name with `provider:` beside it is read as a model id on that
+ * provider, not as the tier.
+ * @param {string} name - The command's name, for the error.
+ * @param {import('../services/user-commands.js').UserCommandFrontmatter} fm - Command frontmatter
+ * @param {{modelConfig?: import('../model/model-config.js').ModelConfigShape}} thread - The thread the command runs from
+ * @returns {Promise<{config: import('../model/model-config.js').ConcreteModelConfig|null, error?: string}>} The config (null: inherit), or the message saying why there is none
+ */
+async function commandModelConfig(name, fm, thread) {
+  const spec = fm.model || '';
+  if (!spec) return { config: null };
+  const isTier = MODEL_TIERS.has(spec) && !fm.provider;
+  const local = isTier ? null : resolveModelConfig(fm);
+  if (local) return { config: local };
+  let answer;
+  try {
+    answer = await commandModelResolver.resolve(spec, thread.modelConfig ?? null);
+  } catch (err) {
+    return { config: null, error: t('/{name} couldn\'t look up the model "{model}": {error}', { name, model: spec, error: extractErrorMessage(err) }) };
+  }
+  if (answer.model) {
+    const m = answer.model;
+    if (isTier && answer.fallback) {
+      // The tier resolved only to a stand-in — nothing set for it, or nothing
+      // that can run. The command still runs, as the user chose it to, but the
+      // user is told on what; the server's own note is written for a model.
+      uiPort()?.notice(t('/{name} asked for your "{tier}" model; none is set or available, so it runs on {model}.', { name, tier: spec, model: m.model }));
+    }
+    return { config: buildModelConfig(m.provider, m.model, fm.thinking || m.thinking, fm.serviceTier || m.serviceTier) };
+  }
+  if (isTier) {
+    return { config: null, error: t('/{name} runs on your "{model}" model, and none is available right now. Choose one in Settings → Defaults.', { name, model: spec }) };
+  }
+  if (answer.candidates?.length) {
+    return { config: null, error: t('/{name} names the model "{model}", which matches more than one: {candidates}. Name one of them exactly.', { name, model: spec, candidates: formatList(answer.candidates) }) };
+  }
+  return { config: null, error: t('/{name} names the model "{model}", which nothing available matches.', { name, model: spec }) };
 }
 
 /**
@@ -165,7 +232,8 @@ export function makeUserCommandClass(def) {
           // per runInThread semantics. Strategy/model overrides apply to the
           // new thread only.
           const goal = fm.goal || humanize(def.name);
-          const modelConfig = resolveModelConfig(fm);
+          const { config: modelConfig, error } = await commandModelConfig(def.name, fm, thread);
+          if (error !== undefined) return { handled: true, error: true, message: error };
           const promise = thread.runInThread({
             goal,
             prompt: text,

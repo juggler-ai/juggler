@@ -10,6 +10,8 @@ import { decodeHtmlEntities } from 'juggler/utils/html';
 import { toolActionResultData } from '../lib/tool-action-result.js';
 import { loadedSkillNames } from '../lib/thread-skills.js';
 import { agentConversationsCopySettings } from '../../../js/services/agent-conversation-settings.js';
+import { resolveAgentModel } from 'juggler/ops';
+import { modelChoiceProperty } from '../lib/model-choice.js';
 
 const t = translator('@juggler/core');
 
@@ -41,8 +43,11 @@ const t = translator('@juggler/core');
  * starts with the settings of the thread that called the tool: its strategy,
  * model, system prompt and conversation-scoped permissions
  * (`Conversation.copySettingsTo`), and the skills loaded in it, loaded again
- * by visible `skill` calls. The tool takes no parameter to choose any of them,
- * so the model can open a conversation with only the permissions it already has.
+ * by visible `skill` calls. The model is the one of these the call may choose:
+ * a `model` parameter names a tier of the user's settings, or a model the user
+ * named, resolved server-side under the user's rule for how far agents may
+ * choose (`resolveAgentModel`). Nothing else can be chosen, so the model can
+ * open a conversation with only the permissions it already has.
  *
  * The initial message is then seeded into the new conversation:
  *  - `autostart` (default): `sendMessage` posts the message AND starts the turn,
@@ -62,6 +67,13 @@ class NewConversationContextItem extends ContextItem {
     author: 'Juggler',
     requiresApproval: false
   };
+
+  /**
+   * Resolves the model the tool asks for. A property rather than a call to the
+   * import so a test can stand in for the server's answer.
+   * @type {typeof resolveAgentModel}
+   */
+  static resolveAgentModel = resolveAgentModel;
 
   /** @returns {{color: string, icon?: string}} Badge options */
   static getBadgeOptions() {
@@ -108,7 +120,8 @@ class NewConversationContextItem extends ContextItem {
             autostart: {
               type: 'boolean',
               description: markUntranslated('Start work on the message immediately (default true). When false, the message is left ready to send so the user can review or edit it first.')
-            }
+            },
+            model: modelChoiceProperty(markUntranslated('it starts on the model the user\'s settings give a conversation you open'))
           },
           required: ['message']
         }
@@ -154,6 +167,24 @@ class NewConversationContextItem extends ContextItem {
     const sourceThread = this.messageThread || this.conversation?.rootMessageThread || null;
     const copySettings = !!(sourceThread && this.conversation && agentConversationsCopySettings(session));
 
+    // A model the call asks for is resolved before anything is created, so a
+    // refusal leaves no empty tab behind, and against the caller's own model,
+    // whose provider a tier follows.
+    const spec = typeof params.model === 'string' ? params.model.trim() : '';
+    /** @type {{provider: string, model: string, thinking?: string, serviceTier?: string}|undefined} */
+    let chosenModel;
+    // What the call is told it got: the model, or the fallback that stood in
+    // for the tier it asked for.
+    let choice = '';
+    if (spec) {
+      const answer = await NewConversationContextItem.resolveAgentModel(spec, sourceThread?.modelConfig ?? null);
+      if (answer.refusal || !answer.model) {
+        throw new Error(answer.refusal || `No model resolved for "${spec}"`);
+      }
+      chosenModel = answer.model;
+      choice = `${spec}: ${answer.fallback || `${chosenModel.provider}/${chosenModel.model}`}`;
+    }
+
     // focus:true → the server broadcasts a "focus" op after "created" asking
     // viewers to switch to the new tab (the engine can't move viewer focus
     // itself). focusFrom attributes the request to the conversation the tool ran
@@ -182,6 +213,9 @@ class NewConversationContextItem extends ContextItem {
     // Model, system prompt and permissions, before the first message, so its
     // turn runs under them.
     if (copySettings) this.conversation.copySettingsTo(conv, sourceThread);
+    // After the copy, which would otherwise put the caller's model back. Written
+    // whole, as the copy writes it, so the dials the choice carries come too.
+    if (chosenModel) mt.modelConfig = { ...chosenModel };
     // The skills whose instructions are in the opening thread's context, loaded
     // again in the new one by the same visible `skill` calls a `$name` makes.
     const skills = copySettings ? loadedSkillNames(sourceThread) : [];
@@ -209,6 +243,9 @@ class NewConversationContextItem extends ContextItem {
       conversationId: newId,
       name: session.getConversationName?.(newId) || name || newId,
       autostart,
+      // What the call asked for and what it got, for the summary the model
+      // reads; absent when it asked for nothing.
+      ...(choice ? { model: choice } : {}),
       success: true
     };
   }
@@ -223,11 +260,12 @@ class NewConversationContextItem extends ContextItem {
       return this.failureSummary(outcome.error || 'Failed to create conversation');
     }
 
-    const result = /** @type {{name?: string, autostart?: boolean}} */ (outcome.result) || {};
+    const result = /** @type {{name?: string, autostart?: boolean, model?: string}} */ (outcome.result) || {};
     const label = result.name ? `"${result.name}"` : 'a new conversation';
-    return this.successSummary(result.autostart
+    const runsOn = result.model ? ` It runs on ${result.model}.` : '';
+    return this.successSummary((result.autostart
       ? `Created ${label} and started it working on your message. It runs independently in its own tab and does not report back here.`
-      : `Created ${label} with your message ready to send (not started). It opens in its own tab for the user to review.`);
+      : `Created ${label} with your message ready to send (not started). It opens in its own tab for the user to review.`) + runsOn);
   }
 
   /**

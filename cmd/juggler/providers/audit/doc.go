@@ -20,4 +20,12 @@
 //     per credentialed provider. It compares what we publish against what the
 //     provider currently serves, which is the only way to catch a catalog that
 //     has quietly gone stale.
+//
+// The model hints a choice is derived through on the user's behalf — the
+// cheap, standard and default lists — are checked the same three ways: against
+// the catalogs (tier_catalog_test.go, every run), against the live lists (the
+// drift audit), and against models.dev (tier_modelsdev_test.go). The hand-kept
+// reasoning-level sets are checked against models.dev too
+// (thinking_modelsdev_test.go). `make models-sync` runs both models.dev
+// audits before it writes the snapshot.
 package audit

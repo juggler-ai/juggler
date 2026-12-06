@@ -14,9 +14,11 @@
  * @module unit-tests/user-command-factory-test
  */
 
-import { expandTemplate, makeUserCommandClass } from '../../js/plugins/user-command-factory.js';
+import { expandTemplate, makeUserCommandClass, commandModelResolver } from '../../js/plugins/user-command-factory.js';
 import { parseInvocation } from '../../js/services/slash-command-handler.js';
 import providersCache from '../../js/services/providers-cache.js';
+import { resolveUserModel } from '../../js/services/ops-api.js';
+import { registerUiPort } from '../../js/services/ui-port.js';
 import { assert } from '../utilities/test-helpers.js';
 import { underPseudoLocale } from '../utilities/pseudo-locale.js';
 import { isPseudoLocalized } from '../../sdk/lib/i18n.js';
@@ -291,10 +293,157 @@ export async function runTests(_ctx) {
     assert(config.model === 'gpt-5-mini', `model=${config.model}`);
   }));
 
-  await test('an unknown model inherits the parent (null config)', () => withProviders(async () => {
-    assert(await modelConfigFor({ model: 'no-such-model' }) === null, 'unknown id => null');
+  await test('no model override inherits the parent (null config)', () => withProviders(async () => {
     assert(await modelConfigFor({}) === null, 'no override => null');
   }));
+
+  /**
+   * Run `fn` with the server's model resolution answering `answer`, recording
+   * what it was asked.
+   * @param {any} answer - What the resolver resolves with
+   * @param {() => Promise<void>} fn - The body
+   * @returns {Promise<any[]>} The resolver's calls, as argument lists
+   */
+  async function withServerModels(answer, fn) {
+    /** @type {any[]} */
+    const calls = [];
+    const real = commandModelResolver.resolve;
+    commandModelResolver.resolve = async (/** @type {any[]} */ ...args) => { calls.push(args); return answer; };
+    try {
+      await withProviders(fn);
+    } finally {
+      commandModelResolver.resolve = real;
+    }
+    return calls;
+  }
+
+  /**
+   * Run a subthread command, returning its result and what it handed runInThread.
+   * @param {any} frontmatter
+   * @returns {Promise<{result: any, call: any}>} The command result and the runInThread options, or null
+   */
+  async function runSubthreadCommand(frontmatter) {
+    /** @type {any} */
+    let call = null;
+    const fakeThread = {
+      modelConfig: { provider: 'openai', model: 'gpt-5', thinking: 'high' },
+      runInThread: (/** @type {any} */ opts) => { call = opts; return Promise.resolve({ threadItemId: 't' }); },
+    };
+    const Cls = makeUserCommandClass({
+      name: 'model-test', scope: 'user', path: '/x',
+      frontmatter: { description: 'd', run: 'subthread', ...frontmatter }, body: 'go',
+    });
+    const result = await new Cls({ messageThread: fakeThread }).execute([]);
+    return { result, call };
+  }
+
+  await test('a tier is resolved by the server, as the user\'s own choice, against the thread\'s model', async () => {
+    /** @type {any} */
+    let ran = null;
+    const calls = await withServerModels({ model: { provider: 'openai', model: 'gpt-5-mini', thinking: 'low' } }, async () => {
+      ran = await runSubthreadCommand({ model: 'cheap' });
+    });
+    assert(calls.length === 1 && calls[0][0] === 'cheap', `resolver calls: ${JSON.stringify(calls)}`);
+    assert(calls[0][1]?.model === 'gpt-5', `resolved against ${JSON.stringify(calls[0][1])}, want the thread's model`);
+    const config = ran.call?.modelConfig;
+    assert(config?.model === 'gpt-5-mini' && config.thinking === 'low', `modelConfig=${JSON.stringify(config)}`);
+  });
+
+  /**
+   * Run `fn` with a stand-in UI port, returning the notices it was asked to show.
+   * @param {() => Promise<void>} fn - The body
+   * @returns {Promise<string[]>} The notices, in order
+   */
+  async function collectNotices(fn) {
+    /** @type {string[]} */
+    const notices = [];
+    const none = async () => null;
+    const restore = registerUiPort({
+      alert: none, confirm: none, prompt: none, choice: none,
+      notice: (/** @type {string} */ message) => { notices.push(message); },
+    });
+    try {
+      await fn();
+    } finally {
+      restore();
+    }
+    return notices;
+  }
+
+  // A tier that resolved only to a stand-in still runs — the user chose to run
+  // the command — but the user is told once, in their own words, which model
+  // it ran on, rather than finding out from the bill.
+  await test('a tier answered by a fallback runs, and says what it ran on', async () => {
+    /** @type {any} */
+    let ran = null;
+    const notices = await collectNotices(async () => {
+      await withServerModels({
+        model: { provider: 'openai', model: 'gpt-5' },
+        fallback: 'no advanced model is set, using the default openai/gpt-5',
+      }, async () => {
+        ran = await runSubthreadCommand({ model: 'advanced' });
+      });
+    });
+    assert(ran.call?.modelConfig?.model === 'gpt-5', `modelConfig=${JSON.stringify(ran.call?.modelConfig)}`);
+    assert(notices.length === 1, `notices: ${JSON.stringify(notices)}`);
+    const notice = notices[0];
+    for (const want of ['/model-test', '"advanced"', 'gpt-5']) assert(notice.includes(want), `notice should include ${want}: ${notice}`);
+    assert(!notice.includes('using the default'), `notice should not carry the model-facing note: ${notice}`);
+  });
+
+  await test('a tier the server resolved outright shows no notice', async () => {
+    const notices = await collectNotices(async () => {
+      await withServerModels({ model: { provider: 'openai', model: 'gpt-5-mini' } }, async () => {
+        await runSubthreadCommand({ model: 'cheap' });
+      });
+    });
+    assert(notices.length === 0, `notices: ${JSON.stringify(notices)}`);
+  });
+
+  await test('a user command resolves as the user\'s own choice, not an agent\'s', () => {
+    assert(commandModelResolver.resolve === resolveUserModel, 'commands must resolve through resolveUserModel, which the agent rule does not hold');
+  });
+
+  // The server's refusal is written for a model; the user is told in their
+  // own words which of these went wrong, and no thread is opened.
+  /** @type {Array<[string, any, any, string[], string[]]>} */
+  const unresolved = [
+    ['a model nothing matches', { model: 'no-such-model' }, { refusal: 'no available model matches "no-such-model"; pass…' },
+      ['no-such-model', 'nothing available matches'], ['pass…']],
+    ['an ambiguous name lists its candidates', { model: 'opus' }, { refusal: '"opus" matches no single…', candidates: ['a/opus-5', 'a/opus-4'] },
+      ['a/opus-5', 'a/opus-4'], ['no single']],
+    ['a tier with nothing available points at Settings', { model: 'advanced' }, { refusal: 'no advanced model is available; leave `model` unset' },
+      ['"advanced"', 'Settings'], ['leave `model` unset']],
+  ];
+  for (const [name, frontmatter, answer, wants, never] of unresolved) {
+    await test(`unresolved model: ${name}`, async () => {
+      /** @type {any} */
+      let ran = null;
+      await withServerModels(answer, async () => {
+        ran = await runSubthreadCommand(frontmatter);
+      });
+      assert(ran.call === null, `no thread should be opened; got ${JSON.stringify(ran.call)}`);
+      assert(ran.result?.handled === true && ran.result.error === true, `result=${JSON.stringify(ran.result)}`);
+      const message = String(ran.result.message);
+      for (const want of wants) assert(message.includes(want), `message should include ${want}: ${message}`);
+      for (const not of never) assert(!message.includes(not), `message should not carry the model-facing ${not}: ${message}`);
+    });
+  }
+
+  await test('unresolved model: a failed lookup says so, not that nothing matches', async () => {
+    const real = commandModelResolver.resolve;
+    commandModelResolver.resolve = async () => { throw new Error('connection refused'); };
+    /** @type {any} */
+    let ran = null;
+    try {
+      await withProviders(async () => { ran = await runSubthreadCommand({ model: 'cheap' }); });
+    } finally {
+      commandModelResolver.resolve = real;
+    }
+    assert(ran.call === null && ran.result?.error === true, `result=${JSON.stringify(ran.result)}`);
+    assert(String(ran.result.message).includes('connection refused') && !String(ran.result.message).includes('matches'),
+      `message: ${ran.result.message}`);
+  });
 
   await test('execute with no thread is a graceful error, not a throw', async () => {
     const Cls = makeUserCommandClass({

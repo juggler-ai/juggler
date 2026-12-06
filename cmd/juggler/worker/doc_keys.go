@@ -46,6 +46,7 @@ const (
 	keyCompactionPromptItemID = "compactionPromptItemId"
 	keyContextSeeded          = "contextSeeded"
 	keySessionName            = "sessionName"
+	keyModelChoice            = "modelChoice"
 	keyAliasOf                = "aliasOf"
 	keyNeedsStrategyRun       = "needsStrategyRun"
 	keyNoAutoSelect           = "noAutoSelect"

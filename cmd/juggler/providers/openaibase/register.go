@@ -38,17 +38,22 @@ type Descriptor struct {
 	// key is present, the client is built keyless — the SDK sends no
 	// Authorization header at all.
 	APIKeyOptional bool
-	// CheapModel names this provider's preferred low-cost / fast model id for
-	// out-of-band micro-tasks (auto-naming a tab). Empty ⇒ no cheap tier.
-	// Surfaced on ProviderInfo.CheapModel; validated against the live list
-	// before use.
-	CheapModel string
-	// DefaultModels ranks the models a new conversation may start on when the
-	// user has no explicit default. Surfaced on ProviderInfo.DefaultModels.
+	// CheapModels ranks this provider's low-cost / fast model line (families
+	// or ids) for out-of-band micro-tasks (auto-naming a tab) and the "cheap"
+	// tier. Empty ⇒ no cheap tier. Surfaced on ProviderInfo.CheapModels;
+	// resolved against the live list before use.
+	CheapModels []string
+	// DefaultModels ranks the models (families or ids) a new conversation may
+	// start on when the user has no explicit default. Surfaced on
+	// ProviderInfo.DefaultModels.
 	DefaultModels []string
+	// StandardModels ranks the model families (or ids) an agent's "standard"
+	// tier resolves to on this provider. Surfaced on ProviderInfo under the
+	// same name.
+	StandardModels []string
 	// FreeToRun marks a local runtime that bills nothing per token, so a
 	// micro-task may re-run the conversation's own model rather than needing a
-	// CheapModel of its own. Surfaced on ProviderInfo.FreeToRun.
+	// CheapModels of its own. Surfaced on ProviderInfo.FreeToRun.
 	FreeToRun bool
 	// Successor names a provider better suited to the server this one is
 	// pointed at. Surfaced on ProviderInfo.Successor.
@@ -208,8 +213,9 @@ func Build(d Descriptor) (provider.ProviderInfo, provider.ProviderInitializer) {
 		ModelContextWindows:    d.ContextWindows,
 		StaticWindowsAssumed:   d.StaticWindowsAssumed,
 		RejectsContextOverflow: d.RejectsContextOverflow,
-		CheapModel:             d.CheapModel,
+		CheapModels:            d.CheapModels,
 		DefaultModels:          d.DefaultModels,
+		StandardModels:         d.StandardModels,
 		FreeToRun:              d.FreeToRun,
 		Successor:              d.Successor,
 		// A provider that does not opt into forced tool choice cannot reliably
@@ -223,6 +229,10 @@ func Build(d Descriptor) (provider.ProviderInfo, provider.ProviderInitializer) {
 		// which the stream loop re-emits as a transient usage chunk; the footer
 		// meter can grow against it live. On by default, opt-out per descriptor.
 		StreamsLiveUsage: !d.LiveUsageUnsupported,
+	}
+	if spec := d.ThinkingSpecFn; spec != nil {
+		// The spec's levels are reasoning_effort values, sent verbatim.
+		info.ThinkingLevels = func(model string) []string { return spec(model).Options() }
 	}
 	switch {
 	case capsSynthesised:

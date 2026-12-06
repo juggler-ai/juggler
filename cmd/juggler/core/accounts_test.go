@@ -119,6 +119,8 @@ func TestForgetProviderReferences(t *testing.T) {
 	defaults, _ := NewDefaultModelStore()
 	cheap, _ := NewCheapModelStore()
 	decision, _ := NewDecisionModelStore()
+	standard, _ := NewModelTierStore(ModelTierStandard)
+	advanced, _ := NewModelTierStore(ModelTierAdvanced)
 	recents, _ := NewRecentModelsStore()
 	mustSave := func(err error) {
 		t.Helper()
@@ -129,6 +131,8 @@ func TestForgetProviderReferences(t *testing.T) {
 	mustSave(defaults.Save(ModelRef{Provider: gone, Model: "a"}))
 	mustSave(cheap.Save(CheapModelSetting{ModelRef: ModelRef{Provider: gone, Model: "a"}}))
 	mustSave(decision.Save(ModelRef{Provider: gone, Model: "a"}))
+	mustSave(standard.Save(ModelRef{Provider: gone, Model: "a"}))
+	mustSave(advanced.Save(ModelRef{Provider: kept, Model: "b"}))
 	mustSave(recents.Add(ModelRef{Provider: kept, Model: "b"}))
 	mustSave(recents.Add(ModelRef{Provider: gone, Model: "a"}))
 
@@ -155,6 +159,12 @@ func TestForgetProviderReferences(t *testing.T) {
 	}
 	if ref, _ := decision.Load(); ref.Provider == gone {
 		t.Errorf("decision model still names %s", gone)
+	}
+	if ref, _ := standard.Load(); ref.Provider == gone {
+		t.Errorf("standard model still names %s", gone)
+	}
+	if ref, _ := advanced.Load(); ref.Provider != kept {
+		t.Errorf("advanced model naming %s was dropped: %+v", kept, ref)
 	}
 	list, _ := recents.Load()
 	if len(list) != 1 || list[0].Provider != kept {

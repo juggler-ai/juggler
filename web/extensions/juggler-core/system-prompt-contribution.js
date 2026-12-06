@@ -146,6 +146,21 @@ export default function systemPromptContribution({ enabledPluginIds, projectPath
     );
   }
 
+  // The model of work the agent starts. Words only — the tiers are the user's
+  // settings, resolved when the call is made — so the text is the same for
+  // every user and every provider, and the prompt cache never sees it move.
+  if (has('thread') || has('new-conversation')) {
+    toolUsage.push(
+      '### Choosing a model for work you start\n' +
+      'A thread or conversation you start runs on your model unless you pass `model`. Pass `cheap` for ' +
+      'mechanical or bulk work when the task plainly calls for it, and leave it out otherwise. The user decides ' +
+      'how far you may choose, and unless they have allowed more, `cheap` is the only choice accepted: ask for ' +
+      'another tier (`advanced` for hard reasoning or design, which is the default model unless the user has set ' +
+      'a more capable one) only when it plainly matters, and take a refusal ' +
+      'as final — it says what to pass instead. Pass a model id only when the user named that model.'
+    );
+  }
+
   // Planning vs tracking — steer the model between the two checklist tools:
   // `todo` for its own live progress tracking, `plan` for an approval-gated
   // proposal. Gated so it only mentions the tools actually enabled.

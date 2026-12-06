@@ -328,6 +328,15 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	incoming.UILocale = core.NormalizeUILocale(incoming.UILocale)
+	// How far agents may choose a model: one of the three levels, or "" for the
+	// default. An unknown word would read as the default anyway, so it is refused
+	// rather than stored as a choice that does nothing.
+	switch incoming.Models.AgentChoice {
+	case "", core.AgentModelChoiceOff, core.AgentModelChoiceCheap, core.AgentModelChoiceAny:
+	default:
+		handlers.WriteMessageError(w, r, http.StatusBadRequest, msg.New("invalid agent model choice"))
+		return
+	}
 	// Only the order this request sends, as with the allowed hosts above. null
 	// restores the default; [] stores "no backend".
 	if order := posted.WebSearch.Order; order != nil && !core.IsValidWebSearchOrder(*order) {

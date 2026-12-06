@@ -198,6 +198,13 @@ type ContextWindowInfo struct {
 // value when the model is unknown.
 type WindowResolverFunc func(modelConfig ModelConfig) ContextWindowInfo
 
+// AgentModelResolverFunc resolves the model an agent asked a thread it starts
+// to run on — a tier ("cheap", "standard", "advanced", "default") or a model
+// the user named — for a thread whose parent runs on caller, together with the
+// fallback sentence when the model only stands in for the spec. The error is a
+// refusal written for the model that asked, returned to it as the tool's error.
+type AgentModelResolverFunc func(ctx context.Context, spec string, caller ModelConfig) (core.ResolvedModel, error)
+
 // AutoCompactGateFunc reports whether automatic compaction is enabled. A nil
 // gate preserves the default enabled behavior.
 type AutoCompactGateFunc func() bool
@@ -1103,6 +1110,13 @@ type ConversationItem struct {
 	// calling thread, and reported at the head of every result the thread
 	// returns — so a caller that never planned to follow up can still do so.
 	SessionName string `json:"sessionName,omitempty"`
+
+	// ModelChoice is how a tool-spawned thread's model was chosen, when the call
+	// that spawned it asked for one: what it asked for and what that resolved to
+	// ("cheap: anthropic/claude-haiku-4-5"). Stamped at creation and reported in
+	// the session preamble of the call that started the thread, so the caller
+	// learns what it got without being told the catalogue up front.
+	ModelChoice string `json:"modelChoice,omitempty"`
 
 	// AliasOf names the thread this item is a second view of: an alias holds no
 	// transcript, and the transcript it shows belongs to the canonical thread

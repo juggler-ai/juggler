@@ -7,6 +7,7 @@ package opencodezen
 import (
 	"juggler/cmd/juggler/msg"
 	"juggler/cmd/juggler/providers/openaibase"
+	"juggler/cmd/juggler/providers/provider"
 )
 
 // Register adds the OpenCode Zen provider to the global registry. Called
@@ -28,5 +29,8 @@ func Register() {
 		MaxOutputCaps:     maxOutputCaps,
 		ThinkingSpecFn:    thinkingSpec,
 		BaseURL:           "https://opencode.ai/zen/v1",
+		// Several vendors' lines side by side, so the shared tier families: the
+		// line of the caller's own vendor wins (provider.ResolveModelHints).
+		StandardModels: provider.AggregatorStandardModels,
 	})
 }

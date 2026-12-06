@@ -91,6 +91,9 @@ export async function runTests(_ctx) {
   }
 
   let loadSeq = 0;
+  // Every create the stub session has been asked for, counted where a call
+  // that throws afterwards cannot hide it.
+  let createCalls = 0;
 
   /**
    * Record a finished `skill` call in a thread, as the engine leaves it.
@@ -138,7 +141,7 @@ export async function runTests(_ctx) {
    * @param {any} dest - The conversation the create "makes"
    * @param {Record<string, unknown>} params - Tool params
    * @param {Record<string, unknown>} [meta] - The stub session's metadata
-   * @returns {Promise<{createOpts: any[], sends: Array<{text: string, opts: any, lastType: string}>}>} What it did
+   * @returns {Promise<{createOpts: any[], sends: Array<{text: string, opts: any, lastType: string}>, result: any}>} What it did, and the tool's result
    */
   async function runTool(src, dest, params, meta = {}) {
     /** @type {any[]} */
@@ -154,6 +157,7 @@ export async function runTests(_ctx) {
       getMetadata: (/** @type {string} */ key) => meta[key],
       createConversation: async (/** @type {string} */ _name, /** @type {any} */ opts) => {
         createOpts.push(opts);
+        createCalls++;
         return dest.id;
       },
       getConversation: () => dest,
@@ -162,8 +166,8 @@ export async function runTests(_ctx) {
     const item = new NewConversationContextItem(/** @type {any} */ ({
       id: 'new-conversation', session: stubSession, conversation: src, messageThread: src.rootMessageThread
     }));
-    await item.execute(params);
-    return { createOpts, sends };
+    const result = await item.execute(params);
+    return { createOpts, sends, result };
   }
 
   await test('copySettingsTo carries the model whole, the edited system prompt and conversation rules', async () => {
@@ -218,6 +222,73 @@ export async function runTests(_ctx) {
     dest.setStartSkills(['tdd']);
     const { sends } = await runTool(src, dest, { message: 'wait', autostart: false }, { [AGENT_CONVERSATIONS_START_FRESH_META_KEY]: true });
     assert(sends.length === 1 && sends[0]?.text === '', `expected one skills-only send; got ${JSON.stringify(sends)}`);
+  });
+
+  /**
+   * Run `fn` with the tool's model resolver answering `answer`, recording what
+   * it was asked.
+   * @param {any} answer - What the resolver resolves with
+   * @param {() => Promise<void>} fn - The body
+   * @returns {Promise<Array<{spec: string, caller: any}>>} The resolver's calls
+   */
+  async function withResolver(answer, fn) {
+    /** @type {Array<{spec: string, caller: any}>} */
+    const calls = [];
+    const real = NewConversationContextItem.resolveAgentModel;
+    NewConversationContextItem.resolveAgentModel = async (/** @type {string} */ spec, /** @type {any} */ caller) => {
+      calls.push({ spec, caller });
+      return answer;
+    };
+    try {
+      await fn();
+    } finally {
+      NewConversationContextItem.resolveAgentModel = real;
+    }
+    return calls;
+  }
+
+  await test('a model the tool asks for is resolved against the caller\'s and wins over the copy', async () => {
+    const src = await sourceConversation();
+    const dest = await newConversation();
+    const chosen = { provider: 'test-provider', model: 'test-cheap', thinking: 'low' };
+    const calls = await withResolver({ model: chosen }, async () => {
+      await runTool(src, dest, { message: 'scan it', model: 'cheap' });
+    });
+    assert(calls.length === 1 && calls[0]?.spec === 'cheap', `resolver calls: ${JSON.stringify(calls)}`);
+    assert(calls[0]?.caller?.model === 'test-model' && calls[0]?.caller?.thinking === 'high',
+      `resolved against ${JSON.stringify(calls[0]?.caller)}, want the caller's model`);
+    const cfg = dest.rootMessageThread.modelConfig;
+    assert(JSON.stringify(cfg) === JSON.stringify(chosen), `new conversation runs on ${JSON.stringify(cfg)}, want ${JSON.stringify(chosen)}`);
+  });
+
+  await test('a fallback standing in for the tier is what the agent is told it got', async () => {
+    const src = await sourceConversation();
+    const dest = await newConversation();
+    const fallback = 'no advanced model is set, using the default test-provider/test-model';
+    /** @type {any} */
+    let outcome = null;
+    await withResolver({ model: { provider: 'test-provider', model: 'test-model', thinking: 'high' }, fallback }, async () => {
+      outcome = await runTool(src, dest, { message: 'design it', model: 'advanced' });
+    });
+    assert(outcome?.result?.model === `advanced: ${fallback}`,
+      `result says it runs on ${JSON.stringify(outcome?.result?.model)}, want the fallback`);
+  });
+
+  await test('a refused model opens no conversation and tells the agent why', async () => {
+    const src = await sourceConversation();
+    const dest = await newConversation();
+    /** @type {any} */
+    let thrown = null;
+    const createsBefore = createCalls;
+    await withResolver({ refusal: 'the user lets agents choose only the cheap model' }, async () => {
+      try {
+        await runTool(src, dest, { message: 'design it', model: 'advanced' });
+      } catch (e) {
+        thrown = e;
+      }
+    });
+    assert(thrown && String(thrown.message).includes('only the cheap model'), `expected the refusal to be thrown; got ${thrown}`);
+    assert(createCalls === createsBefore, `no conversation should be created; ${createCalls - createsBefore} were`);
   });
 
   await test('/new opens the conversation in the workspace it was typed in', async () => {

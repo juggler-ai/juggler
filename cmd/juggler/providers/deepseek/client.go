@@ -20,8 +20,11 @@ func Register() {
 		APIKeyURL:         "https://platform.deepseek.com/api_keys",
 		DisplayProvider:   "DeepSeek",
 		// The catalog is flash and pro; flash is the cheap half by name and by
-		// price.
-		CheapModel:         "deepseek-v4-flash",
+		// price. Named outright: "deepseek-flash" is DeepSeek's own unversioned
+		// id, which it moves to each new Flash ("simply use deepseek-flash to
+		// access the latest model"), so it cannot fall behind. The versioned
+		// deepseek-v4-flash is a retired model's name, routed to it for now.
+		CheapModels:        []string{"deepseek-flash"},
 		Filter:             modelFilter(),
 		ContextWindowCaps:  contextWindowCaps,
 		MaxOutputCaps:      maxOutputCaps,

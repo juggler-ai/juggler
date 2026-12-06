@@ -6,10 +6,9 @@ package deepseek
 
 import "testing"
 
-// currentModels is every model id DeepSeek serves. The endpoint returns bare
-// ids — no window, no output cap, not even a created timestamp — so nothing at
-// runtime can correct this file. It is the only thing standing between a user
-// and a number invented years ago.
+// currentModels is every model id DeepSeek accepts: the two its /models lists,
+// and the two retired names it still routes to the current Flash. The table
+// sizes them when the listing cannot be read.
 var currentModels = []string{
 	"deepseek-v4-flash",
 	"deepseek-v4-pro",
@@ -25,11 +24,11 @@ var currentModels = []string{
 // and produced empty `finish=length` turns the worker silently retried. R1 is
 // gone, but the failure it describes is a property of reasoning models, not of
 // that id — so the guard now stands over the models that actually reason today,
-// all of which document a 384K ceiling.
+// all of which document a 384K (393216) ceiling.
 func TestDeepSeekOutputCapHasReasoningHeadroom(t *testing.T) {
 	for _, model := range currentModels {
-		if got := maxOutputCaps.Lookup(model); got != 384000 {
-			t.Errorf("max output(%q) = %d, want the documented 384000", model, got)
+		if got := maxOutputCaps.Lookup(model); got != 393216 {
+			t.Errorf("max output(%q) = %d, want the documented 393216", model, got)
 		}
 	}
 	// An id nobody catalogued still clears the floor that caused the original
@@ -42,11 +41,12 @@ func TestDeepSeekOutputCapHasReasoningHeadroom(t *testing.T) {
 // TestDeepSeekContextWindow pins the served models' windows and the
 // unknown-model default.
 func TestDeepSeekContextWindow(t *testing.T) {
-	// Every current model advertises a 1M-token window. Without an entry a model
-	// falls to the 128k default and its conversations compact ~8x too early.
+	// Every current model's /models entry gives context_window 1048576. Without
+	// an entry a model falls to the 128k default and its conversations compact
+	// ~8x too early.
 	for _, model := range currentModels {
-		if got := contextWindowCaps.Lookup(model); got != 1000000 {
-			t.Errorf("context window(%s) = %d, want 1000000", model, got)
+		if got := contextWindowCaps.Lookup(model); got != 1048576 {
+			t.Errorf("context window(%s) = %d, want 1048576", model, got)
 		}
 	}
 	if got := contextWindowCaps.Lookup("deepseek-vNext"); got != DefaultContextWindow {

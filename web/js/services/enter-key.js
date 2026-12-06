@@ -65,7 +65,7 @@ const DEFAULT_MODE_ID = 'enter';
  * retired stored value.
  * @returns {EnterKeyMode} The active mode.
  */
-export function getEnterKeyMode() {
+function getEnterKeyMode() {
   return normaliseMode(cachedMachinePref(PREF_KEY, DEFAULT_MODE_ID));
 }
 
@@ -75,7 +75,7 @@ export function getEnterKeyMode() {
  * @param {string} id - A mode from {@link ENTER_KEY_MODES}.
  * @returns {void}
  */
-export function setEnterKeyMode(id) {
+function setEnterKeyMode(id) {
   if (!ENTER_KEY_MODES.includes(/** @type {EnterKeyMode} */ (id))) return;
   void setMachinePref(PREF_KEY, id);
   notifyPrefChanged(ENTER_KEY_EVENT);

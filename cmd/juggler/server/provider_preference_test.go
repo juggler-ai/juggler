@@ -47,7 +47,7 @@ func noDefaultModels(string) []string { return nil }
 func TestPreferredAvailableModelHonoursProviderDefaults(t *testing.T) {
 	codexDefaults := func(name string) []string {
 		if name == "openaicodex" {
-			return []string{"gpt-6.1-sol", "gpt-6-sol", "gpt-5.6-sol"}
+			return []string{"gpt-*-sol"}
 		}
 		return nil
 	}
@@ -57,17 +57,17 @@ func TestPreferredAvailableModelHonoursProviderDefaults(t *testing.T) {
 		wantModel string
 	}{
 		{
-			name:      "first preferred model wins over catalog order",
-			provider:  fromCatalog(providerWith("openaicodex", true, "gpt-6-astra", "gpt-6.1-sol", "gpt-6-sol")),
-			wantModel: "gpt-6.1-sol",
+			name:      "the newest of the preferred line wins over catalog order",
+			provider:  fromCatalog(providerWith("openaicodex", true, "gpt-6-astra", "gpt-6.1-sol", "gpt-6.2-sol", "gpt-6-sol")),
+			wantModel: "gpt-6.2-sol",
 		},
 		{
-			name:      "a preference the catalog lacks falls to the next",
+			name:      "an account with only an older member gets that",
 			provider:  fromCatalog(providerWith("openaicodex", true, "gpt-6-astra", "gpt-5.6-sol")),
 			wantModel: "gpt-5.6-sol",
 		},
 		{
-			name:      "a hidden preference is skipped",
+			name:      "a hidden member is skipped",
 			provider:  hideModels(fromCatalog(providerWith("openaicodex", true, "gpt-6-astra", "gpt-6.1-sol", "gpt-6-sol")), "gpt-6.1-sol"),
 			wantModel: "gpt-6-sol",
 		},
@@ -79,7 +79,7 @@ func TestPreferredAvailableModelHonoursProviderDefaults(t *testing.T) {
 			wantModel: "gpt-5.6-sol",
 		},
 		{
-			name:      "no preference present falls back to the first visible model",
+			name:      "no member of the line present falls back to the first visible model",
 			provider:  fromCatalog(providerWith("openaicodex", true, "gpt-6-astra", "gpt-5.5")),
 			wantModel: "gpt-6-astra",
 		},

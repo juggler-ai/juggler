@@ -447,6 +447,7 @@ func yMapToConversationItem(m *ycrdt.YMap) ConversationItem {
 		CompactionPromptItemID: yMapString(m, keyCompactionPromptItemID),
 		ContextSeeded:          yMapBool(m, keyContextSeeded),
 		SessionName:            yMapString(m, keySessionName),
+		ModelChoice:            yMapString(m, keyModelChoice),
 		AliasOf:                yMapString(m, keyAliasOf),
 		NeedsStrategyRun:       yMapBool(m, keyNeedsStrategyRun),
 		NoAutoSelect:           yMapBool(m, keyNoAutoSelect),

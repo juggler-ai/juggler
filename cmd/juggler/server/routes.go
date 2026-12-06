@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"juggler/cmd/juggler/core"
 	"juggler/cmd/juggler/gitops"
 	"juggler/cmd/juggler/gitview"
 	"juggler/cmd/juggler/ops"
@@ -73,6 +74,7 @@ func (s *Server) seedProjectState(cfg Config) {
 func (s *Server) wireWorkerManager() {
 	s.workerManager.SetLLMCaller(s.createLLMCaller())
 	s.workerManager.SetWindowResolver(s.createWindowResolver())
+	s.workerManager.SetAgentModelResolver(s.resolveAgentModel)
 	s.workerManager.SetAutoCompactGate(s.createAutoCompactGate())
 	s.workerManager.SetSpendLimit(s.createSpendLimitResolver())
 	s.workerManager.SetRunBudget(s.createRunBudgetResolver())
@@ -329,6 +331,18 @@ func (s *Server) setupConfigRoutes(configAPI *handlers.ConfigAPI) {
 	// it, and the cheap model is used again).
 	api.HandleFunc("/decision-model", s.decisionModelAPI.HandleGet).Methods("GET")
 	api.HandleFunc("/decision-model", s.decisionModelAPI.HandleSet).Methods("PUT")
+
+	// Standard and advanced models: the tiers an agent may ask a thread or
+	// conversation it starts to run on. GET returns the pinned value or, when
+	// unset, what the tier resolves to for a thread on the default model; PUT
+	// persists the user's choice (empty clears back to Auto). POST
+	// /models/resolve answers what an agent's tier or named model resolves to,
+	// or the refusal to give it.
+	for _, tier := range []core.ModelTier{core.ModelTierStandard, core.ModelTierAdvanced} {
+		api.HandleFunc("/"+string(tier)+"-model", s.modelTierAPI.HandleGet(tier)).Methods("GET")
+		api.HandleFunc("/"+string(tier)+"-model", s.modelTierAPI.HandleSet(tier)).Methods("PUT")
+	}
+	api.HandleFunc("/models/resolve", s.modelTierAPI.HandleResolve).Methods("POST")
 
 	// Out-of-band single-turn completion (no tools, no persistence, bounded
 	// output + timeout + concurrency). Backs the plugin generateText op and the

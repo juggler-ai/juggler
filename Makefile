@@ -808,18 +808,25 @@ test-go: go-build test-build
 
 ## models-sync: Refresh the compiled-in models.dev snapshot
 ## (cmd/juggler/providers/modelsdev/snapshot.json) — the one step here that
-## touches the network — then compare the hand-kept built-in model tables
-## against the full catalogue (TestModelsDevDrift). The generator prints what
-## the refresh changed; review the diff and commit it. A drift failure names a
-## built-in limit that disagrees with models.dev: fix the table, or record why
-## ours is right in the test's allowlist. Run it before every release.
+## touches the network. It fetches the full catalogue first and checks every
+## hand-kept model fact against it: the built-in limit tables
+## (TestModelsDevDrift), the cheap/standard/default model hints
+## (TestModelTiersAgainstModelsDev) and the hand-kept reasoning-level sets
+## (TestThinkingLevelsAgainstModelsDev). Only when all pass is the snapshot
+## written, so its "fetched" date also says when those facts last matched the
+## vendors' current lines. A failure names a limit or a tier rule that has
+## fallen behind: fix it, or record why ours is right in the test's allowlist,
+## and run it again. The generator prints what the refresh changed; review the
+## diff and commit it. Run it before every release.
 MODELS_DEV_RAW=$(BUILD_DIR)/models-dev-api.json
 models-sync:
 	@mkdir -p $(BUILD_DIR)
+	@echo "── models.dev catalogue ──"
+	@cd cmd/juggler/providers/modelsdev && go run ./gen -o '' -raw $(abspath $(MODELS_DEV_RAW))
+	@echo "── built-in tables, tier hints and reasoning levels against models.dev ──"
+	@JUGGLER_MODELSDEV_API=$(abspath $(MODELS_DEV_RAW)) $(GOTEST) -count=1 -run '^(TestModelsDevDrift|TestModelTiersAgainstModelsDev|TestThinkingLevelsAgainstModelsDev)$$' -v ./cmd/juggler/providers/audit
 	@echo "── models.dev snapshot ──"
-	@cd cmd/juggler/providers/modelsdev && go run ./gen -o snapshot.json -raw $(abspath $(MODELS_DEV_RAW))
-	@echo "── built-in tables against models.dev ──"
-	@JUGGLER_MODELSDEV_API=$(abspath $(MODELS_DEV_RAW)) $(GOTEST) -count=1 -run '^TestModelsDevDrift$$' -v ./cmd/juggler/providers/audit
+	@cd cmd/juggler/providers/modelsdev && go run ./gen -o snapshot.json -from $(abspath $(MODELS_DEV_RAW))
 
 ## test-wails-patches: Run the Wails fork's own tests for the packages its
 ## local patches touch (docs/wails-fork.md is the ledger; keep this list in

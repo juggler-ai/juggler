@@ -19,11 +19,14 @@ func Register() {
 		EnvVarName:        "ZAI_API_KEY",
 		APIKeyURL:         "https://z.ai/manage-apikey/apikey-list",
 		DisplayProvider:   "Z.AI",
-		// "flash" is z.ai's own name for the cheap tier of the current line.
-		CheapModel: "glm-5.3-flash",
-		// z.ai lists its catalogue oldest first, so without these the automatic
-		// default would be glm-4.5. Newest first.
-		DefaultModels:      []string{"glm-5.4", "glm-5.3"},
+		// "flash" is z.ai's own name for the cheap tier of a line: the newest
+		// Flash listed. "-flashx" is a different, dearer model.
+		CheapModels: []string{"glm-*-flash"},
+		// z.ai lists its catalogue oldest first, so without this the automatic
+		// default would be glm-4.5: the newest GLM instead. It is the standard
+		// tier too (ProviderInfo.StandardTierModels), as GLM has one line and
+		// no family tells everyday work from the hardest.
+		DefaultModels:      []string{"glm-*"},
 		Filter:             openaibase.PrefixModelFilter("glm-", "-embedding", "-vision", "-tts"),
 		ContextWindowCaps:  contextWindowCaps,
 		InputModalitiesFn:  inputModalities,

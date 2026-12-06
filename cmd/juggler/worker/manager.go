@@ -515,6 +515,13 @@ func (m *Manager) SetWindowResolver(fn WindowResolverFunc) {
 	m.updateDeps(func(d *workerDeps) { d.windowResolver = fn })
 }
 
+// SetAgentModelResolver sets the resolver for the model a create_thread call
+// asks for, applied to every existing worker and any worker created later. See
+// AgentModelResolverFunc.
+func (m *Manager) SetAgentModelResolver(fn AgentModelResolverFunc) {
+	m.updateDeps(func(d *workerDeps) { d.agentModelResolver = fn })
+}
+
 // SetAutoCompactGate sets the automatic-compaction gate applied to every
 // existing worker and any worker created later. See AutoCompactGateFunc.
 func (m *Manager) SetAutoCompactGate(fn AutoCompactGateFunc) {

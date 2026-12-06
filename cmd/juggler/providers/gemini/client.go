@@ -133,12 +133,11 @@ func (c *Client) prepareRequest(req provider.MessageRequest) (*genai.GenerateCon
 		}
 	}
 
-	// Thinking budget. Omitted for non-2.5 models and absent/unsupported levels,
-	// leaving the request byte-identical to today. A positive budget also asks
-	// the model to return its thoughts so they stream as thinking.
-	if budget, ok := geminiThinkingSpecFor(c.model).budgetFor(req.ThinkingLevel); ok {
-		b := budget
-		config.ThinkingConfig = &genai.ThinkingConfig{ThinkingBudget: &b, IncludeThoughts: b > 0}
+	// Thinking: a budget for 2.5, a level for 3.x and 4 (thinkingSpec.configFor).
+	// Omitted for a model with no documented control and for an absent or
+	// unsupported level, leaving the model at its own default.
+	if thinking, ok := geminiThinkingSpecFor(c.model).configFor(req.ThinkingLevel); ok {
+		config.ThinkingConfig = thinking
 	}
 
 	contents, err := convertMessagesToGeminiContents(req.Messages, SupportsImageInput(c.model))
@@ -840,8 +839,21 @@ func Info() provider.ProviderInfo {
 		EnvVarName:          "GEMINI_API_KEY",
 		APIKeyURL:           "https://aistudio.google.com/apikey",
 		ModelContextWindows: ModelContextWindows,
-		// Flash is Gemini's fast/low-cost tier for out-of-band micro-tasks.
-		CheapModel: "gemini-2.5-flash",
+		// Flash-Lite is Gemini's low-cost line, for out-of-band micro-tasks:
+		// the newest Flash-Lite listed. "-lite" is a word of its own, so the
+		// rule never takes a Flash, and a "-tts" or "-image" variant is a
+		// different model (provider.ResolveModelHints).
+		CheapModels: []string{"gemini-*-flash-lite"},
+		// The agent-facing standard tier: Flash's line, everyday work.
+		StandardModels: provider.VendorStandardModels("gemini"),
+		// The thinkingLevel sets of the 3.x and 4 models (levelSpecs), which are
+		// the API's own values; 2.5's levels name token budgets, not wire values.
+		ThinkingLevels: func(model string) []string {
+			if spec := geminiThinkingSpecFor(model); spec.byLevel {
+				return spec.levels
+			}
+			return nil
+		},
 		// Streaming UsageMetadata carries the authoritative prompt-token total on
 		// each chunk, re-emitted as a transient usage chunk, so the footer meter
 		// can grow against it live through a turn.

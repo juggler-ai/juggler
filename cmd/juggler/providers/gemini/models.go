@@ -19,7 +19,14 @@ import (
 // an exact 1048576 rather than a rounded 1000000, and separately from the
 // output limit below.
 var ModelContextWindows = map[string]int{
-	// Gemini 3.x — the current line.
+	// Gemini 4, named by codename rather than Pro/Flash. Limits as models.dev
+	// states them, which TestModelsDevDrift keeps checked.
+	"gemini-4-carbon":   1048576,
+	"gemini-4-neon":     1048576,
+	"gemini-4-hydrogen": 1048576,
+	"gemini-4-argon":    1048576,
+
+	// Gemini 3.x.
 	"gemini-3.8-flash":       1048576,
 	"gemini-3.7-flash":       1048576,
 	"gemini-3.6-flash":       1048576,
@@ -36,12 +43,18 @@ var ModelContextWindows = map[string]int{
 }
 
 // ModelMaxOutputTokens maps Gemini model ids to their documented output
-// ceiling. Every current text model shares 65536.
+// ceiling. Every text model shares 65536 except Gemini 4 Carbon and Argon.
 //
 // Without these, a listing that could not be fetched leaves the output limit
 // unknown, and admission falls back to the reserve derived from the window —
 // a figure sized for the window, not for what the model can write.
 var ModelMaxOutputTokens = map[string]int{
+	// Carbon and Argon write half what the rest of the line does, so an
+	// unlisted one would be sized above its ceiling: a 400 on every request.
+	"gemini-4-carbon":        32768,
+	"gemini-4-argon":         32768,
+	"gemini-4-neon":          65536,
+	"gemini-4-hydrogen":      65536,
 	"gemini-3.8-flash":       65536,
 	"gemini-3.7-flash":       65536,
 	"gemini-3.6-flash":       65536,

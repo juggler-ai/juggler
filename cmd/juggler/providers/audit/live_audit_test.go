@@ -57,8 +57,9 @@ var sanityBounds = map[string]struct {
 	// The documented catalog floor, and the coding endpoint's max_tokens
 	// ceiling (it rejects anything above 131072).
 	"zai": {minWindow: 128000, minOutput: 16000, maxOutput: 131072},
-	// Every model DeepSeek serves is 1M/384K.
-	"deepseek": {minWindow: 1000000, minOutput: 32768, maxOutput: 384000},
+	// Every model DeepSeek serves is 1M/384K: 1048576 and 393216, its /models
+	// reference and chat-completions reference ("between 1 and 384K (393216)").
+	"deepseek": {minWindow: 1000000, minOutput: 32768, maxOutput: 393216},
 	// The oldest model OpenAI still serves is gpt-4 at 8192.
 	"openai": {minWindow: 8192, minOutput: 4096, maxOutput: 272000},
 	// Claude 4.5 and below are 200K; nothing smaller is served.
@@ -82,6 +83,9 @@ var sanityBounds = map[string]struct {
 //   - A catalogued model the provider no longer lists. Only logged. A model can
 //     be missing from one plan or one key and perfectly valid on another, so
 //     this is a prompt to check, not a verdict.
+//   - A standard, cheap or default hint list that resolves to nothing on the
+//     live list, or to anything but the newest of its line (checkTierHints).
+//     It fails: the tier would quietly run on last generation's model.
 //
 // Opt-in, because it spends a network round-trip per provider against your real
 // keys, and skipped entirely in `make test`. Run it before a release, or after
@@ -196,6 +200,15 @@ func auditProvider(t *testing.T, info provider.ProviderInfo, cred core.ProviderC
 			t.Errorf("%s: output cap %d leaves no room for input in a %d window", model.ID, model.MaxOutputTokens, model.ContextWindow)
 		}
 	}
+
+	// The tier hints, against what this account serves right now. A gateway
+	// with no catalog of its own (Copilot) is checked only here.
+	liveIDs := make([]string, 0, len(live))
+	for _, model := range live {
+		liveIDs = append(liveIDs, model.ID)
+	}
+	sort.Strings(liveIDs)
+	checkTierHints(t, info, liveIDs)
 
 	// Catalogued but not served. Logged, not failed: a model can be withheld
 	// from one plan or one key and be perfectly alive on another.

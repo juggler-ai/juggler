@@ -102,6 +102,7 @@ type serverAPIs struct {
 	configAPI         *handlers.ConfigAPI
 	modelPrefsAPI     *handlers.ModelPreferencesAPI
 	decisionModelAPI  *handlers.DecisionModelAPI
+	modelTierAPI      *handlers.ModelTierAPI
 	// systemPromptPresetsAPI serves user-saved system-prompt presets and the
 	// chosen session-default preset id (~/.juggler/system-prompt-presets.json).
 	systemPromptPresetsAPI *handlers.SystemPromptPresetsAPI
@@ -116,6 +117,8 @@ type serverStores struct {
 	defaultModelStore  *core.DefaultModelStore
 	cheapModelStore    *core.CheapModelStore
 	decisionModelStore *core.DecisionModelStore
+	standardModelStore *core.ModelTierStore
+	advancedModelStore *core.ModelTierStore
 	recentModelsStore  *core.RecentModelsStore
 }
 
@@ -419,6 +422,14 @@ func newServerStores() (serverStores, *core.SystemPromptPresetStore, error) {
 	if err != nil {
 		return serverStores{}, nil, fmt.Errorf("failed to create decision model store: %w", err)
 	}
+	standardModelStore, err := core.NewModelTierStore(core.ModelTierStandard)
+	if err != nil {
+		return serverStores{}, nil, fmt.Errorf("failed to create standard model store: %w", err)
+	}
+	advancedModelStore, err := core.NewModelTierStore(core.ModelTierAdvanced)
+	if err != nil {
+		return serverStores{}, nil, fmt.Errorf("failed to create advanced model store: %w", err)
+	}
 	systemPromptPresetStore, err := core.NewSystemPromptPresetStore()
 	if err != nil {
 		return serverStores{}, nil, fmt.Errorf("failed to create system prompt preset store: %w", err)
@@ -428,6 +439,8 @@ func newServerStores() (serverStores, *core.SystemPromptPresetStore, error) {
 		defaultModelStore:  defaultModelStore,
 		cheapModelStore:    cheapModelStore,
 		decisionModelStore: decisionModelStore,
+		standardModelStore: standardModelStore,
+		advancedModelStore: advancedModelStore,
 		recentModelsStore:  recentModels,
 	}, systemPromptPresetStore, nil
 }
@@ -479,6 +492,8 @@ func (s *Server) newServerAPIs(credStore *core.CredentialsStore, systemPromptPre
 		configAPI:         configAPI,
 		modelPrefsAPI:     handlers.NewModelPreferencesAPI(s.defaultModelStore, s.cheapModelStore, s.recentModelsStore, s.resolveDefaultModel, s.resolveCheapModel),
 		decisionModelAPI:  handlers.NewDecisionModelAPI(s.decisionModelStore, s.resolveDecisionModel),
+		modelTierAPI: handlers.NewModelTierAPI([]*core.ModelTierStore{s.standardModelStore, s.advancedModelStore},
+			s.resolveDefaultModel, s.resolveTierModel, s.resolveAgentModel, s.resolveModelSpec),
 
 		systemPromptPresetsAPI: handlers.NewSystemPromptPresetsAPI(systemPromptPresetStore),
 	}

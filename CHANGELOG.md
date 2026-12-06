@@ -6,6 +6,9 @@ the current release). The project follows semantic versioning.
 
 ## [Unreleased]
 
+- Agents can run threads and new conversations on your cheap, standard or advanced model
+- Commands can name a model tier, such as `model: cheap`
+- Commands whose model is unavailable stop instead of using the conversation's model
 - Settings, accounts and MCP servers saved by newer versions survive using older ones
 - Suggested replies offer a standard "Go ahead" when the agent awaits your say-so
 - Long conversations get a suggested reply handing the task to a new conversation

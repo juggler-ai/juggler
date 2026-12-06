@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	ycrdt "github.com/skyterra/y-crdt"
+
+	"juggler/cmd/juggler/core"
 )
 
 // A thread is opened in one of two ways, and each has its own entry point:
@@ -59,6 +61,10 @@ type threadSpec struct {
 	// the parent's model.
 	StrategyID      string
 	ModelConfigJSON string
+
+	// ModelChoice, when set, records how ModelConfigJSON was chosen for the
+	// call that asked for it (ConversationItem.ModelChoice).
+	ModelChoice string
 }
 
 // toolSpawn is what a thread opened by a model's tool call carries beyond its
@@ -243,6 +249,9 @@ func (r *run) insertThread(spec threadSpec, call toolSpawn, parent threadContext
 					m.Set(keyModelConfig, convertToYcrdt(mc))
 				}
 			}
+			if spec.ModelChoice != "" {
+				m.Set(keyModelChoice, spec.ModelChoice)
+			}
 			if call.Delegated {
 				m.Set(keyDelegated, true)
 			}
@@ -386,10 +395,12 @@ func (r *run) executeCreateThread(toolUseID, toolName string, toolInput json.Raw
 		Prompt     string `json:"prompt"`
 		ResultSpec string `json:"resultSpec"`
 		Session    string `json:"session"`
+		Model      string `json:"model"`
 	}
 	if err := json.Unmarshal(toolInput, &input); err != nil {
 		return fmt.Errorf("failed to parse create_thread input: %w", err)
 	}
+	input.Model = strings.TrimSpace(input.Model)
 	if input.Prompt == "" {
 		return fmt.Errorf("create_thread: prompt is required")
 	}
@@ -411,6 +422,15 @@ func (r *run) executeCreateThread(toolUseID, toolName string, toolInput json.Raw
 		ToolInput:   toolInput,
 		RunGoal:     input.Goal,
 		SessionName: session.name,
+	}
+	// A session keeps the model it was started on. Switching it would hand a
+	// transcript one model wrote to another to carry on, so a call naming a
+	// model for a session that exists is refused, busy or not, before anything
+	// else is said about it.
+	if input.Model != "" && (session.busy || session.resumeThreadID != "") {
+		r.addMetaToolResult(toolUseID, toolName, toolInput, fmt.Sprintf("create_thread refused: session %q keeps the model it was started on. "+
+			"Leave `model` unset to continue it, or start a new session to use a different model.", session.name), true)
+		return nil
 	}
 	if session.busy {
 		r.addMetaToolResult(toolUseID, toolName, toolInput, sessionBusyMessage(session.name), true)
@@ -458,8 +478,43 @@ func (r *run) executeCreateThread(toolUseID, toolName string, toolInput json.Raw
 		return nil
 	}
 
+	// Resolved last, once nothing else stands in the call's way, so a call
+	// that would be refused anyway costs no resolution.
+	if input.Model != "" {
+		chosen, refusal := r.resolveAgentModel(input.Model)
+		if refusal != "" {
+			r.addMetaToolResult(toolUseID, toolName, toolInput, "create_thread refused: "+refusal, true)
+			return nil
+		}
+		encoded, err := json.Marshal(chosen.ModelRef)
+		if err != nil {
+			return fmt.Errorf("create_thread: encoding the model: %w", err)
+		}
+		spec.ModelConfigJSON = string(encoded)
+		spec.ModelChoice = chosen.Choice(input.Model)
+	}
+
 	_, err := r.spawnThread(spec, call)
 	return err
+}
+
+// resolveAgentModel resolves the model a create_thread call asked for against
+// the model the calling thread runs on, returning it or the refusal to give the
+// caller.
+func (r *run) resolveAgentModel(spec string) (core.ResolvedModel, string) {
+	resolve := r.deps().agentModelResolver
+	if resolve == nil {
+		return core.ResolvedModel{}, "choosing a model is not available here; leave `model` unset"
+	}
+	var caller ModelConfig
+	if mc := r.doc.ResolveEffectiveModelConfig(r.t.thread.itemID); mc != nil {
+		caller = *mc
+	}
+	chosen, err := resolve(r.lifetimeContext(), spec, caller)
+	if err != nil {
+		return core.ResolvedModel{}, err.Error()
+	}
+	return chosen, ""
 }
 
 // handleCreateThread handles a create-thread request from the browser.

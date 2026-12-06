@@ -379,7 +379,11 @@
  *   Omitted, the child inherits the calling thread's strategy.
  * @property {{provider: string, model: string}} [modelConfig] - Model the child
  *   runs under. Omitted, the child inherits the calling thread's model — which
- *   is almost always right, since the user configures their own providers.
+ *   is almost always right, since the user configures their own providers. To
+ *   run it on one of the user's tiers instead ("cheap", "standard",
+ *   "advanced"), ask `resolveAgentModel` from `juggler/ops` for the model: it
+ *   applies the user's rule for how far agents may choose, and says why not
+ *   when it refuses.
  */
 
 /**

@@ -18,9 +18,13 @@ import (
 // image support, reasoning support).
 
 // ModelContextWindows overrides DefaultContextWindow for models whose window is
-// not the default. Kimi K3 is the 1M-token flagship; the K2.x line is 256K.
+// not the default. "All K3 series models support a 1,048,576-token context
+// window" (Kimi's pricing docs) — K3.1 Pro, the flagship, its high-speed
+// variant, and K3; the K2.x line is 256K.
 var ModelContextWindows = map[string]int{
-	"kimi-k3":                  1000000,
+	"kimi-k3.1-pro":            1048576,
+	"kimi-k3.1-pro-highspeed":  1048576,
+	"kimi-k3":                  1048576,
 	"kimi-k2.7-code":           256000,
 	"kimi-k2.7-code-highspeed": 256000,
 	"kimi-k2.6":                256000,
@@ -32,14 +36,17 @@ var ModelContextWindows = map[string]int{
 // it needed to be, guessing high walks it into a mid-turn rejection.
 const DefaultContextWindow = 128000
 
-// ModelMaxOutputTokens overrides DefaultMaxOutputTokens per model. Moonshot
-// publishes no output ceiling anywhere — not in the docs, not on the wire — so
-// every number here is ours: a cap chosen to be accepted, not a limit read off
-// the vendor. Reasoning models (kimi-k3) spend output budget thinking before
-// they answer, so they need headroom well above the default; an 8K cap would
-// throttle the reasoning itself and yield empty `finish=length` turns.
+// ModelMaxOutputTokens overrides DefaultMaxOutputTokens per model. For the K3
+// series Kimi's quickstarts say "max_completion_tokens defaults to 131072 and
+// can be set up to 1048576"; the cap here is that default, since a cap the
+// size of the window would leave a request no room for input. Reasoning models
+// spend output budget thinking before they answer, so they need headroom well
+// above the default; an 8K cap would throttle the reasoning itself and yield
+// empty `finish=length` turns.
 var ModelMaxOutputTokens = map[string]int{
-	"kimi-k3": 131072,
+	"kimi-k3.1-pro":           131072,
+	"kimi-k3.1-pro-highspeed": 131072,
+	"kimi-k3":                 131072,
 }
 
 // DefaultMaxOutputTokens is the per-request output cap for models without an
@@ -98,16 +105,18 @@ func supportsVision(modelID string) bool {
 	}
 }
 
-// thinkingSpec classifies a Moonshot model's reasoning-effort support. Only
-// Kimi K3 drives reasoning through the OpenAI-shaped `reasoning_effort` field,
-// and it currently accepts a single value ("max"), so it advertises a one-level
-// selector. The K2.x thinking models use a separate Moonshot-specific `thinking`
-// shape that openaibase does not emit, so exposing a reasoning_effort selector
-// for them would send a param the API rejects — they get the zero spec (no
-// control). Legacy moonshot-v1-* models don't reason at all.
+// thinkingSpec classifies a Moonshot model's reasoning-effort support. The K3
+// series (K3, K3.1 Pro and its high-speed variant) drives reasoning through the
+// OpenAI-shaped `reasoning_effort` field and always thinks: Kimi's parameter
+// reference gives `"low"` / `"high"` / `"max"` (default `"max"`) and no
+// way to turn thinking off. The K2.x thinking models use a separate
+// Moonshot-specific `thinking` shape that openaibase does not emit, so exposing
+// a reasoning_effort selector for them would send a param the API rejects —
+// they get the zero spec (no control). Legacy moonshot-v1-* models don't reason
+// at all.
 func thinkingSpec(modelID string) openaibase.ThinkingSpec {
 	if strings.HasPrefix(strings.ToLower(modelID), "kimi-k3") {
-		return openaibase.EffortSpec("max", "max")
+		return openaibase.EffortSpec("max", "low", "high", "max")
 	}
 	return openaibase.ThinkingSpec{}
 }

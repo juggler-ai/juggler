@@ -5,24 +5,80 @@
 package gemini
 
 import (
+	"slices"
 	"strings"
+
+	"google.golang.org/genai"
 )
 
-// thinkingSpec describes a Gemini model's thinking-budget support in its own
-// native level names. The zero value (nil budgets) ⇒ no thinking control.
+// thinkingSpec describes a Gemini model's thinking support in its own native
+// level names, sent either as a token budget (2.5) or as a thinking level (3.x
+// and 4). The zero value (no levels) ⇒ no thinking control.
 type thinkingSpec struct {
 	levels  []string         // native levels advertised, in display order
 	def     string           // default level (presentation only)
-	budgets map[string]int32 // level name → thinkingBudget tokens
+	budgets map[string]int32 // 2.5: level name → thinkingBudget tokens
+	// byLevel is true for a model controlled by thinkingLevel, whose levels
+	// are the API's own names, sent as-is.
+	byLevel bool
+}
+
+// thinkingLevels maps each level name a Gemini 3.x or 4 model may advertise to
+// its wire value.
+var thinkingLevels = map[string]genai.ThinkingLevel{
+	"minimal": genai.ThinkingLevelMinimal,
+	"low":     genai.ThinkingLevelLow,
+	"medium":  genai.ThinkingLevelMedium,
+	"high":    genai.ThinkingLevelHigh,
+	"xhigh":   genai.ThinkingLevelXhigh,
+}
+
+// levelSpecs are the documented thinkingLevel sets of the Gemini 3.x and 4
+// models, by the id prefix each answers for, most specific first, with the
+// default Google states. Source: the Gemini API thinking guide's per-model
+// table, each row confirmed by the model's own page or release guide.
+// A level a model does not take is an error from the API (3.7 and 3.8 Flash
+// and every Gemini 4 model reject "minimal"), so a set is never guessed: a
+// model not listed here gets no control and runs at its own default.
+var levelSpecs = []struct {
+	prefix string
+	levels []string
+	def    string
+}{
+	{"gemini-3.1-pro", []string{"low", "medium", "high"}, "high"},
+	{"gemini-3.1-flash-lite", []string{"minimal", "low", "medium", "high"}, "minimal"},
+	{"gemini-3.5-flash-lite", []string{"minimal", "low", "medium", "high"}, "minimal"},
+	{"gemini-3-flash", []string{"minimal", "low", "medium", "high"}, "high"},
+	{"gemini-3.5-flash", []string{"minimal", "low", "medium", "high"}, "medium"},
+	{"gemini-3.6-flash", []string{"minimal", "low", "medium", "high"}, "medium"},
+	{"gemini-3.7-flash", []string{"low", "medium", "high"}, "medium"},
+	{"gemini-3.8-flash", []string{"low", "medium", "high"}, "medium"},
+	{"gemini-4-carbon", []string{"low", "medium", "high"}, "medium"},
+	{"gemini-4-argon", []string{"low", "medium", "high"}, "medium"},
+	{"gemini-4-neon", []string{"low", "medium", "high", "xhigh"}, "high"},
+	{"gemini-4-hydrogen", []string{"low", "medium", "high", "xhigh"}, "high"},
 }
 
 // geminiThinkingSpecFor classifies a Gemini model id into its thinking support.
 // The 2.5 family reasons within a token budget: Flash / Flash-Lite can disable
-// it (budget 0 ⇒ "off"), while Pro always thinks (no "off"). Older families
-// (2.0, 1.5) expose no thinking control. Model ids arrive as "models/gemini-…";
-// the match is a lowercased substring so both bare and prefixed ids work.
+// it (budget 0 ⇒ "off"), while Pro always thinks (no "off"). Gemini 3.x and 4
+// take a thinking level instead (levelSpecs). Older families (2.0, 1.5) expose
+// no thinking control. Model ids arrive as "models/gemini-…"; both bare and
+// prefixed ids work.
 func geminiThinkingSpecFor(model string) thinkingSpec {
-	m := strings.ToLower(model)
+	m := baseModelID(model)
+	for _, spec := range levelSpecs {
+		// The prefix must end the id or be followed by a "-" suffix the model
+		// shares its levels with (a preview, a dated id) — but not by another
+		// model's word: 3.5-flash is not 3.5-flash-lite, and no audio or image
+		// model takes a chat model's levels.
+		rest, ok := strings.CutPrefix(m, spec.prefix)
+		if !ok || (rest != "" && !strings.HasPrefix(rest, "-")) || strings.HasPrefix(rest, "-lite") ||
+			strings.Contains(rest, "tts") || strings.Contains(rest, "image") || strings.Contains(rest, "live") {
+			continue
+		}
+		return thinkingSpec{levels: spec.levels, def: spec.def, byLevel: true}
+	}
 	if !strings.Contains(m, "gemini-2.5") {
 		return thinkingSpec{}
 	}
@@ -66,4 +122,24 @@ func (s thinkingSpec) budgetFor(level string) (int32, bool) {
 	}
 	b, ok := s.budgets[level]
 	return b, ok
+}
+
+// configFor returns the ThinkingConfig a request at level carries, and
+// ok=false when the level is absent or not one this model advertises (⇒ leave
+// ThinkingConfig unset, the model's default). A model controlled by level gets
+// thinkingLevel and never a budget: Google rejects the two together and maps a
+// budget only approximately. Thoughts are asked for whenever the model thinks,
+// so they stream as thinking.
+func (s thinkingSpec) configFor(level string) (*genai.ThinkingConfig, bool) {
+	if s.byLevel {
+		if level == "" || !slices.Contains(s.levels, level) {
+			return nil, false
+		}
+		return &genai.ThinkingConfig{ThinkingLevel: thinkingLevels[level], IncludeThoughts: true}, true
+	}
+	b, ok := s.budgetFor(level)
+	if !ok {
+		return nil, false
+	}
+	return &genai.ThinkingConfig{ThinkingBudget: &b, IncludeThoughts: b > 0}, true
 }

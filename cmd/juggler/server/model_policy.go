@@ -76,11 +76,22 @@ func preferredAvailableModel(providers []ProviderStatus, defaultModels func(prov
 	return core.ModelRef{Provider: best.Name, Model: firstVisibleModel(best)}, true
 }
 
-// firstListedModel returns the first of wanted that p lists and the user has
-// not hidden, or "". When p's list came from its live catalog, a built-in
-// stand-in (FromAPI false) does not count: it is listed whether or not the
-// account can call it, and a default is spent without the user choosing it.
+// firstListedModel resolves wanted — DefaultModels hints, normally a family
+// ("gpt-*-sol") — against p's choosableModels: the newest of the line the
+// account's live catalog lists and the user has not hidden, or "". A built-in
+// stand-in beside a live list does not count, because a default is spent
+// without the user choosing it.
 func firstListedModel(p ProviderStatus, wanted []string) string {
+	return provider.ResolveModelHints(wanted, choosableModels(p))
+}
+
+// choosableModels returns the ids of p's models that may be picked on the
+// user's behalf — a default, a tier, a cheap model: the ones the user has not
+// hidden, and when p's list came from its live catalog, only the ones that
+// list carries. A built-in stand-in (FromAPI false) beside a live list is
+// listed whether or not the account can call it, so spending it unasked could
+// fail work the user never chose it for.
+func choosableModels(p ProviderStatus) []string {
 	live := false
 	for _, m := range p.ModelsWithContext {
 		if m.FromAPI {
@@ -88,14 +99,13 @@ func firstListedModel(p ProviderStatus, wanted []string) string {
 			break
 		}
 	}
-	for _, id := range wanted {
-		for _, m := range p.ModelsWithContext {
-			if m.ID == id && !m.Hidden && (m.FromAPI || !live) {
-				return m.ID
-			}
+	ids := make([]string, 0, len(p.ModelsWithContext))
+	for _, m := range p.ModelsWithContext {
+		if !m.Hidden && (m.FromAPI || !live) {
+			ids = append(ids, m.ID)
 		}
 	}
-	return ""
+	return ids
 }
 
 // firstVisibleModel returns the id of the provider's first model the user has
@@ -120,10 +130,10 @@ func providerAvailableIn(providers []ProviderStatus, providerName string) bool {
 	return false
 }
 
-// liveModelMatchIn resolves a provider's cheap-model hint against its live model
-// list, returning the concrete model id to send. It matches an exact id first,
-// then falls back to a prefix match so a family hint ("claude-haiku-4-5") lands
-// on the dated id the API actually publishes ("claude-haiku-4-5-20251001").
+// liveModelMatchIn resolves a model the user chose against a provider's live
+// model list, returning the concrete model id to send. It matches an exact id
+// first, then falls back to a prefix match so an undated id ("jev-1") lands on
+// the dated id the API actually publishes ("jev-1-2025").
 // ok=false when the provider is unavailable or exposes no matching model.
 func liveModelMatchIn(providers []ProviderStatus, providerName, wantID string) (string, bool) {
 	if wantID == "" {
@@ -136,9 +146,8 @@ func liveModelMatchIn(providers []ProviderStatus, providerName, wantID string) (
 		if !p.Available {
 			return "", false
 		}
-		// Hidden models are skipped in both passes: the cheap-model hint is
-		// resolved on the user's behalf, so it must never land on a model they
-		// turned off.
+		// Hidden models are skipped in both passes: a choice the user made
+		// earlier must never land on a model they have since turned off.
 		for _, m := range p.ModelsWithContext {
 			if m.ID == wantID && !m.Hidden {
 				return m.ID, true
@@ -170,9 +179,11 @@ func lowestThinkingLevelIn(providers []ProviderStatus, providerName, modelID str
 	return ""
 }
 
-// cheapTierIn resolves a provider's advertised cheap-model hint against
-// its live list. ok=false when the provider names no cheap tier, is
-// unavailable, or publishes nothing matching the hint.
+// cheapTierIn resolves a provider's cheap-model hints (ProviderInfo.CheapModels)
+// against its live list, among choosableModels: a family hint picks the
+// newest of the vendor's small line (provider.ResolveModelHints). ok=false when
+// the provider names no cheap tier, is unavailable, or publishes nothing
+// matching the hints.
 //
 // The tier runs at the model's lowest advertised reasoning level. Sending no
 // level leaves the provider's own default in force, and that default can be its
@@ -180,14 +191,23 @@ func lowestThinkingLevelIn(providers []ProviderStatus, providerName, modelID str
 // bound thinking and never answers.
 func cheapTierIn(providers []ProviderStatus, infoOf providerInfoLookup, providerName string) (core.ModelRef, bool) {
 	info, found := infoOf(providerName)
-	if !found || info.CheapModel == "" {
+	if !found || len(info.CheapModels) == 0 {
 		return core.ModelRef{}, false
 	}
-	concrete, ok := liveModelMatchIn(providers, providerName, info.CheapModel)
-	if !ok {
-		return core.ModelRef{}, false
+	for _, p := range providers {
+		if p.Name != providerName {
+			continue
+		}
+		if !p.Available {
+			return core.ModelRef{}, false
+		}
+		concrete := provider.ResolveModelHints(info.CheapModels, choosableModels(p))
+		if concrete == "" {
+			return core.ModelRef{}, false
+		}
+		return core.ModelRef{Provider: providerName, Model: concrete, Thinking: lowestThinkingLevelIn(providers, providerName, concrete)}, true
 	}
-	return core.ModelRef{Provider: providerName, Model: concrete, Thinking: lowestThinkingLevelIn(providers, providerName, concrete)}, true
+	return core.ModelRef{}, false
 }
 
 // cheapModelFor returns the concrete {provider, model, thinking?} to use for
@@ -201,7 +221,7 @@ func cheapTierIn(providers []ProviderStatus, infoOf providerInfoLookup, provider
 //  2. Explicit — the user pinned a cheap model (cheapModelStore) and its
 //     provider is currently available: used as-is.
 //  3. Auto-derive — the primary model's provider advertises a
-//     ProviderInfo.CheapModel that appears in its live list: used with the
+//     ProviderInfo.CheapModels line that appears in its live list: used with the
 //     matched concrete id, at its lowest thinking level (cheapTierIn).
 //  4. Borrowed — the DEFAULT model's provider advertises one, when that is a
 //     different, available provider. A conversation on a plan or an aggregator
@@ -255,6 +275,219 @@ func cheapModelFor(providers []ProviderStatus, infoOf providerInfoLookup, stored
 	}
 
 	return core.ModelRef{}, false
+}
+
+// standardHintIn resolves a provider's standard-tier hints
+// (ProviderInfo.StandardTierModels) against its live list, among
+// choosableModels (provider.ResolveModelHints: a family hint picks the newest
+// of its line). A hint of a vendor preferStems names wins over the
+// order, so on a provider serving several vendors the tier follows the
+// caller's own. ok=false when the provider advertises no standard tier, is
+// unavailable, or publishes nothing matching it. The model runs at its own
+// default level.
+func standardHintIn(providers []ProviderStatus, infoOf providerInfoLookup, providerName string, preferStems ...string) (core.ModelRef, bool) {
+	info, found := infoOf(providerName)
+	if !found {
+		return core.ModelRef{}, false
+	}
+	hints := info.StandardTierModels()
+	if len(hints) == 0 {
+		return core.ModelRef{}, false
+	}
+	for _, p := range providers {
+		if p.Name != providerName {
+			continue
+		}
+		if !p.Available {
+			return core.ModelRef{}, false
+		}
+		if id := provider.ResolveModelHints(hints, choosableModels(p), preferStems...); id != "" {
+			return core.ModelRef{Provider: providerName, Model: id}, true
+		}
+		return core.ModelRef{}, false
+	}
+	return core.ModelRef{}, false
+}
+
+// tierModelFor returns the model an agent's request for the standard or
+// advanced tier resolves to, plus whether one was resolved at all.
+//
+// Either tier is first the user's pin, when its provider is available: used
+// as-is, reasoning level and serving tier included.
+//
+// Standard is then derived, because it exists to spend less than a capable
+// default:
+//
+//  1. The caller's provider — the provider of the model the asking thread runs
+//     on advertises the tier and lists a match. Delegated work then stays on
+//     the account its parent already bills.
+//  2. Borrowed — the default model's provider advertises it, when that is a
+//     different provider.
+//  3. The default model, saying it is a fallback (ResolvedModel.Fallback), so
+//     the agent is never told it got a tier it did not.
+//
+// Advanced is never derived: a model picked on the user's behalf for being
+// more capable is a model that costs more than the one they chose, and the
+// choice to spend that is theirs. Unpinned, it is the default model the user
+// chose, as they set it, and says so; with no default available, the caller's
+// own model.
+//
+// Nothing resolving → ok=false. stored is the user's setting for the tier
+// (zero when Automatic), caller the asking thread's model, and defaultRef the
+// user's default model.
+func tierModelFor(tier core.ModelTier, providers []ProviderStatus, infoOf providerInfoLookup, stored, caller core.ModelRef, defaultRef func() core.ModelRef) (core.ResolvedModel, bool) {
+	if stored.Provider != "" && stored.Model != "" && providerAvailableIn(providers, stored.Provider) {
+		return core.ResolvedModel{ModelRef: stored}, true
+	}
+	if tier == core.ModelTierAdvanced {
+		return advancedFallbackFor(providers, stored, caller, defaultRef())
+	}
+	if caller.Provider != "" {
+		if ref, ok := standardHintIn(providers, infoOf, caller.Provider, provider.ModelStem(caller.Model)); ok {
+			return core.ResolvedModel{ModelRef: ref}, true
+		}
+	}
+	fallback := defaultRef()
+	hasDefault := fallback.Provider != "" && fallback.Model != ""
+	if hasDefault && fallback.Provider != caller.Provider {
+		// Borrowed: the caller's vendor if this provider serves it, and
+		// otherwise the vendor of the default the user chose to run there.
+		if ref, ok := standardHintIn(providers, infoOf, fallback.Provider,
+			provider.ModelStem(caller.Model), provider.ModelStem(fallback.Model)); ok {
+			return core.ResolvedModel{ModelRef: ref}, true
+		}
+	}
+	if hasDefault && providerAvailableIn(providers, fallback.Provider) {
+		return core.ResolvedModel{ModelRef: fallback,
+			Fallback: "no " + string(tier) + " model available, using the default " + fallback.Provider + "/" + fallback.Model}, true
+	}
+	return core.ResolvedModel{}, false
+}
+
+// advancedFallbackFor is the advanced tier when the user has pinned no model
+// that can run: their default model, and with none available the caller's own.
+// Either way it says so, naming the pin (stored) when there is one whose
+// provider is unavailable, so the agent knows it did not get the model the user
+// set for the tier.
+func advancedFallbackFor(providers []ProviderStatus, stored, caller, defaultModel core.ModelRef) (core.ResolvedModel, bool) {
+	why := "no advanced model is set"
+	if stored.Provider != "" && stored.Model != "" {
+		why = "the advanced model " + stored.Provider + "/" + stored.Model + " is not available"
+	}
+	if defaultModel.Provider != "" && defaultModel.Model != "" && providerAvailableIn(providers, defaultModel.Provider) {
+		return core.ResolvedModel{ModelRef: defaultModel,
+			Fallback: why + ", using the default " + defaultModel.Provider + "/" + defaultModel.Model}, true
+	}
+	if caller.Provider != "" && caller.Model != "" && providerAvailableIn(providers, caller.Provider) {
+		return core.ResolvedModel{ModelRef: caller,
+			Fallback: why + ", staying on " + caller.Provider + "/" + caller.Model}, true
+	}
+	return core.ResolvedModel{}, false
+}
+
+// maxModelCandidates bounds the list namedModelFor offers back, so a short
+// fragment of a name ("gpt") cannot put a whole catalogue in front of the
+// model that asked.
+const maxModelCandidates = 10
+
+// namedModelFor resolves a model an agent named — normally because the user
+// named it — to a concrete model, or returns the "provider/id" candidates it
+// could have meant (none when nothing comes close).
+//
+// Only what the user could pick themselves is matched: models they have not
+// hidden, on providers that are available and can chat. want may be an id, a
+// "provider/id" pair, or a display name. The passes, each tried only when the
+// one before matched nothing: an exact id, an exact display name, an id prefix
+// ("claude-haiku-4-5" → its one dated id). Within a pass, matches on the
+// caller's provider win, and what remains is chosen only when it is a single
+// model; several come back as candidates. Catalogue order cannot break the
+// tie, because it says nothing about which model is newest — some providers
+// list oldest first. A name no pass matches is never guessed at either: the
+// models whose id or display name contains it come back as candidates.
+func namedModelFor(providers []ProviderStatus, want string, caller core.ModelRef) (core.ModelRef, []string) {
+	want = strings.TrimSpace(want)
+	if want == "" {
+		return core.ModelRef{}, nil
+	}
+	// A provider prefix is recognised only when it names a provider, because
+	// model ids carry slashes of their own ("z-ai/glm-4.6").
+	only, id := "", want
+	if i := strings.Index(want, "/"); i > 0 {
+		for _, p := range providers {
+			if p.Name == want[:i] {
+				only, id = p.Name, want[i+1:]
+				break
+			}
+		}
+	}
+
+	var pool []namedModel
+	for _, p := range providers {
+		if !p.Available || p.DecisionOnly || (only != "" && p.Name != only) {
+			continue
+		}
+		for _, m := range p.ModelsWithContext {
+			if !m.Hidden {
+				pool = append(pool, namedModel{provider: p.Name, model: m})
+			}
+		}
+	}
+
+	lower := strings.ToLower(id)
+	passes := []func(namedModel) bool{
+		func(c namedModel) bool { return strings.EqualFold(c.model.ID, id) },
+		func(c namedModel) bool {
+			return c.model.DisplayName != "" && strings.EqualFold(c.model.DisplayName, id)
+		},
+		func(c namedModel) bool { return strings.HasPrefix(strings.ToLower(c.model.ID), lower) },
+	}
+	for _, matches := range passes {
+		hits := filterNamedModels(pool, matches)
+		if len(hits) == 0 {
+			continue
+		}
+		if onCaller := filterNamedModels(hits, func(c namedModel) bool { return c.provider == caller.Provider }); len(onCaller) > 0 {
+			hits = onCaller
+		}
+		if len(hits) == 1 {
+			return core.ModelRef{Provider: hits[0].provider, Model: hits[0].model.ID}, nil
+		}
+		return core.ModelRef{}, namedModelCandidates(hits)
+	}
+	return core.ModelRef{}, namedModelCandidates(filterNamedModels(pool, func(c namedModel) bool {
+		return strings.Contains(strings.ToLower(c.model.ID), lower) ||
+			strings.Contains(strings.ToLower(c.model.DisplayName), lower)
+	}))
+}
+
+// namedModel is one model namedModelFor may choose: a visible model, with the
+// provider listing it.
+type namedModel struct {
+	provider string
+	model    ModelWithContext
+}
+
+func filterNamedModels(in []namedModel, keep func(namedModel) bool) []namedModel {
+	var out []namedModel
+	for _, c := range in {
+		if keep(c) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// namedModelCandidates spells models as the "provider/id" pairs namedModelFor
+// accepts back, at most maxModelCandidates of them.
+func namedModelCandidates(models []namedModel) []string {
+	var out []string
+	for _, c := range models {
+		if len(out) == maxModelCandidates {
+			break
+		}
+		out = append(out, c.provider+"/"+c.model.ID)
+	}
+	return out
 }
 
 // decisionModelFor returns the concrete {provider, model} of the decision model

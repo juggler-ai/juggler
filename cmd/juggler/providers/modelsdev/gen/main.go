@@ -5,8 +5,14 @@
 // Command gen refreshes the models.dev snapshot compiled into Juggler: it
 // fetches the catalogue, trims it (trim) and writes snapshot.json,
 // then prints what changed so the refresh can be reviewed before it is
-// committed. Run it through `make models-sync`, or `go generate` in the
-// package directory.
+// committed. Run it through `make models-sync`, which writes the snapshot only
+// once the audits of the built-in tables, tier hints and reasoning levels pass.
+//
+// `make models-sync` runs it twice: once with an empty -o to fetch the catalogue
+// and keep it raw (-raw) for the audits of the built-in tables, tier hints and
+// reasoning levels,
+// and once with -from that copy to write the snapshot, only after the audits
+// pass.
 //
 // It is a development tool: it is not linked into the app, which never
 // contacts models.dev.
@@ -35,7 +41,7 @@ const (
 )
 
 func main() {
-	out := flag.String("o", "snapshot.json", "snapshot file to write")
+	out := flag.String("o", "snapshot.json", "snapshot file to write; empty to write none, only the -raw copy")
 	source := flag.String("url", defaultSource, "models.dev api.json to fetch")
 	from := flag.String("from", "", "read api.json from this file instead of fetching (the snapshot still records -url as its source)")
 	raw := flag.String("raw", "", "also keep the untrimmed api.json here, for the drift audit of the built-in tables (TestModelsDevDrift)")
@@ -48,6 +54,9 @@ func main() {
 }
 
 func run(out, source, from, keepRaw string) error {
+	if out == "" && keepRaw == "" {
+		return fmt.Errorf("nothing to write: -o is empty and no -raw path is given")
+	}
 	raw, err := load(source, from)
 	if err != nil {
 		return err
@@ -59,6 +68,9 @@ func run(out, source, from, keepRaw string) error {
 		if err := writeAtomic(keepRaw, raw); err != nil {
 			return err
 		}
+	}
+	if out == "" {
+		return nil
 	}
 	next, err := trim(raw, source, time.Now().UTC().Format(time.DateOnly))
 	if err != nil {

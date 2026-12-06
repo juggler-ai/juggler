@@ -12,8 +12,9 @@ import (
 )
 
 // TestContextWindow pins the known windows and the unknown-model default: the
-// 1M flagship, the 256K K2.x line, and a yet-unseen id falling back to the
-// conservative default.
+// 1M K3 series (1,048,576 — "All K3 series models support a 1,048,576-token
+// context window", Kimi pricing docs), the 256K K2.x line, and a yet-unseen id
+// falling back to the conservative default.
 //
 // The retired ids are here too, as defaults rather than entries. Moonshot
 // switched the kimi-k2.5 and moonshot-v1 series off on 2026-08-31 and now 404s
@@ -24,7 +25,9 @@ func TestContextWindow(t *testing.T) {
 		model string
 		want  int
 	}{
-		{"kimi-k3", 1000000},
+		{"kimi-k3", 1048576},
+		{"kimi-k3.1-pro", 1048576},
+		{"kimi-k3.1-pro-highspeed", 1048576},
 		{"kimi-k2.7-code", 256000},
 		{"kimi-k2.7-code-highspeed", 256000},
 		{"kimi-k2.6", 256000},
@@ -45,11 +48,13 @@ func TestContextWindow(t *testing.T) {
 // chain-of-thought, and no model's output cap exceeds its own context window
 // (which would make max_tokens structurally impossible and 400 the request).
 func TestOutputCapReasoningHeadroomAndFitsWindow(t *testing.T) {
-	if got := maxOutputCaps.Lookup("kimi-k3"); got < 65536 {
-		t.Errorf("maxOutput(kimi-k3) = %d, want >= 65536 (reasoning needs headroom)", got)
+	for _, model := range []string{"kimi-k3", "kimi-k3.1-pro", "kimi-k3.1-pro-highspeed"} {
+		if got := maxOutputCaps.Lookup(model); got < 65536 {
+			t.Errorf("maxOutput(%q) = %d, want >= 65536 (reasoning needs headroom)", model, got)
+		}
 	}
 	for _, model := range []string{
-		"kimi-k3", "kimi-k2.7-code", "kimi-k2.7-code-highspeed", "kimi-k2.6", "kimi-latest",
+		"kimi-k3", "kimi-k3.1-pro", "kimi-k3.1-pro-highspeed", "kimi-k2.7-code", "kimi-k2.7-code-highspeed", "kimi-k2.6", "kimi-latest",
 	} {
 		out := maxOutputCaps.Lookup(model)
 		win := contextWindowCaps.Lookup(model)
@@ -59,9 +64,8 @@ func TestOutputCapReasoningHeadroomAndFitsWindow(t *testing.T) {
 	}
 }
 
-// TestInputModalities checks the vision line (K2.5/2.6/2.7 + every -vision-
-// variant) reports image input, while text-only models (kimi-k3, plain
-// moonshot-v1) report none.
+// TestInputModalities checks the vision line (K3, K2.6/2.7 + every -vision-
+// variant) reports image input, while an unclassified id reports none.
 func TestInputModalities(t *testing.T) {
 	vision := []string{
 		"kimi-k3", "kimi-k2.6", "kimi-k2.7-code", "kimi-k2.7-code-highspeed",
@@ -80,14 +84,16 @@ func TestInputModalities(t *testing.T) {
 	}
 }
 
-// TestThinkingSpec verifies only kimi-k3 exposes a reasoning-effort selector
-// (its single native level "max"), and that the K2.x thinking models and legacy
-// moonshot-v1 models expose no selector — sending reasoning_effort to them would
-// be rejected.
+// TestThinkingSpec verifies the K3 series exposes the reasoning_effort levels
+// Kimi's parameter reference documents for it (low, high, max; default max),
+// and that the K2.x thinking models and legacy moonshot-v1 models expose no
+// selector — sending reasoning_effort to them would be rejected.
 func TestThinkingSpec(t *testing.T) {
-	k3 := thinkingSpec("kimi-k3")
-	if !slices.Equal(k3.Levels, []string{"max"}) {
-		t.Errorf("thinkingSpec(kimi-k3).Levels = %v, want [max]", k3.Levels)
+	for _, m := range []string{"kimi-k3", "kimi-k3.1-pro", "kimi-k3.1-pro-highspeed"} {
+		spec := thinkingSpec(m)
+		if !slices.Equal(spec.Levels, []string{"low", "high", "max"}) || spec.Default != "max" {
+			t.Errorf("thinkingSpec(%q) = %v default %q, want [low high max] default max", m, spec.Levels, spec.Default)
+		}
 	}
 	for _, m := range []string{"kimi-k2.7-code", "kimi-k2.6", "kimi-latest"} {
 		if spec := thinkingSpec(m); len(spec.Levels) != 0 {
@@ -107,7 +113,7 @@ func TestCapabilitiesFailClosedOnUncataloguedModel(t *testing.T) {
 		t.Fatal("moonshot registration has no capability resolver")
 	}
 	got, found := info.ResolveModelCapabilities("kimi-k3")
-	want := provider.ModelCapabilities{ContextWindowTokens: 1000000, MaxOutputTokens: 131072}
+	want := provider.ModelCapabilities{ContextWindowTokens: 1048576, MaxOutputTokens: 131072}
 	if !found || got != want {
 		t.Fatalf("kimi-k3 capabilities = (%+v, %v), want (%+v, true)", got, found, want)
 	}

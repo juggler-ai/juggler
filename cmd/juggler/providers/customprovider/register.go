@@ -197,6 +197,10 @@ func descriptorFor(accountID string, inst Instance) openaibase.Descriptor {
 		// arbitrary endpoint is unknown.
 		APIKeyOptional: true,
 		AutoDetect:     func() bool { return liveBaseURL(accountID) != "" },
+		// An endpoint may serve any vendor's models (a LiteLLM proxy, a hosted
+		// router), so the shared tier families: they match only ids that name
+		// a known line, and the caller's own vendor wins.
+		StandardModels: provider.AggregatorStandardModels,
 		// Zero-value Quirks: the standard OpenAI request shape, the safe default
 		// for an endpoint whose divergences are unknown.
 	}

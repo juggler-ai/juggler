@@ -5,7 +5,10 @@
 package gemini
 
 import (
+	"slices"
 	"testing"
+
+	"google.golang.org/genai"
 )
 
 func TestGeminiThinkingSpec(t *testing.T) {
@@ -44,5 +47,54 @@ func TestGeminiThinkingSpec(t *testing.T) {
 	}
 	if _, ok := flash.budgetFor("garbage"); ok {
 		t.Error("unknown level must omit")
+	}
+}
+
+// TestGeminiThinkingLevels pins the Gemini 3.x and 4 level sets, which Google
+// documents per model and which reach the wire as thinkingLevel, never as a
+// budget. A level a model does not take is an error from the API, so each set
+// is exactly the documented one and an unknown model gets no control at all.
+func TestGeminiThinkingLevels(t *testing.T) {
+	minimalToHigh := []string{"minimal", "low", "medium", "high"}
+	lowToHigh := []string{"low", "medium", "high"}
+	lowToXhigh := []string{"low", "medium", "high", "xhigh"}
+	cases := map[string][]string{
+		"models/gemini-3.1-pro-preview":      lowToHigh,
+		"gemini-3.1-pro-preview-customtools": lowToHigh,
+		"gemini-3-flash-preview":             minimalToHigh,
+		"gemini-3.5-flash":                   minimalToHigh,
+		"gemini-3.6-flash":                   minimalToHigh,
+		"gemini-3.7-flash":                   lowToHigh,
+		"models/gemini-3.8-flash":            lowToHigh,
+		"gemini-3.1-flash-lite":              minimalToHigh,
+		"gemini-3.5-flash-lite":              minimalToHigh,
+		"gemini-4-carbon":                    lowToHigh,
+		"gemini-4-argon":                     lowToHigh,
+		"gemini-4-neon":                      lowToXhigh,
+		"models/gemini-4-hydrogen":           lowToXhigh,
+		"gemini-pro-latest":                  nil,
+		"gemini-3.9-flash":                   nil,
+		"gemini-4-krypton":                   nil,
+		"gemini-3.5-flash-preview-tts":       nil,
+	}
+	for model, want := range cases {
+		spec := geminiThinkingSpecFor(model)
+		if !slices.Equal(spec.levels, want) {
+			t.Errorf("%s: levels = %v, want %v", model, spec.levels, want)
+		}
+	}
+
+	config, ok := geminiThinkingSpecFor("models/gemini-3.8-flash").configFor("high")
+	if !ok || config.ThinkingBudget != nil || config.ThinkingLevel != genai.ThinkingLevelHigh || !config.IncludeThoughts {
+		t.Errorf("3.8 Flash at high = %+v, %v; want thinkingLevel HIGH, no budget, thoughts included", config, ok)
+	}
+	if _, ok := geminiThinkingSpecFor("gemini-3.8-flash").configFor("minimal"); ok {
+		t.Error("3.8 Flash rejects minimal; it must not be sent")
+	}
+	if config, ok := geminiThinkingSpecFor("gemini-4-neon").configFor("xhigh"); !ok || config.ThinkingLevel != genai.ThinkingLevelXhigh {
+		t.Errorf("4 Neon at xhigh = %+v, %v; want thinkingLevel XHIGH", config, ok)
+	}
+	if config, ok := geminiThinkingSpecFor("gemini-2.5-flash").configFor("off"); !ok || config.ThinkingBudget == nil || *config.ThinkingBudget != 0 || config.ThinkingLevel != "" {
+		t.Errorf("2.5 Flash off = %+v, %v; want budget 0 and no level", config, ok)
 	}
 }

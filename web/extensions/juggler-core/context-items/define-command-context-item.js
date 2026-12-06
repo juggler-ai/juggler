@@ -107,7 +107,7 @@ class DefineCommandContextItem extends ContextItem {
             },
             model: {
               type: 'string',
-              description: markUntranslated('Optional model id override (subthread run mode only)'),
+              description: markUntranslated('Optional model override (subthread run mode only): one of the user\'s tiers — "cheap", "standard", "advanced", "default" — which follows their settings, or a model id the user named'),
             },
             goal: {
               type: 'string',

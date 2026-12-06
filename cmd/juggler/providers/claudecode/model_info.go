@@ -55,8 +55,11 @@ func Info() provider.ProviderInfo {
 		// known aliases above keep static+live limits and stay fully admitted.
 		AllowUnknownLimits: true,
 		// The CLI's bare Haiku alias — a first-class entry in ListModelsWithInfo,
-		// so it matches exactly. Fast/cheap tier for out-of-band micro-tasks.
-		CheapModel: "haiku",
+		// so it matches exactly, and the CLI keeps it on the newest Haiku its
+		// backend serves. Fast/cheap tier for out-of-band micro-tasks.
+		CheapModels: []string{"haiku"},
+		// The CLI's bare Sonnet alias, for the agent-facing standard tier.
+		StandardModels: []string{"sonnet"},
 		// The provider IS a subprocess, run in the conversation's own directory,
 		// so it can only serve a workspace this machine is able to spawn into.
 		SpawnsLocalProcess: true,

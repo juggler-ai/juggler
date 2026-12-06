@@ -45,10 +45,14 @@ const MODEL_PICKER_POPUP_ID = 'settings-model-picker';
  * "Defaults" tab (id `defaults`): the default-model picker and new-conversation
  * defaults, the cheap-model section (the picker plus a row per background job
  * that spends it — naming conversations, suggesting replies), the decision-model
- * row, the global stream-idle-timeout field, and how diffs are drawn. Seeded
- * from the shared loadConfig() fetch; the pickers persist immediately via PUT
- * /api/default-model, PUT /api/cheap-model and PUT /api/decision-model, the
- * rest via PUT /api/config.
+ * row, the models agents may ask for when they delegate (standard, advanced, and
+ * how far they may choose), the global stream-idle-timeout field, and how diffs
+ * are drawn. Seeded from the shared loadConfig() fetch, except the tier rows,
+ * which read their own, and the agent choice, which comes with the settings
+ * document (onSettingsChanged); the pickers persist immediately via PUT
+ * /api/default-model, /api/cheap-model, /api/decision-model,
+ * /api/standard-model and /api/advanced-model, the agent choice via PUT
+ * /api/settings, the rest via PUT /api/config.
  *
  * The diff rows are the exception to that last clause: they are display
  * preferences nothing on the server reads, so they persist through
@@ -73,6 +77,12 @@ export class DefaultsTab {
     this.cheapModel = { explicit: false };
     /** @type {{provider?: string, model?: string, explicit?: boolean, available?: boolean}} @private - Decision model for tasks that want one, such as Auto-approve. explicit=false means none is chosen and the cheap model is used instead; available=false on an explicit choice means it cannot serve right now. */
     this.decisionModel = { explicit: false };
+    /** @type {Record<'standard'|'advanced', import('../../services/settings-api.js').ModelChoice>} @private - The models an agent gets when it asks for a tier. explicit=false means Automatic, whose pick is autoResolved. */
+    this.tierModels = { standard: { explicit: false }, advanced: { explicit: false } };
+    /** @type {string} @private - How far agents may choose a model: 'off', 'cheap' or 'any' (settings.json models.agentChoice; empty reads as 'cheap'). */
+    this.agentChoice = 'cheap';
+    /** @type {number} @private - Counts re-reads of the agent model section and saves in it, so a re-read that was overtaken is dropped. */
+    this._agentModelsGeneration = 0;
     /** @type {boolean} @private - Whether the model rows have been drawn, so a push has rows to redraw. */
     this._fieldsRendered = false;
     /** @type {{picker: any, offered: () => any[]}|null} @private - The open model picker and the providers its row offers. */
@@ -125,7 +135,46 @@ export class DefaultsTab {
       (/** @type {any} */ a, /** @type {any} */ b) => String(a.displayName).localeCompare(String(b.displayName))
     );
     if (this._openPicker) this._openPicker.picker.providers = this._openPicker.offered();
-    if (this._fieldsRendered) void this._refreshModelChoices();
+    if (this._fieldsRendered) {
+      void this._refreshModelChoices();
+      void this._refreshAgentModels();
+    }
+  }
+
+  /**
+   * Re-read the standard and advanced models and redraw their rows. What each
+   * tier's Automatic resolves to follows the provider list, so this runs on
+   * every push as the other model rows do, under the same rules: a failed read
+   * keeps what is held, a read overtaken by a newer one or by a save is
+   * dropped, and an open picker defers the redraw until it closes.
+   * @returns {Promise<void>}
+   * @private
+   */
+  async _refreshAgentModels() {
+    const generation = ++this._agentModelsGeneration;
+    const [standard, advanced] = await Promise.all([
+      settingsApi.getTierModel('standard', { fallback: this.tierModels.standard }),
+      settingsApi.getTierModel('advanced', { fallback: this.tierModels.advanced }),
+    ]);
+    if (generation !== this._agentModelsGeneration) return;
+    this.tierModels = { standard: standard || this.tierModels.standard, advanced: advanced || this.tierModels.advanced };
+    if (this._openPicker) {
+      this._rowsStale = true;
+      return;
+    }
+    this._renderAgentModelRows();
+  }
+
+  /**
+   * The settings document arrived or changed, here or in another window: take
+   * how far agents may choose a model from it. The select is left alone while
+   * it has focus, so a choice being made is not taken away.
+   * @param {any} settings - The whole settings document.
+   */
+  onSettingsChanged(settings) {
+    this.agentChoice = settings?.models?.agentChoice || 'cheap';
+    const select = this.host.querySelector('#agent-model-choice-select');
+    if (select && document.activeElement !== select) /** @type {HTMLSelectElement} */ (select).value = this.agentChoice;
   }
 
   /**
@@ -164,6 +213,175 @@ export class DefaultsTab {
     this.renderDefaultModelField();
     this.renderCheapModelField();
     this.renderDecisionModelField();
+    this._renderAgentModelRows();
+  }
+
+  /**
+   * Redraw the agent model section: the choice row and the two tier rows.
+   * @private
+   */
+  _renderAgentModelRows() {
+    this._renderAgentChoiceRow();
+    this._renderTierModelRow('standard');
+    this._renderTierModelRow('advanced');
+  }
+
+  /**
+   * Render the "Let agents choose a model" row: how far an agent may pick the
+   * model of a thread or conversation it starts. Persists to settings.json
+   * (models.agentChoice) via PUT /api/settings, which the server reads on each
+   * request, and is put back as it was if the save fails.
+   * @private
+   */
+  _renderAgentChoiceRow() {
+    const container = this.host.querySelector('#agent-model-choice-container');
+    if (!container) return;
+    container.innerHTML = '';
+
+    const row = document.createElement('div');
+    row.className = 'settings-group provider-field';
+
+    const infoColumn = document.createElement('div');
+    infoColumn.className = 'provider-info';
+    const name = document.createElement('div');
+    name.className = 'provider-name';
+    name.textContent = t('Let agents choose a model');
+    const desc = document.createElement('div');
+    desc.className = 'provider-description';
+    desc.textContent = t('"Cheap model only" lets delegated work cost less, never more.');
+    infoColumn.appendChild(name);
+    infoColumn.appendChild(desc);
+
+    const controlColumn = document.createElement('div');
+    controlColumn.className = 'provider-control';
+    const select = document.createElement('select');
+    select.className = 'settings-select field-input';
+    select.id = 'agent-model-choice-select';
+    /** @type {Array<[string, string]>} */
+    const choices = [
+      ['off', t('Off — always their own model')],
+      ['cheap', t('Cheap model only')],
+      ['any', t('Any model')],
+    ];
+    for (const [value, label] of choices) {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = label;
+      select.appendChild(option);
+    }
+    select.value = this.agentChoice;
+    select.addEventListener('change', () => void this._saveAgentChoice(select.value));
+    controlColumn.appendChild(select);
+
+    row.appendChild(infoColumn);
+    row.appendChild(controlColumn);
+    container.appendChild(row);
+  }
+
+  /**
+   * Persist how far agents may choose a model. Applied optimistically and put
+   * back as it was if the save fails.
+   * @param {string} choice - 'off', 'cheap' or 'any'.
+   * @private
+   */
+  async _saveAgentChoice(choice) {
+    const previous = this.agentChoice;
+    // A re-read of the section already in flight predates this one.
+    this._agentModelsGeneration++;
+    this.agentChoice = choice;
+    try {
+      await settingsApi.updateSettings({ models: { agentChoice: choice } });
+    } catch (err) {
+      console.error('[SettingsPanel] Failed to save the agent model choice:', err);
+      this.agentChoice = previous;
+      this._renderAgentChoiceRow();
+      await showAlert(t('Couldn\'t save which models agents may choose.\n\n{error}', { error: errorText(err) }), t('Error'));
+    }
+  }
+
+  /**
+   * Render the Standard or Advanced model row: what an agent gets when it asks
+   * for that tier. Standard on "Automatic" follows the provider the agent runs
+   * on, so the status line names what it gives a thread on the default model;
+   * Advanced on "Automatic" is the default model itself, since a model picked
+   * for being more capable is one the user should choose to pay for. Persists
+   * via PUT /api/standard-model or /api/advanced-model.
+   * @param {'standard'|'advanced'} tier
+   * @private
+   */
+  _renderTierModelRow(tier) {
+    const standard = tier === 'standard';
+    this._renderModelRow({
+      containerId: `#${tier}-model-field-container`,
+      nameLabel: standard ? t('Standard model') : t('Advanced model'),
+      description: standard
+        ? t('For everyday work. "Automatic" follows the provider the agent runs on.')
+        : t('For hard reasoning and design. "Automatic" uses your default model.'),
+      current: this.tierModels[tier] || { explicit: false },
+      offeredProviders: () => this._chatProviders(),
+      statusText: (ref) => this._tierModelStatusText(ref),
+      onSave: (config) => this._saveTierModel(tier, config),
+    });
+  }
+
+  /**
+   * A tier row's status line. Automatic with nothing resolved means no
+   * provider is configured: a tier with no hint of its own falls back to the
+   * default model, so nothing resolving leaves nothing to fall back to.
+   * @param {import('../../services/settings-api.js').ModelChoice} ref
+   * @returns {string} short status describing the tier's current state
+   * @private
+   */
+  _tierModelStatusText(ref) {
+    if (!ref || !ref.explicit) {
+      const auto = ref && ref.autoResolved;
+      if (auto && auto.provider && auto.model) {
+        return t('Auto — currently {model}.', { model: modelLabelFromList(this.providers, auto.provider, auto.model) });
+      }
+      return t('Auto — no provider is configured yet.');
+    }
+    return this._explicitModelStatusText(/** @type {{provider?: string, model?: string}} */ (ref));
+  }
+
+  /**
+   * Persist a tier's model. A null config clears it (Automatic), after which
+   * the row re-reads what Automatic now resolves to. Applied optimistically and
+   * put back as it was if the save fails — same contract as the other rows.
+   * @param {'standard'|'advanced'} tier
+   * @param {import('../../model/model-config.js').ModelConfigShape} config
+   * @private
+   */
+  async _saveTierModel(tier, config) {
+    const previous = this.tierModels[tier];
+    // A re-read of the section already in flight predates this one.
+    this._agentModelsGeneration++;
+    const body = this._modelRowBody(config);
+    this.tierModels = {
+      ...this.tierModels,
+      [tier]: {
+        provider: body.provider,
+        model: body.model,
+        thinking: body.thinking || '',
+        serviceTier: body.serviceTier || '',
+        explicit: !!(body.provider && body.model),
+      },
+    };
+    this._renderTierModelRow(tier);
+    try {
+      await settingsApi.setTierModel(tier, body);
+      if (!body.provider || !body.model) {
+        const reread = await settingsApi.getTierModel(tier, { fallback: null });
+        this.tierModels = { ...this.tierModels, [tier]: reread || { explicit: false } };
+        this._renderTierModelRow(tier);
+      }
+    } catch (err) {
+      console.error(`[SettingsPanel] Failed to save the ${tier} model:`, err);
+      this.tierModels = { ...this.tierModels, [tier]: previous };
+      this._renderTierModelRow(tier);
+      await showAlert(tier === 'standard'
+        ? t('Couldn\'t save the standard model.\n\n{error}', { error: errorText(err) })
+        : t('Couldn\'t save the advanced model.\n\n{error}', { error: errorText(err) }), t('Error'));
+    }
   }
 
   /**
@@ -199,6 +417,9 @@ export class DefaultsTab {
       this._fieldsRendered = true;
       this.renderGlobalSettings();
       this._renderModelRows();
+      // The agent model section is not part of the shared load: drawn with what
+      // is held, then filled in by its own read.
+      void this._refreshAgentModels();
       this.renderAutoNameSettings();
       this.renderReplySuggestionsSettings();
       this.renderNewConversationDefaults();

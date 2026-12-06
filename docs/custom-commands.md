@@ -87,8 +87,21 @@ The model override is a full reference — `provider`, `model`, and the `thinkin
 and `serviceTier` dials that model advertises — which is what the editor's model
 picker writes. `model` on its own is also valid: the id is matched against the
 providers you have configured, so a hand-written file (or one the assistant
-writes with `define_command`) needs nothing else. Either way, a model no
-provider offers is ignored and the thread inherits the conversation's own.
+writes with `define_command`) needs nothing else.
+
+`model` may also name one of your model tiers instead of a model: `cheap`,
+`standard`, `advanced` or `default`. The command then runs on whatever that tier
+is set to in Settings → Defaults when you invoke it, so it keeps working as
+models come and go. With `standard` on Automatic, the model is picked from the
+provider of the conversation you run the command in; `advanced` on Automatic is
+your default model, since only you decide to pay for a more capable one. A tier
+name written with a `provider` beside it is read as a model id on that provider,
+not as the tier.
+
+A model that nothing you have configured matches stops the command with a
+message, rather than running it on a model you did not choose. So does a name
+that matches more than one model — the message lists them, so you can write the
+one you mean.
 
 ## Scopes
 

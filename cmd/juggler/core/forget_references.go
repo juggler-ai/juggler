@@ -10,7 +10,7 @@ import (
 
 // ForgetProviderReferences drops the preferences and selections that name a
 // provider id: its hidden models and token limits, and the default, cheap,
-// decision and recent model entries naming it.
+// standard, advanced, decision and recent model entries naming it.
 //
 // This is the only place a provider's curated preferences are destroyed, and it
 // is deliberate. Everywhere else, settings and the model stores KEEP entries
@@ -66,6 +66,13 @@ func ForgetProviderReferences(name string) {
 		jlog.Error("[Accounts] Could not open the decision-model store: %v", err)
 	} else {
 		clearModelRefNaming(name, "decision model", store.Load, store.Save)
+	}
+	for _, tier := range []ModelTier{ModelTierStandard, ModelTierAdvanced} {
+		if store, err := NewModelTierStore(tier); err != nil {
+			jlog.Error("[Accounts] Could not open the %s-model store: %v", tier, err)
+		} else {
+			clearModelRefNaming(name, string(tier)+" model", store.Load, store.Save)
+		}
 	}
 	if store, err := NewRecentModelsStore(); err != nil {
 		jlog.Error("[Accounts] Could not open the recent-models store: %v", err)

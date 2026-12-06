@@ -1036,22 +1036,46 @@ type ProviderInfo struct {
 	// external agent protocols); their requests dispatch with no admission
 	// check rather than dying with UnknownContextLimitError.
 	AllowUnknownLimits bool
-	// CheapModel names this provider's preferred low-cost / fast model id, used
-	// for out-of-band micro-tasks (e.g. auto-naming a tab) when the user has not
-	// pinned an explicit cheap model. Empty ⇒ this provider offers no cheap tier
+	// ThinkingLevels returns the reasoning levels the provider offers for model
+	// without asking its endpoint, spelt as the vendor's own wire values
+	// ("low", "xhigh", "max") — the hand-kept per-model sets, which a value
+	// the model does not take turns into a rejected request. Nil when the
+	// provider keeps no such set: its levels come only from a live catalog, or
+	// are Juggler's own names for something else (a thinking budget). It is
+	// what the release-time audit checks those sets against.
+	ThinkingLevels func(model string) []string
+	// CheapModels names, in order of preference, this provider's low-cost /
+	// fast model line, used for out-of-band micro-tasks (e.g. auto-naming a tab)
+	// and an agent's "cheap" tier when the user has not pinned a cheap model.
+	// Each entry is read like StandardModels: normally the vendor's small line
+	// as a family ("claude-haiku-*"), resolved to the newest of it the live
+	// catalog lists. It names a line the vendor sells as its cheap one — never
+	// a guess from a price or a size. Empty ⇒ this provider offers no cheap tier
 	// and never auto-derives (callers then fall through to the next resolution
-	// step, or no-op). Presentation/selection only — never sent on the wire as-is
-	// without validation against the live model list.
-	CheapModel string
-	// DefaultModels names, in order of preference, the model ids a new
+	// step, or no-op).
+	CheapModels []string
+	// DefaultModels names, in order of preference, the models a new
 	// conversation starts on when the user has no explicit default and this is
-	// the preferred provider. The first one the provider's live catalog lists
-	// and the user has not hidden wins; with none of them present the
+	// the preferred provider. Read like StandardModels: normally a family
+	// ("gpt-*-sol"), resolved to the newest of its line the provider's live
+	// catalog lists and the user has not hidden; with nothing matching, the
 	// provider's first visible model is used. Empty ⇒ always that first model.
 	//
 	// This exists because a catalog's own order puts its flagship first, and
 	// the automatic default is spent without the user ever choosing it.
 	DefaultModels []string
+	// StandardModels names, in order of preference, this provider's everyday
+	// working models: what an agent gets when it asks for the "standard" tier
+	// and the user has not chosen one. Each entry is normally a model family
+	// ("claude-sonnet-*"), which resolves to the newest of its line the live
+	// catalog lists and the user has not hidden; an entry without "*" names a
+	// model outright (ResolveModelHints). Empty ⇒ DefaultModels stands in, and
+	// with both empty the provider offers no standard tier of its own.
+	//
+	// There is no advanced counterpart: a model picked on the user's behalf for
+	// being more capable costs more than the one they chose, so the advanced
+	// tier is only ever the user's own choice (server.tierModelFor).
+	StandardModels []string
 	// Decisions marks a provider whose models can answer decision requests (it
 	// implements Decider). It is declared here as well as in the type so the
 	// settings UI can tell which providers offer a decision model without

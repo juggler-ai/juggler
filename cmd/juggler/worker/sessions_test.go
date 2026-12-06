@@ -5,9 +5,13 @@
 package worker
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
+
+	"juggler/cmd/juggler/core"
 )
 
 // threadItems returns a thread's transcript, or nil.
@@ -96,24 +100,130 @@ func TestSessionNaming(t *testing.T) {
 // TestSessionPreamble pins the line every session-backed result opens with. It
 // is read on every delegated call, so it is information, not voice: the handle,
 // whether this call started the session or continued one, and the status
-// whenever the run ended as anything other than rest.
+// whenever the run ended as anything other than rest — and, on the call that
+// started it, the model the call asked for.
 func TestSessionPreamble(t *testing.T) {
 	cases := []struct {
 		name   string
 		call   int
 		status string
+		model  string
 		want   string
 	}{
-		{"explore-2", 1, runStatusRest, "explore-2 · new"},
-		{"explore-2", 3, runStatusRest, "explore-2 · resumed, call 3"},
-		{"explore-2", 3, runStatusError, "explore-2 · resumed, call 3 · error"},
-		{"auth-hunt", 1, runStatusCancelled, "auth-hunt · new · cancelled"},
+		{"explore-2", 1, runStatusRest, "", "explore-2 · new"},
+		{"explore-2", 3, runStatusRest, "", "explore-2 · resumed, call 3"},
+		{"explore-2", 3, runStatusError, "", "explore-2 · resumed, call 3 · error"},
+		{"auth-hunt", 1, runStatusCancelled, "", "auth-hunt · new · cancelled"},
+		{"thread-1", 1, runStatusRest, "cheap: jev/jev-mini", "thread-1 · new · on cheap: jev/jev-mini"},
+		{"thread-1", 2, runStatusRest, "cheap: jev/jev-mini", "thread-1 · resumed, call 2"},
 	}
 	for _, c := range cases {
-		if got := sessionPreamble(c.name, c.call, c.status); got != c.want {
-			t.Errorf("sessionPreamble(%q, %d, %q) = %q, want %q", c.name, c.call, c.status, got, c.want)
+		if got := sessionPreamble(c.name, c.call, c.status, c.model); got != c.want {
+			t.Errorf("sessionPreamble(%q, %d, %q, %q) = %q, want %q", c.name, c.call, c.status, c.model, got, c.want)
 		}
 	}
+}
+
+// TestCreateThreadModelChoice pins create_thread's model parameter: what it
+// asks for is resolved against the calling thread's model and stamped on the
+// child, with the choice recorded for the result's preamble; a refusal answers
+// the call without opening a thread; and a session that already exists keeps
+// its model — a call naming one is refused rather than switching the model
+// under a transcript another model wrote.
+func TestCreateThreadModelChoice(t *testing.T) {
+	newWorker := func(t *testing.T) *ConversationWorker {
+		t.Helper()
+		w := NewConversationWorker("test-conv", "user:test")
+		t.Cleanup(w.doc.Destroy)
+		w.currentRun().storeState(StateProcessing)
+		w.doc.ensureItems()
+		w.SetAgentModelResolver(func(_ context.Context, spec string, caller ModelConfig) (core.ResolvedModel, error) {
+			switch spec {
+			case "cheap":
+				return core.ResolvedModel{ModelRef: ModelConfig{Provider: "jev", Model: "jev-mini", Thinking: "low"}}, nil
+			case "standard":
+				return core.ResolvedModel{ModelRef: ModelConfig{Provider: "jev", Model: "jev-default"},
+					Fallback: "no standard model available, using the default jev/jev-default"}, nil
+			}
+			return core.ResolvedModel{}, errors.New("the user lets agents choose only the cheap model")
+		})
+		return w
+	}
+	refusalFor := func(w *ConversationWorker, toolUseID string) ConversationItem {
+		for _, item := range w.doc.GetItems() {
+			if item.Type == ItemTypeMetaToolResult && item.ToolUseID == toolUseID {
+				return item
+			}
+		}
+		return ConversationItem{}
+	}
+
+	t.Run("a tier is stamped on the child", func(t *testing.T) {
+		w := newWorker(t)
+		if err := w.currentRun().executeCreateThread("tu-1", "create_thread",
+			json.RawMessage(`{"goal":"Scan","prompt":"List the files","model":"cheap"}`)); err != nil {
+			t.Fatal(err)
+		}
+		thread := onlyThread(t, w)
+		mc := w.doc.ResolveEffectiveModelConfig(thread.ItemID)
+		if mc == nil || *mc != (ModelConfig{Provider: "jev", Model: "jev-mini", Thinking: "low"}) {
+			t.Fatalf("child model = %+v, want jev/jev-mini at low", mc)
+		}
+		if thread.ModelChoice != "cheap: jev/jev-mini" {
+			t.Errorf("model choice = %q, want %q", thread.ModelChoice, "cheap: jev/jev-mini")
+		}
+	})
+
+	t.Run("a fallback is what the stamp says the child got", func(t *testing.T) {
+		w := newWorker(t)
+		if err := w.currentRun().executeCreateThread("tu-1", "create_thread",
+			json.RawMessage(`{"goal":"Build","prompt":"Write it","model":"standard"}`)); err != nil {
+			t.Fatal(err)
+		}
+		thread := onlyThread(t, w)
+		if mc := w.doc.ResolveEffectiveModelConfig(thread.ItemID); mc == nil || mc.Model != "jev-default" {
+			t.Fatalf("child model = %+v, want the fallback's jev/jev-default", mc)
+		}
+		want := "standard: no standard model available, using the default jev/jev-default"
+		if thread.ModelChoice != want {
+			t.Errorf("model choice = %q, want %q", thread.ModelChoice, want)
+		}
+	})
+
+	t.Run("a refusal answers the call and opens nothing", func(t *testing.T) {
+		w := newWorker(t)
+		if err := w.currentRun().executeCreateThread("tu-1", "create_thread",
+			json.RawMessage(`{"goal":"Think","prompt":"Design it","model":"advanced"}`)); err != nil {
+			t.Fatal(err)
+		}
+		for _, item := range w.doc.GetItems() {
+			if item.Type == ItemTypeThread {
+				t.Fatalf("a refused model opened a thread: %+v", item)
+			}
+		}
+		if r := refusalFor(w, "tu-1"); !r.IsError || !strings.Contains(string(r.Result), "only the cheap model") {
+			t.Errorf("refusal = %+v, want the resolver's reason", r)
+		}
+	})
+
+	t.Run("an existing session keeps its model", func(t *testing.T) {
+		w := newWorker(t)
+		if err := w.currentRun().executeCreateThread("tu-1", "create_thread",
+			json.RawMessage(`{"goal":"Dig","prompt":"Start digging","session":"hunt"}`)); err != nil {
+			t.Fatal(err)
+		}
+		thread := onlyThread(t, w)
+		if err := w.currentRun().executeCreateThread("tu-2", "create_thread",
+			json.RawMessage(`{"goal":"Dig","prompt":"Go deeper","session":"hunt","model":"cheap"}`)); err != nil {
+			t.Fatal(err)
+		}
+		if r := refusalFor(w, "tu-2"); !r.IsError || !strings.Contains(string(r.Result), "keeps the model") {
+			t.Errorf("refusal = %+v, want the session-model refusal", r)
+		}
+		if mc := w.doc.ResolveEffectiveModelConfig(thread.ItemID); mc != nil && mc.Model == "jev-mini" {
+			t.Errorf("the session's model was switched to %+v", mc)
+		}
+	})
 }
 
 // TestSessionBusyIsRefused pins the one-run-at-a-time rule: invoking a session

@@ -270,6 +270,18 @@ class SettingsPanel extends JugglerElement {
                             </div>
                         </div>
 
+                        <div class="settings-section-heading caps-label-lg">${escapeHtml(t('Models for delegated work'))}</div>
+                        <p class="settings-description">
+                            ${escapeHtml(t('When the agent starts a thread or opens a conversation, it can ask for one of these instead of its own model.'))}
+                        </p>
+                        <div class="settings-form" id="agent-models-form">
+                            <div class="settings-card">
+                                <div id="agent-model-choice-container"></div>
+                                <div id="standard-model-field-container"></div>
+                                <div id="advanced-model-field-container"></div>
+                            </div>
+                        </div>
+
                         <div class="settings-form settings-global-form" id="global-settings"></div>
                     </section>
 

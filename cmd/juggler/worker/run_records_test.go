@@ -1310,7 +1310,7 @@ func TestTrailingViewKeepsItsOwnCallIdentity(t *testing.T) {
 		t.Fatalf("the pair must close the call the item stands for, got %v", got)
 	}
 	content, _ := got[1]["content"].(string)
-	if !strings.HasPrefix(content, sessionPreamble("hunt", 2, runStatusRest)) {
+	if !strings.HasPrefix(content, sessionPreamble("hunt", 2, runStatusRest, "")) {
 		t.Errorf("the preamble must still describe call 2, got %q", content)
 	}
 	if !strings.Contains(content, "the router does, in serve.go") {

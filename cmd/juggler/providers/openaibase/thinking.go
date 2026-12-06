@@ -70,6 +70,17 @@ func EffortSpec(defaultLevel string, levels ...string) ThinkingSpec {
 func OpenAIThinkingSpec(modelID string) ThinkingSpec {
 	m := strings.ToLower(modelID)
 
+	// GPT-6.2 Astra and Sol: low to max, and both reject "none" (OpenAI's
+	// deployment checklist and both model pages). No default is documented,
+	// so none is labelled; the model's own default applies when no level is
+	// sent. "max" is accepted on the Responses API, which every GPT-5.6+
+	// model is sent through (IsResponsesAPIModel); Chat Completions answers
+	// it with a 400 naming low…xhigh, so a path that forced Chat Completions
+	// for these models would need its own set.
+	if strings.HasPrefix(m, "gpt-6.2-astra") || strings.HasPrefix(m, "gpt-6.2-sol") {
+		return EffortSpec("", "low", "medium", "high", "xhigh", "max")
+	}
+
 	// GPT-6 Astra: no off tier at all, and two tiers above "high".
 	if strings.HasPrefix(m, "gpt-6-astra") {
 		return EffortSpec("low", "low", "medium", "high", "xhigh", "max")
@@ -98,6 +109,14 @@ func OpenAIThinkingSpec(modelID string) ThinkingSpec {
 			return EffortSpec("medium", "low", "medium", "high", "xhigh")
 		}
 		return EffortSpec("medium", "low", "medium", "high")
+	}
+
+	// A -pro model takes a narrower set than its generation (gpt-5-pro "only
+	// supports" high; gpt-5.2-pro to 5.5-pro medium, high and xhigh — their
+	// model pages), so the generation's rule below must not reach it. It runs
+	// at its own default.
+	if strings.HasPrefix(m, "gpt-") && strings.Contains(m, "-pro") {
+		return ThinkingSpec{}
 	}
 
 	// GPT-5 family. gpt-5.1/5.2/5.6 accept an explicit "none" for fully-off; the

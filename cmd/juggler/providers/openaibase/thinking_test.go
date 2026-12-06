@@ -66,6 +66,16 @@ func TestOpenAIThinkingSpec(t *testing.T) {
 			wantLevels:  []string{"none", "low", "medium", "high", "xhigh", "max"},
 			wantDefault: "medium",
 		},
+		{
+			// GPT-6.2 Astra and Sol: low to max, and neither takes "none".
+			// OpenAI documents no default, so none is labelled.
+			model:      "gpt-6.2-astra",
+			wantLevels: []string{"low", "medium", "high", "xhigh", "max"},
+		},
+		{
+			model:      "gpt-6.2-sol",
+			wantLevels: []string{"low", "medium", "high", "xhigh", "max"},
+		},
 		{model: "gpt-4o", noControl: true},
 		{model: "gpt-3.5-turbo", noControl: true},
 		{model: "o1-mini", noControl: true}, // no reasoning_effort
@@ -77,6 +87,11 @@ func TestOpenAIThinkingSpec(t *testing.T) {
 		{model: "gpt-5.4", noControl: true},
 		{model: "gpt-5.4-mini", noControl: true},
 		{model: "gpt-5.5", noControl: true},
+		// A -pro model takes a narrower set than its generation (gpt-5-pro
+		// "only supports" high; gpt-5.2-pro medium, high and xhigh), so the
+		// generation's rule must not reach it: it runs at its own default.
+		{model: "gpt-5-pro", noControl: true},
+		{model: "gpt-5.2-pro", noControl: true},
 	}
 	for _, tc := range cases {
 		spec := OpenAIThinkingSpec(tc.model)

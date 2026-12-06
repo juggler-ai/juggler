@@ -28,8 +28,10 @@ import (
 	"juggler/internal/jlog"
 )
 
-//go:generate go run ./gen -o snapshot.json
-
+// snapshot.json is written only by `make models-sync`, which first audits the
+// built-in tables, tier hints and reasoning levels against the catalogue it
+// fetched.
+//
 //go:embed snapshot.json
 var snapshotJSON []byte
 

@@ -41,6 +41,11 @@ type workerDeps struct {
 	// WindowResolverFunc.
 	windowResolver WindowResolverFunc
 
+	// agentModelResolver resolves the model a create_thread call asks for.
+	// Nil (tests / not wired) ⇒ every such request is refused. See
+	// AgentModelResolverFunc.
+	agentModelResolver AgentModelResolverFunc
+
 	// autoCompactGate reports whether automatic compaction is enabled. Nil
 	// (tests / not wired) ⇒ enabled, preserving the default-on behavior. Note
 	// the polarity is the inverse of windowResolver (nil there means unknown).
@@ -151,6 +156,12 @@ func (w *ConversationWorker) SetLLMCaller(fn LLMCallFunc) {
 // WindowResolverFunc.
 func (w *ConversationWorker) SetWindowResolver(fn WindowResolverFunc) {
 	w.setDeps(func(d *workerDeps) { d.windowResolver = fn })
+}
+
+// SetAgentModelResolver injects the resolver for the model a create_thread
+// call asks for. See AgentModelResolverFunc.
+func (w *ConversationWorker) SetAgentModelResolver(fn AgentModelResolverFunc) {
+	w.setDeps(func(d *workerDeps) { d.agentModelResolver = fn })
 }
 
 // SetAutoCompactGate injects the gate that governs whether automatic proactive

@@ -5,6 +5,7 @@
 
 import ContextItem from 'juggler/context-item';
 import { markForTranslation, markUntranslated } from 'juggler/i18n';
+import { modelChoiceProperty } from '../lib/model-choice.js';
 
 /**
  * ThreadContextItem - UI rendering for the create_thread tool.
@@ -66,7 +67,8 @@ class ThreadContextItem extends ContextItem {
             session: {
               type: 'string',
               description: markUntranslated('Optional session name of a thread you already ran here: your prompt continues that thread, which keeps everything it has read and worked out. Omit it to start a fresh thread.')
-            }
+            },
+            model: modelChoiceProperty(markUntranslated('it runs on your model. A continued session keeps its own model, so never pass this with `session`'))
           },
           required: ['goal', 'prompt']
         }

@@ -96,17 +96,20 @@ func descriptor(name, shownAs, codexHome string) openaibase.Descriptor {
 		DisplayProvider:        "OpenAI Codex",
 		// The reason to name one at all: this provider is second in
 		// defaultProviderPreference, so a fresh install that signs in to Codex
-		// and nothing else lands here. The plan catalog has no mini, so this is
-		// the cheapest full model in it — and deliberately not the cheaper
-		// gpt-6-luna, because nothing asks the user before spending this model:
-		// GPT-6 access is off by default for Enterprise accounts, and a cheap
-		// model the account cannot call fails work the user never chose it for.
-		CheapModel: "gpt-5.6-luna",
+		// and nothing else lands here. Luna is the plan's small line; the
+		// newest one the account's live catalog lists is used. Only a live row
+		// counts (server.choosableModels), not the built-in stand-ins the
+		// listing adds back: GPT-6 access is off by default for Enterprise
+		// workspaces, and a cheap model the account cannot call fails work the
+		// user never chose it for.
+		CheapModels: []string{"gpt-*-luna"},
 		// The catalog's priority order puts gpt-6-astra, its most expensive
 		// model, first, and the automatic default would then spend plan quota
-		// on it that the user never chose to. Sol is the everyday tier; newest
-		// first, with gpt-5.6-sol for accounts without GPT-6.
-		DefaultModels:    []string{"gpt-6.1-sol", "gpt-6-sol", "gpt-5.6-sol"},
+		// on it that the user never chose to. Sol is the everyday line, so the
+		// default is the standard tier's rule: the newest Sol the account's
+		// catalog lists.
+		DefaultModels:    provider.VendorStandardModels("gpt"),
+		StandardModels:   provider.VendorStandardModels("gpt"),
 		UnauthorizedHint: hint,
 		ListModelsOverride: func(ctx context.Context, bearerToken string, headers map[string]string) ([]provider.ModelInfo, error) {
 			return listModels(ctx, hint, bearerToken, headers)

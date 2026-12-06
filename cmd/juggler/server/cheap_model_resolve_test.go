@@ -14,12 +14,17 @@ import (
 )
 
 // registerCheapTestProvider registers a throwaway provider whose Info advertises
-// a CheapModel hint, so resolveCheapModel's auto-derive path has something to
-// look up. Registration is a package-global map write with a stable name, so
-// repeated calls across tests just overwrite with identical data.
+// a CheapModels hint, so resolveCheapModel's auto-derive path has something to
+// look up; an empty cheapModel advertises none. Registration is a
+// package-global map write with a stable name, so repeated calls across tests
+// just overwrite with identical data.
 func registerCheapTestProvider(name, cheapModel string) {
+	var hints []string
+	if cheapModel != "" {
+		hints = []string{cheapModel}
+	}
 	provider.RegisterProvider(
-		provider.ProviderInfo{Name: name, CheapModel: cheapModel},
+		provider.ProviderInfo{Name: name, CheapModels: hints},
 		func(provider.Config) (provider.Provider, error) { return nil, nil },
 	)
 }

@@ -130,6 +130,16 @@ line you already had and cuts the assertion that says what broke.
   it after any vendor announcement, and before a release. The no-network half,
   `TestCatalogInvariants`, runs every time and checks every catalogued model for
   limits that cannot be right.
+- **A model picked on the user's behalf is named by family, not id**
+  (`CheapModels` / `StandardModels` / `DefaultModels`, resolved by
+  `provider.ResolveModelHints`), so a new version is picked up without an edit.
+  The advanced tier is never derived: unset, it is the user's default model.
+  What can still fall behind — a family renamed, a model named outright — is
+  checked by `TestTierHintsPickNewestCatalogued` (every run, against the
+  catalogs), by `TestCatalogDrift` (live lists), and by `make models-sync`,
+  which writes no snapshot until `TestModelTiersAgainstModelsDev` and
+  `TestThinkingLevelsAgainstModelsDev` (the hand-kept reasoning-level sets)
+  pass against the catalogue it fetched.
 - Suite timings are load-sensitive. A browser test that fails in a full run and
   passes alone is not a regression in the code it asserts on — re-run the exact
   subtest in isolation before investigating it. It is not automatically "just

@@ -30,6 +30,7 @@ import {
 } from '../lib/git-scope.js';
 import { createAbsence } from './git/absence.js';
 import { createActions } from './git/actions.js';
+import { createBusy, waiting } from './git/busy.js';
 import { createChangesPlace } from './git/changes-place.js';
 import { createCommandLog } from './git/command-log.js';
 import { createHead } from './git/head.js';
@@ -502,6 +503,9 @@ class GitPin extends PinboardItemType {
     root.tabIndex = 0;
     const body = createElement('div', 'git-pin__place git-pin__place--review');
     const content = createElement('div', 'git-pin__content');
+    // Review's sign of work, after the scope control: a review read again over
+    // the one on screen — the first read's placeholder spins for itself.
+    const reviewBusy = createBusy(body);
     container.replaceChildren(root);
 
     /** @type {import('../lib/git-client.js').GitReview|null} */
@@ -605,7 +609,7 @@ class GitPin extends PinboardItemType {
     input.setAttribute('list', listId);
     const apply = /** @type {HTMLButtonElement} */ (createElement('button', 'git-pin__scope-apply btn btn-xs btn-neutral', t('Show')));
     apply.type = 'button';
-    bar.append(select.element, input, apply, recentList);
+    bar.append(select.element, input, apply, reviewBusy.element, recentList);
 
     /** @returns {string[]} The expressions this pin remembers. */
     const recent = () => normalizeRecent(config.recent);
@@ -650,7 +654,7 @@ class GitPin extends PinboardItemType {
       if (!review) {
         // Nothing read yet is not the same as no repository, and saying the
         // wrong one of those is worse than saying neither.
-        const parts = [createElement('div', 'git-pin__quiet', t('Checking…'))];
+        const parts = [waiting('git-pin__quiet', t('Checking…'))];
         if (error) {
           parts.push(inlineError('git-pin__error', scope === DEFAULT_SCOPE
             ? t("Couldn't read the working tree. {error}", { error })
@@ -694,7 +698,9 @@ class GitPin extends PinboardItemType {
       const conv = asked === TURN_SCOPE ? turnConv() : '';
       askedConv = conv;
       try {
-        const next = await gitOf().review({ scope: asked, ...(conv ? { conv } : {}), ...workspaceOption() });
+        const reading = gitOf().review({ scope: asked, ...(conv ? { conv } : {}), ...workspaceOption() });
+        if (review) reviewBusy.track(reading);
+        const next = await reading;
         if (!live || mine !== generation) return;
         review = next;
         reviewScope = asked;

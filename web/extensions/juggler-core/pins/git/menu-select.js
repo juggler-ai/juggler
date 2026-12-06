@@ -16,6 +16,7 @@
  */
 
 import { attachMenuKeyboard, attachMenuTrigger, createElement, focusMenuChoice, focusMenuItem, presentPopup } from 'juggler/ui';
+import { spinner } from './busy.js';
 import { icon } from './icons.js';
 
 /**
@@ -33,7 +34,7 @@ import { icon } from './icons.js';
  * @property {(choices: MenuChoice[], value: string) => void} set - The choices, and which is chosen.
  * @property {(value: string) => void} setValue - Choose one, quietly.
  * @property {(words: string) => void} setPending - More choices are still being
- *   found, and these words say so ('' once they all are): the chevron turns, and
+ *   found, and these words say so ('' once they all are): a spinner stands for the chevron, and
  *   the menu ends with a row saying it — open or not, as the choices are.
  * @property {() => string} value - The chosen value.
  * @property {() => void} open - Open the menu, as a click would; toggles it closed when open.
@@ -57,8 +58,7 @@ export function createMenuSelect({ className, label, onChoose, expand, bare = fa
   button.setAttribute('aria-label', label);
   const text = createElement('span', 'git-select__text text-truncate');
   const chevron = icon('chev');
-  const spinner = icon('sync');
-  spinner.classList.add('git-select__spin');
+  const turning = spinner();
   button.append(text, chevron);
 
   /** @type {MenuChoice[]} */
@@ -78,8 +78,8 @@ export function createMenuSelect({ className, label, onChoose, expand, bare = fa
     button.dataset.value = chosen;
     if (pending) button.setAttribute('aria-busy', 'true');
     else button.removeAttribute('aria-busy');
-    const glyph = pending ? spinner : chevron;
-    if (!glyph.isConnected) (pending ? chevron : spinner).replaceWith(glyph);
+    const glyph = pending ? turning : chevron;
+    if (!glyph.isConnected) (pending ? chevron : turning).replaceWith(glyph);
   };
 
   const close = () => {
@@ -130,9 +130,7 @@ export function createMenuSelect({ className, label, onChoose, expand, bare = fa
       const row = createElement('li', 'menu-item git-select-menu__pending');
       row.setAttribute('role', 'none');
       row.setAttribute('aria-busy', 'true');
-      const glyph = icon('sync');
-      glyph.classList.add('git-select__spin');
-      row.append(glyph, createElement('span', 'text-truncate', pending));
+      row.append(spinner(), createElement('span', 'text-truncate', pending));
       rows.push(row);
     }
     menu.replaceChildren(...rows);

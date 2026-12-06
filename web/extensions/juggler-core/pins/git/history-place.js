@@ -84,6 +84,7 @@
 import { formatDate, markForTranslation, translator } from 'juggler/i18n';
 import { contextMenuFor, copyToClipboard, createElement, createReviewPanel, errorText, openMenuAt } from 'juggler/ui';
 import { createActions, menuRows } from './actions.js';
+import { createBusy } from './busy.js';
 import { inlineError } from './inline-error.js';
 import { graphCell } from './graph-cell.js';
 import { createHistoryList, ROW_PX } from './history-list.js';
@@ -307,6 +308,11 @@ export function createHistoryPlace(host) {
   drawPlaceholder();
   search.append(filterInput, fieldSelect.element);
   bar.append(scopeSelect.element, search);
+  // The list's sign of work, at the bar's end: its pages, a catch-up with
+  // moved refs, a commit looked for, and the refs and worktrees its chips are
+  // drawn from.
+  const listBusy = createBusy(listPane);
+  bar.append(listBusy.element);
   // Under the list: why it is empty, or — in the look every place says a
   // failed read in — that it could not be read, with Retry.
   const note = createElement('div', 'git-history__note');
@@ -318,6 +324,8 @@ export function createHistoryPlace(host) {
   const back = /** @type {HTMLButtonElement} */ (createElement('button', 'git-history__back btn btn-icon btn-xs', '‹'));
   back.type = 'button';
   const meta = createElement('div', 'git-history__meta');
+  // The detail's sign of work, beside the commit's id: the commit being read.
+  const detailBusy = createBusy(detail);
   detail.append(crumb, meta);
   /** @type {ReturnType<typeof createReviewPanel>|null} The commit's files, made when the first commit is shown. */
   let panel = null;
@@ -427,11 +435,11 @@ export function createHistoryPlace(host) {
   const list = createHistoryList({
     fetch: (query, signal) => {
       wipAsked = wipWanted();
-      return /** @type {Promise<any>} */ (git().read('log', {
+      return listBusy.track(/** @type {Promise<any>} */ (git().read('log', {
         repo: host.repo(), ...ws(),
         log: { ...scopeQuery(scope), ...(applied.text ? { [applied.field]: applied.text } : {}), ...(wipAsked ? { worktree: true } : {}), ...query },
         signal,
-      }));
+      })));
     },
     buildRow,
     cap,
@@ -550,7 +558,7 @@ export function createHistoryPlace(host) {
       /** @type {GitCommit|null} */
       let named = null;
       try {
-        named = /** @type {any} */ (await git().read('commit', { repo: host.repo(), ...ws(), commit: text, signal: abort.signal }));
+        named = /** @type {any} */ (await listBusy.track(git().read('commit', { repo: host.repo(), ...ws(), commit: text, signal: abort.signal })));
       } catch (_) {
         // Names no commit: it is text to look for.
       }
@@ -627,6 +635,7 @@ export function createHistoryPlace(host) {
       rechipSoon();
     },
     refsFailed,
+    (busy) => listBusy.set('refs', busy),
   );
   /**
    * Moves running, or not yet followed by the selection: a key that moves the
@@ -649,6 +658,7 @@ export function createHistoryPlace(host) {
       rechipSoon();
     },
     refsFailed,
+    (busy) => listBusy.set('trees', busy),
   );
   /** @param {boolean} [fresh] - Drop what is out. */
   const readRefs = (fresh = false) => {
@@ -783,7 +793,7 @@ export function createHistoryPlace(host) {
       const abort = new AbortController();
       rewordAbort = abort;
       try {
-        known = /** @type {any} */ (await git().read('commit', { repo: host.repo(), ...ws(), commit: rev, signal: abort.signal }));
+        known = /** @type {any} */ (await listBusy.track(git().read('commit', { repo: host.repo(), ...ws(), commit: rev, signal: abort.signal })));
       } catch (e) {
         if (live && !abort.signal.aborted) host.toast.error(errorText(e));
         return;
@@ -909,6 +919,7 @@ export function createHistoryPlace(host) {
       renderDetail();
     },
     () => {},
+    (busy) => detailBusy.set('commit', busy),
   );
 
   // The selection settles before its commit is read: the row and the detail's
@@ -1149,7 +1160,7 @@ export function createHistoryPlace(host) {
     copy.setAttribute('aria-label', t('Copy SHA'));
     copy.append(icon('copy'));
     copy.addEventListener('click', () => act({ type: 'copy-sha', sha: wanted }, copy));
-    id.append(idText, copy);
+    id.append(idText, copy, detailBusy.element);
     /** @type {[string, string|Node][]} */
     const pairs = [[t('Commit ID'), id]];
     if (author) pairs.push([t('Author'), t('{author} · {date}', { author: author.name, date: longDate(author.date) })]);

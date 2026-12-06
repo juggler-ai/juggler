@@ -240,6 +240,14 @@ diff-viewer diff-notice[data-kind="loading"] {
     color: var(--text-tertiary);
 }
 
+/* Loading is its spinner alone, centred. */
+diff-viewer diff-notice[data-kind="loading"] juggler-spinner {
+    --spinner-size: 1.75rem;
+
+    display: block;
+    margin: 0 auto;
+}
+
 diff-viewer .diff-hunk {
     margin-bottom: var(--space-8);
 }

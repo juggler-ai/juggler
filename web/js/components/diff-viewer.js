@@ -1376,6 +1376,10 @@ class DiffViewer extends JugglerElement {
     const detail = notice.detail
       ? `<span class="diff-notice-detail">${escapeHtml(notice.detail)}</span>`
       : '';
+    // A patch on its way is a spinner alone; its words are what it says aloud.
+    if (notice.kind === 'loading') {
+      return `<diff-notice data-kind="loading"><juggler-spinner aria-label="${escapeAttr(notice.text)}"></juggler-spinner></diff-notice>`;
+    }
     return `<diff-notice data-kind="${escapeAttr(notice.kind)}">${escapeHtml(notice.text)}${detail}</diff-notice>`;
   }
 

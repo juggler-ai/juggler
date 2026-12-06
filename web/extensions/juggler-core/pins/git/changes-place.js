@@ -74,6 +74,7 @@ import { createListFilter } from './list-filter.js';
 import { fetchLiveFile, renderLiveFileBody } from '../../lib/live-file.js';
 import { closePopover, confirmAction, openPopover } from './popover.js';
 import { createActions, updateSubmodule } from './actions.js';
+import { createBusy, spinner, waiting } from './busy.js';
 import { inlineError } from './inline-error.js';
 import { createVirtualList, remHeight, WINDOWED_ABOVE } from 'juggler/utils/virtual-list';
 
@@ -334,6 +335,10 @@ export function createChangesPlace(host) {
     root: pinRoot,
     onChange: () => renderList(),
   });
+  // The list's sign of work, beside the first section's count (or the clean
+  // tree's words): its status read out, once there is a list to re-read — the
+  // first read's placeholder spins for itself.
+  const listBusy = createBusy(listPane);
   listPane.append(filter.element, scroll, commitBox.element);
   /** Over WINDOWED_ABOVE rows the list is drawn a window at a time. */
   const windowed = /** @type {import('juggler/utils/virtual-list').VirtualList<import('juggler/utils/virtual-list').SectionItem>} */ (createVirtualList({
@@ -356,6 +361,10 @@ export function createChangesPlace(host) {
   const fileHost = createElement('div', 'git-changes__file');
   fileHost.hidden = true;
   const placeholder = createElement('div', 'git-changes__placeholder');
+  // The detail's, beside the file's name in the crumb: a file read whole, the
+  // shown diff read again, its blame. A diff of another file says so in the
+  // viewer instead.
+  const detailBusy = createBusy(detail);
   detail.append(crumb, note, placeholder, viewerHost, fileHost);
   const body = createElement('div', 'git-changes__body');
   body.append(listPane, detail);
@@ -449,9 +458,15 @@ export function createChangesPlace(host) {
     void startRead();
   };
 
+  /** Spin over the list while its status is read, unless the first read's placeholder already does. */
+  const drawReading = () => {
+    listBusy.set('changes', (inFlight !== null || dirty) && (read !== null || readError !== ''));
+  };
+
   const startRead = async () => {
     const mine = { generation, seq: ++readsStarted, abort: new AbortController() };
     inFlight = mine;
+    drawReading();
     try {
       const next = await git().changes({ repo, ...ws(), signal: mine.abort.signal });
       if (!live || mine.generation !== generation) return;
@@ -468,6 +483,7 @@ export function createChangesPlace(host) {
           void startRead();
         }
       }
+      drawReading();
     }
   };
 
@@ -750,7 +766,7 @@ export function createChangesPlace(host) {
         : group === 'staged' ? t('{status}: unstage (space)', { status: words }) : t('{status}: stage (space)', { status: words });
     st.disabled = group !== 'conflicts' && !toggles;
     st.setAttribute('aria-label', st.title);
-    st.append(createElement('span', file.pending ? 'git-pin__spin' : '', file.pending ? '◌' : letter));
+    st.append(file.pending ? spinner() : createElement('span', '', letter));
     const pathEl = createElement('span', 'git-changes__path');
     const { name } = splitPath(file.path);
     const shownName = file.oldPath ? t('{from} → {to}', { from: file.oldPath, to: name }) : name;
@@ -836,6 +852,7 @@ export function createChangesPlace(host) {
       sect.append(createElement('span', 'git-changes__title caps-label', t(GROUP_TITLES[id])));
       if (root) sect.append(folderPath(root, 'git-changes__sect-root'));
       sect.append(createElement('span', 'git-changes__count', String(total)));
+      if (id === sections[0]?.id) sect.append(listBusy.element);
       if (id !== 'conflicts') {
         const act = /** @type {HTMLButtonElement} */ (createElement('button', 'git-changes__group-act',
           id === 'staged' ? t('Unstage all') : t('Stage all')));
@@ -932,7 +949,9 @@ export function createChangesPlace(host) {
       children.push(createElement('div', 'git-changes__empty', t('Nothing matches')));
     } else if (!keys.length && read) {
       const empty = createElement('div', 'git-changes__empty');
-      empty.append(createElement('div', 'git-changes__empty-title', t('Working tree clean')),
+      const title = createElement('div', 'git-changes__empty-title', t('Working tree clean'));
+      title.append(listBusy.element);
+      empty.append(title,
         createElement('div', 'git-changes__empty-sub', read.detached
           ? t('Detached HEAD · nothing to commit')
           : t('{branch} · nothing to commit', { branch: read.branch })));
@@ -940,7 +959,7 @@ export function createChangesPlace(host) {
     } else if (!read) {
       children.push(readError
         ? inlineError('git-changes__error', t("Couldn't read the changes. {error}", { error: readError }), () => requestRead())
-        : createElement('div', 'git-changes__empty', t('Checking…')));
+        : waiting('git-changes__empty', t('Checking…')));
     }
     if (read?.truncated) children.push(createElement('div', 'git-changes__more-files', t('More files changed than are listed here.')));
     if (readError && read) children.push(inlineError('git-changes__error', t("Couldn't refresh. {error}", { error: readError }), () => requestRead()));
@@ -952,6 +971,7 @@ export function createChangesPlace(host) {
       scroll.replaceChildren(...children);
     }
     if (itemIndex.size) windowed.render();
+    drawReading();
   };
 
   const renderHead = () => {
@@ -999,7 +1019,7 @@ export function createChangesPlace(host) {
     const controller = new AbortController();
     diffAbort = controller;
     fileHost.replaceChildren();
-    void fetchLiveFile(absolute, { signal: controller.signal, whole: true, userInitiated: true }).then((result) => {
+    void detailBusy.track(fetchLiveFile(absolute, { signal: controller.signal, whole: true, userInitiated: true })).then((result) => {
       if (!live || mine !== diffGeneration || controller.signal.aborted) return;
       renderLiveFileBody(fileHost, result, { absolutePath: absolute, userInitiated: true });
     });
@@ -1023,7 +1043,10 @@ export function createChangesPlace(host) {
     const controller = new AbortController();
     diffAbort = controller;
     const { scope } = sideOf(hit.group);
-    git().diff(repo, hit.file.path, { scope, contextLines: viewer.contextLines, signal: controller.signal, ...ws() })
+    const asked = git().diff(repo, hit.file.path, { scope, contextLines: viewer.contextLines, signal: controller.signal, ...ws() });
+    // The diff on screen read again stays drawn: the spinner says a newer one is coming.
+    if (patchKey !== null) detailBusy.track(asked);
+    asked
       .then((next) => {
         if (!live || mine !== diffGeneration) return;
         patch = next;
@@ -1050,7 +1073,7 @@ export function createChangesPlace(host) {
     const asked = diffGeneration;
     blameAbort?.abort();
     blameAbort = new AbortController();
-    git().read('blame', { repo, ...ws(), blame: { path: hit.file.path, rev: hit.group === 'staged' ? '@staged' : '' }, signal: blameAbort.signal })
+    detailBusy.track(git().read('blame', { repo, ...ws(), blame: { path: hit.file.path, rev: hit.group === 'staged' ? '@staged' : '' }, signal: blameAbort.signal }))
       .then((blame) => {
         if (live && key === selected && asked === diffGeneration) viewer.setBlame(/** @type {any} */ (blame));
       }, () => {
@@ -1159,7 +1182,7 @@ export function createChangesPlace(host) {
     const onDisk = file.index !== 'D' && file.worktree !== 'D';
     const fileActions = onDisk ? createFileActions(absolute, { pin: absolute }) : null;
     if (fileActions) acts.append(fileActions);
-    crumb.replaceChildren(back, title, nums, ...(group === 'untracked' ? [] : [viewOptions]), acts);
+    crumb.replaceChildren(back, title, detailBusy.element, nums, ...(group === 'untracked' ? [] : [viewOptions]), acts);
     drawDiscardLines();
 
     if (group === 'untracked') {

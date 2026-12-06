@@ -33,6 +33,7 @@
 
 import { markForTranslation, translator } from 'juggler/i18n';
 import { createElement } from 'juggler/ui';
+import { spinner } from './busy.js';
 import { icon } from './icons.js';
 import { createMenuSelect } from './menu-select.js';
 import { commandOf, progressText, runningLabel } from './primary.js';
@@ -173,7 +174,7 @@ export function createHead() {
     b.dataset.command = command.id;
     b.title = t(command.title);
     const own = icon(command.icon);
-    commandGlyphs.set(command.id, { own, spin: icon('sync') });
+    commandGlyphs.set(command.id, { own, spin: spinner() });
     b.append(own, createElement('span', '', t(command.label)));
     b.addEventListener('click', () => handlers.action(command.id, b));
     commandButtons.set(command.id, b);
@@ -181,6 +182,8 @@ export function createHead() {
   });
   const primary = /** @type {HTMLButtonElement} */ (createElement('button', 'git-pin__primary btn btn-sm'));
   primary.type = 'button';
+  /** The primary's glyph while its write runs: one spinner, kept across redraws so it never restarts. */
+  const primarySpin = spinner();
   const refreshButton = /** @type {HTMLButtonElement} */ (createElement('button', 'git-pin__refresh btn btn-icon btn-sm btn-ghost'));
   refreshButton.type = 'button';
   refreshButton.append(icon('sync'), createElement('span', 'git-pin__refresh-stop', '✕'));
@@ -415,7 +418,12 @@ export function createHead() {
       primary.disabled = action.disabled;
       primary.dataset.kind = action.kind;
       primary.title = action.title || '';
-      primary.replaceChildren(...(action.icon ? [icon(action.icon)] : []), document.createTextNode(action.label));
+      if (action.spin && primarySpin.parentNode === primary && primarySpin.nextSibling) {
+        primarySpin.nextSibling.textContent = action.label;
+      } else {
+        const glyph = action.spin ? primarySpin : action.icon ? icon(action.icon) : null;
+        primary.replaceChildren(...(glyph ? [glyph] : []), document.createTextNode(action.label));
+      }
     },
     fit: (switcher, inline) => {
       if (switcher.parentElement !== bar && switcher.parentElement !== element) element.append(switcher);

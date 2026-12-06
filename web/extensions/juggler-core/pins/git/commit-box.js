@@ -26,6 +26,7 @@
 import { translator } from 'juggler/i18n';
 import { createElement } from 'juggler/ui';
 import { summaryOf } from '../../lib/commit-message.js';
+import { spinner } from './busy.js';
 import { icon } from './icons.js';
 
 const t = translator('@juggler/core');
@@ -126,6 +127,12 @@ export function createCommitBox(host) {
   const sourceLine = /** @type {HTMLButtonElement} */ (createElement('button', 'git-commit__source'));
   sourceLine.type = 'button';
   sourceLine.hidden = true;
+  // While a message is written the line spins before its progress; the one
+  // spinner is kept, so a line updated with each step does not restart it.
+  const sourceSpin = spinner();
+  sourceSpin.hidden = true;
+  const sourceText = createElement('span');
+  sourceLine.append(sourceSpin, sourceText);
 
   const output = createElement('pre', 'git-commit__output');
   output.hidden = true;
@@ -189,7 +196,7 @@ export function createCommitBox(host) {
     noVerify.disabled = running || standAside;
     if (standAside) amend.disabled = true;
     go.disabled = running || state.detached || standAside || !can;
-    go.replaceChildren(...(running ? [createElement('span', 'git-pin__spin', '◌')] : []), document.createTextNode(label));
+    go.replaceChildren(...(running ? [spinner()] : []), document.createTextNode(label));
     go.setAttribute('aria-busy', String(running));
     const canGenerate = !standAside && (state.staged > 0 || amend.checked);
     gen.disabled = !generating && (running || !canGenerate);
@@ -298,7 +305,8 @@ export function createCommitBox(host) {
       draw();
     },
     setSourceLine: (text, kind = 'source') => {
-      sourceLine.textContent = text;
+      sourceText.textContent = text;
+      sourceSpin.hidden = kind !== 'progress';
       sourceLine.dataset.kind = kind;
       sourceLine.hidden = !text;
     },

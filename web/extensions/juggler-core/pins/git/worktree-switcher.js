@@ -16,6 +16,7 @@
 
 import { translator } from 'juggler/i18n';
 import { createElement } from 'juggler/ui';
+import { spinner } from './busy.js';
 import { icon } from './icons.js';
 import { closePopover, openPopover } from './popover.js';
 
@@ -28,6 +29,8 @@ const t = translator('@juggler/core');
 /**
  * @typedef {object} SwitcherHost
  * @property {() => TreeView[]} trees - The trees as last read, annotated.
+ * @property {() => boolean} reading - Whether they are being read again: a
+ *   spinner beside the title says so, while the last read's stay listed.
  * @property {() => boolean} following - Whether the pin follows the conversation's workspace.
  * @property {(tree: TreeView) => void} view - Fix the pin to this tree.
  * @property {() => void} switchBranch - Show the branches, to check one out here.
@@ -70,8 +73,10 @@ export function openWorktreeSwitcher(anchor, fallback, host) {
   };
 
   const draw = () => {
+    const title = createElement('div', 'git-pop__title git-switcher__title', t('Worktrees'));
+    if (host.reading()) title.append(spinner());
     /** @type {HTMLElement[]} */
-    const children = [createElement('div', 'git-pop__title', t('Worktrees'))];
+    const children = [title];
     for (const v of host.trees()) {
       if (typeof v.viewId !== 'string') continue;
       const b = button('git-switcher__tree');

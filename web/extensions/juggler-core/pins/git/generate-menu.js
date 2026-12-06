@@ -23,6 +23,7 @@
 
 import { translator } from 'juggler/i18n';
 import { attachMenuKeyboard, createElement, errorText, presentPopup } from 'juggler/ui';
+import { spinner } from './busy.js';
 import { createGenerator } from './commit-generate.js';
 
 const t = translator('@juggler/core');
@@ -177,6 +178,7 @@ export function createGenerateControl(host) {
       const loading = row('', t('Finding the conversations that made it…'));
       loading.classList.add('git-gen-menu__loading');
       loading.disabled = true;
+      loading.prepend(spinner());
       delete loading.dataset.source;
       rows.push(loading);
     } else if (read.conversations.length) {

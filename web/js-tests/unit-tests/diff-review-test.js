@@ -203,7 +203,8 @@ export async function runTests(_ctx) {
     el.setPatch(patch());
     el.setLoading();
     assert(lines(el).length === 0, 'the previous patch should be cleared while loading');
-    assert(/…/.test(notices(el)), `expected an ellipsis in the loading notice: ${notices(el)}`);
+    const spin = el.querySelector('diff-notice[data-kind="loading"] juggler-spinner');
+    assert(/…/.test(spin?.getAttribute('aria-label') || ''), `expected the loading spinner to say what it waits for: ${spin?.getAttribute('aria-label')}`);
     el.setError('git exited with status 128: fatal: bad object HEAD');
     assert(notices(el).includes('fatal: bad object HEAD'), 'the underlying error text was dropped');
   });

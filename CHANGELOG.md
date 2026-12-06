@@ -25,6 +25,7 @@ the current release). The project follows semantic versioning.
 - ⌘/Ctrl+Enter always sends a message; Alt+Enter still starts a new line
 - Fixed Enter sending the message while confirming Japanese, Chinese or Korean input
 - Fixed the agent pinning a second copy of something you'd already pinned
+- The Git pin shows a spinner wherever it is waiting on git
 
 ## [0.8.5] - 2026-12-04
 

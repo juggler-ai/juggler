@@ -176,19 +176,6 @@ export function injectGitClientStyles() {
   max-height: min(70vh, 30rem);
 }
 
-/* More choices are still being found: the picker's chevron, and the menu's
-   last row, turn until they all are. */
-.git-select__spin {
-  animation: btn-spin 1.2s linear infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .git-select__spin {
-    animation: none;
-    opacity: 0.4;
-  }
-}
-
 .git-select-menu__pending {
   gap: var(--space-4);
   color: var(--text-tertiary);
@@ -353,18 +340,6 @@ export function injectGitClientStyles() {
   display: inline-flex;
   align-items: center;
   color: var(--text-tertiary);
-}
-
-.git-pin__primary--spin .git-pin__icon--sync,
-.git-pin__command--spin .git-pin__icon--sync {
-  animation: btn-spin 1.2s linear infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .git-pin__primary--spin .git-pin__icon--sync,
-  .git-pin__command--spin .git-pin__icon--sync {
-    animation: none;
-  }
 }
 
 .git-pin__head[data-operation] {
@@ -541,14 +516,35 @@ export function injectGitClientStyles() {
   display: none;
 }
 
-.git-pin__spin {
-  display: inline-block;
-  color: var(--accent-blue);
-  animation: git-pin-spin 1s linear infinite;
+/* The juggler spinner (pins/git/busy), at the size of the text it stands in;
+   a placeholder's stands for the content, and is larger. */
+.git-pin__spinner {
+  --spinner-size: 1.15em;
 }
 
-@keyframes git-pin-spin {
-  to { transform: rotate(360deg); }
+.git-pin__spinner--lg {
+  --spinner-size: 1.75rem;
+}
+
+/* A placeholder saying what is being read: its spinner over the words. */
+.git-pin__waiting {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+/* A pane's sign of work: a slot in one of its header rows, beside what it is
+   about. Empty, it takes no room — not even a gap in a flex row. */
+.git-pin__busy {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-secondary);
+}
+
+.git-pin__busy:where(:empty) {
+  display: none;
 }
 
 /* The toast has one home: the right end of the switcher's row, over the
@@ -1066,6 +1062,11 @@ export function injectGitClientStyles() {
   outline: var(--space-2) solid color-mix(in srgb, var(--change-tone) 45%, transparent);
 }
 
+/* A write still out on the file spins in the badge, inside its square. */
+.git-changes__st .git-pin__spinner {
+  --spinner-size: 1rem;
+}
+
 /* The name, then what changed inside a submodule, which gives up its width first. */
 .git-changes__path {
   flex: 1;
@@ -1143,6 +1144,13 @@ export function injectGitClientStyles() {
 
 .git-changes__empty-title {
   color: var(--text-secondary);
+}
+
+/* Out of flow at the end of the words, so the centred title never moves as
+   it comes and goes. */
+.git-changes__empty-title > .git-pin__busy {
+  position: absolute;
+  margin-inline-start: var(--space-6);
 }
 
 .git-changes__more-files,
@@ -1471,6 +1479,15 @@ export function injectGitClientStyles() {
 }
 
 .git-commit__source[hidden] {
+  display: none;
+}
+
+.git-commit__source .git-pin__spinner {
+  margin-inline-end: var(--space-4);
+}
+
+/* The spinner's own display would beat [hidden]. */
+.git-commit__source .git-pin__spinner[hidden] {
   display: none;
 }
 
@@ -2048,6 +2065,13 @@ export function injectGitClientStyles() {
 
 .git-history__scope {
   max-width: 100%;
+}
+
+/* The list's spinner ends the bar, its room kept while it is empty so the
+   search field never shifts as reads come and go. As wide as .git-pin__spinner. */
+.git-history__bar > .git-pin__busy {
+  display: inline-flex;
+  width: 1.15em;
 }
 
 /* The filter and what it searches, as one field: the picker sits at its end. */
@@ -2654,6 +2678,13 @@ export function injectGitClientStyles() {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+}
+
+/* Its caption, and the spinner beside it while the trees are read again. */
+.git-switcher__title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
 }
 
 .git-switcher__tree,

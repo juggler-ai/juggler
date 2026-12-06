@@ -56,6 +56,7 @@
 import { formatList, translator } from 'juggler/i18n';
 import { contextMenuFor, createElement, errorText, openMenuAt } from 'juggler/ui';
 import { createActions, menuRows, updateSubmodule } from './actions.js';
+import { createBusy, waiting } from './busy.js';
 import { inlineError } from './inline-error.js';
 import { icon } from './icons.js';
 import { measureMode } from './layout.js';
@@ -179,6 +180,10 @@ export function createRefsPlace(host) {
     root: host.rootElement,
     onChange: () => render(),
   });
+  // The list's sign of work, beside the first section's count — the
+  // repositories': any of its reads out, once there is a list to re-read —
+  // the first read's placeholder spins for itself.
+  const listBusy = createBusy(listPane);
   listPane.append(filter.element, scroll);
   /** Over WINDOWED_ABOVE rows the list is drawn a window at a time. */
   const windowed = /** @type {import('juggler/utils/virtual-list').VirtualList<import('juggler/utils/virtual-list').SectionItem>} */ (createVirtualList({
@@ -233,6 +238,7 @@ export function createRefsPlace(host) {
       render();
     },
     failed,
+    () => drawReading(),
   );
   const treesReader = createReader(
     (signal) => git().read('worktrees', { repo: host.repo(), ...ws(), signal }),
@@ -242,6 +248,10 @@ export function createRefsPlace(host) {
       render();
     },
     failed,
+    () => {
+      drawReading();
+      switcher?.update();
+    },
   );
 
   const submodulesReader = createReader(
@@ -252,7 +262,14 @@ export function createRefsPlace(host) {
       render();
     },
     failed,
+    () => drawReading(),
   );
+
+  /** Spin over the list while any of its reads is out, unless the first read's placeholder already does. */
+  const drawReading = () => {
+    const reading = refsReader.busy() || treesReader.busy() || submodulesReader.busy();
+    listBusy.set('refs', reading && (refs !== null || readError !== ''));
+  };
 
   /**
    * @param {boolean} [fresh] - Drop what is out.
@@ -961,6 +978,8 @@ export function createRefsPlace(host) {
       shown.push({ section, rows });
       shownCount += rows.length;
     }
+    /** Whether a header drawn by this render holds the list's spinner yet: the first one built does. */
+    let busyHomed = false;
     /**
      * @param {import('./refs-model.js').RefSection} section - The section.
      * @returns {HTMLElement} Its header.
@@ -974,6 +993,10 @@ export function createRefsPlace(host) {
       fold.title = folded.has(section.id) ? t('Show {section}', { section: section.title }) : t('Hide {section}', { section: section.title });
       fold.append(icon('chev'), span('git-refs__title caps-label text-truncate', section.title), span('git-refs__count', String(section.rows.length)));
       head.append(fold);
+      if (!busyHomed) {
+        busyHomed = true;
+        head.append(listBusy.element);
+      }
       head.toggleAttribute('data-empty', section.rows.length === 0);
       const acts = createElement('span', 'git-refs__sect-acts');
       const items = menuFor('section', section.id, s);
@@ -1066,7 +1089,7 @@ export function createRefsPlace(host) {
     if (!refs) {
       children.push(readError
         ? inlineError('git-refs__error', t("Couldn't read the refs. {error}", { error: readError }), () => readAll())
-        : createElement('div', 'git-refs__empty', t('Checking…')));
+        : waiting('git-refs__empty', t('Checking…')));
     } else {
       if (!keys.length && filter.active()) children.push(createElement('div', 'git-refs__empty', t('Nothing matches')));
       if (refs.truncated) children.push(createElement('div', 'git-refs__more', t('More refs than are listed here.')));
@@ -1083,6 +1106,7 @@ export function createRefsPlace(host) {
       scroll.replaceChildren(...lead, ...children);
     }
     if (itemIndex.size) windowed.render();
+    drawReading();
   };
 
   /**
@@ -1496,6 +1520,7 @@ export function createRefsPlace(host) {
     openSwitcher: (anchor) => {
       switcher = openWorktreeSwitcher(anchor, element, {
         trees: () => state().trees,
+        reading: () => treesReader.busy(),
         following: () => host.following(),
         view: (view) => host.viewTree(view),
         switchBranch: () => {

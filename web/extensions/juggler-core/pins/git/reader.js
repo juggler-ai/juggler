@@ -33,15 +33,26 @@
  * @param {(signal: AbortSignal) => Promise<any>} fetch - The read.
  * @param {(value: any) => void} adopt - Its answer.
  * @param {(e: any) => void} fail - Its failure; never an abort's.
+ * @param {(busy: boolean) => void} [onBusy] - Told when {@link Reader.busy}
+ *   changes: true as a read goes out, false once none is out or due — after
+ *   the last answer has been adopted.
  * @returns {Reader} The reader.
  */
-export function createReader(fetch, adopt, fail) {
+export function createReader(fetch, adopt, fail, onBusy) {
   /** @type {AbortController|null} The read that is out. */
   let current = null;
   let again = false;
+  let told = false;
+  const busy = () => current !== null || again;
+  const tell = () => {
+    if (busy() === told) return;
+    told = !told;
+    onBusy?.(told);
+  };
   const start = async () => {
     const mine = new AbortController();
     current = mine;
+    tell();
     try {
       const value = await fetch(mine.signal);
       if (current === mine && !mine.signal.aborted) adopt(value);
@@ -55,9 +66,10 @@ export function createReader(fetch, adopt, fail) {
           void start();
         }
       }
+      tell();
     }
   };
-  const cancel = () => {
+  const drop = () => {
     again = false;
     const out = current;
     current = null;
@@ -72,10 +84,14 @@ export function createReader(fetch, adopt, fail) {
       void start();
     },
     replace: () => {
-      cancel();
+      // Busy throughout: what is out is dropped and the next goes out at once.
+      drop();
       void start();
     },
-    cancel,
-    busy: () => current !== null || again,
+    cancel: () => {
+      drop();
+      tell();
+    },
+    busy,
   };
 }

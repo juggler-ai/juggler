@@ -54,6 +54,41 @@ function visibleStopButton() {
 }
 
 /**
+ * Select the tool-action through the column's real path and wait until the
+ * selection is held. `select` does nothing while the row is not yet in the
+ * column's DOM, and a row rendered after a one-shot call leaves auto-follow's
+ * pick in the panel — which draws no Output section at all — so the call is
+ * repeated until the column reports this item selected.
+ * @param {any} area - The `conversation-area` element.
+ * @param {string} itemId - The tool-action's item id.
+ * @param {string} tag - Prefix for the failure message.
+ * @returns {Promise<void>}
+ */
+async function selectUntilHeld(area, itemId, tag) {
+  await waitFor(() => {
+    if (area.getSelectedItemId() === area.displayIdFor(itemId)) return true;
+    area.selectItem(itemId);
+    return area.getSelectedItemId() === area.displayIdFor(itemId);
+  }, {
+    timeoutMs: 6000,
+    intervalMs: 50,
+    description: () => `${tag} the column to select ${itemId}; row in DOM: ${area.querySelector(`[message-id="${area.displayIdFor(itemId)}"]`) !== null}, selected: ${area.getSelectedItemId()}`,
+  });
+}
+
+/**
+ * What the panel holds, for a failed wait's message: whether there is a panel,
+ * which item it shows, and the Output section's text.
+ * @param {any} area - The `conversation-area` element.
+ * @returns {string} A one-line description.
+ */
+function panelState(area) {
+  const panel = /** @type {any} */ (document.querySelector('properties-panel'));
+  if (!panel) return 'no properties-panel';
+  return `column selected ${area.getSelectedItemId()}, panel shows ${panel._selectedItemId}, Output section ${JSON.stringify(sectionText('Output'))}`;
+}
+
+/**
  * @type {import('../utilities/integration-test-runner.js').IntegrationTestDefinition}
  */
 const backgroundOutputInPanelTest = {
@@ -91,13 +126,13 @@ const backgroundOutputInPanelTest = {
 
     const area = /** @type {any} */ (document.querySelector('conversation-area'));
     if (!area || typeof area._selectItem !== 'function') return; // headless — no UI to drive
-    area.selectItem(action.get('itemId'));
+    await selectUntilHeld(area, action.get('itemId'), '[background-output]');
 
     // The panel render is debounced and the output section polls on an interval.
     await waitFor(() => sectionText('Output').includes(MARKER), {
       timeoutMs: 6000,
       intervalMs: 50,
-      description: () => `[background-output] the panel to show the task's output; Output section was ${JSON.stringify(sectionText('Output'))}`,
+      description: () => `[background-output] the panel to show the task's output; ${panelState(area)}`,
     });
 
     // The exit code lands only through the live poll — the tool-action's own
@@ -169,14 +204,14 @@ const backgroundStopFromPanelTest = {
 
     const area = /** @type {any} */ (document.querySelector('conversation-area'));
     if (!area || typeof area._selectItem !== 'function') return; // headless — no UI to drive
-    area.selectItem(action.get('itemId'));
+    await selectUntilHeld(area, action.get('itemId'), '[background-stop]');
 
     // The button appears only once a poll has reported the task running, so a
     // task that ended before the panel opened never offers a pointless Stop.
     const stopBtn = await waitFor(visibleStopButton, {
       timeoutMs: 6000,
       intervalMs: 50,
-      description: () => `[background-stop] a Stop button for the running task; Output section was ${JSON.stringify(sectionText('Output'))}`,
+      description: () => `[background-stop] a Stop button for the running task; ${panelState(area)}`,
     });
 
     stopBtn.click();

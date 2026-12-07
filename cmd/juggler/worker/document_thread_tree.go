@@ -271,23 +271,40 @@ func (cd *ConversationDocument) parentArrayOfLocked(threadItemID string) *ycrdt.
 	return cd.getItems()
 }
 
-// threadDepth returns how deeply the given thread is nested: the root level
-// ("") is depth 0, a thread directly under root is depth 1, its child depth 2,
-// and so on. Walks the parent chain via findParentThreadID under a single lock.
-func (cd *ConversationDocument) threadDepth(threadItemID string) int {
+// unsteeredDepth returns how many threads in the chain from root down to the
+// given thread — the thread itself included — no person is steering: those
+// without canSpawnThreads. Root ("") is 0. It is the depth maxThreadDepth caps:
+// a thread a person created or has messaged already has someone in the loop,
+// so only the levels opened without one measure runaway recursion. Walks the
+// parent chain via findParentThreadID under a single lock.
+func (cd *ConversationDocument) unsteeredDepth(threadItemID string) int {
 	ycrdtMu.Lock()
 	defer ycrdtMu.Unlock()
+	items := cd.getItems()
 	depth := 0
 	for tid := threadItemID; tid != ""; tid = cd.findParentThreadID(tid) {
-		depth++
+		if m := findThreadYMap(items, tid); m == nil || !yMapBool(m, keyCanSpawnThreads) {
+			depth++
+		}
 	}
 	return depth
 }
 
+// atThreadDepthCap reports whether a thread opened from threadItemID would be
+// refused for depth, and if so the reason, "" otherwise. The one answer both
+// executeCreateThread's refusal and filterToolsForThreadID's withholding follow,
+// so the model is never offered a create_thread that would be refused.
+func (cd *ConversationDocument) atThreadDepthCap(threadItemID string) string {
+	if depth := cd.unsteeredDepth(threadItemID); depth >= maxThreadDepth {
+		return fmt.Sprintf("at the thread nesting cap (%d unsteered levels of %d)", depth, maxThreadDepth)
+	}
+	return ""
+}
+
 // liveThreadCount returns how many create_thread-spawned threads anywhere in the
 // document are still in flight — llmCreated, with a run that has not settled.
-// Walks the whole tree under one lock (mirrors threadDepth). Where threadDepth
-// bounds nesting along a single chain, this counts fan-out across the whole
+// Walks the whole tree under one lock (mirrors unsteeredDepth). Where
+// unsteeredDepth bounds nesting along a single chain, this counts fan-out across the whole
 // tree, so executeCreateThread can stop a model that keeps decomposing work into
 // fresh subthreads without ever deepening the chain. Counts only in-flight
 // children, so it self-heals as they settle — it never permanently disables

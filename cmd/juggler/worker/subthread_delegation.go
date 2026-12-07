@@ -6,7 +6,6 @@ package worker
 
 import (
 	"encoding/json"
-	"fmt"
 	"time"
 )
 
@@ -70,7 +69,7 @@ func collectDelegatingTools(tools []ToolDefinition) map[string]delegatingTool {
 
 // withinDelegatedThread reports whether threadItemID or any ancestor thread was
 // itself spawned by delegation (its Y.Map carries delegated=true). Walks the
-// parent chain under one lock (mirrors threadDepth). Prefer delegationBlocked —
+// parent chain under one lock (mirrors unsteeredDepth). Prefer delegationBlocked —
 // this is one of its two inputs, and callers almost always want the whole
 // question rather than half of it.
 func (w *ConversationWorker) withinDelegatedThread(threadItemID string) bool {
@@ -124,17 +123,15 @@ func (w *ConversationWorker) threadIsReadOnly(threadItemID string) bool {
 // The two reasons are the runaway-recursion guards. A delegated thread (or any
 // descendant of one) may not delegate again — that is what stops a sub-agent
 // cascade, whatever a child's prompt asks it to do — and neither may a thread
-// already at maxThreadDepth, since the child would sit one level below it.
+// already at the depth cap (atThreadDepthCap), the same answer that withholds
+// create_thread.
 //
 // Callers must NOT hold ycrdtMu: both inputs take it themselves.
 func (w *ConversationWorker) delegationBlocked(threadItemID string) string {
 	if w.withinDelegatedThread(threadItemID) {
 		return "inside a delegated thread"
 	}
-	if depth := w.doc.threadDepth(threadItemID); depth >= maxThreadDepth {
-		return fmt.Sprintf("at the thread nesting cap (depth %d of %d)", depth, maxThreadDepth)
-	}
-	return ""
+	return w.doc.atThreadDepthCap(threadItemID)
 }
 
 // tryDelegateTool attempts to run a delegating tool call as a subthread. It

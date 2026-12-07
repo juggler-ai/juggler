@@ -16,9 +16,9 @@ import (
 // Sub-threads: settlement and summarisation, the depth and breadth caps, parent
 // wiring for created threads, and error propagation back to the parent.
 
-// TestThreadDepthCap pins the runaway-recursion backstop: create_thread may
-// nest up to maxThreadDepth levels, and a spawn from a thread already at that
-// depth is refused. The refusal must not silently vanish (that would leave the
+// TestThreadDepthCap pins the runaway-recursion backstop: in a chain no person
+// is steering, create_thread may nest up to maxThreadDepth levels, and a spawn
+// from a thread already at that depth is refused. The refusal must not silently vanish (that would leave the
 // parent's tool_use unanswered) nor create the over-deep thread — instead the
 // worker appends a meta-tool-result error bound to the create_thread tool_use,
 // telling the model to do the sub-task inline. Below the cap, spawning works
@@ -43,13 +43,14 @@ func TestThreadDepthCap(t *testing.T) {
 		arr = nested
 	}
 
-	// threadDepth must count root ("") as 0 and each level as its 1-based depth.
-	if got := w.doc.threadDepth(""); got != 0 {
-		t.Fatalf("threadDepth(root) = %d, want 0", got)
+	// unsteeredDepth must count root ("") as 0 and, in a chain no person is
+	// steering, each level as its 1-based depth.
+	if got := w.doc.unsteeredDepth(""); got != 0 {
+		t.Fatalf("unsteeredDepth(root) = %d, want 0", got)
 	}
 	for i, lv := range levels {
-		if got := w.doc.threadDepth(lv.id); got != i+1 {
-			t.Fatalf("threadDepth(L%d) = %d, want %d", i+1, got, i+1)
+		if got := w.doc.unsteeredDepth(lv.id); got != i+1 {
+			t.Fatalf("unsteeredDepth(L%d) = %d, want %d", i+1, got, i+1)
 		}
 	}
 
@@ -115,6 +116,91 @@ func TestThreadDepthCap(t *testing.T) {
 	}
 	if !spawned {
 		t.Errorf("expected a child thread to be created below the depth cap")
+	}
+}
+
+// TestDepthCapCountsOnlyUnsteeredThreads pins what the depth cap measures: the
+// threads in the chain that no person is steering. A thread a person created or
+// has messaged (canSpawnThreads) already has someone in the loop, so a person
+// nesting threads by hand must never leave the model in the deepest one with a
+// create_thread it cannot use. And wherever the cap does bite, the tool list and
+// the refusal must agree: create_thread is withheld exactly when a call would be
+// refused, so the model never spends a call finding out.
+func TestDepthCapCountsOnlyUnsteeredThreads(t *testing.T) {
+	tools := []ToolDefinition{
+		{Name: "read", InputSchema: json.RawMessage(`{"type":"object"}`)},
+		{Name: "create_thread", InputSchema: json.RawMessage(`{"type":"object"}`)},
+		{Name: "Explore", InputSchema: json.RawMessage(`{"type":"object"}`),
+			DelegatesToSubthread: true, RequiresDelegation: true},
+	}
+	offers := func(ts []ToolDefinition, name string) bool {
+		for _, td := range ts {
+			if td.Name == name {
+				return true
+			}
+		}
+		return false
+	}
+	// chain nests one thread per entry under root, stamping canSpawnThreads on
+	// the steered ones, and returns the deepest thread's id and items array.
+	chain := func(w *ConversationWorker, steered ...bool) (string, *ycrdt.YArray) {
+		arr := w.doc.ensureItems()
+		id := ""
+		for i, s := range steered {
+			nested := w.doc.InsertThreadIntoArray(arr, w.doc.GetItemsLengthFromArray(arr), fmt.Sprintf("L%d", i+1))
+			items := w.doc.GetItemsFromArray(arr)
+			id = items[len(items)-1].ItemID
+			if s {
+				w.doc.SetThreadField(id, keyCanSpawnThreads, true)
+			}
+			arr = nested
+		}
+		return id, arr
+	}
+	spawnedChild := func(w *ConversationWorker, arr *ycrdt.YArray) bool {
+		for _, it := range w.doc.GetItemsFromArray(arr) {
+			if it.Type == ItemTypeThread {
+				return true
+			}
+		}
+		return false
+	}
+
+	cases := []struct {
+		name      string
+		steered   []bool
+		wantSpawn bool
+	}{
+		// The reported case: a person nested threads to the cap and asked the
+		// model in the deepest one to delegate.
+		{"steered chain past the nominal depth", []bool{true, true, true, true}, true},
+		{"unsteered ancestors under the cap", []bool{false, false, true}, true},
+		{"unsteered ancestors at the cap", []bool{false, false, false, true}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w := NewConversationWorker("test-conv", "user:test")
+			defer w.doc.Destroy()
+			w.currentRun().storeState(StateProcessing)
+			deepest, arr := chain(w, tc.steered...)
+			w.turn.thread.itemID = deepest
+
+			got := w.currentRun().filterToolsForThread(tools)
+			if offers(got, "create_thread") != tc.wantSpawn {
+				t.Errorf("create_thread offered=%v, want %v", offers(got, "create_thread"), tc.wantSpawn)
+			}
+			if offers(got, "Explore") != tc.wantSpawn {
+				t.Errorf("Explore offered=%v, want %v: delegation must follow the same cap", offers(got, "Explore"), tc.wantSpawn)
+			}
+
+			if err := w.currentRun().executeCreateThread("tu", "create_thread",
+				json.RawMessage(`{"goal":"child","prompt":"work"}`)); err != nil {
+				t.Fatalf("executeCreateThread returned error: %v", err)
+			}
+			if spawned := spawnedChild(w, arr); spawned != tc.wantSpawn {
+				t.Errorf("child spawned=%v, want %v: the call must succeed exactly when the tool is offered", spawned, tc.wantSpawn)
+			}
+		})
 	}
 }
 

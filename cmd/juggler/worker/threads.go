@@ -336,17 +336,19 @@ func (w *ConversationWorker) promoteThreadSpawnCapable(threadItemID string) {
 	w.log.Info("[worker] promoted thread %s to spawn-capable (user-steered)", threadItemID)
 }
 
-// maxThreadDepth caps how deeply create_thread may nest threads. Root is depth
-// 0, a thread directly under it depth 1; a thread at this depth may no longer
-// spawn a child. It is a runaway backstop, not a workflow limit — the deepest
-// legitimate nesting in practice is two or three levels — so an LLM that keeps
-// delegating instead of doing the work itself is stopped before it recurses
-// without bound. Guards only the LLM tool path, not user/orchestrator dispatch.
-// The per-thread canSpawnThreads capability filter (filterToolsForThread in
-// llm_request.go) withholds create_thread from every thread except root and
-// human-steered threads (those a user created via /thread or has sent a message
-// into), so this and maxLiveThreads mainly bound the fan-out reachable from those
-// threads — they are the backstop behind that capability gate.
+// maxThreadDepth caps how many threads no person is steering may stand in one
+// chain (unsteeredDepth): a thread with this many such threads in its chain,
+// itself included, may no longer open a child, by create_thread or by a
+// delegating tool. Threads a person created via /thread or has sent a message
+// into (canSpawnThreads) do not count — a person nesting threads by hand is not
+// a runaway, and the model in the deepest of them may delegate as freely as the
+// person could. It is a runaway backstop, not a workflow limit: an LLM that
+// keeps delegating instead of doing the work itself is stopped before it
+// recurses without bound. Guards only the LLM tool path, not user/orchestrator
+// dispatch. The per-thread canSpawnThreads capability filter
+// (filterToolsForThread in llm_request.go) already withholds create_thread from
+// every thread except root and human-steered ones, so this and maxLiveThreads
+// are the backstop behind that capability gate.
 const maxThreadDepth = 3
 
 // maxLiveThreads caps how many LLM-spawned threads may be in flight (llmCreated,
@@ -440,13 +442,14 @@ func (r *run) executeCreateThread(toolUseID, toolName string, toolInput json.Raw
 		return r.resumeSession(session.resumeThreadID, spec, call)
 	}
 
-	// Runaway-recursion guard. The would-be child sits one level below the
-	// current processing thread; refuse if that parent is already at the depth
-	// cap. The refusal is emitted as a meta-tool-result so the parent's next
+	// Runaway-recursion guard. Refuse if the current processing thread is already
+	// at the depth cap. filterToolsForThreadID withholds create_thread on the same
+	// answer, so this is reached only by a call naming a tool it was not offered.
+	// The refusal is emitted as a meta-tool-result so the parent's next
 	// turn sees a tool_result paired with its own create_thread tool_use (not a
 	// dangling tool_use the provider would reject) and is told to continue the
 	// sub-task inline rather than spawn another thread.
-	if depth := r.doc.threadDepth(r.t.thread.itemID); depth >= maxThreadDepth {
+	if r.doc.atThreadDepthCap(r.t.thread.itemID) != "" {
 		msg := fmt.Sprintf("create_thread refused: thread nesting depth limit (%d) reached. "+
 			"Do this sub-task inline in the current thread instead of spawning another thread.", maxThreadDepth)
 		r.addMetaToolResult(toolUseID, toolName, toolInput, msg, true)

@@ -218,7 +218,9 @@ func (r *run) buildLLMRequestWithIntent(ctxResult *ContextResult, tools []ToolDe
 // a genuine message into any (non-delegated) thread (promoteThreadSpawnCapable,
 // called from handleSendMessage). Threads born from an LLM create_thread, delegated
 // subthread tools, strategies, the orchestrator, or compaction/handoff never carry
-// it until a human engages them, so they are leaf workers by default.
+// it until a human engages them, so they are leaf workers by default. It is also
+// withheld at the depth cap (atThreadDepthCap), the same answer
+// executeCreateThread refuses on, so it is never offered only to be refused.
 //
 // 2. Tools marked RequiresDelegation (a sub-agent — no inline behaviour at all)
 // are dropped when delegationBlocked says this thread may not delegate. That is
@@ -262,7 +264,7 @@ func (w *ConversationWorker) filterToolsForThreadID(tools []ToolDefinition, thre
 		return tools
 	}
 
-	canSpawn := w.doc.threadFlag(threadID, keyCanSpawnThreads)
+	canSpawn := w.doc.threadFlag(threadID, keyCanSpawnThreads) && w.doc.atThreadDepthCap(threadID) == ""
 	cannotDelegate := w.delegationBlocked(threadID) != ""
 	if canSpawn && !cannotDelegate {
 		return tools

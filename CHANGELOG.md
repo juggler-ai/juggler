@@ -28,6 +28,7 @@ the current release). The project follows semantic versioning.
 - Fixed Enter sending the message while confirming Japanese, Chinese or Korean input
 - Fixed the agent pinning a second copy of something you'd already pinned
 - The Git pin shows a spinner wherever it is waiting on git
+- Fixed agents refusing to open threads inside threads you nested yourself
 
 ## [0.8.5] - 2026-12-04
 

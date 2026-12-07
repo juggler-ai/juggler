@@ -199,6 +199,9 @@ func TestProcessInventory_StopToolCommandCancelsStreaming(t *testing.T) {
 	}
 	bgID, _ := res.(map[string]any)["task_id"].(string)
 	defer KillTask(bgID)
+	// startBackground returns before the task is listed; wait until it is, so the
+	// check after the stop compares against a task known to have been running.
+	waitForProcess(t, root, hasProcess(bgID))
 
 	out := make(chan ShellStreamChunk, 64)
 	go shellOps.ExecuteStreamingFor(context.Background(), owner, "shell-tc", "sleep 30", "", 60000, out)
@@ -211,8 +214,10 @@ func TestProcessInventory_StopToolCommandCancelsStreaming(t *testing.T) {
 		t.Fatalf("expected a done chunk reading as cancelled, got %+v", last)
 	}
 	waitForProcess(t, root, hasNoProcess("shell-tc"))
-	if !hasProcess(bgID)(ListProcesses(root)) {
-		t.Fatal("StopToolCommand stopped the call's background task")
+	// Its state, not just its listing: a task that ended for a reason of its own
+	// reports that reason here instead of reading as one StopToolCommand ended.
+	if s := TaskState(bgID); !hasProcess(bgID)(ListProcesses(root)) || s.Status != TaskRunning {
+		t.Fatalf("the call's background task is no longer running after StopToolCommand: %+v", s)
 	}
 
 	later := make(chan ShellStreamChunk, 64)

@@ -70,9 +70,10 @@ package worker
 // worker that has just loaded is running nothing and a mark restored onto it
 // would suppress the user's next turn.
 
-// politeStopMaxAncestry bounds the walk up a thread's parents. Nesting is capped
-// far below this (maxThreadDepth); the bound is here so a malformed document
-// cannot spin the walk, not to express a rule.
+// politeStopMaxAncestry bounds the walk up a thread's parents. Nesting in
+// practice stays far below this (maxThreadDepth caps the levels no person is
+// steering); the bound is here so a malformed document cannot spin the walk, not
+// to express a rule.
 const politeStopMaxAncestry = 32
 
 // politeStopMarks returns the current mark set. Never mutated in place, so the

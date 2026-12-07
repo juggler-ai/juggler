@@ -1097,6 +1097,7 @@
   "anything that needs the project left untouched — a copy does that": "alles, wofür das Projekt unberührt bleiben muss – das leistet eine Kopie",
   "approved": "genehmigt",
   "approved: {title}": "genehmigt: {title}",
+  "approved: {title} — {note}": "genehmigt: {title} — {note}",
   "at {sha}": "bei {sha}",
   "background": "Hintergrund",
   "balanced": "ausgewogen",

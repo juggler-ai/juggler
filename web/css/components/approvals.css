@@ -547,6 +547,15 @@ action-confirmation:focus {
     display: none;
 }
 
+/* The note a plan's approval offers above its buttons: a .field-input
+   .field-input-sm the width of the buttons beneath it, growing by hand only. */
+.action-approval-note-field {
+    width: 100%;
+    font-family: inherit;
+    line-height: var(--leading-tight);
+    resize: vertical;
+}
+
 /* Hidden by default; shown (as a column: input + notice) only while editing.
    Scoped to :not([hidden]) so the `hidden` attribute genuinely hides it — the
    earlier unconditional `display:flex` was overriding `hidden` and leaving a

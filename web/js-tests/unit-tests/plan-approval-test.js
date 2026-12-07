@@ -23,6 +23,7 @@ import {
 import { budgetFor } from '../utilities/test-deadline.js';
 
 import { TOOL_STATES } from '../../sdk/lib/message.js';
+import '../../js/components/action-confirmation.js';
 
 /**
  * @typedef {import('../../sdk/lib/message.js').Message} Message
@@ -349,6 +350,164 @@ export async function runTests(_ctx) {
   } catch (e) {
     failed++;
     errors.push(`removeItemsFrom orphan prevention: ${e instanceof Error ? e.message : String(e)}`);
+  }
+
+  // =========================================================================
+  // Test 6: a note typed beside Approve reaches the model's tool result
+  // =========================================================================
+  try {
+    const conversation = await createApprovalTestConversation(session);
+    const toolCall = createToolCall('plan', {
+      action: 'submit',
+      title: 'Noted Plan',
+      items: [{ content: 'Do the thing', status: 'pending' }]
+    });
+    const { toolUseId, executionPromise } = await executeToolUntilApproval(
+      conversation, session, toolCall
+    );
+
+    const pending = findToolActionInConversation(conversation, toolUseId);
+    const rawOptions = pending?.get('approvalOptions');
+    const offered = rawOptions?.toJSON ? rawOptions.toJSON() : rawOptions;
+    assert(offered?.noteFor === 'yes', `the plan's approval must offer a note for Approve, got ${JSON.stringify(offered?.noteFor)}`);
+
+    conversation.rootMessageThread.resolveApproval(toolUseId, 'yes', { source: 'user', approvalNote: 'Keep the hook private.' });
+    await withTimeout(executionPromise, budgetFor(5000), 'execution after approve');
+
+    const context = await buildContext(conversation.rootMessageThread, session);
+    const toolResult = /** @type {ToolResultMessage|undefined} */ (context.messages.find(
+      m => m.type === 'tool-result' && /** @type {ToolResultMessage} */ (m).toolUseId === toolUseId
+    ));
+    const content = String(toolResult?.content ?? '');
+    assert(content.includes('Keep the hook private.'),
+      `the model must read the approval note, got ${JSON.stringify(content)}`);
+
+    const done = findToolActionInConversation(conversation, toolUseId);
+    const rawResult = done?.get('result');
+    const stored = rawResult?.toJSON ? rawResult.toJSON() : rawResult;
+    assert(stored?.fullResult?.result?.note === 'Keep the hook private.',
+      `the stored result must keep the note for the row, got ${JSON.stringify(stored?.fullResult?.result)}`);
+
+    passed++;
+  } catch (e) {
+    failed++;
+    errors.push(`submit_plan approval note: ${e instanceof Error ? e.message : String(e)}`);
+  }
+
+  // =========================================================================
+  // Tests 7-9: <action-confirmation>'s note field, as the plan's approval uses it
+  // =========================================================================
+  const planOptions = () => ({
+    noteFor: 'yes',
+    options: [
+      { label: 'Approve', value: 'yes', style: 'primary' },
+      { label: 'Discuss further', value: 'no', style: 'secondary' }
+    ]
+  });
+  /**
+   * @param {string} key - The note's draft key
+   * @param {Array<[string, string]>} calls - Receives each (value, note) resolved
+   * @returns {any} The widget, attached to the document
+   */
+  const widget = (key, calls) => {
+    const el = /** @type {any} */ (document.createElement('action-confirmation'));
+    document.body.appendChild(el);
+    el.setOptions(planOptions(), (/** @type {string} */ value, /** @type {string} */ note) => calls.push([value, note]), { noteDraftKey: key });
+    return el;
+  };
+  /**
+   * @param {any} el - The widget
+   * @param {string} text - Text to type into its note
+   */
+  const typeNote = (el, text) => {
+    const field = el.querySelector('.action-approval-note-field');
+    if (!(field instanceof window.HTMLTextAreaElement)) throw new Error('no note field');
+    field.value = text;
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  /**
+   * @param {any} el - The widget
+   * @param {string} value - The button's value
+   */
+  const press = (el, value) => {
+    const button = el.querySelector(`.action-confirmation-button[data-value="${value}"]`);
+    if (!(button instanceof window.HTMLButtonElement)) throw new Error(`no ${value} button`);
+    button.click();
+  };
+
+  try {
+    /** @type {Array<[string, string]>} */
+    const approved = [];
+    const a = widget('plan-note-approve', approved);
+    typeNote(a, '  Keep it private.  ');
+    press(a, 'yes');
+    assert(JSON.stringify(approved) === JSON.stringify([['yes', 'Keep it private.']]),
+      `Approve must carry the trimmed note, got ${JSON.stringify(approved)}`);
+
+    /** @type {Array<[string, string]>} */
+    const discussed = [];
+    const d = widget('plan-note-discuss', discussed);
+    typeNote(d, 'not for this one');
+    press(d, 'no');
+    assert(JSON.stringify(discussed) === JSON.stringify([['no', '']]),
+      `the note goes only with Approve, got ${JSON.stringify(discussed)}`);
+
+    const plain = /** @type {any} */ (document.createElement('action-confirmation'));
+    document.body.appendChild(plain);
+    plain.setOptions({ options: planOptions().options }, () => {});
+    const hasField = plain.querySelector('.action-approval-note-field') !== null;
+    plain.remove();
+    assert(!hasField, 'an approval without noteFor must draw no note field');
+
+    passed++;
+  } catch (e) {
+    failed++;
+    errors.push(`approval note goes with its option: ${e instanceof Error ? e.message : String(e)}`);
+  }
+
+  try {
+    /** @type {Array<[string, string]>} */
+    const calls = [];
+    const first = widget('plan-note-rebuild', calls);
+    typeNote(first, 'still here');
+    first.remove();
+    const second = widget('plan-note-rebuild', calls);
+    const field = second.querySelector('.action-approval-note-field');
+    assert(field instanceof window.HTMLTextAreaElement && field.value === 'still here',
+      `a rebuilt widget must restore the typed note, got ${JSON.stringify(field?.value)}`);
+    press(second, 'yes');
+    const third = widget('plan-note-rebuild', []);
+    const after = third.querySelector('.action-approval-note-field');
+    third.remove();
+    assert(after instanceof window.HTMLTextAreaElement && after.value === '',
+      `an answered approval must leave no draft behind, got ${JSON.stringify(after?.value)}`);
+    passed++;
+  } catch (e) {
+    failed++;
+    errors.push(`approval note draft: ${e instanceof Error ? e.message : String(e)}`);
+  }
+
+  try {
+    /** @type {Array<[string, string]>} */
+    const calls = [];
+    const el = widget('plan-note-enter', calls);
+    typeNote(el, 'line');
+    const field = el.querySelector('.action-approval-note-field');
+    /**
+     * @param {boolean} shiftKey - Whether Shift is held
+     * @returns {boolean} dispatchEvent's verdict
+     */
+    const enter = (shiftKey) => field.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', shiftKey, bubbles: true, cancelable: true }));
+    enter(true);
+    assert(calls.length === 0, `Shift+Enter in the note must not approve, got ${JSON.stringify(calls)}`);
+    enter(false);
+    assert(JSON.stringify(calls) === JSON.stringify([['yes', 'line']]),
+      `Enter in the note must approve with it, got ${JSON.stringify(calls)}`);
+    passed++;
+  } catch (e) {
+    failed++;
+    errors.push(`approval note Enter: ${e instanceof Error ? e.message : String(e)}`);
   }
 
   return { passed, failed, errors };

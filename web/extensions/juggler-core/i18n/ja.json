@@ -1097,6 +1097,7 @@
   "anything that needs the project left untouched — a copy does that": "プロジェクトに手を付けずにおく必要があるもの — それにはコピーを使います",
   "approved": "承認済み",
   "approved: {title}": "承認済み: {title}",
+  "approved: {title} — {note}": "承認済み: {title} — {note}",
   "at {sha}": "{sha}",
   "background": "バックグラウンド",
   "balanced": "balanced",

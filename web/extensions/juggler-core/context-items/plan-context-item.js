@@ -62,6 +62,7 @@ function statusLabel(status) {
  * @property {boolean} approved - Whether the plan was approved
  * @property {string} title - Plan title
  * @property {number} stepCount - Number of steps in the plan
+ * @property {string} [note] - The note the user typed beside their approval; absent when none
  * @property {boolean} [breakLoop] - Signal to stop the current strategy loop
  */
 
@@ -585,7 +586,9 @@ class PlanContextItem extends ContextItem {
         { label: markForTranslation('Approve'), value: 'yes', style: 'primary' },
         { label: markForTranslation('Discuss further'), value: 'no', style: 'secondary' }
       ],
-      display: { planData }
+      // `noteFor` asks <action-confirmation> for a note field whose text goes
+      // with Approve; _executeSubmit reads it back off the tool-action.
+      display: { planData, noteFor: 'yes' }
     };
   }
 
@@ -740,12 +743,26 @@ class PlanContextItem extends ContextItem {
     // Save session to persist the plan
     await this.session.save();
 
+    const note = this._approvalNote();
     return {
       approved: true,
       title: planParams.title,
       stepCount: planParams.items.length,
+      ...(note ? { note } : {}),
       breakLoop: true  // Signal to exit planning runLoop; run() will auto-continue to execution
     };
+  }
+
+  /**
+   * The note the user typed beside Approve, which resolveApproval stored on
+   * this call's tool-action as `approvalNote`; '' when there is none.
+   * @returns {string} The note, trimmed
+   * @private
+   */
+  _approvalNote() {
+    const toolAction = this.toolUseId ? this.messageThread?.getToolAction?.(this.toolUseId) : null;
+    const note = toolAction?.get?.('approvalNote');
+    return typeof note === 'string' ? note.trim() : '';
   }
 
   /**
@@ -941,10 +958,13 @@ class PlanContextItem extends ContextItem {
     }
 
     const result = /** @type {SubmitPlanResult} */ (outcome.result);
+    // The user's note is data; it comes ahead of the instructions so the model
+    // weighs it before starting step 1.
+    const noteText = result.note ? `\nThe user added a note with their approval:\n${result.note}\n` : ' ';
 
     return this.successSummary(markUntranslated(`Plan approved: ${result.title}`), {
       details: markUntranslated(`${result.stepCount} steps - Execution will begin automatically`),
-      feedbackForLLM: markUntranslated(`Plan "${result.title}" was approved with ${result.stepCount} steps. Execution will begin automatically. Use plan(action: 'start_step', index: N) before working on each step, then plan(action: 'complete_step', index: N, result: '...') when done. Use create_thread for complex steps, or work inline for simple ones.`)
+      feedbackForLLM: markUntranslated(`Plan "${result.title}" was approved with ${result.stepCount} steps.${noteText}Execution will begin automatically. Use plan(action: 'start_step', index: N) before working on each step, then plan(action: 'complete_step', index: N, result: '...') when done. Use create_thread for complex steps, or work inline for simple ones.`)
     });
   }
 
@@ -1054,9 +1074,13 @@ class PlanContextItem extends ContextItem {
         };
       }
       const result = /** @type {SubmitPlanResult} */ (actionStatus.result);
+      const title = result?.title || t('Plan');
       return {
         typeName,
-        summary: t('approved: {title}', { title: result?.title || t('Plan') }),
+        // The user's own note follows the title, as a Question card's does.
+        summary: result?.note
+          ? t('approved: {title} — {note}', { title, note: result.note })
+          : t('approved: {title}', { title }),
         status: /** @type {import('juggler/context-item').ResultStatus} */ ('success')
       };
     }
@@ -1151,6 +1175,10 @@ class PlanContextItem extends ContextItem {
         result: null,
       }));
       planData = { title: input.title || '', status: 'planning', steps: items };
+
+      // The note the user typed beside Approve, as the model read it.
+      const note = toolActionResultData(toolAction).note;
+      if (typeof note === 'string' && note) helpers.addSubsection(wrapper, t('Note'), note, 'properties-panel-text');
     } else {
       const index = input.index || '?';
       let stepLabel;

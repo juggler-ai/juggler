@@ -74,7 +74,7 @@ function resultContentText(result) {
 /**
  * action-confirmation element with setOptions method
  * @typedef {import('./action-confirmation.js').ActionConfirmationOptions} ActionConfirmationOptions
- * @typedef {HTMLElement & { setOptions: (options: ActionConfirmationOptions, resolve: (value: string) => void, extra?: {onRevise?: Function}) => void }} ActionConfirmationElement
+ * @typedef {HTMLElement & { setOptions: (options: ActionConfirmationOptions, resolve: (value: string, note: string) => void, extra?: {onRevise?: Function, noteDraftKey?: string}) => void }} ActionConfirmationElement
  */
 
 /**
@@ -885,8 +885,12 @@ class ToolActionMessage extends JugglerElement {
       document.createElement('action-confirmation')
     );
     buttonsEl.className = 'action-confirmation';
-    buttonsEl.setOptions(approvalOptions, (response) => {
+    const toolUseIdForNote = item.get('toolUseId') ?? '';
+    buttonsEl.setOptions(approvalOptions, (response, note) => {
       if (!messageThread) return;
+      // A note typed beside the buttons rides with the approval it was written
+      // for (the widget passes '' for any other choice).
+      const noteExtra = note ? { approvalNote: note } : {};
       const isCancel = response === 'no' || response === 'cancel';
       // A "Don't ask again" button carries the exact permission rules it
       // would persist (escalating-breadth suggestions each have their own
@@ -905,7 +909,8 @@ class ToolActionMessage extends JugglerElement {
           approvalRules: chosen.rules,
           approvalAllowedPaths: chosen.allowedPaths,
           approvalItemType: chosen.itemType,
-          source: 'user'
+          source: 'user',
+          ...noteExtra
         });
       } else {
         // A suggestion button that carries no rules/paths of its own still means
@@ -916,7 +921,7 @@ class ToolActionMessage extends JugglerElement {
         const canonical = typeof response === 'string' && /^yes-always:\d+$/.test(response)
           ? 'yes-always'
           : response;
-        resolved = messageThread.resolveApproval(toolUseId, canonical, { source: 'user' });
+        resolved = messageThread.resolveApproval(toolUseId, canonical, { source: 'user', ...noteExtra });
       }
       // A false return means the tool-action had already left PENDING, so the
       // click wrote nothing at all — including any "don't ask again" grant it
@@ -929,7 +934,7 @@ class ToolActionMessage extends JugglerElement {
           { toolUseId, response }
         );
       }
-    }, onRevise ? { onRevise } : undefined);
+    }, { ...(onRevise ? { onRevise } : {}), noteDraftKey: toolUseIdForNote || undefined });
 
     // First-paint of the review indicator: a strategy's onToolPending reviewer
     // may already be in flight (e.g. a reload mid-review) or may have left a

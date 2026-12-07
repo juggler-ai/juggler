@@ -1107,7 +1107,7 @@ export default class MessageThread {
         input: request.input,
         ...(request.displayData ? { displayData: request.displayData } : {})
       }));
-      for (const field of ['approvalResponse', 'approvalRules', 'approvalItemType', 'approvalAllowedPaths', 'approvalSource', 'reviewStatus']) {
+      for (const field of ['approvalResponse', 'approvalNote', 'approvalRules', 'approvalItemType', 'approvalAllowedPaths', 'approvalSource', 'reviewStatus']) {
         toolAction.delete(field);
       }
       // Under review when the strategy's reviewer will be handed the call
@@ -1200,7 +1200,7 @@ export default class MessageThread {
    * @plugin-api
    * @param {string} toolUseId
    * @param {string} response - 'yes', 'no', 'yes-always', or 'cancel'
-   * @param {{approvalRules?: Array<{kind: string, value: any, scope?: string}>, approvalAllowedPaths?: string[], approvalItemType?: string, source?: 'user'|'strategy'|'rule'}} [extra]
+   * @param {{approvalRules?: Array<{kind: string, value: any, scope?: string}>, approvalAllowedPaths?: string[], approvalItemType?: string, source?: 'user'|'strategy'|'rule', approvalNote?: string}} [extra]
    *   For 'yes-always': the exact permission rules (and owning itemType) and/or
    *   the allowed-paths roots the chosen suggestion should persist. Omit for a
    *   bare 'yes-always' — the framework then derives the grant from the plugin's
@@ -1210,6 +1210,9 @@ export default class MessageThread {
    *   approved it — a force-approve strategy or an out-of-band reviewer), or
    *   `rule` (a saved permission rule). Stamped on the tool-action only for an
    *   approval, never a cancel.
+   *   `approvalNote` is a note the user typed beside the approval (the plan's
+   *   approval offers one), stored as `approvalNote` for the tool to read when
+   *   it executes. An approval without one clears any left by an earlier ask.
    * @returns {boolean} True when the resolution was written. False when the
    *   tool-action is missing or has already settled — another path (a rule
    *   sync, a strategy reviewer, a peer) resolved it first, so NOTHING is
@@ -1268,6 +1271,8 @@ export default class MessageThread {
         // Record the approving body (user / strategy / rule) so the UI can show
         // who approved this call. Approval only — a cancel has no source.
         if (extra.source) ymap.set('approvalSource', extra.source);
+        if (extra.approvalNote) ymap.set('approvalNote', extra.approvalNote);
+        else if (ymap.has('approvalNote')) ymap.delete('approvalNote');
       }
       ymap.set('state', newState);
 

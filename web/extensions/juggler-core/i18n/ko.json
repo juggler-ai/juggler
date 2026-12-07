@@ -1097,6 +1097,7 @@
   "anything that needs the project left untouched — a copy does that": "프로젝트를 건드리지 않아야 하는 모든 작업 — 복사본이 이를 해 줍니다",
   "approved": "승인됨",
   "approved: {title}": "승인됨: {title}",
+  "approved: {title} — {note}": "승인됨: {title} — {note}",
   "at {sha}": "{sha}",
   "background": "백그라운드",
   "balanced": "균형",

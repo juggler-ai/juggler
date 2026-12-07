@@ -34,7 +34,20 @@ const REVISE_DEBOUNCE_MS = 150;
  * @property {string} [title] - Approval title (displayed by parent container)
  * @property {string} [message] - Approval message (displayed by parent container)
  * @property {ApprovalOption[]} options - The approval button options
+ * @property {string} [noteFor] - The value of the option a typed note goes with.
+ *   Set, the widget draws a note field above the buttons and hands its text to
+ *   the resolve callback when that option is chosen. The plan's approval sets it
+ *   through its approval config's `display`.
  */
+
+/**
+ * Notes typed into pending widgets and not yet sent, keyed by the caller's
+ * `noteDraftKey` (the toolUseId). The widget is rebuilt whenever its tool item
+ * re-renders, which would otherwise throw a half-typed note away. Transient,
+ * client-local input: what is sent reaches the doc through the resolve callback.
+ * @type {Map<string, string>}
+ */
+const NOTE_DRAFTS = new Map();
 
 /**
  * ActionConfirmation - Inline approval buttons component
@@ -56,8 +69,11 @@ class ActionConfirmation extends JugglerElement {
     /** @type {ActionConfirmationOptions|null} @private */
     this._options = null;
 
-    /** @type {((value: string) => void)|null} @private */
+    /** @type {((value: string, note: string) => void)|null} @private */
     this._resolveCallback = null;
+
+    /** @type {string|null} @private */
+    this._noteDraftKey = null;
 
     /** @type {number} @private */
     this._focusedIndex = 0;
@@ -119,13 +135,14 @@ class ActionConfirmation extends JugglerElement {
   /**
    * Set confirmation options and promise resolver
    * @param {ActionConfirmationOptions} options - Button options
-   * @param {(value: string) => void} resolve - Callback when user selects an option
-   * @param {{onRevise?: (index: number, editedText: string) => (import('juggler/context-item').RevisedApprovalSuggestion | null | Promise<import('juggler/context-item').RevisedApprovalSuggestion | null>)}} [extra] - Optional plugin bridge for editable suggestions. When `onRevise` is supplied, single-pattern "don't ask again" options gain an inline pencil edit affordance.
+   * @param {(value: string, note: string) => void} resolve - Callback when user selects an option, with the trimmed note when that option is `noteFor` (otherwise '')
+   * @param {{onRevise?: (index: number, editedText: string) => (import('juggler/context-item').RevisedApprovalSuggestion | null | Promise<import('juggler/context-item').RevisedApprovalSuggestion | null>), noteDraftKey?: string}} [extra] - Optional plugin bridge for editable suggestions. When `onRevise` is supplied, single-pattern "don't ask again" options gain an inline pencil edit affordance. `noteDraftKey` keeps a typed note across rebuilds of the widget.
    */
   setOptions(options, resolve, extra = {}) {
     this._options = options;
     this._resolveCallback = resolve;
     this._onRevise = extra.onRevise || null;
+    this._noteDraftKey = extra.noteDraftKey || null;
     this._focusedIndex = 0;
     this._reviseTokens = {};
     this._debounceTimers = {};
@@ -207,13 +224,55 @@ class ActionConfirmation extends JugglerElement {
       `;
     }).join('');
 
+    // The note sits above the buttons it goes with, as one more row of the list.
+    const notePlaceholder = escapeHtml(t('Add a note to your approval…'));
+    const noteHTML = this._options.noteFor
+      ? `<textarea class="action-approval-note-field field-input field-input-sm" rows="2" placeholder="${notePlaceholder}" aria-label="${notePlaceholder}"></textarea>`
+      : '';
+
     this.innerHTML = `
       <div class="action-approval-buttons">
+        ${noteHTML}
         ${optionsHTML}
       </div>
     `;
 
     this._wireEditInputs();
+    this._wireNoteField();
+  }
+
+  /**
+   * The note field, when the options ask for one.
+   * @returns {HTMLTextAreaElement|null} The field, or null
+   * @private
+   */
+  _noteField() {
+    return /** @type {HTMLTextAreaElement|null} */ (this.querySelector('.action-approval-note-field'));
+  }
+
+  /**
+   * Restore the note's draft into a freshly rendered field and keep the draft
+   * as it is typed. Its keys are handled in {@link _handleKeyDown}.
+   * @private
+   */
+  _wireNoteField() {
+    const field = this._noteField();
+    if (!field) return;
+    const key = this._noteDraftKey;
+    if (key) field.value = NOTE_DRAFTS.get(key) ?? '';
+    field.addEventListener('input', () => {
+      if (!key) return;
+      if (field.value) NOTE_DRAFTS.set(key, field.value);
+      else NOTE_DRAFTS.delete(key);
+    });
+  }
+
+  /**
+   * The note's text, trimmed; '' with no note field.
+   * @returns {string} The note
+   */
+  get note() {
+    return this._noteField()?.value.trim() ?? '';
   }
 
   /**
@@ -537,6 +596,27 @@ class ActionConfirmation extends JugglerElement {
       return;
     }
 
+    // In the note, the keys are for typing: Enter sends the note with the
+    // option it goes with (Shift+Enter is a new line), Escape leaves the widget
+    // as it does from a button, and the arrows move the caret.
+    if (event.target === this._noteField()) {
+      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        event.stopPropagation();
+        const value = this._options.noteFor ?? '';
+        /** @type {HTMLButtonElement|null} */ (
+          this.querySelector(`.action-confirmation-button[data-value="${CSS.escape(value)}"]`)
+        )?.click();
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        this._disengage();
+      } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+        event.stopPropagation();
+      }
+      return;
+    }
+
     switch (event.key) {
       case 'ArrowUp':
         event.preventDefault();
@@ -665,6 +745,10 @@ class ActionConfirmation extends JugglerElement {
       clearTimeout(this._debounceTimers[/** @type {any} */ (key)]);
     }
     this._debounceTimers = {};
+    // The note goes only with the option it was written for; either way the
+    // item is answered, so its draft is done with.
+    const note = value === this._options?.noteFor ? this.note : '';
+    if (this._noteDraftKey) NOTE_DRAFTS.delete(this._noteDraftKey);
     // Stop listening now rather than at the removal below: handing the
     // keyboard back blurs a button, and the focusout must not reach a widget
     // that has already answered.
@@ -681,7 +765,7 @@ class ActionConfirmation extends JugglerElement {
     this.dispatchEvent(new CustomEvent('restore-input-focus', { bubbles: true, composed: true }));
     const callback = this._resolveCallback;
     this._resolveCallback = null;
-    callback?.(value);
+    callback?.(value, note);
     this.remove();
   }
 }

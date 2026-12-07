@@ -200,6 +200,7 @@ export const ACTION_STATES = Object.freeze({
  * @property {unknown} approvalOptions - Approval form options
  * @property {string} approvalResponse - The answer written to the approval form
  * @property {string} approvalSource - What approved the call
+ * @property {string} approvalNote - A note the user typed beside their approval
  * @property {unknown} approvalRules - The rules the chosen "don't ask again" suggestion persists
  * @property {unknown} approvalAllowedPaths - The folders the chosen path-grant suggestion adds
  * @property {string} approvalItemType - The permission item type `approvalRules` belong to

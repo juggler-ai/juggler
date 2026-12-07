@@ -21,6 +21,34 @@ import { assert } from '../utilities/test-helpers.js';
 import { settleRunCancelled, threadRunSettled, RUN_CANCELLED_NOTE, RUN_STATUS_CANCELLED }
   from '../../js/model/run-records.js';
 import { ensureThreadResult } from '../../js/components/conversation-area-rendering.js';
+import ContextItem from '../../sdk/context-item.js';
+import contextItemRegistry from '../../js/registries/context-item-registry.js';
+import { threadTitle } from '../../js/utils/thread-display.js';
+import { typeNameForItem } from '../../js/utils/item-badge.js';
+
+/**
+ * A capability whose tool's call makes a fold, standing in for fresh_context
+ * (which ships switched off): it says how its fold is shown.
+ */
+class FoldProbeItem extends ContextItem {
+  static MANIFEST = {
+    id: 'test-fold-probe',
+    name: 'Fold Probe',
+    version: '1.0.0',
+    description: 'Fixture: a capability whose tool call makes a fold.',
+    author: 'Juggler Team'
+  };
+
+  /** @returns {Array<{name: string, category: string, description: string, input_schema: import('juggler/strategy-type').JSONObjectSchema}>} Its one tool */
+  static getToolDefinitions() {
+    return [{ name: 'fold_probe', category: 'meta', description: 'fixture', input_schema: { type: 'object', properties: {} } }];
+  }
+
+  /** @returns {{title: string, resultLabel: string}} How its fold is shown */
+  static getFoldPresentation() {
+    return { title: 'Probe title', resultLabel: 'Probe heading' };
+  }
+}
 
 /**
  * @param {unknown} e
@@ -391,6 +419,61 @@ export async function runTests() {
       'a fold has nothing but its summary — the block IS the column');
     assert(!!foldList.querySelector('.thread-result-resummarise-btn'),
       'and it carries the only way to write that summary again');
+
+    // A fold whose result is the note the model wrote itself (handedOff) is
+    // what it reads from then on. Re-summarise would put a summarizer's words
+    // in its place, so it is never offered — with a note or without one.
+    const handoff = thread([
+      item({ type: 'user', itemId: 'u-1', content: 'do the work' })
+    ]);
+    handoff.set('boundedCompaction', true);
+    handoff.set('handedOff', true);
+    handoff.set('result', 'Carry on with step two.');
+    const handoffList = render(handoff);
+    assert(!!handoffList.querySelector('.thread-result-final'),
+      'a handoff fold shows its note');
+    assert(!handoffList.querySelector('.thread-result-resummarise-btn'),
+      'a handoff fold must not offer to replace the model\'s note with a summary');
+    const noteless = thread([
+      item({ type: 'user', itemId: 'u-1', content: 'do the work' })
+    ]);
+    noteless.set('boundedCompaction', true);
+    noteless.set('handedOff', true);
+    assert(!render(noteless).querySelector('.thread-result-resummarise-btn'),
+      'nor does a handoff fold without a note: there is nothing a summary would restore');
+
+    // A fold a tool's call made (foldedBy) is shown as that tool's capability
+    // says — lozenge, title and result heading — and the core knows nothing
+    // of it. A capability that is not enabled leaves an ordinary fold.
+    const reg = contextItemRegistry.registerClass(/** @type {any} */ (FoldProbeItem), { modulePath: '(test)' });
+    assert(reg.registered === true, `fixture must register; got: ${reg.reason}`);
+    contextItemRegistry.invalidateCache();
+    try {
+      const made = thread([item({ type: 'user', itemId: 'u-1', content: 'do the work' })]);
+      made.set('boundedCompaction', true);
+      made.set('handedOff', true);
+      made.set('foldedBy', 'fold_probe');
+      made.set('goal', 'Handed off');
+      made.set('result', 'Carry on with step two.');
+      const label = render(made).querySelector('.thread-result-label')?.textContent;
+      assert(label === 'Probe heading', `the result heading is the capability's; got ${label}`);
+      assert(threadTitle(made) === 'Probe title', `the title is the capability's; got ${threadTitle(made)}`);
+      assert(typeNameForItem(made) === 'Fold Probe', `the lozenge is the capability's name; got ${typeNameForItem(made)}`);
+
+      const orphan = thread([item({ type: 'user', itemId: 'u-1', content: 'do the work' })]);
+      orphan.set('boundedCompaction', true);
+      orphan.set('foldedBy', 'no_such_tool');
+      orphan.set('goal', 'Handed off');
+      orphan.set('result', 'Carry on with step two.');
+      const orphanLabel = render(orphan).querySelector('.thread-result-label')?.textContent;
+      assert(orphanLabel === 'Summary', `a fold whose capability is absent reads as any fold; got ${orphanLabel}`);
+      assert(threadTitle(orphan) === 'Handed off' && typeNameForItem(orphan) === 'Compacted',
+        `and keeps its goal and the plain lozenge; got ${threadTitle(orphan)} / ${typeNameForItem(orphan)}`);
+    } finally {
+      // Never leave the fixture in the shared registry singleton for later suites.
+      /** @type {any} */ (contextItemRegistry).items.delete('test-fold-probe');
+      contextItemRegistry.invalidateCache();
+    }
 
     // A fold whose summariser stopped without writing anything. This is the
     // state the block exists for: the parent shows nothing but this fold's

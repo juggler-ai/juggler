@@ -125,6 +125,9 @@ Juggler Core provides:
   project facts), **skill** (load an Agent Skill), **pin_to_pinboard**.
 - **AskUserQuestion** — multiple-choice questions; the user may add a note.
 - **define_command** — save a prompt as a custom /name command (user-approved).
+- **fresh_context** (Fresh Context, off by default; Settings → Extensions) — the agent
+  replaces its context with a note to itself and carries on in the same conversation;
+  before each call it is told its context size against the window. Undo reverses it.
 - **restore_dropped_file** — bring back a dropped file that has left context.
 
 Other built-in extensions add **AboutJuggler** (this manual), **ReadJugglerSource** (the

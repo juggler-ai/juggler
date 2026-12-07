@@ -163,6 +163,23 @@ export default function systemPromptContribution({ enabledPluginIds, projectPath
     );
   }
 
+  // fresh_context, and the meter the worker says before each model call that
+  // is offered it (worker/meter.go). Descriptive only: when to hand off is the
+  // model's call, made from the meter.
+  if (has('fresh-context')) {
+    toolUsage.push(
+      '### Your context\n' +
+      'Before each model call you get a `meter:` line: your context size against the window. ' +
+      '`fresh_context` replaces your context with a note you write to yourself and carries on from it, in the ' +
+      'same conversation with the same workspace, background tasks and todo list. Everything up to the call ' +
+      'folds away except standing context (system prompt, AGENTS files, memory, rules, pinned files) and, in a ' +
+      'sub-thread, the message that started the current run — earlier user messages fold too, so the note must ' +
+      'carry what still matters from them. Threads and sessions you started before the call fold away as well ' +
+      'and cannot be continued afterwards. Call it on its own, with no other tool calls in the same response. ' +
+      'The user can still see the folded history.'
+    );
+  }
+
   // Planning vs tracking — steer the model between the two checklist tools:
   // `todo` for its own live progress tracking, `plan` for an approval-gated
   // proposal. Gated so it only mentions the tools actually enabled.

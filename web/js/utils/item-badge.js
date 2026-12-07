@@ -26,6 +26,7 @@ import { yGet } from '../model/item-accessor.js';
 import { t, markForTranslation } from '../../sdk/lib/i18n.js';
 import { capabilityLabel } from './capability-label.js';
 import { itemField } from '../../sdk/lib/message.js';
+import { foldingCapability } from './thread-display.js';
 
 /**
  * The lozenge label every notice wears, in the row and the panel header alike.
@@ -337,8 +338,12 @@ export function typeNameForItem(item, ctx = {}) {
       // A compaction fold is a thread by construction, but it is not work the
       // user asked for: it stands where the folded history began and is the way
       // in to the folded items, so it says what it is rather than wearing the
-      // generic lozenge of an ordinary sub-thread.
-      if (field(item, 'boundedCompaction')) return t('Compacted');
+      // generic lozenge of an ordinary sub-thread. One a tool's call made
+      // (foldedBy) wears that tool's capability's label instead.
+      if (field(item, 'boundedCompaction')) {
+        const Folder = foldingCapability(item);
+        return Folder ? pluginTypeName(null, Folder, [], t('Compacted')) : t('Compacted');
+      }
       // Delegated threads label as their delegating tool (e.g. "Web Fetch")
       // rather than the generic "Thread"; mirrors the tool-action label path but
       // uses the static type label (no per-call tool result to feed getStatusUI).
@@ -381,8 +386,10 @@ function pluginIdForItem(item, ctx = {}) {
   switch (type) {
     case 'thread': {
       // Same resolution order as the icon: a delegated thread belongs to its
-      // delegating tool's plugin, an undelegated one to the thread plugin.
-      return classPluginId(actionClassFor(item)) || classPluginId(contextItemRegistry.get('thread'));
+      // delegating tool's plugin, an undelegated one to the thread plugin — and
+      // a fold a tool's call made, to that tool's (as its lozenge says).
+      return classPluginId(foldingCapability(item)) || classPluginId(actionClassFor(item)) ||
+        classPluginId(contextItemRegistry.get('thread'));
     }
     case 'tool-action':
       return classPluginId(actionClassFor(item));

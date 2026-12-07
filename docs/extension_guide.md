@@ -413,6 +413,17 @@ asked and answered), and `define_command` / `new_conversation` (artifacts create
 outside this transcript). An opted-out row is left unfolded and breaks the run
 around it, so no tile ever spans it.
 
+**Presenting a fold your tool made — `static getFoldPresentation()`:** a
+compaction fold that a tool's call made names that tool in its `foldedBy`, and
+the viewer shows it through the capability that owns the tool: the lozenge is
+the capability's type label, and `getFoldPresentation()` may return
+`{ title, resultLabel }` to replace the fold's title and the heading of its
+result. Mark both with `markForTranslation()`, never `t()` — the host
+translates them in your extension's catalogue, as it does the type label.
+Return `null` (the default) and the fold is shown as any compaction fold is.
+Only a tool the worker answers itself makes such a fold, so the one built-in
+user is `fresh_context` (`fresh-context-context-item.js`).
+
 **Per-turn side-effects — `static onTurnEnd(ctx)`:** to do work once at the end of
 every turn — retain a memory, ping an external service, checkpoint state — add a
 static `onTurnEnd(ctx)`. It runs in the engine each time the root conversation

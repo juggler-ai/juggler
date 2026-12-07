@@ -1524,12 +1524,15 @@ export default class MessageThread {
    *
    * Routed straight to that summariser rather than through an ordinary turn,
    * which would append a "summarise this" instruction into the very transcript
-   * being summarised. No-op on root and on anything that is not a fold.
+   * being summarised. No-op on root, on anything that is not a fold, and on a
+   * fold whose result is the model's own note (`handedOff`): a summary there
+   * would change what the model reads.
    * @returns {Promise<void>}
    */
   async resummariseFold() {
     if (!this.threadItemId) return;
     if (this.container?.get?.('boundedCompaction') !== true) return;
+    if (this.container?.get?.('handedOff') === true) return;
     await workerManager.resummarizeCompactionThread(this.conversation.id, this.threadItemId);
   }
 

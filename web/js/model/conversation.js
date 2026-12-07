@@ -11,7 +11,7 @@ import ConversationDocument from './conversation-document.js';
 import slashCommandHandler from '../services/slash-command-handler.js';
 import { shellShortcutCommand } from '../services/shell-shortcut.js';
 import { extractErrorMessage } from '../../sdk/lib/error-utils.js';
-import { isConversationalItemType, itemField } from '../../sdk/lib/message.js';
+import { isConversationalItemType, itemField, MESSAGE_TYPES } from '../../sdk/lib/message.js';
 import MessageThread from './message-thread.js';
 import { plainToYMap, plain, plainRecord, arrayItems, isItemView } from './item-accessor.js';
 import { settleRunCancelled } from './run-records.js';
@@ -57,6 +57,20 @@ import {
  * @type {ReadonlySet<string>}
  */
 const BOUNCING_VALIDATION_CODES = new Set(['no-model']);
+
+/**
+ * Item types the transcript never draws a row for (createBubblesForEvent):
+ * what the worker writes for the model alone — the per-call meter and other
+ * reminders, strategy guidance, meta-tool results, provider continuation state.
+ * A delete takes them with the span they stand in, but the person counts rows.
+ * @type {ReadonlySet<string>}
+ */
+const ROWLESS_ITEM_TYPES = new Set([
+  MESSAGE_TYPES.SYSTEM_REMINDER,
+  MESSAGE_TYPES.GUIDANCE,
+  MESSAGE_TYPES.META_TOOL_RESULT,
+  MESSAGE_TYPES.PROVIDER_STATE,
+]);
 
 /**
  * Doc-metadata key naming the workspace a conversation works in. The Go worker
@@ -642,9 +656,12 @@ class Conversation {
    * delete under a live turn settles it first — the panel delete controls ask
    * and await `cancelAndSettle()` before calling in. Neither the stop nor the
    * delete asks the user; that is the caller's business.
+   * The count is of the rows the person removed: items the transcript draws
+   * no row for (ROWLESS_ITEM_TYPES) go with the span but are not counted, so
+   * the Undo offer names what was seen to go.
    * @param {import('./message-thread.js').default} messageThread
-   * @param {() => number} deleteFn - Performs the delete, returns items removed
-   * @returns {number} How many items were deleted
+   * @param {() => number} deleteFn - Performs the delete
+   * @returns {number} How many rows were deleted
    * @private
    */
   _deleteWithCleanup(messageThread, deleteFn) {
@@ -655,13 +672,20 @@ class Conversation {
       this.stopProcessing('items deleted');
     }
 
+    const rowIds = new Set(messageThread.items
+      .filter(item => !ROWLESS_ITEM_TYPES.has(String(item.get('type') ?? '')))
+      .map(item => item.get('itemId')));
+
     // Seal the undo group on both sides. The worker's UndoManager merges
     // whatever lands inside its capture window, so without this the delete can
     // share a group with an unrelated neighbouring edit — and an Undo offer
     // that silently reverses one of those too is worse than no offer at all.
     this._workerManager.stopUndoCapturing(this.id);
-    const removed = deleteFn();
+    deleteFn();
     this._workerManager.stopUndoCapturing(this.id);
+
+    for (const item of messageThread.items) rowIds.delete(item.get('itemId'));
+    const removed = rowIds.size;
 
     // Every delete that took something out is offered back, one item included:
     // rewinding to a last message that never got its reply removes exactly
@@ -680,7 +704,7 @@ class Conversation {
    * Delete items from fromIndex to end (inclusive) with full cleanup.
    * @param {import('./message-thread.js').default} messageThread
    * @param {number} fromIndex
-   * @returns {number} How many items were deleted
+   * @returns {number} How many rows were deleted (_deleteWithCleanup)
    */
   deleteRangeWithCleanup(messageThread, fromIndex) {
     return this._deleteWithCleanup(messageThread, () => messageThread.deleteRange(fromIndex));
@@ -710,7 +734,7 @@ class Conversation {
    * Delete every user-deletable item after index (exclusive) with full cleanup.
    * @param {import('./message-thread.js').default} messageThread
    * @param {number} index
-   * @returns {number} How many items were deleted
+   * @returns {number} How many rows were deleted (_deleteWithCleanup)
    */
   deleteAfterWithCleanup(messageThread, index) {
     return this._deleteWithCleanup(messageThread, () => messageThread.deleteAfter(index));
@@ -720,7 +744,7 @@ class Conversation {
    * Delete every user-deletable item before index (exclusive) with full cleanup.
    * @param {import('./message-thread.js').default} messageThread
    * @param {number} index
-   * @returns {number} How many items were deleted
+   * @returns {number} How many rows were deleted (_deleteWithCleanup)
    */
   deleteUpToWithCleanup(messageThread, index) {
     return this._deleteWithCleanup(messageThread, () => messageThread.deleteUpTo(index));
@@ -1686,13 +1710,17 @@ class Conversation {
    *
    * Refuses to expand a thread with live/unsettled work in its subtree (mirror
    * of compact's skip of un-resulted threads) so we never strand a running
-   * tool at the parent level.
+   * tool at the parent level. Refuses a fold whose result is the model's own
+   * note (`handedOff`) too: Undo is what reverses one, since expanding would drop
+   * the note it reads from and splice back a call that says its context was
+   * replaced.
    * @param {string} threadItemId - The thread to expand.
    * @returns {boolean} True if expanded.
    */
   expandThread(threadItemId) {
     const threadYMap = this.findItemById(threadItemId);
     if (!threadYMap || threadYMap.get?.('type') !== 'thread') return false;
+    if (threadYMap.get('handedOff') === true) return false;
     if (hasUnsettledToolInTree(threadYMap.get('items'))) return false;
 
     const parentContainer = this.findParentContainer(threadItemId);

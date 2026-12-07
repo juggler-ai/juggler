@@ -2120,4 +2120,57 @@ func TestToolDeliveryDivergencePermutations(t *testing.T) {
 		assertNotDeliveredLive(t, tape, "t1")
 		c.dropSession(convID)
 	})
+
+	// ── a handoff: the model replaced its context with a note while its call
+	// was parked. The next request is the run's opening message and the note,
+	// far shorter than what the CLI holds. That must cold-start ONE fresh session
+	// holding exactly the shortened history — never feed the parked call, never
+	// resume the old transcript — and the session must then carry on warm from
+	// the shortened context.
+	t.Run("handoff-mid-parked-tool", func(t *testing.T) {
+		tape := installScriptedFake(t, fakeScript{Turns: []scriptTurn{
+			{}, // round 0: baseline text (captures prefix)
+			{Calls: []scriptCall{bashCall("t1", "echo 1")}}, // round 1: parks t1, the handoff call
+			{}, // round 2: the turn after the handoff
+			{}, // round 3: a warm continuation after it
+		}})
+		c := mkClient(t, "sonnet")
+		convID := "conv_handoff_parked"
+
+		base := []provider.Message{userMsg("u1"), assistantMsg("a1"), userMsg("u2")}
+		if res := sendMsg(t, c, convID, base); res.StopReason != "end_turn" {
+			t.Fatalf("baseline: StopReason = %q, want end_turn", res.StopReason)
+		}
+		park := append(append([]provider.Message{}, base...), assistantMsg("a2"), userMsg("u3"))
+		if res := sendMsg(t, c, convID, park); res.StopReason != "tool_use" {
+			t.Fatalf("park t1: StopReason = %q, want tool_use", res.StopReason)
+		}
+		parkedUUID := c.activeSession.sessionUUID
+
+		handoff := []provider.Message{userMsg("u3"), userMsg("[handoff note] carry on from here")}
+		assertRegime(t, c, handoff, regimeStartFresh, "shrunk", "handoff mid-park")
+		if res := sendMsg(t, c, convID, handoff); res.StopReason != "end_turn" {
+			t.Fatalf("turn after the handoff: StopReason = %q, want end_turn", res.StopReason)
+		}
+		if c.activeSession.sessionUUID == parkedUUID {
+			t.Fatal("the turn after the handoff resumed the old transcript instead of starting fresh")
+		}
+		if got := c.activeSession.sentCount; got != len(handoff) {
+			t.Fatalf("fresh session holds %d messages, want exactly the %d of the shortened history", got, len(handoff))
+		}
+		for i := range handoff {
+			if c.activeSession.sentMsgHashes[i] != hashMessage(&handoff[i]) {
+				t.Fatalf("fresh session's message %d is not the shortened history's", i)
+			}
+		}
+
+		next := append(append([]provider.Message{}, handoff...), assistantMsg("done"), userMsg("u4"))
+		assertRegime(t, c, next, regimeResumeDelta, "", "warm continuation after the handoff")
+		if res := sendMsg(t, c, convID, next); res.StopReason != "end_turn" {
+			t.Fatalf("continuation: StopReason = %q, want end_turn", res.StopReason)
+		}
+		assertToolPairing(t, tape)
+		assertNotDeliveredLive(t, tape, "t1")
+		c.dropSession(convID)
+	})
 }

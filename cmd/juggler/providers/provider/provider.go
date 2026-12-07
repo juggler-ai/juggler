@@ -1114,6 +1114,15 @@ type ProviderInfo struct {
 	// provider whose live numbers are absent, estimated, cumulative across calls,
 	// or otherwise unfit for the meter (e.g. ACP agents) must leave this unset.
 	StreamsLiveUsage bool
+	// ContinuesOnToolResultsOnly marks a provider whose cheap continuation of a
+	// turn carries the results of the tools it called and nothing after them —
+	// the Claude Code CLI, parked mid-turn on its MCP tool calls, takes results
+	// over its control stream but must be respawned to be handed any other
+	// content (claudecode/regime.go). The worker leaves its per-call meter out of
+	// such a continuation (worker/meter.go): a line after the results at every
+	// tool round-trip would cost a respawn each time. The zero value is a
+	// provider for which appending costs nothing more than its bytes.
+	ContinuesOnToolResultsOnly bool
 	// SpawnsLocalProcess marks a provider Juggler runs as a subprocess of its
 	// own, in the conversation's working directory — the CLI agents, not the
 	// HTTP APIs. It is the property a workspace has to be able to host: in a

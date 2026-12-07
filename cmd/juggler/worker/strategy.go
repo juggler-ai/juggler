@@ -305,6 +305,12 @@ func (r *run) runOneTurn(st *strategyRunState, explicitContinuation bool) turnVe
 	// Whether delegation is actually available is decided at the point of use.
 	r.t.delegatingTools = collectDelegatingTools(tools)
 
+	// The meter goes last, so it is the final thing the model reads before it
+	// answers, and it is said at every model call rather than once per message:
+	// a run's context grows a call at a time. It waits for the offered tools,
+	// being said only to a turn that can act on it (meter.go).
+	r.announceMeter()
+
 	// txnID identifies this round-trip; appendTargetMessage stamps it onto
 	// every item produced during the call so callers don't plumb it through.
 	txnID := generateTransactionID()
@@ -1274,6 +1280,14 @@ func (r *run) processLLMResponse(response *LLMResponse) (bool, error) {
 		}
 		r.noteToolUsed(block.Name)
 
+		// fresh_context must be the response's only call: a note written beside
+		// other calls is written before their results exist. Only it is refused;
+		// the others run, wherever they stand in the response.
+		if block.Name == freshContextToolName && len(toolUseBlocks) > 1 {
+			r.addMetaToolResult(block.ID, block.Name, block.Input, freshContextSiblingsRefusal, true)
+			continue
+		}
+
 		if isMetaTool(block.Name) {
 			if err := r.executeMetaTool(block.ID, block.Name, block.Input); err != nil {
 				r.log.Error("Meta tool execution failed: %v", err)
@@ -1346,8 +1360,9 @@ func hasAssistantText(response *LLMResponse) bool {
 	return false
 }
 
-// addThinkingMessage adds a thinking message to the conversation for UI feedback.
-func (r *run) addThinkingMessage(text string) {
+// addThinkingMessage adds a thinking message to the conversation for UI
+// feedback, returning its item id.
+func (r *run) addThinkingMessage(text string) string {
 	msg := ConversationItem{
 		Type:      ItemTypeThinking,
 		ItemID:    generateItemID(),
@@ -1355,10 +1370,12 @@ func (r *run) addThinkingMessage(text string) {
 		Timestamp: time.Now().Format(time.RFC3339),
 	}
 	r.appendTargetMessage(msg)
+	return msg.ItemID
 }
 
-// addMetaToolResult adds a meta tool result to the conversation for LLM context.
-func (r *run) addMetaToolResult(toolUseID, toolName string, toolInput json.RawMessage, content string, isError bool) {
+// addMetaToolResult adds a meta tool result to the conversation for LLM
+// context, returning its item id.
+func (r *run) addMetaToolResult(toolUseID, toolName string, toolInput json.RawMessage, content string, isError bool) string {
 	result := map[string]any{
 		keyContent: content,
 		keyIsError: isError,
@@ -1376,6 +1393,7 @@ func (r *run) addMetaToolResult(toolUseID, toolName string, toolInput json.RawMe
 		Timestamp: time.Now().Format(time.RFC3339),
 	}
 	r.appendTargetMessage(msg)
+	return msg.ItemID
 }
 
 // =============================================================================

@@ -210,9 +210,9 @@ export async function runTests(_ctx) {
       // makes it the one tool that would genuinely wedge a run.
       assert(!exposed.some(t => t.name === 'AskUserQuestion'),
         'AskUserQuestion must not survive the filter — nobody is there to answer it');
-      for (const name of ['todo', 'plan', 'memory', 'define_command', 'new_conversation']) {
+      for (const name of ['todo', 'plan', 'memory', 'define_command', 'new_conversation', 'fresh_context']) {
         assert(!exposed.some(t => t.name === name),
-          `${name} steers the caller's session and must not survive the filter`);
+          `${name} is withheld from every sub-agent (WITHHELD) and must not survive the filter`);
       }
       // Delegation is disabled inside a delegated thread, so a tool with no
       // inline path could only ever fail here. Asserted by flag rather than by

@@ -206,6 +206,7 @@ export const INTERACTION_KIND = {
  * | `createContextText()`  | Optional  | Custom LLM context text                    |
  * | `mergeOrReplace()`     | Optional  | Handle duplicate requests                  |
  * | `getBadgeOptions()`    | Optional  | Custom badge color/icon                    |
+ * | `static getFoldPresentation()` | Optional | Title of a fold the tool's call made |
  * | `static onTurnEnd(ctx)`| Optional  | Per-turn side-effect hook (e.g. retain memory) |
  *
  * ## Execution Contexts
@@ -990,6 +991,24 @@ class ContextItem {
   getTypeLabel() {
     const Ctor = /** @type {typeof ContextItem} */ (this.constructor);
     return typeLabelTranslator(Ctor.getTypeName(), Ctor.MANIFEST?.id);
+  }
+
+  /**
+   * How a compaction fold that a call to this capability's tool made is shown:
+   * a fold whose item names the tool in `foldedBy` (`fresh_context`'s handoff
+   * fold is one). Its lozenge is always this capability's
+   * {@link ContextItem.getTypeName}; return `null` (the default) and the fold
+   * is otherwise shown as any compaction fold is.
+   *
+   * `title` stands in for the fold's goal as the title of its tile and its
+   * column; `resultLabel` heads its result block in the column. Both are the
+   * English source, marked with `markForTranslation()`, never `t()`: the host
+   * translates them in the catalogue of the extension that ships the
+   * capability, as it does the type label.
+   * @returns {{title?: string, resultLabel?: string}|null} The fold's presentation
+   */
+  static getFoldPresentation() {
+    return null;
   }
 
   /**

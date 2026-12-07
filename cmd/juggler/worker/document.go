@@ -559,7 +559,7 @@ func (cd *ConversationDocument) FoldPrefixIntoSummaryIfUnchanged(arr *ycrdt.YArr
 		return false
 	}
 	cd.doc.Transact(func(_ *ycrdt.Transaction) {
-		spliceSummaryIntoPrefix(arr, start, count, nil, summary)
+		spliceSummaryIntoPrefix(arr, start, count, nil, summary, false)
 	}, cd.txOrigin())
 	return true
 }
@@ -619,8 +619,10 @@ func refoldFromLive(summary ConversationItem, current []ConversationItem, start,
 // spliceSummaryIntoPrefix replaces count items at start with the single summary
 // item. keep lists ascending array indices inside the range that stay in the
 // array untouched (standing context items a recovery fold steps around); they
-// close up, in order, at start, and the summary follows them. Callers must be
-// inside an active Transact and hold ycrdtMu.
+// close up, in order, at start, and the summary follows them — or, with
+// summaryFirst, precedes them, so that kept messages read after the history the
+// summary holds (a handoff's run starter, whose calls the fold must not appear
+// to follow). Callers must be inside an active Transact and hold ycrdtMu.
 //
 // The summary's nested copy of the folded items is taken from the live maps
 // being folded, read before they are deleted (foldedItemSnapshot) — not from
@@ -629,7 +631,7 @@ func refoldFromLive(summary ConversationItem, current []ConversationItem, start,
 // plugin or the browser wrote, or a draft held as a Y.Map, nests as it stood.
 // Of summary.Items only the trailing prompt item is used; a summary carrying
 // no nested items gets none.
-func spliceSummaryIntoPrefix(arr *ycrdt.YArray, start, count int, keep []int, summary ConversationItem) {
+func spliceSummaryIntoPrefix(arr *ycrdt.YArray, start, count int, keep []int, summary ConversationItem, summaryFirst bool) {
 	kept := make(map[int]bool, len(keep))
 	for _, i := range keep {
 		kept[i] = true
@@ -651,7 +653,11 @@ func spliceSummaryIntoPrefix(arr *ycrdt.YArray, start, count int, keep []int, su
 			}
 		}
 	}
-	insertFoldSummary(arr, start+len(keep), summary, folded)
+	at := start + len(keep)
+	if summaryFirst {
+		at = start
+	}
+	insertFoldSummary(arr, at, summary, folded)
 }
 
 // insertFoldSummary inserts summary into arr at index with folded as its nested

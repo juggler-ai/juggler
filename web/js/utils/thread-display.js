@@ -12,9 +12,48 @@ import { formatTokens } from './format.js';
 import { decorateFileRefs } from './file-refs.js';
 import { itemField } from '../../sdk/lib/message.js';
 import { t } from '../../sdk/lib/i18n.js';
+import contextItemRegistry from '../registries/context-item-registry.js';
+import { capabilityLabel } from './capability-label.js';
 
 /** @typedef {import('yjs').Map<unknown>|import('../../sdk/lib/message.js').YMapItem} ThreadItem */
 /** @typedef {import('yjs').Array<unknown>|ReadonlyArray<unknown>} SiblingArray */
+
+/**
+ * The capability whose tool's call made a fold — the tool its item names in
+ * `foldedBy` — or null: a fold no tool made, or one whose capability is not
+ * enabled, which is then shown as any compaction fold is.
+ * @param {unknown} item - A thread item
+ * @returns {typeof import('juggler/context-item').default|null} The capability's class, or null
+ */
+export function foldingCapability(item) {
+  const tool = itemField(item, 'foldedBy');
+  return typeof tool === 'string' && tool ? (contextItemRegistry.getByToolName(tool) ?? null) : null;
+}
+
+/**
+ * One part of how the capability that made a fold presents it
+ * (`ContextItem.getFoldPresentation`), in the user's language.
+ * @param {unknown} item - A thread item
+ * @param {'title'|'resultLabel'} part - Which part
+ * @returns {string} The text, or '' when the fold has no such presentation
+ */
+export function foldPresentationText(item, part) {
+  const Capability = foldingCapability(item);
+  const text = Capability?.getFoldPresentation?.()?.[part];
+  return typeof text === 'string' && text ? capabilityLabel(text, Capability?.MANIFEST?.id) : '';
+}
+
+/**
+ * The title a thread is shown under: the goal its call named, unless a tool's
+ * call made it a fold whose capability titles it (foldPresentationText) — such
+ * a fold's goal is the worker's English label, written for the model and logs.
+ * @param {ThreadItem} threadYMap - The thread item (canonical or alias).
+ * @param {SiblingArray} [siblingArray] - The array the item stands in.
+ * @returns {string} The title, or '' when there is none.
+ */
+export function threadTitle(threadYMap, siblingArray) {
+  return foldPresentationText(threadYMap, 'title') || itemGoal(threadYMap, siblingArray);
+}
 
 /**
  * What a thread tile shows: the result of the ONE run that item stands for.
@@ -164,7 +203,7 @@ export function getThreadStatus(threadYMap, live, siblingArray) {
   // The goal THIS item's call named, not the session's current one: a tile
   // describes the call it was made by, and the thread's `goal` moves with the
   // latest call (see itemGoal in model/thread-alias.js).
-  const goal = itemGoal(threadYMap, siblingArray);
+  const goal = threadTitle(threadYMap, siblingArray);
 
   const items = itemField(thread, 'items');
 

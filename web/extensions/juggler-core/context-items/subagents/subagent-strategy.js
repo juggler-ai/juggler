@@ -46,6 +46,9 @@ export default class SubagentStrategyType extends StrategyType {
    *   - **steers the caller's session**: `todo`, `plan`, `memory`,
    *     `define_command`, `new_conversation`. A child answering one question has
    *     no business rewriting the parent's plan or the user's project memory.
+   *   - **outlives the run it is for**: `fresh_context`. A sub-agent's run is one
+   *     short answer; replacing its context mid-answer folds away what it read
+   *     for that answer, and there is no later work for the note to carry.
    *
    * Sub-agent tools are not named here, though they are equally unusable: they
    * are dropped by {@link withoutWithheld} on their `requiresDelegation` flag
@@ -60,7 +63,8 @@ export default class SubagentStrategyType extends StrategyType {
     'plan',
     'memory',
     'define_command',
-    'new_conversation'
+    'new_conversation',
+    'fresh_context'
   ]);
 
   /**

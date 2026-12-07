@@ -11,7 +11,7 @@ import (
 
 // isMetaTool checks if a tool name is a meta tool (built-in tools that execute in worker).
 func isMetaTool(toolName string) bool {
-	return toolName == "drop_context_items"
+	return toolName == "drop_context_items" || toolName == freshContextToolName
 }
 
 // executeMetaTool executes a meta tool directly in the worker.
@@ -25,18 +25,32 @@ func (r *run) executeMetaTool(toolUseID, toolName string, toolInput json.RawMess
 
 	var (
 		message string
+		refused bool
 		execErr error
 	)
 	switch toolName {
 	case "drop_context_items":
 		message, execErr = r.execDropContextItems(input)
+		refused = execErr != nil
+	case freshContextToolName:
+		// A refusal is an answer the model acts on, not a failure of the worker.
+		message, refused = r.execFreshContext(input)
 	default:
 		execErr = fmt.Errorf("unknown meta tool: %s", toolName)
 		message = fmt.Sprintf("Error: %v", execErr)
+		refused = true
 	}
 
-	r.addThinkingMessage(message)
-	r.addMetaToolResult(toolUseID, toolName, toolInput, message, execErr != nil)
+	thinkingID := r.addThinkingMessage(message)
+	resultID := r.addMetaToolResult(toolUseID, toolName, toolInput, message, refused)
+
+	// An accepted fresh_context is the response's only call (processLLMResponse
+	// refuses it beside others), so the fold is made now, with the whole
+	// response and this result inside it.
+	if toolName == freshContextToolName && !refused {
+		note, _ := input[keyNote].(string)
+		r.handOff(note, thinkingID, resultID)
+	}
 
 	return execErr
 }

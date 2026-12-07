@@ -6,6 +6,7 @@ the current release). The project follows semantic versioning.
 
 ## [Unreleased]
 
+- Optional Fresh Context capability lets agents replace their context with a note to themselves
 - Agents can run threads and new conversations on your cheap, standard or advanced model
 - Commands can name a model tier, such as `model: cheap`
 - Commands whose model is unavailable stop instead of using the conversation's model

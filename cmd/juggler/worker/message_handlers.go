@@ -1434,7 +1434,9 @@ func (r *run) handleResummarizeCompactionThread(payload json.RawMessage) {
 	if !r.decodePayload("resummarize-compaction-thread", payload, &msg) {
 		return
 	}
-	handled := r.isBoundedCompactionThread(msg.ThreadItemID)
+	// A handoff fold's result is the note the model wrote to itself and reads
+	// from then on; a summary in its place would change what the model reads.
+	handled := r.isBoundedCompactionThread(msg.ThreadItemID) && !r.doc.threadFlag(msg.ThreadItemID, keyHandedOff)
 	if handled {
 		// Pressing Re-summarise is human intent, so it lifts any pause standing
 		// over this thread the way a send does. A mark left here

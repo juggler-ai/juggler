@@ -179,7 +179,7 @@ func TestPluginConfigReadsLegacyBothListsShape(t *testing.T) {
 
 	got := getPluginConfig(t, api)
 	slices.Sort(got)
-	want := []string{"@juggler/mcp", "exa-search", "memory", "second-look"}
+	want := []string{"@juggler/mcp", "exa-search", "fresh-context", "memory", "second-look"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("legacy config resolved to %v, want %v", got, want)
 	}

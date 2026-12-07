@@ -422,6 +422,40 @@ func (t *OperationTracker) AppendMessageToThread(threadItemID string, messages .
 	return true
 }
 
+// AppendJoiningStepBelow appends rowless messages to the thread threadItemID
+// ("" = the root) as part of the undo step below them, never as a step of
+// their own: an Undo that takes back only items the transcript draws no row
+// for is a press that visibly does nothing. Auxiliary messages already join
+// the step on top while its capture window is open (steerWorkerWriteLocked);
+// this covers a window shut beforehand — a thread's creation shuts it, so its
+// first turn's meter would otherwise stand alone. Reports false, writing
+// nothing, when no thread has that id.
+func (t *OperationTracker) AppendJoiningStepBelow(threadItemID string, messages ...ConversationItem) bool {
+	ycrdtMu.Lock()
+	defer ycrdtMu.Unlock()
+	um := t.ensureUndoManager()
+	height := len(um.UndoStack)
+	if threadItemID == "" {
+		t.appendMessageLocked(messages...)
+	} else {
+		arr := findThreadItemsArray(t.doc.getItems(), threadItemID)
+		if arr == nil {
+			return false
+		}
+		t.appendMessageIntoArrayLocked(arr, messages...)
+	}
+	if stack := um.UndoStack; height > 0 && len(stack) == height+1 {
+		t.mergeFromIndexLocked(height - 1)
+		// The worker's next write steers into the merged step, as it would have
+		// into the one the append opened.
+		t.workerGroup = um.UndoStack[len(um.UndoStack)-1]
+	}
+	if threadItemID != "" {
+		t.noteThreadGroupLocked(threadItemID)
+	}
+	return true
+}
+
 // noteThreadGroupLocked records the group on top of the undo stack — the one a
 // tracked append just landed in — as the thread's latest. Callers MUST hold
 // ycrdtMu.

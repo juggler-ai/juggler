@@ -253,7 +253,9 @@ A nested sub-conversation.
 | `strategyCreated` | boolean | Optional. Marks a thread a strategy dispatched (the worker, `threads.go`) or the user opened with `/thread` (`thread-command-type.js`). Recorded provenance only: nothing reads it back. |
 | `canSpawnThreads` | boolean | Optional. Marks a **human-steered** thread whose LLM may itself call `create_thread`. Set up front by `/thread` (user-created), or stamped when a human sends a genuine message into any non-delegated thread (`promoteThreadSpawnCapable`, called from the worker's send handler). Absent on threads born from LLM `create_thread`, delegated subthreads, strategies, orchestrator, or compaction/handoff until a human engages them ⇒ the worker withholds `create_thread` from that thread's tool list (see `filterToolsForThread` in `llm_request.go`). Delegated threads are never promoted. |
 | `forceTool` | string | Tool name the model **must** call on every strategy turn of this thread. The worker translates it into a provider `tool_choice`, withheld from providers that cannot honour one (`ForcedToolChoiceUnsupported`, and claudecode degrades to text) — those turns run unforced. Generic: any plugin may set it, and nothing in the core does. |
-| `boundedCompaction` | boolean | Marks a `/compact` (or `/handoff`) fold: the worker summarises it with the folded-compaction summariser — one tool-free probe of the whole transcript, map/reduced only if the provider rejects it as too large — and commits the result here. |
+| `boundedCompaction` | boolean | Marks a `/compact` (or `/handoff`) fold: the worker summarises it with the folded-compaction summariser — one tool-free probe of the whole transcript, map/reduced only if the provider rejects it as too large — and commits the result here. A `fresh_context` fold carries it too but is never summarised: its result is written with it (`handedOff`). |
+| `handedOff` | boolean | Optional, on a bounded-compaction fold. Marks a fold the model made with `fresh_context` (`worker/handoff.go`): its `result` is the note the model wrote to itself, written with the fold, so no summariser ever runs on it. The wire frames that note as the model's own instructions rather than as an inert summary, and neither Re-summarise nor Expand into parent is offered on it (Undo reverses it). |
+| `foldedBy` | string | Optional, on a bounded-compaction fold a tool's call made: that tool's name (`fresh_context`). The UI presents the fold through the capability that owns the tool — its type label on the lozenge, and its `getFoldPresentation()` title and result heading — rather than knowing any such fold itself. |
 | `compactionAccounting` | object | Present on a bounded-compaction fold once its summary is written (`writeBoundedCompactionResult`, in the same transaction): `{passes, calls, estimatedSpend, durationMs, usage, sourceFingerprint?}` — what summarising it cost. A failed or cancelled attempt leaves its partial accounting on the error item's `data` instead. |
 | `compactionUnsummarized` | boolean | Optional. Marks a fold whose summariser ran and failed or was cancelled (`markFoldUnsummarized`): without it that outcome looks like a fold whose summariser never started, and the viewer's Re-summarise affordance has nothing to key on. Written untracked, so an undo never peels it off, and deleted in the transaction that writes a summary. |
 | `foldedRuns` | array | Present only on a fold. The run records of the invocation messages this fold swallowed, each a verbatim copy of that message's `runToolUseId`/`runToolName`/`runToolInput`/`runStatus`/`runResult`, in the order they stood in the transcript. A fold stands where those messages did, so a thread's calls are still read in call order from its own items — some live, some carried here. Survives being condensed into a later fold, which is what lets repeated folds converge to one summary. A fold has no runs of its own: these describe calls made into the thread that folded them. |
@@ -342,6 +344,15 @@ Tool-produced context items use `type: 'tool-action'` with
 | `isNew` | boolean \| undefined | Set once on insert; cleared after first render. |
 | `error` | string \| undefined | Creation error, if any. |
 | `preventUserDeletion` | boolean \| undefined | If true, the delete control is hidden. |
+
+### `type: 'meta-tool-result'` — the answer to a tool the worker runs itself
+The result of a meta tool (`drop_context_items`, `fresh_context`) or of a call
+the worker refused (`create_thread` over a cap, a tool not offered). Carries
+`toolUseId`, `toolName`, `toolInput`, `result` (`{content, isError}`) and
+`isError`; the wire rebuilds the `tool_use`/`tool_result` pair from it. No
+transcript row. An accepted `fresh_context` result is folded as it is written
+(`worker/handoff.go`), so it stands in a thread only inside a `handedOff` fold,
+or after an undo of one.
 
 ### LLM-only output types (`tool-use`, `tool-result`)
 `tool-use` and `tool-result` items are produced by the context-builder when

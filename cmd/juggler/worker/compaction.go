@@ -541,8 +541,12 @@ func condenseForRefold(it ConversationItem) ConversationItem {
 		Goal:              it.Goal,
 		Result:            it.Result,
 		BoundedCompaction: true,
-		Items:             it.Items,
-		FoldedRuns:        it.FoldedRuns,
+		// A handoff fold stays one when nested: its result is still the model's
+		// note, not a summary, and it is still shown as its tool's.
+		HandedOff:  it.HandedOff,
+		FoldedBy:   it.FoldedBy,
+		Items:      it.Items,
+		FoldedRuns: it.FoldedRuns,
 	}
 }
 
@@ -818,6 +822,24 @@ func (r *run) manualTailStart(dest threadContext, items []ConversationItem, fold
 // spliceSummaryIntoPrefix's: indices inside the range left in place rather than
 // folded.
 func (w *ConversationWorker) foldPrefixIntoSummaryTracked(threadItemID string, start, count int, keep []int, summary ConversationItem, promptID, expectedFingerprint string) bool {
+	return w.foldPrefixIntoSummaryTrackedWith(threadItemID, start, count, keep, summary, promptID, expectedFingerprint, trackedFold{})
+}
+
+// trackedFold is what foldPrefixIntoSummaryTrackedWith asks beyond the fold
+// itself.
+type trackedFold struct {
+	// allow, when set, is asked in the splice's hold, of the array as read
+	// there, whether the fold may still be made: for a condition the fingerprint
+	// cannot see, since it holds only the range's wire form steady (a thread's is
+	// its call and result, never whether it is running).
+	allow func(current []ConversationItem) bool
+	// summaryFirst places the summary ahead of the kept items rather than after
+	// them (spliceSummaryIntoPrefix).
+	summaryFirst bool
+}
+
+// foldPrefixIntoSummaryTrackedWith is foldPrefixIntoSummaryTracked with opts.
+func (w *ConversationWorker) foldPrefixIntoSummaryTrackedWith(threadItemID string, start, count int, keep []int, summary ConversationItem, promptID, expectedFingerprint string, opts trackedFold) bool {
 	if count <= 0 {
 		return false
 	}
@@ -834,6 +856,9 @@ func (w *ConversationWorker) foldPrefixIntoSummaryTracked(threadItemID string, s
 	if summary, ok = refoldFromLive(summary, current, start, count, keep); !ok {
 		return false
 	}
+	if opts.allow != nil && !opts.allow(current) {
+		return false
+	}
 	// Bind the UndoManager to the current items array before capturing, so a
 	// post-load array-pointer swap can't leave the fold untracked.
 	w.tracker.refreshScopeIfNeeded()
@@ -841,7 +866,7 @@ func (w *ConversationWorker) foldPrefixIntoSummaryTracked(threadItemID string, s
 	um.StopCapturing()
 	before := w.tracker.markNextLocked()
 	ycrdt.Transact(w.doc.doc, func(_ *ycrdt.Transaction) {
-		spliceSummaryIntoPrefix(arr, start, count, keep, summary)
+		spliceSummaryIntoPrefix(arr, start, count, keep, summary, opts.summaryFirst)
 	}, w.doc.authorID, true)
 	um.StopCapturing()
 	// A fold still owed its summary is merged with that summary's run on idle,

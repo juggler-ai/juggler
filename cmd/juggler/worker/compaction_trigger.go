@@ -1064,6 +1064,14 @@ func recoveryUnitFoldable(item ConversationItem) bool {
 // consecutive tool-actions sharing one non-empty TransactionID is a single
 // unit (buildMessages emits that run as one batched use/result group, so a
 // boundary inside it would sever tool pairs); every other item is a singleton.
+//
+// System reminders following an item ride in its unit. The turn boundary
+// appends them (the meter at every call, the date notice) behind whatever came
+// last, and the tail's cut must never fall between a reminder and the user
+// message or tool batch it follows: that message is still the request the tail
+// keeps, and that batch is still the trailing one whose oversized result shrinks
+// in place rather than folding. A unit is told by its first item; the reminders
+// it carries fold or stay with it.
 func recoveryAtomicUnits(items []ConversationItem) []recoveryUnit {
 	units := make([]recoveryUnit, 0, len(items))
 	for i := 0; i < len(items); {
@@ -1073,6 +1081,9 @@ func recoveryAtomicUnits(items []ConversationItem) []recoveryUnit {
 				items[end].TransactionID == items[i].TransactionID {
 				end++
 			}
+		}
+		for end < len(items) && items[end].Type == ItemTypeSystemReminder {
+			end++
 		}
 		units = append(units, recoveryUnit{start: i, end: end, est: estimateItemsWireTokens(items[i:end], items)})
 		i = end

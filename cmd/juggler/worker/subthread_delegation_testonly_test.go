@@ -41,9 +41,9 @@ func newDelegationHarnessSpecs(t *testing.T, specs []*SubthreadSpec, mocks []Moc
 }
 
 // newDelegationHarnessTools is newDelegationHarnessSpecs with the offered
-// delegating tool stated explicitly, for tests about what a tool's DEFINITION
-// carries into the child it spawns.
-func newDelegationHarnessTools(t *testing.T, specs []*SubthreadSpec, mocks []MockResponse, tool ToolDefinition) *ConversationWorker {
+// tools stated explicitly, for tests about what a tool's DEFINITION carries
+// into the child it spawns, or that need more tools than the delegating one.
+func newDelegationHarnessTools(t *testing.T, specs []*SubthreadSpec, mocks []MockResponse, tools ...ToolDefinition) *ConversationWorker {
 	t.Helper()
 	next := 0
 	spec := func() *SubthreadSpec {
@@ -102,7 +102,7 @@ func newDelegationHarnessTools(t *testing.T, specs []*SubthreadSpec, mocks []Moc
 		})
 		toolsResp, _ := json.Marshal(ToolsResultMessage{
 			Type:  "tools-result",
-			Tools: []ToolDefinition{tool},
+			Tools: tools,
 		})
 		for {
 			if !w.engine.contextReply.inject(w.done, ctxResp) {

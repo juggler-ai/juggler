@@ -225,6 +225,8 @@ export const ACTION_STATES = Object.freeze({
  * @property {string} aliasOf - The thread item an alias is a view of
  * @property {string} resultSpec - A thread caller's return contract
  * @property {boolean} boundedCompaction - Enables bounded fallback after context rejection
+ * @property {boolean} handedOff - A fold the model made with fresh_context; its result is the model's note
+ * @property {string} foldedBy - The tool whose call made a fold; the UI presents the fold through its capability
  * @property {string} compactionPromptItemId - Orchestration prompt excluded from source history
  * @property {boolean} contextSeeded - Whether a thread's starting context is cloned
  * @property {boolean} needsStrategyRun - A fold awaiting its summarizer run

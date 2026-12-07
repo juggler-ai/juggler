@@ -445,6 +445,8 @@ func yMapToConversationItem(m *ycrdt.YMap) ConversationItem {
 		Items:                  yMapRawJSON(m, keyItems),
 		BoundedCompaction:      yMapBool(m, keyBoundedCompaction),
 		CompactionPromptItemID: yMapString(m, keyCompactionPromptItemID),
+		HandedOff:              yMapBool(m, keyHandedOff),
+		FoldedBy:               yMapString(m, keyFoldedBy),
 		ContextSeeded:          yMapBool(m, keyContextSeeded),
 		SessionName:            yMapString(m, keySessionName),
 		ModelChoice:            yMapString(m, keyModelChoice),

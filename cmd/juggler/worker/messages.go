@@ -1098,6 +1098,15 @@ type ConversationItem struct {
 	Items                  json.RawMessage `json:"items,omitempty"`                  // Nested items for thread messages (preserved for undo/redo)
 	BoundedCompaction      bool            `json:"boundedCompaction,omitempty"`      // Enables bounded fallback after registry context rejection
 	CompactionPromptItemID string          `json:"compactionPromptItemId,omitempty"` // Orchestration prompt excluded from canonical source history
+	// HandedOff marks a bounded-compaction fold whose result is a note the model
+	// wrote to itself when it replaced its own context (handoff.go), not a
+	// summarizer's summary. The wire frames it as the model's own note
+	// (buildThreadResultMap), and nothing may replace it with a summary.
+	HandedOff bool `json:"handedOff,omitempty"`
+	// FoldedBy names the tool whose call made this fold (fresh_context for a
+	// handoff), so the UI presents the fold through that tool's capability —
+	// its label, title and result heading — rather than knowing it itself.
+	FoldedBy string `json:"foldedBy,omitempty"`
 	// ContextSeeded records that this thread's starting context has been cloned
 	// from its parent, so the per-turn backstop (SeedThreadIfUnseeded) leaves it
 	// alone. Carried on the item, not just the Y.Map, so a thread that survives a

@@ -74,6 +74,10 @@ func Info() provider.ProviderInfo {
 		// figures the call's transaction blob records — so the footer can grow
 		// against it mid-turn.
 		StreamsLiveUsage: true,
+		// A CLI parked on its MCP tool calls takes their results over the control
+		// stream and nothing else; anything after them in the request costs a
+		// respawn (classifyRegime, userInterjectedAfterPendingTools).
+		ContinuesOnToolResultsOnly: true,
 	}
 }
 

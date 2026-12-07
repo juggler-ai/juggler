@@ -48,8 +48,7 @@ import { itemSummaryText } from '../utils/item-text.js';
 import { renderAssistantContentWrapped, decorateCodeBlocks } from '../../sdk/lib/markdown.js';
 import { stripThinkingTags } from '../utils/content-utils.js';
 import { decorateFileRefs, fileRefContext } from '../utils/file-refs.js';
-import { itemGoal } from '../model/thread-alias.js';
-import { liveMessageForThread } from '../utils/thread-display.js';
+import { foldPresentationText, liveMessageForThread, threadTitle } from '../utils/thread-display.js';
 import { rebindConversation } from '../services/workspace-rebinding.js';
 import { openWorkspaceReconnect } from './workspace-reconnect-dialog.js';
 import { t } from '../../sdk/lib/i18n.js';
@@ -595,11 +594,16 @@ export function removeAllElements(messageList) {
 }
 
 /**
- * Header label for the thread-result block.
+ * Header label for the thread-result block: the heading the capability whose
+ * tool's call made the fold gives its result (foldPresentationText), else what
+ * a summariser's fold shows.
  * @param {string} text - The fold's summary, or '' when it has none.
+ * @param {unknown} threadYMap - The fold's item.
  * @returns {string} The label to show above the block.
  */
-function threadResultLabel(text) {
+function threadResultLabel(text, threadYMap) {
+  const own = foldPresentationText(threadYMap, 'resultLabel');
+  if (own) return own;
   return text ? t('Summary') : t('Not summarised');
 }
 
@@ -663,6 +667,10 @@ export function ensureThreadResult(area, messageList, footer) {
 
   const threadYMap = area?.threadYMap;
   const isFold = threadYMap?.get?.('boundedCompaction') === true;
+  // A fold whose result is a note the model wrote itself (handedOff): the model
+  // reads it from then on, and it was written with the fold, so no summarizer
+  // is owed one.
+  const handedOff = isFold && threadYMap?.get?.('handedOff') === true;
   const result = threadYMap?.get?.('result');
   const text = (isFold && typeof result === 'string') ? result : '';
   // A fold with no summary and nothing on its way to write one. The block still
@@ -680,7 +688,7 @@ export function ensureThreadResult(area, messageList, footer) {
   // Asked only of a fold with nothing to show, which is the only column the
   // answer can change: every other call would snapshot the live registry to
   // discard it.
-  const unsummarized = isFold && !text && !summaryOnItsWay(area, threadYMap);
+  const unsummarized = isFold && !handedOff && !text && !summaryOnItsWay(area, threadYMap);
 
   if (!text && !unsummarized) {
     if (existing) existing.remove();
@@ -699,7 +707,7 @@ export function ensureThreadResult(area, messageList, footer) {
       existing.dataset.result = text;
       existing.dataset.resultState = resultState;
       const label = /** @type {HTMLElement|null} */ (existing.querySelector('.thread-result-label'));
-      if (label) label.textContent = threadResultLabel(text);
+      if (label) label.textContent = threadResultLabel(text, threadYMap);
       const body = /** @type {HTMLElement|null} */ (existing.querySelector('.thread-result-body'));
       if (body) renderThreadResultBody(body, text, fileRefContext(area.getMessageThread?.(), area.conversation));
     }
@@ -722,7 +730,7 @@ export function ensureThreadResult(area, messageList, footer) {
   header.className = 'thread-result-header';
   const label = document.createElement('div');
   label.className = 'thread-result-label caps-label';
-  label.textContent = threadResultLabel(text);
+  label.textContent = threadResultLabel(text, threadYMap);
   header.appendChild(label);
 
   const headerActions = document.createElement('div');
@@ -731,7 +739,29 @@ export function ensureThreadResult(area, messageList, footer) {
 
   // A fold is frozen transcript whose summary the folded-compaction summariser
   // wrote once; nothing else will ever refresh it, so Re-summarise is the only
-  // route to a different one.
+  // route to a different one. Not on a handedOff fold: its result is the model's
+  // own note, and a summary in its place would change what the model reads.
+  if (!handedOff) headerActions.appendChild(resummariseButton(area, threadYMap));
+
+  // Expand and Promote live at the start of the thread's scrollable transcript.
+
+  const body = document.createElement('div');
+  body.className = 'thread-result-body markdown';
+  renderThreadResultBody(body, text, fileRefContext(area?.getMessageThread?.(), area?.conversation));
+  content.appendChild(header);
+  content.appendChild(body);
+
+  block.appendChild(wrapWithIcon(content, { color: 'purple', iconSvg: RESULT_ICON_SVG }));
+  messageList.insertBefore(block, footer);
+}
+
+/**
+ * The Re-summarise button of a fold's result block.
+ * @param {any} area - ConversationArea instance (provides `conversation`).
+ * @param {any} threadYMap - The fold's Y.Map.
+ * @returns {HTMLButtonElement} The button.
+ */
+function resummariseButton(area, threadYMap) {
   const resummariseBtn = document.createElement('button');
   resummariseBtn.type = 'button';
   resummariseBtn.className = 'btn btn-xs btn-secondary thread-result-resummarise-btn';
@@ -744,18 +774,7 @@ export function ensureThreadResult(area, messageList, footer) {
     if (!tid || !area?.conversation) return;
     void area.conversation.resolveMessageThread(tid).resummariseFold();
   });
-  headerActions.appendChild(resummariseBtn);
-
-  // Expand and Promote live at the start of the thread's scrollable transcript.
-
-  const body = document.createElement('div');
-  body.className = 'thread-result-body markdown';
-  renderThreadResultBody(body, text, fileRefContext(area?.getMessageThread?.(), area?.conversation));
-  content.appendChild(header);
-  content.appendChild(body);
-
-  block.appendChild(wrapWithIcon(content, { color: 'purple', iconSvg: RESULT_ICON_SVG }));
-  messageList.insertBefore(block, footer);
+  return resummariseBtn;
 }
 
 /**
@@ -1170,7 +1189,7 @@ function createThreadBubble(message, itemIndex, live) {
 
   /** @type {Record<string, string>} */
   const attributes = {
-    goal: itemGoal(msg),
+    goal: threadTitle(msg),
     'child-count': childCount.toString()
   };
 

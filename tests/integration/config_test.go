@@ -23,8 +23,8 @@ func TestConfig_Default(t *testing.T) {
 	// applied when the set is resolved.
 	helpers.AssertTrue(t, len(cfg.Plugins.Disabled) == 0 && len(cfg.Plugins.Enabled) == 0,
 		"a default config should record no plugin switches of its own")
-	helpers.AssertTrue(t, slices.Equal(cfg.ResolvedDisabledPlugins(), []string{"second-look"}),
-		"only the second-look hook should be disabled by default")
+	helpers.AssertTrue(t, slices.Equal(cfg.ResolvedDisabledPlugins(), []string{"second-look", "fresh-context"}),
+		"only the second-look hook and the fresh-context capability should be disabled by default")
 }
 
 func TestConfig_LoadNonExistent(t *testing.T) {

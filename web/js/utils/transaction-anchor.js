@@ -18,6 +18,12 @@
  * wrote text, and the meter then reports that call's size for as long as the
  * run stays in tools. The user message that started a round-trip carries the
  * same id but sits on the input side, and is not an anchor.
+ *
+ * A round-trip whose only call was a meta tool (`drop_context_items`), answered
+ * in the worker, leaves nothing but its `meta-tool-result`, so that names the
+ * round-trip too. It has no transcript row, so it is never the item a panel is
+ * opened on. The worker's meter reads the same anchors (worker/meter.go,
+ * meterContext); the two lists change together.
  */
 
 /**
@@ -25,18 +31,22 @@
  * @typedef {{get?: (key: string) => unknown}|null|undefined} AnchorItem
  */
 
-/** Item types a round-trip produces; see the module comment. */
-const ROUND_TRIP_OUTPUT_TYPES = new Set(['assistant', 'thinking', 'tool-action']);
+/** Item types a round-trip produces that the transcript draws; see the module comment. */
+const DRAWN_OUTPUT_TYPES = new Set(['assistant', 'thinking', 'tool-action']);
+
+/** Every item type a round-trip produces, drawn or not. */
+const ROUND_TRIP_OUTPUT_TYPES = new Set([...DRAWN_OUTPUT_TYPES, 'meta-tool-result']);
 
 /**
  * The transactionId an item anchors, or '' when it is not a round-trip's output.
  * @param {AnchorItem} item
+ * @param {Set<string>} [types] - The output types that count
  * @returns {string} The round-trip's transactionId, or ''
  */
-function anchoredTxnId(item) {
+function anchoredTxnId(item, types = ROUND_TRIP_OUTPUT_TYPES) {
   const get = item?.get?.bind(item);
   const type = get?.('type');
-  if (!get || typeof type !== 'string' || !ROUND_TRIP_OUTPUT_TYPES.has(type)) return '';
+  if (!get || typeof type !== 'string' || !types.has(type)) return '';
   return String(get('transactionId') || '');
 }
 
@@ -86,7 +96,7 @@ export function findRoundTripTxnIds(items, limit = 1) {
 export function findLastRoundTripItemId(items, txnId) {
   if (!items) return '';
   for (let i = items.length - 1; i >= 0; i--) {
-    const anchored = anchoredTxnId(items[i]);
+    const anchored = anchoredTxnId(items[i], DRAWN_OUTPUT_TYPES);
     if (!anchored || (txnId && anchored !== txnId)) continue;
     const itemId = String(items[i]?.get?.('itemId') || '');
     if (itemId) return itemId;

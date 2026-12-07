@@ -32,8 +32,7 @@ import {
 } from '../model/thread-navigation.js';
 import { threadSpinnerWork } from '../utils/spinner-work.js';
 import { WORKSPACE_ID_KEY, INITIALISED_KEY } from '../model/conversation.js';
-import { itemGoal } from '../model/thread-alias.js';
-import { liveMessageForThread } from '../utils/thread-display.js';
+import { liveMessageForThread, threadTitle } from '../utils/thread-display.js';
 import { appendDeleteControls } from '../utils/panel-delete-controls.js';
 import { findNeighborItemId } from '../services/context-item-utilities.js';
 import {
@@ -990,7 +989,7 @@ class ConversationArea extends JugglerElement {
    */
   showThreadHeader(goal, threadYMap, parentMessageThread, viewItemId) {
     this._parentMessageThread = parentMessageThread || null;
-    const displayGoal = itemGoal(threadYMap) || goal;
+    const displayGoal = threadTitle(threadYMap) || goal;
 
     const header = this.querySelector('.thread-column-header');
     if (!header) return;
@@ -1014,6 +1013,9 @@ class ConversationArea extends JugglerElement {
     // Clone to clear listeners from a prior show.
     const expandBtn = actionsEl?.querySelector('.thread-expand-btn');
     if (expandBtn) {
+      // Not offered on a fold whose result is the model's own note
+      // (handedOff), which Conversation.expandThread refuses.
+      expandBtn.classList.toggle('hidden', threadYMap.get('handedOff') === true);
       const newExpandBtn = expandBtn.cloneNode(true);
       expandBtn.parentNode?.replaceChild(newExpandBtn, expandBtn);
       const tid = threadYMap.get('itemId');

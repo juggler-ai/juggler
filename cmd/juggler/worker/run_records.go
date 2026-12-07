@@ -329,7 +329,9 @@ func runVerdict(boundedCompaction bool, scan func() runScan, hasResult bool) boo
 //
 // A compaction fold cannot separate them either. It relocates a contiguous run
 // reaching the end of the transcript, so a canonical and every alias after it
-// move together; and once a thread has been folded away, sessionsInCallingThread
+// move together. A handoff fold (handoff.go) also runs to the end, made as the
+// call is answered, and the items it steps around are never a canonical thread
+// or an alias; and once a thread has been folded away, sessionsInCallingThread
 // no longer finds its name, so no later call can add an alias to a thread that
 // is no longer a sibling. Deletion does not break the pairing either: deleting
 // the canonical hands the transcript to the oldest surviving view and re-points

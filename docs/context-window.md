@@ -272,3 +272,29 @@ Both kinds of fold keep the same tail, decided the same way:
 
 An automatic fold that finds the whole conversation already fits within that
 half — for instance after shrinking an oversized tool result — folds nothing.
+
+## Fresh Context
+
+Fresh Context lets the model replace its own context instead of waiting for a
+fold. It is a capability that ships switched off; switch it on in Settings →
+Extensions. Sub-agents (Explore, Research) never get it.
+
+With it on, the model is offered a `fresh_context` tool, and before each call
+that offers it Juggler adds one line saying how full the model's context is —
+`meter: context 48,210 / 200,000 tokens` — once a round-trip has measured the
+prompt. When to call the tool is the model's decision.
+
+The call takes a note the model writes to itself. Everything in the thread up
+to the call folds into one collapsed item whose result is that note, and the
+note becomes the model's new prompt. Only the standing context (system prompt,
+agents files, memory, rules and pinned files) stays, plus, in a sub-thread, the
+message that started its current run. The conversation, workspace, background
+tasks and todo list carry on unchanged. Earlier user messages fold too, so the
+note has to carry whatever still matters from them; threads and sessions
+started before the call fold away and cannot be continued afterwards.
+
+The call is refused when it comes with other tool calls in the same response,
+when there is nothing before it to replace, or while a thread inside the range
+is still running. Nothing is summarised, so such a fold offers no Re-summarise,
+and it cannot be expanded into its parent; Undo reverses it. The automatic
+fold stays in place as the backstop.

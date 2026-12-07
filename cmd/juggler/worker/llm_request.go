@@ -630,6 +630,12 @@ func buildThreadResultMap(item ConversationItem) map[string]any {
 	if result == "" {
 		return nil
 	}
+	// A handoff fold's result is the note the model wrote to itself when it
+	// replaced its context: its own instructions for what follows, so it is
+	// framed as that, not as an inert record.
+	if item.HandedOff {
+		return map[string]any{"type": "user", "content": handoffNoteWireHeader + result + foldedDroppedFilesNote(item.Items)}
+	}
 	// A bounded-compaction thread (browser /compact fold or engine recovery fold)
 	// is inert compressed history, not completed sub-thread work: frame it as an
 	// inert record so the model does not treat the summary as instructions.

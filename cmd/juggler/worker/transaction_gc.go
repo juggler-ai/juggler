@@ -279,9 +279,16 @@ func (w *ConversationWorker) requestTxnTrim(refs docRefs) {
 }
 
 // isRoundTripOutput reports whether an item of this type is something a
-// round-trip produced.
+// round-trip produced, and so names that round-trip: the anchors the footer's
+// pill (transaction-anchor.js, ROUND_TRIP_OUTPUT_TYPES) and the meter
+// (meterContext) read. A round-trip whose only call was a meta tool leaves
+// nothing but its meta-tool result.
 func isRoundTripOutput(itemType string) bool {
-	return itemType == ItemTypeAssistant || itemType == ItemTypeThinking || itemType == ItemTypeToolAction
+	switch itemType {
+	case ItemTypeAssistant, ItemTypeThinking, ItemTypeToolAction, ItemTypeMetaToolResult:
+		return true
+	}
+	return false
 }
 
 // diffSnapshotAssetIDs returns the asset ids a tool-action's displayData names

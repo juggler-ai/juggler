@@ -44,6 +44,8 @@ const (
 	keyItems                  = "items"
 	keyBoundedCompaction      = "boundedCompaction"
 	keyCompactionPromptItemID = "compactionPromptItemId"
+	keyHandedOff              = "handedOff"
+	keyFoldedBy               = "foldedBy"
 	keyContextSeeded          = "contextSeeded"
 	keySessionName            = "sessionName"
 	keyModelChoice            = "modelChoice"
@@ -182,10 +184,10 @@ const (
 )
 
 // Keys of a tool action's input that the worker reads or writes itself
-// (docKeys.toolInput): drop_context_items' itemIds, the skill tool's name, the
-// bash input of a user's shell command (newShellToolAction), and the inputs
-// toolSummary probes for its log line — goal among them, declared with the
-// item keys.
+// (docKeys.toolInput): drop_context_items' itemIds, fresh_context's note, the
+// skill tool's name, the bash input of a user's shell command
+// (newShellToolAction), and the inputs toolSummary probes for its log line —
+// goal among them, declared with the item keys.
 const (
 	keyItemIDs     = "itemIds"
 	keyName        = "name"
@@ -201,6 +203,7 @@ const (
 	keySearches    = "searches"
 	keyFiles       = "files"
 	keyEdits       = "edits"
+	keyNote        = "note"
 )
 
 // Keys the worker reads or writes in a tool action's displayData

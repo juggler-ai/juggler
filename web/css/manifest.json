@@ -714,6 +714,7 @@
 				"ci-code-*",
 				"ci-expanded",
 				"ci-line",
+				"ci-line-number",
 				"ci-line-spacer",
 				"ci-text-block",
 				"skill-ci-expanded",

@@ -135,29 +135,51 @@
     font-size: inherit;
 }
 
-/* Line-numbered code: one block per source line, its number drawn in the left
-   gutter by a ::before. A block layout rather than a two-column grid because a
+/* Line-numbered code: one block per source line in the pre, and its number in
+   a column of its own beside it (code-lines.js says why the number is never
+   inside the row). Two flex columns of rows rather than a grid, because a
    grid's min-content gutter column has to measure every line-number cell in the
    file before it can size the column, which dominates layout cost on a large
    one. The gutter is sized from --line-digits (the digit count of the last line
-   number) instead, so nothing is measured. */
-.ci-code-lines {
-    --ci-code-line-gutter: calc(var(--line-digits, 4) * 1ch + 1.25rem);
+   number) instead, so nothing is measured. Only the pre scrolls sideways, so
+   the numbers stay put. */
+.ci-code-content-numbered {
+    display: flex;
+    align-items: flex-start;
+}
 
+.ci-code-content-numbered > pre {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.ci-code-gutter {
+    flex: none;
+    box-sizing: content-box;
+    width: calc(var(--line-digits, 4) * 1ch);
+    margin-right: var(--space-6);
+    padding-right: var(--space-6);
+    border-right: 0.0625rem solid var(--border-divider);
+    color: var(--text-tertiary);
+    text-align: right;
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+.ci-code-lines {
     display: block;
 }
 
-.ci-line {
+/* A fixed height, not a minimum: a blank line would otherwise collapse to
+   nothing, and a glyph from a taller fallback font could stretch its row —
+   either would put the two columns out of step. */
+.ci-line,
+.ci-line-number {
     display: block;
-    position: relative;
-    padding-left: var(--ci-code-line-gutter);
+    height: calc(var(--leading-relaxed) * 1em);
     font-family: var(--font-mono);
     font-size: var(--font-size-base);
     line-height: var(--leading-relaxed);
-
-    /* A blank line is an empty block, which would otherwise collapse to no
-       height and break the uniform row height the line numbers align to. */
-    min-height: 1.6em;
     white-space: pre;
 }
 
@@ -165,20 +187,6 @@
    scrollbar reflects the whole file. Height is set inline, in rows. */
 .ci-line-spacer {
     display: block;
-}
-
-.ci-line::before {
-    content: attr(data-line);
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    width: calc(var(--ci-code-line-gutter) - 0.8rem);
-    padding-right: var(--space-6);
-    border-right: 0.0625rem solid var(--border-divider);
-    color: var(--text-tertiary);
-    text-align: right;
-    user-select: none;
 }
 
 /* ===================================================================

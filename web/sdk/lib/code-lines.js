@@ -12,9 +12,15 @@
  * cost tracks the window rather than the file — the file is shown whole either
  * way, and nothing is truncated.
  *
- * Every row is exactly one line tall (`.ci-line` is `white-space: pre` with a
- * `min-height`, so even a blank line holds its row), which is what makes the
- * arithmetic here exact rather than an estimate.
+ * The numbers are a column of their own beside the `<pre>`, one `.ci-line-number`
+ * per rendered `.ci-line`, never part of a row: WebKit paints a selection over
+ * the whole box of every row it crosses, gutter padding included, and copies a
+ * row's generated content with its text.
+ *
+ * Every row, and every number, is exactly one line tall (a fixed `height`, so
+ * a blank line holds its row and a fallback-font glyph cannot stretch one),
+ * which keeps the two columns level and makes the arithmetic here exact rather
+ * than an estimate.
  * @module sdk/lib/code-lines
  */
 
@@ -50,7 +56,7 @@ const MEASURE_ATTEMPTS = 40;
 /**
  * Build one rendered line from its highlighted markup.
  * @param {string} html - Safe HTML for the line, from the shared highlighter
- * @param {number} number - Line number to show in the gutter
+ * @param {number} number - The line's number, kept for code-selection.js
  * @returns {HTMLElement} The line element
  */
 function buildLine(html, number) {
@@ -59,6 +65,58 @@ function buildLine(html, number) {
   line.dataset.line = String(number);
   line.innerHTML = html;
   return line;
+}
+
+/**
+ * Build one line's number for the gutter.
+ * @param {number} number - Line number
+ * @returns {HTMLElement} The number element
+ */
+function buildNumber(number) {
+  const el = document.createElement('span');
+  el.className = 'ci-line-number';
+  el.textContent = String(number);
+  return el;
+}
+
+/**
+ * Append the rows `first`..`last` (exclusive) and their numbers.
+ * @param {DocumentFragment} rows - Receives the lines
+ * @param {DocumentFragment} numbers - Receives the gutter numbers
+ * @param {(i: number) => string} markup - Highlighted markup of line index `i`
+ * @param {number} first - First line index, inclusive
+ * @param {number} last - Last line index, exclusive
+ * @param {number} lineNumberStart - Line number of index 0
+ */
+function buildRows(rows, numbers, markup, first, last, lineNumberStart) {
+  for (let i = first; i < last; i++) {
+    rows.appendChild(buildLine(markup(i), lineNumberStart + i));
+    numbers.appendChild(buildNumber(lineNumberStart + i));
+  }
+}
+
+/**
+ * Copy a selection inside the rows as the source text it covers. How a
+ * browser's native copy serialises a run of block rows — an empty one above
+ * all — is its own business; each row's `textContent` is exactly its line, so
+ * the rows a range clones (the end rows cut to the selected part) joined by
+ * newlines are the selected source. A selection running out of the code is
+ * left to the browser: part of it is not this code's to describe.
+ * @param {HTMLElement} code - The line-numbered `<code>` element
+ * @param {ClipboardEvent} event - The copy event
+ */
+function copySelectedRows(code, event) {
+  const selection = code.ownerDocument.getSelection();
+  if (!event.clipboardData || !selection || selection.rangeCount === 0 || selection.isCollapsed) return;
+  const range = selection.getRangeAt(0);
+  if (!code.contains(range.commonAncestorContainer)) return;
+  const fragment = range.cloneContents();
+  const rows = fragment.querySelectorAll('.ci-line');
+  const text = rows.length > 0
+    ? Array.from(rows, (row) => row.textContent ?? '').join('\n')
+    : fragment.textContent ?? '';
+  event.clipboardData.setData('text/plain', text);
+  event.preventDefault();
 }
 
 /**
@@ -83,58 +141,76 @@ function nearestScroller(el) {
 }
 
 /**
- * Render `lines` into `code`, windowing the long case.
+ * Render `lines` into `code` and their numbers into `gutter`, windowing the
+ * long case.
  * @param {HTMLElement} code - The `<code>` element to fill
+ * @param {HTMLElement} gutter - The number column, a sibling of the `<pre>`
  * @param {string[]} lines - Source split on newlines
  * @param {string} language - Prism language id
  * @param {number} lineNumberStart - Line number of `lines[0]`
  * @returns {(() => void)|null} A teardown for the windowed case, else null
  */
-export function renderLineNumberedCode(code, lines, language, lineNumberStart) {
+export function renderLineNumberedCode(code, gutter, lines, language, lineNumberStart) {
   code.textContent = '';
+  gutter.textContent = '';
   code.classList.add('ci-code-lines');
+  gutter.classList.add('ci-code-gutter');
+  gutter.setAttribute('aria-hidden', 'true');
+  code.addEventListener('copy', (event) => copySelectedRows(code, event));
 
   // The gutter is sized from the widest line number the block will show, so the
   // browser never has to measure a number column to lay the file out.
   const lastNumber = lineNumberStart + Math.max(lines.length - 1, 0);
-  code.style.setProperty('--line-digits', String(String(lastNumber).length));
+  gutter.style.setProperty('--line-digits', String(String(lastNumber).length));
 
   if (lines.length <= EAGER_LINE_LIMIT) {
     // One pass over the whole block, split into per-line markup: each line still
-    // gets its own row (so it aligns with its number and wraps on its own), but
-    // a construct spanning several lines — a block comment, a multi-line
-    // template literal — is tokenised as a whole rather than restarting on every
-    // line. Affordable here precisely because the block is short.
+    // gets its own row (so it aligns with its number), but a construct spanning
+    // several lines — a block comment, a multi-line template literal — is
+    // tokenised as a whole rather than restarting on every line. Affordable here
+    // precisely because the block is short.
     const markup = highlightCodeLines(lines.join('\n'), language);
-    for (let i = 0; i < lines.length; i++) {
-      code.appendChild(buildLine(markup[i] ?? '', lineNumberStart + i));
-    }
+    const rows = document.createDocumentFragment();
+    const numbers = document.createDocumentFragment();
+    buildRows(rows, numbers, (i) => markup[i] ?? '', 0, lines.length, lineNumberStart);
+    code.appendChild(rows);
+    gutter.appendChild(numbers);
     return null;
   }
-  return mountWindowed(code, lines, language, lineNumberStart);
+  return mountWindowed(code, gutter, lines, language, lineNumberStart);
 }
 
 /**
  * Draw only the visible rows, keeping total height right with spacers.
  * @param {HTMLElement} code - The `<code>` element to fill
+ * @param {HTMLElement} gutter - The number column, drawn over the same window
  * @param {string[]} lines - Source split on newlines
  * @param {string} language - Prism language id
  * @param {number} lineNumberStart - Line number of `lines[0]`
  * @returns {() => void} Teardown: unsubscribes and clears the element
  */
-function mountWindowed(code, lines, language, lineNumberStart) {
+function mountWindowed(code, gutter, lines, language, lineNumberStart) {
   // Pin the horizontal extent to the widest line in the whole file. Without it
   // the scroll width would be whatever the current window happens to contain,
   // and the horizontal scrollbar would jump about as you scroll vertically.
   let widest = 0;
   for (const line of lines) if (line.length > widest) widest = line.length;
-  code.style.minWidth = `calc(${widest}ch + var(--ci-code-line-gutter))`;
+  code.style.minWidth = `${widest}ch`;
 
-  const topSpacer = document.createElement('span');
-  topSpacer.className = 'ci-line-spacer';
-  const bottomSpacer = document.createElement('span');
-  bottomSpacer.className = 'ci-line-spacer';
-  code.append(topSpacer, bottomSpacer);
+  /**
+   * @param {HTMLElement} column - Element to frame
+   * @returns {[HTMLElement, HTMLElement]} Its top and bottom spacers
+   */
+  const frame = (column) => {
+    const top = document.createElement('span');
+    top.className = 'ci-line-spacer';
+    const bottom = document.createElement('span');
+    bottom.className = 'ci-line-spacer';
+    column.append(top, bottom);
+    return [top, bottom];
+  };
+  const [topSpacer, bottomSpacer] = frame(code);
+  const [gutterTop, gutterBottom] = frame(gutter);
 
   let rowHeight = 0;
   let firstDrawn = -1;
@@ -146,21 +222,23 @@ function mountWindowed(code, lines, language, lineNumberStart) {
    * @param {number} last - Last line index to draw, exclusive
    */
   const draw = (first, last) => {
-    const fragment = document.createDocumentFragment();
-    for (let i = first; i < last; i++) {
-      // Each drawn line is highlighted on its own, so the cost of a scroll is
-      // the window rather than the file. The price is that a construct spanning
-      // several lines is tokenised per line here — the whole-block pass the
-      // eager path uses would mean highlighting a file we are windowing exactly
-      // because it is too big for that.
-      fragment.appendChild(buildLine(highlightCode(lines[i] || '', language), lineNumberStart + i));
+    const rows = document.createDocumentFragment();
+    const numbers = document.createDocumentFragment();
+    // Each drawn line is highlighted on its own, so the cost of a scroll is the
+    // window rather than the file. The price is that a construct spanning
+    // several lines is tokenised per line here — the whole-block pass the eager
+    // path uses would mean highlighting a file we are windowing exactly because
+    // it is too big for that.
+    buildRows(rows, numbers, (i) => highlightCode(lines[i] || '', language), first, last, lineNumberStart);
+    for (const [top, bottom, fragment] of /** @type {const} */ ([
+      [topSpacer, bottomSpacer, rows],
+      [gutterTop, gutterBottom, numbers],
+    ])) {
+      while (top.nextSibling && top.nextSibling !== bottom) top.nextSibling.remove();
+      bottom.before(fragment);
+      top.style.height = `${first * rowHeight}px`;
+      bottom.style.height = `${(lines.length - last) * rowHeight}px`;
     }
-    while (topSpacer.nextSibling && topSpacer.nextSibling !== bottomSpacer) {
-      topSpacer.nextSibling.remove();
-    }
-    code.insertBefore(fragment, bottomSpacer);
-    topSpacer.style.height = `${first * rowHeight}px`;
-    bottomSpacer.style.height = `${(lines.length - last) * rowHeight}px`;
     firstDrawn = first;
     lastDrawn = last;
   };
@@ -265,5 +343,6 @@ function mountWindowed(code, lines, language, lineNumberStart) {
   return () => {
     stop();
     code.textContent = '';
+    gutter.textContent = '';
   };
 }

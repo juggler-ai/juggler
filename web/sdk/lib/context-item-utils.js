@@ -493,10 +493,23 @@ export function createCodeBlock(options) {
     const text = isNode ? (content.textContent || '') : (content || '');
     const lines = text.split('\n');
 
-    // Replace pre>code with one block per line inside code. A long file is
+    // A numbered block is a file's source: it carries the same hover-reveal
+    // copy button as the rendered text block, which copies the whole text — a
+    // long file is windowed, so a selection could never reach all of it.
+    codeBlock.classList.add('properties-panel-copyable');
+    const copyHeader = document.createElement('div');
+    copyHeader.className = 'properties-panel-copy-header';
+    copyHeader.appendChild(createCopyButton(text));
+    codeBlock.appendChild(copyHeader);
+
+    // Replace pre>code with one block per line inside code, and put the numbers
+    // in a column beside the pre, out of reach of a selection. A long file is
     // rendered a window at a time; `destroy` unsubscribes it, for callers that
     // have a teardown seam to hang it on.
-    const destroy = renderLineNumberedCode(code, lines, language, lineNumberStart);
+    const gutter = document.createElement('div');
+    codeContent.classList.add('ci-code-content-numbered');
+    codeContent.insertBefore(gutter, pre);
+    const destroy = renderLineNumberedCode(code, gutter, lines, language, lineNumberStart);
     if (destroy) /** @type {HTMLElement & {destroy?: () => void}} */ (codeBlock).destroy = destroy;
   }
 

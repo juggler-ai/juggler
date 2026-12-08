@@ -55,6 +55,25 @@ function renderedNumbers(el) {
 }
 
 /**
+ * Every rendered line has its number in the gutter, at exactly its height, and
+ * the gutter shows no number without its line.
+ * @param {HTMLElement} el - Rendered block
+ */
+function assertNumbersLevel(el) {
+  const rows = /** @type {HTMLElement[]} */ ([...el.querySelectorAll('.ci-line')]);
+  const numbers = /** @type {HTMLElement[]} */ ([...el.querySelectorAll('.ci-line-number')]);
+  assert(numbers.length === rows.length,
+    `${numbers.length} numbers in the gutter for ${rows.length} rendered lines`);
+  rows.forEach((row, i) => {
+    const number = /** @type {HTMLElement} */ (numbers[i]);
+    assert(number.textContent === row.dataset.line,
+      `gutter reads ${number.textContent} beside line ${row.dataset.line}`);
+    const drift = number.getBoundingClientRect().top - row.getBoundingClientRect().top;
+    assert(Math.abs(drift) < 1, `number ${row.dataset.line} sits ${drift.toFixed(1)}px off its line`);
+  });
+}
+
+/**
  * @param {object} _ctx - Test context (unused)
  * @returns {Promise<TestResult>} Test results
  */
@@ -144,6 +163,64 @@ export async function runTests(_ctx) {
         `numbered ${numbers[0]}..${numbers[lines - 1]}, want 1..${lines}`);
       assert(!/** @type {any} */ (block).destroy,
         'a fully rendered block should not carry a teardown');
+    });
+
+    // WebKit paints a selection over the whole box of every row it crosses, so
+    // a number drawn anywhere inside a row (padding, ::before) is painted over
+    // and copied with it. The numbers live in a column of their own.
+    await test('line numbers sit outside the selectable code, level with their lines', async () => {
+      const block = await mount(20);
+      const pre = /** @type {HTMLElement} */ (block.querySelector('pre'));
+      const gutter = block.querySelector('.ci-code-gutter');
+      assert(!!gutter, 'no gutter column');
+      assert(!pre.contains(gutter), 'the gutter is inside the <pre>, where a selection reaches it');
+      assert(getComputedStyle(/** @type {Element} */ (gutter)).userSelect === 'none'
+        || getComputedStyle(/** @type {Element} */ (gutter)).webkitUserSelect === 'none',
+      'the gutter can be selected');
+      for (const row of block.querySelectorAll('.ci-line')) {
+        const { paddingLeft } = getComputedStyle(row);
+        assert(parseFloat(paddingLeft) === 0 && getComputedStyle(row, '::before').content === 'none',
+          `line ${/** @type {HTMLElement} */ (row).dataset.line} keeps a gutter inside its own box`);
+      }
+      assertNumbersLevel(block);
+    });
+
+    await test('copying rows copies their text, not their line numbers', async () => {
+      const block = await mount(20);
+      const rows = /** @type {HTMLElement[]} */ ([...block.querySelectorAll('.ci-line')]);
+      /**
+       * @param {HTMLElement} row - A rendered row
+       * @param {number} offset - Character offset into its text
+       * @returns {[Text, number]} The text node and offset within it
+       */
+      const pointIn = (row, offset) => {
+        const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+        let left = offset;
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const length = /** @type {Text} */ (node).data.length;
+          if (left <= length) return [/** @type {Text} */ (node), left];
+          left -= length;
+        }
+        throw new Error(`row ${row.dataset.line} is shorter than ${offset}`);
+      };
+      // From partway into line 3 to the end of line 5.
+      const range = document.createRange();
+      range.setStart(...pointIn(/** @type {HTMLElement} */ (rows[2]), 6));
+      range.setEnd(...pointIn(/** @type {HTMLElement} */ (rows[4]), lineText(5).length));
+      const selection = /** @type {Selection} */ (document.getSelection());
+      selection.removeAllRanges();
+      selection.addRange(range);
+      try {
+        const clipboardData = new window.DataTransfer();
+        const event = new window.ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true });
+        /** @type {HTMLElement} */ (rows[2]).dispatchEvent(event);
+        const want = [lineText(3).slice(6), lineText(4), lineText(5)].join('\n');
+        const got = clipboardData.getData('text/plain');
+        assert(event.defaultPrevented && got === want,
+          `copied ${JSON.stringify(got)}, want ${JSON.stringify(want)} (the selection reads ${JSON.stringify(selection.toString())})`);
+      } finally {
+        selection.removeAllRanges();
+      }
     });
 
     await test('a file at the eager limit is still rendered whole', async () => {
@@ -254,6 +331,7 @@ export async function runTests(_ctx) {
         assert(Math.abs(got - want) < 1,
           `line ${number} is ${got.toFixed(1)}px down the block, want ${want.toFixed(1)}px`);
       }
+      assertNumbersLevel(block);
     });
 
     await test('teardown empties the block and stops redrawing it', async () => {

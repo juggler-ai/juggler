@@ -29,6 +29,7 @@ the current release). The project follows semantic versioning.
 - Fixed Enter sending the message while confirming Japanese, Chinese or Korean input
 - Fixed the agent pinning a second copy of something you'd already pinned
 - The Git pin shows a spinner wherever it is waiting on git
+- Markdown files have a Source button to switch between rendered text and source
 - Fixed agents refusing to open threads inside threads you nested yourself
 - Fixed Claude Code turns stalling when an MCP server starts mid-turn
 

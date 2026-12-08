@@ -14,9 +14,11 @@ import { languageForPath } from 'juggler/ui';
  *
  * Markdown is the exception, and the branch is one level down, in
  * `createFileContentBlock`: it renders as formatted prose rather than numbered
- * lines. Anything reading line numbers back out of the rendered DOM gets none
- * from a markdown file — see `utils/code-selection`, which falls back to naming
- * the file alone.
+ * lines. A Markdown file by extension or mime is claimed by the Markdown viewer
+ * above this one, which adds a toggle to its source; what reaches this viewer
+ * is a source whose language alone says Markdown. Anything reading line numbers
+ * back out of the rendered DOM gets none from prose — see
+ * `utils/code-selection`, which falls back to naming the file alone.
  *
  * It sets `matchAll`, so it is a candidate for every file; `priority: 0` puts it
  * in the fallback tier beneath any viewer with a real claim on the format. Its

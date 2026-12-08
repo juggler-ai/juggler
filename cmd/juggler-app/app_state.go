@@ -704,7 +704,8 @@ func (a *appState) onSecondInstance(data application.SecondInstanceData) {
 	// or the Windows taskbar's New Window task) asks for another window, so it
 	// opens one, as Session ▸ New Window does, however many are already open.
 	// macOS never gets here for a Dock or Finder open: LaunchServices activates
-	// the running app instead of starting a second process.
+	// the running app instead of starting a second process. Its Dock menu's New
+	// Window opens a window the same way (openWindowFromDockMenu).
 	if rawURL == "" && project == "" {
 		logf("second instance: opening a new window (bare relaunch)")
 		openNewWindow(a, windowSpec{}, opts)

@@ -75,6 +75,7 @@ func main() {
 	// instance opens a window, or raises the one it names (onSecondInstance).
 	app.initApplication()
 	holdOffAppNap()
+	installAppIconMenu(app)
 
 	// Bind the loopback control endpoint so its port can be baked into window
 	// URLs as ?nativeCtl=.

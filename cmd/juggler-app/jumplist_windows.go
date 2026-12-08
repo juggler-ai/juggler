@@ -129,10 +129,14 @@ var (
 	startJumpListWriter sync.Once
 )
 
-// setTaskbarTasks writes the taskbar button's tasks, New Window titled
+// installAppIconMenu does nothing on Windows: the jump list is written whole by
+// setAppIconTasks, and launching its task is a bare relaunch.
+func installAppIconMenu(*appState) {}
+
+// setAppIconTasks writes the taskbar button's tasks, New Window titled
 // newWindow, in the background. A failure is logged, never fatal: the app
 // works the same without the task.
-func setTaskbarTasks(newWindow string) {
+func setAppIconTasks(newWindow string) {
 	startJumpListWriter.Do(func() { go jumpListWriter() })
 	for {
 		select {

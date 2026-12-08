@@ -62,6 +62,7 @@ const CORE_TEXT = [
  * @property {import('juggler/pinboard-item-type').PinController} controller - What mount returned.
  * @property {(changes: {path: string, event: string}[]) => void} fireChange - Deliver a file change.
  * @property {() => number} watchers - How many file-change listeners are live.
+ * @property {() => number} actionsChanged - How many times the pin said its actions changed.
  * @property {() => void} teardown - Tear the pin down and abort its signal.
  */
 
@@ -119,6 +120,7 @@ export async function runTests(ctx) {
     const abort = new AbortController();
     /** @type {((changes: any[]) => void)[]} */
     const listeners = [];
+    let actionsChanged = 0;
 
     const controller = /** @type {any} */ (pin.mount(body, {
       pin: { id: 'pin_test', type: 'file', config },
@@ -142,11 +144,13 @@ export async function runTests(ctx) {
       signal: abort.signal,
       visibility: { isVisible: () => true, onChange: () => () => {} },
       updateConfig: options.updateConfig || (async () => {}),
+      actionsChanged: () => { actionsChanged++; },
     }));
 
     return {
       body,
       controller,
+      actionsChanged: () => actionsChanged,
       fireChange: (changes) => { for (const listener of [...listeners]) listener(changes); },
       watchers: () => listeners.length,
       teardown: () => {
@@ -843,6 +847,42 @@ export async function runTests(ctx) {
         'it is drawn as the refresh glyph, in the toolbar rather than the overflow');
       assert(actions.every((a) => typeof a.run === 'function' && a.label),
         'every action has words and something to do');
+    } finally {
+      mounted.teardown();
+    }
+  });
+
+  await test('a viewer\'s Source toggle goes up into the toolbar', async () => {
+    const path = await writeFixture(`toggle_${unique}.md`, '# Heading\n\nSome prose.\n');
+    const mounted = mount({ path });
+    try {
+      await waitFor(() => mounted.body.querySelector('.markdown h1'), () => 'the pin to render the prose');
+      const ids = () => (mounted.controller.getActions?.() || []).map((a) => a.id);
+      await waitFor(() => ids().includes('view-source'),
+        () => `the toggle to reach the toolbar (it offers ${JSON.stringify(ids())})`);
+      assert(mounted.actionsChanged() > 0, 'the pin must tell the host, which asks for actions at no other time');
+      assert(ids().join(',') === 'view-source,refresh', `the toggle sits before Refresh, got ${JSON.stringify(ids())}`);
+      assert(!mounted.body.querySelector('.markdown-view-bar'), 'and is not drawn in the body as well');
+      const toggle = /** @type {any} */ (mounted.controller.getActions?.()[0]);
+      assert(toggle.primary === true && toggle.label === 'Source', `a button of its own saying Source, got ${JSON.stringify(toggle)}`);
+      const before = mounted.actionsChanged();
+      toggle.run();
+      assert(!!mounted.body.querySelector('.ci-line'), 'running it shows the source');
+      assert(mounted.actionsChanged() > before, 'and tells the host the label changed');
+      assert(mounted.controller.getActions?.()[0]?.label === 'Preview', 'which now offers the preview');
+      mounted.controller.getActions?.()[0]?.run();
+    } finally {
+      mounted.teardown();
+    }
+  });
+
+  await test('a file whose viewer has no toggle offers none', async () => {
+    const path = await writeFixture('plain-toggle.txt', 'plain');
+    const mounted = mount({ path });
+    try {
+      await settled(mounted.body);
+      const ids = (mounted.controller.getActions?.() || []).map((a) => a.id);
+      assert(ids.join(',') === 'refresh', `expected Refresh alone, got ${JSON.stringify(ids)}`);
     } finally {
       mounted.teardown();
     }

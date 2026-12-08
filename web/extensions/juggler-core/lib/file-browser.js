@@ -1630,6 +1630,9 @@ export function createFileBrowser(options) {
       userInitiated,
       codeRefPath: relative || entry.path,
       codeRefAbsolute: !relative,
+      // A glance at the file, in its default view: switching to its source is
+      // for the file pinned as a tab of its own.
+      viewActions: null,
     });
     previewBody.dataset.path = entry.path;
     const shown = result.lineCount || 0;

@@ -62,10 +62,26 @@
  */
 
 /**
+ * A control that switches how a viewer shows its file — Source and Preview —
+ * handed to a host that draws it in a toolbar of its own.
+ * @typedef {object} ViewAction
+ * @property {string} id - Stable identifier, e.g. 'view-source'
+ * @property {string} label - What the control says, e.g. 'Source'
+ * @property {string} [title] - What it does, for its tooltip and a screen reader
+ * @property {() => void} run - Switch the view
+ */
+
+/**
  * Per-call render context.
  * @typedef {object} RenderContext
  * @property {HTMLElement} [header] - Header region the viewer may add controls to (page count, zoom)
  * @property {AbortSignal} [signal] - Aborts a long render
+ * @property {((actions: ViewAction[]) => void)|null} [setViewActions] - Where the
+ *   viewer's controls for switching views go. A function: the host draws them in
+ *   a toolbar of its own, so the viewer draws none, and calls it again with the
+ *   new set whenever they change (a toggle's label flips). `null`: the host wants
+ *   none, so the viewer shows its default view with no way to switch. Absent: the
+ *   viewer draws them itself, in `header`.
  */
 
 // ============================================================================

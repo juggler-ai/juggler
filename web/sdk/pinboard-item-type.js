@@ -225,6 +225,10 @@ import { validateManifest } from './lib/manifest.js';
  *   Persist new config for this pin. A changed config mounts the pin afresh, which is
  *   what a pin wants when the change is a different thing to show; pass `inPlace`
  *   when it is merely writing down where the reader has got to.
+ * @property {() => void} [actionsChanged] - Say that `getActions()` would now
+ *   answer differently — a control appeared once the body had rendered, or a
+ *   toggle's label flipped. The host asks again and redraws the toolbar if it
+ *   changed. Harmless to call when nothing did.
  * @property {unknown} [viewState] - What this pin's controller returned from
  *   `saveViewState()` the last time it was torn down in this viewer, or undefined.
  *   Treat it as a stranger's input: the files it names may have gone since.
@@ -268,6 +272,8 @@ import { validateManifest } from './lib/manifest.js';
  *   rather than as its label. Currently only `'refresh'`. An icon action is always
  *   a button of its own and never joins the overflow menu, where a picture has
  *   nothing to say; a name the host does not know falls back to the label.
+ * @property {string} [title] - What it does, when the label alone leaves that open:
+ *   the tooltip of its button, and what a screen reader says for it.
  * @property {boolean} [disabled] - Show it, greyed, rather than hiding it. Prefer
  *   this to omitting an action that is temporarily unavailable — a control that
  *   comes and goes is harder to find than one that is briefly dim.
@@ -304,9 +310,9 @@ import { validateManifest } from './lib/manifest.js';
  *   a reload belongs in config. Never called for a retained pin, which keeps its
  *   state by never being torn down.
  * @property {() => PinAction[]} [getActions] - The actions the item toolbar offers for
- *   this pin. The host asks after `mount()` and after every `update()`, and at no
- *   other time — there is no channel for announcing that your actions changed, so
- *   return the same set each call and use `disabled` for one that cannot run yet.
+ *   this pin. The host asks after `mount()`, after every `update()`, and when the
+ *   pin calls `context.actionsChanged()`. Prefer `disabled` for one that cannot run
+ *   yet to one that comes and goes.
  *   Omit this entirely and the toolbar shows title and subtitle alone.
  */
 

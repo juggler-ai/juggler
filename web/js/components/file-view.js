@@ -67,6 +67,15 @@ class FileView extends JugglerElement {
      * @type {boolean}
      */
     this.codeRefAbsolute = false;
+    /**
+     * Where the viewer's controls for switching views (Source / Preview) go —
+     * the viewer's `RenderContext.setViewActions`. Left undefined, the viewer
+     * draws them inside this element. A function takes them for a toolbar of the
+     * host's own: it hears every change, and an empty list once a render ends
+     * offering none. `null` asks for none, and the viewer's default view.
+     * @type {((actions: import('../../sdk/file-viewer.js').ViewAction[]) => void)|null|undefined}
+     */
+    this.viewActions = undefined;
   }
 
   /**
@@ -119,6 +128,33 @@ class FileView extends JugglerElement {
     const token = ++this._renderToken;
     const source = this._source;
     this.textContent = '';
+    const take = this.viewActions;
+    let offered = false;
+    /** @param {import('../../sdk/file-viewer.js').ViewAction[]} actions - The viewer's controls */
+    const report = (actions) => {
+      if (token !== this._renderToken || typeof take !== 'function') return;
+      offered = true;
+      take(actions);
+    };
+    // Whatever this render ends in, a host taking the controls hears what it
+    // offers — nothing, unless the viewer said otherwise — rather than keeping
+    // the last file's.
+    try {
+      await this._renderSource(source, token, typeof take === 'function' ? report : take);
+    } finally {
+      if (!offered) report([]);
+    }
+  }
+
+  /**
+   * @param {import('../../sdk/file-source.js').FileSource|null} source - The file to show
+   * @param {number} token - This render's token
+   * @param {((actions: import('../../sdk/file-viewer.js').ViewAction[]) => void)|null|undefined} setViewActions -
+   *   Where the viewer's view controls go
+   * @returns {Promise<void>}
+   * @private
+   */
+  async _renderSource(source, token, setViewActions) {
     if (!source) return;
 
     this.className = 'file-content-expanded';
@@ -172,6 +208,7 @@ class FileView extends JugglerElement {
       const teardown = await viewer.render(source, host, {
         header: this,
         signal: this._abort.signal,
+        ...(setViewActions !== undefined ? { setViewActions } : {}),
       });
       // A newer setSource (or a disconnect) landed while the viewer was
       // rendering — its teardown is ours to run, but its output is stale.

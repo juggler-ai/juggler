@@ -240,23 +240,47 @@ class HtmlFileViewer extends FileViewer {
       const url = target.url;
       let previewing = true;
       showPreview(url);
-      if (ctx.header) {
-        bar = document.createElement('div');
-        bar.className = 'html-view-bar';
-        const toggle = document.createElement('button');
-        toggle.type = 'button';
-        toggle.className = 'html-view-toggle';
-        const showSourceLabel = () => t('{kind, select, svg {Show SVG source} other {Show HTML source}}', { kind: kind.id });
-        toggle.textContent = t('Source');
-        toggle.setAttribute('aria-label', showSourceLabel());
-        toggle.addEventListener('click', () => {
+      const hostTakes = typeof ctx.setViewActions === 'function';
+
+      /** @returns {import('juggler/file-viewer').ViewAction} The toggle, labelled for the view it switches to */
+      const toggleAction = () => ({
+        id: 'view-source',
+        label: previewing ? t('Source') : t('Preview'),
+        title: previewing
+          ? t('{kind, select, svg {Show SVG source} other {Show HTML source}}', { kind: kind.id })
+          : t('Show rendered preview'),
+        run: () => {
           previewing = !previewing;
-          toggle.textContent = previewing ? t('Source') : t('Preview');
-          toggle.setAttribute('aria-label', previewing ? showSourceLabel() : t('Show rendered preview'));
           if (previewing) showPreview(url);
           else void showSource();
-        });
-        bar.appendChild(toggle);
+          offer();
+        },
+      });
+
+      /** @type {HTMLButtonElement|null} */
+      let toggle = null;
+      const offer = () => {
+        const action = toggleAction();
+        if (hostTakes) {
+          /** @type {(actions: import('juggler/file-viewer').ViewAction[]) => void} */ (ctx.setViewActions)([action]);
+        } else if (toggle) {
+          toggle.textContent = action.label;
+          toggle.setAttribute('aria-label', action.title || action.label);
+        }
+      };
+
+      if (hostTakes) {
+        offer();
+      } else if (ctx.setViewActions === undefined && ctx.header) {
+        bar = document.createElement('div');
+        bar.className = 'html-view-bar';
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'html-view-toggle';
+        button.addEventListener('click', () => toggleAction().run());
+        toggle = button;
+        offer();
+        bar.appendChild(button);
         // Above the content rather than after it: the header is the <file-view>
         // itself, which already holds the host.
         ctx.header.insertBefore(bar, host.parentNode === ctx.header ? host : null);

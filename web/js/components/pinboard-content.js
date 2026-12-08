@@ -781,7 +781,7 @@ class PinboardContent extends JugglerElement {
     // for every pin on every transaction of every conversation.
     // The list itself is always kept, because the buttons dispatch through it.
     const signature = [path, ...actions.map((action) => [
-      action.label, action.disabled === true, !!action.primary, action.icon || '',
+      action.label, action.title || '', action.disabled === true, !!action.primary, action.icon || '',
     ].join('\u0000'))].join('\u0001');
     this._actionList = actions;
     if (signature === this._actionSignature) return;
@@ -815,10 +815,14 @@ class PinboardContent extends JugglerElement {
         // It is the pin's own, already in the active locale.
         button.classList.add('pinboard-item-toolbar__action--icon');
         button.innerHTML = icon;
-        button.title = action.label;
-        button.setAttribute('aria-label', action.label);
+        button.title = action.title || action.label;
+        button.setAttribute('aria-label', action.title || action.label);
       } else {
         button.textContent = action.label;
+        if (action.title) {
+          button.title = action.title;
+          button.setAttribute('aria-label', action.title);
+        }
       }
       button.disabled = action.disabled === true;
       button.addEventListener('click', () => this._runActionAt(index, button));
@@ -1333,6 +1337,11 @@ class PinboardContent extends JugglerElement {
       updateConfig: async (nextConfig, options) => {
         if (options?.inPlace && !signal.aborted) this._noteInPlaceWrite(pin.id, nextConfig);
         await pinboardStore.updateConfig(pin.id, nextConfig);
+      },
+      // Only the pin on screen has a toolbar to redraw; a retained one is asked
+      // again when it is shown.
+      actionsChanged: () => {
+        if (!signal.aborted && this._abort === abort && this._controller) this._renderActions();
       },
     };
   }

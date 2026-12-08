@@ -208,14 +208,18 @@ export function liveFileInfo(result) {
  * @param {HTMLElement} container - The region to fill.
  * @param {LiveFileResult} result - A live read.
  * @param {{absolutePath?: string, conversationId?: string, userInitiated?: boolean,
- *   codeRefPath?: string, codeRefAbsolute?: boolean}} [options] - The path to
+ *   codeRefPath?: string, codeRefAbsolute?: boolean,
+ *   viewActions?: ((actions: import('juggler/file-viewer').ViewAction[]) => void)|null}} [options] - The path to
  *   attribute the bytes to, the conversation they are for, its path provenance,
- *   and the spelling a reference to a selection should print.
+ *   the spelling a reference to a selection should print, and where the
+ *   viewer's Source / Preview controls go (`<file-view>`'s `viewActions`). A
+ *   function hears an empty list for a body no viewer draws.
  * @returns {void}
  */
 export function renderLiveFileBody(container, result, options = {}) {
   const absolutePath = options.absolutePath || result.path || '';
   container.replaceChildren();
+  if (typeof options.viewActions === 'function' && (!result.exists || result.isDirectory)) options.viewActions([]);
 
   if (!result.exists) {
     // Only a read that found nothing there is "not found". Anything else names
@@ -237,6 +241,7 @@ export function renderLiveFileBody(container, result, options = {}) {
     view.codeRefPath = options.codeRefPath;
     view.codeRefAbsolute = !!options.codeRefAbsolute;
   }
+  if (options.viewActions !== undefined) view.viewActions = options.viewActions;
   view.setSource(liveFileSource(result, absolutePath, options));
   container.appendChild(view);
 }

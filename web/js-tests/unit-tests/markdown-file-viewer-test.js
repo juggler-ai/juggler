@@ -39,16 +39,18 @@ function check(cond, msg, errors) {
 /**
  * Render a source through the viewer into a detached host and header.
  * @param {import('juggler/file-source').FileSource} source - What to render
- * @param {{header?: boolean}} [options] - Whether the host offers a header
+ * @param {{header?: boolean, setViewActions?: import('juggler/file-viewer').RenderContext['setViewActions']}} [options] -
+ *   Whether the host offers a header, and where the view controls go
  * @returns {Promise<{host: HTMLElement, header: HTMLElement, teardown: (() => void)|void}>} The rendered parts
  */
-async function render(source, { header: withHeader = true } = {}) {
+async function render(source, { header: withHeader = true, setViewActions } = {}) {
   const header = document.createElement('div');
   const host = document.createElement('div');
   document.body.append(header, host);
   const teardown = await new MarkdownFileViewer().render(source, host, {
     header: withHeader ? header : undefined,
     signal: new AbortController().signal,
+    ...(setViewActions !== undefined ? { setViewActions } : {}),
   });
   return { host, header, teardown };
 }
@@ -148,6 +150,40 @@ export async function runTests() {
     tally(check(showing(bare.host) === 'prose', `a headerless host should show prose, got ${showing(bare.host)}`, errors));
   } finally {
     dispose(bare);
+  }
+
+  // A host with a toolbar of its own takes the toggle: nothing is drawn in the
+  // header, and each change of view hands it the control under its new label.
+  /** @type {import('juggler/file-viewer').ViewAction[][]} */
+  const offered = [];
+  const hosted = await render(doc('hosted.md'), { setViewActions: (actions) => { offered.push(actions); } });
+  try {
+    tally(check(!hosted.header.querySelector('.markdown-view-bar'),
+      'a host that takes the toggle should get no bar drawn in its header', errors));
+    const firstOffer = offered.at(-1);
+    tally(check(firstOffer?.length === 1 && firstOffer[0]?.label === 'Source'
+      && firstOffer[0]?.title === 'Show Markdown source',
+    `the host should be offered Source, got ${JSON.stringify(firstOffer)}`, errors));
+    firstOffer?.[0]?.run();
+    tally(check(showing(hosted.host) === 'source', `running it should show the source, got ${showing(hosted.host)}`, errors));
+    const secondOffer = offered.at(-1);
+    tally(check(secondOffer?.length === 1 && secondOffer[0]?.label === 'Preview',
+      `the host should then be offered Preview, got ${JSON.stringify(secondOffer)}`, errors));
+    secondOffer?.[0]?.run();
+  } finally {
+    dispose(hosted);
+  }
+
+  // A host that wants no toggle gets the prose, even for a path shown as source
+  // elsewhere: there would be no way back from the source.
+  const refused = await render(doc('one.md'), { setViewActions: null });
+  try {
+    tally(check(showing(refused.host) === 'prose',
+      `a host that wants no toggle should show prose, got ${showing(refused.host)}`, errors));
+    tally(check(!refused.header.querySelector('.markdown-view-bar'),
+      'a host that wants no toggle should get no bar either', errors));
+  } finally {
+    dispose(refused);
   }
 
   // What the model reads is exactly what the text viewer would have given it.

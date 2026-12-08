@@ -274,6 +274,20 @@ class FilePin extends PinboardItemType {
     /** The board's view state is for the first browser this mount draws, not a later folder's. */
     let viewState = context.viewState;
 
+    /**
+     * The viewer's Source / Preview controls, drawn in the toolbar beside the
+     * path rather than in a bar of their own above the file. Kept until the next
+     * body says otherwise, so a re-read on save does not blink them.
+     * @type {import('juggler/file-viewer').ViewAction[]}
+     */
+    let viewActions = [];
+    /** @param {import('juggler/file-viewer').ViewAction[]} actions - What the body now offers */
+    const offerViews = (actions) => {
+      if (!live()) return;
+      viewActions = actions;
+      context.actionsChanged?.();
+    };
+
     const dropBrowser = () => {
       browser?.teardown();
       browser = null;
@@ -286,6 +300,7 @@ class FilePin extends PinboardItemType {
      */
     const showBrowser = (path, userInitiated) => {
       dropBrowser();
+      offerViews([]);
       browserRoot = path;
       browser = createFileBrowser({
         root: path,
@@ -404,6 +419,7 @@ class FilePin extends PinboardItemType {
       const userInitiated = userMade(context.pin.config);
       if (!userInitiated && !insideProject(relative)) {
         dropBrowser();
+        offerViews([]);
         body.replaceChildren(outsideNotice(context));
         return;
       }
@@ -452,6 +468,7 @@ class FilePin extends PinboardItemType {
         userInitiated,
         codeRefPath: relative || path,
         codeRefAbsolute: !relative,
+        viewActions: offerViews,
       });
       if (!result.exists) awaitArrival(mine, !result.error);
 
@@ -495,6 +512,10 @@ class FilePin extends PinboardItemType {
     });
     return {
       ...controller,
+      getActions: () => [
+        ...viewActions.map((action) => ({ ...action, primary: true })),
+        ...(controller.getActions?.() || []),
+      ],
       focus: () => browser?.focus(),
       saveViewState: () => browser?.saveViewState(),
     };

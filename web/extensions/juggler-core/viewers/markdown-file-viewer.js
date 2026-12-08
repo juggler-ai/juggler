@@ -45,7 +45,8 @@ const shownAsSource = new Set();
  * source a click away. The model still reads the source: `extract()` is the
  * text viewer's, and only what the user sees differs.
  *
- * The toggle needs a header to sit in; a host that gives none gets the
+ * The toggle goes to the host's toolbar when it takes view controls, otherwise
+ * into the header; a host that gives neither, or asks for no controls, gets the
  * rendered prose alone, exactly as the text viewer draws it.
  * @augments FileViewer
  */
@@ -106,31 +107,52 @@ class MarkdownFileViewer extends FileViewer {
       destroyBlock = typeof destroy === 'function' ? destroy : null;
     };
 
-    let asSource = !!ctx.header && !!key && shownAsSource.has(key);
+    const hostTakes = typeof ctx.setViewActions === 'function';
+    const offers = hostTakes || (ctx.setViewActions === undefined && !!ctx.header);
+    let asSource = offers && !!key && shownAsSource.has(key);
     show(asSource);
 
-    if (ctx.header) {
-      injectStylesOnce('markdown-file-viewer-styles', STYLES);
-      bar = document.createElement('div');
-      bar.className = 'markdown-view-bar';
-      const toggle = document.createElement('button');
-      toggle.type = 'button';
-      toggle.className = 'markdown-view-toggle';
-      const label = () => {
-        toggle.textContent = asSource ? t('Preview') : t('Source');
-        toggle.setAttribute('aria-label', asSource ? t('Show rendered preview') : t('Show Markdown source'));
-      };
-      label();
-      toggle.addEventListener('click', () => {
+    /** @returns {import('juggler/file-viewer').ViewAction} The toggle, labelled for the view it switches to */
+    const toggleAction = () => ({
+      id: 'view-source',
+      label: asSource ? t('Preview') : t('Source'),
+      title: asSource ? t('Show rendered preview') : t('Show Markdown source'),
+      run: () => {
         asSource = !asSource;
         if (key) {
           if (asSource) shownAsSource.add(key);
           else shownAsSource.delete(key);
         }
-        label();
         show(asSource);
-      });
-      bar.appendChild(toggle);
+        offer();
+      },
+    });
+
+    /** @type {HTMLButtonElement|null} */
+    let toggle = null;
+    const offer = () => {
+      const action = toggleAction();
+      if (hostTakes) {
+        /** @type {(actions: import('juggler/file-viewer').ViewAction[]) => void} */ (ctx.setViewActions)([action]);
+      } else if (toggle) {
+        toggle.textContent = action.label;
+        toggle.setAttribute('aria-label', action.title || action.label);
+      }
+    };
+
+    if (hostTakes) {
+      offer();
+    } else if (offers && ctx.header) {
+      injectStylesOnce('markdown-file-viewer-styles', STYLES);
+      bar = document.createElement('div');
+      bar.className = 'markdown-view-bar';
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'markdown-view-toggle';
+      button.addEventListener('click', () => toggleAction().run());
+      toggle = button;
+      offer();
+      bar.appendChild(button);
       // Above the content rather than after it: the header is the <file-view>
       // itself, which already holds the host.
       ctx.header.insertBefore(bar, host.parentNode === ctx.header ? host : null);

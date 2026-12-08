@@ -57,6 +57,7 @@ func TestContinueSession_DeliversAcrossArgDivergence(t *testing.T) {
 			scanDone: make(chan struct{}),
 			scanErr:  make(chan error, 1),
 			control:  cp,
+			toolSig:  hashToolNames(nil), // spawned with the continuation's (empty) tool set
 		},
 	}
 	cleanup := seedSession(t, c, c.activeSession)
@@ -129,6 +130,7 @@ func TestContinueSession_DropsDuplicateReFeed(t *testing.T) {
 			scanDone: make(chan struct{}),
 			scanErr:  make(chan error, 1),
 			control:  cp,
+			toolSig:  hashToolNames(nil), // spawned with the continuation's (empty) tool set
 		},
 	}
 	cleanup := seedSession(t, c, c.activeSession)

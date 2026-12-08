@@ -140,7 +140,7 @@ func TestTurnSemaphore_PausedTurnHoldsNoSlot(t *testing.T) {
 
 	res, err := c.streamMessage(context.Background(), provider.MessageRequest{
 		ConversationID: convID, SystemPrompt: "sys",
-		Messages: []provider.Message{userMsg("do a tool")},
+		Messages: []provider.Message{userMsg("do a tool")}, Tools: fakeToolUseTools(),
 	}, nopCallback())
 	if err != nil {
 		t.Fatalf("streamMessage: %v", err)

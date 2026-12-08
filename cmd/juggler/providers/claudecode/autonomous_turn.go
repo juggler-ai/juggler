@@ -106,9 +106,18 @@ var flushTurnTimeout = 200 * time.Millisecond
 // Zero-cost when nothing is buffered (the common case): the loop guard skips
 // immediately, never touching the channel. A turn still mid-emit at flush time
 // is left for the foreground read.
+//
+// Nothing is flushed while the CLI is parked on a round's tool calls
+// (pendingTools): it cannot start an autonomous turn then, so whatever it has
+// written is that round's — normally the tail of the paused API call, but also
+// the CLI carrying the round on by itself after answering a call on its own
+// side. The continuation reads it as the round's reply. Surfaced here instead,
+// the round's end would show as a separate turn while the continuation waits for
+// output that has already come, and a round that called a tool would be read
+// and dropped, losing the call the CLI is now parked on.
 func (c *Client) flushBufferedTurns() {
 	s := c.activeSession
-	if s == nil || s.live == nil || c.onAutonomousTurn == nil {
+	if s == nil || s.live == nil || c.onAutonomousTurn == nil || len(s.pendingTools) > 0 {
 		return
 	}
 	for len(s.live.content) > 0 {

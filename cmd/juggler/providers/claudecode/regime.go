@@ -104,8 +104,9 @@ const (
 	regimeStartFresh
 
 	// regimeContinue feeds tool_results to the parked CLI via MCP.
-	// Requires a live CLI, results for every pendingTool, no user content
-	// past the matching tool-results, and an unchanged system prompt.
+	// Requires a live CLI still serving the request's tool set, results for
+	// every pendingTool, no user content past the matching tool-results, and an
+	// unchanged system prompt.
 	regimeContinue
 
 	// regimeResumeDelta spawns/reuses `claude --resume <uuid>` and pipes
@@ -143,15 +144,16 @@ type regimeDecision struct {
 
 // classifyRegime is a pure predicate: given the stored session and the
 // incoming request, decide which dispatch regime applies. Single source of
-// truth that StreamMessage consumes for routing. liveCLI lets the caller
-// short-circuit regimeContinue when the parked subprocess is gone — pass
-// sess.hasLiveCLI() at dispatch time (a dead CLI degrades to
-// regimeResumeDelta with SoftReset, which is still warm).
-func classifyRegime(sess *activeSession, currentModel, systemPrompt string, messages []provider.Message, liveCLI bool) regimeDecision {
+// truth that StreamMessage consumes for routing. canContinue says whether a
+// parked CLI can take the round's results: false when the subprocess is gone,
+// and when it no longer serves the request's tool set (see Client.regimeFor). A
+// CLI that can't continue degrades to a warm path — the results appended to its
+// session file, or regimeResumeDelta with SoftReset.
+func classifyRegime(sess *activeSession, currentModel, systemPrompt string, messages []provider.Message, canContinue bool) regimeDecision {
 	if sess == nil || sess.sessionUUID == "" {
 		return regimeDecision{Regime: regimeStartFresh, Reason: "no-session"}
 	}
-	if continuationCovers(sess, messages) && liveCLI && !userInterjectedAfterPendingTools(sess, messages) &&
+	if continuationCovers(sess, messages) && canContinue && !userInterjectedAfterPendingTools(sess, messages) &&
 		!systemPromptChanged(sess, systemPrompt) {
 		return regimeDecision{Regime: regimeContinue}
 	}

@@ -297,6 +297,10 @@ func TestContinueSession_CapturesSystemPromptInPrefixHash(t *testing.T) {
 			// since we're testing finalizeTurn's prefix-hash capture, not
 			// the actual delivery.
 			control: newControlProtocol(io.Discard),
+			// Spawned with the tool set the continuation offers (none), as
+			// attachControlProtocol records it; a different set would route the
+			// results to a respawn instead of continuing.
+			toolSig: hashToolNames(nil),
 		},
 	}
 	cleanup := seedSession(t, c, c.activeSession)

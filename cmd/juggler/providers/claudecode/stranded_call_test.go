@@ -111,6 +111,7 @@ func TestContinueSession_ReleasesStrandedCall(t *testing.T) {
 			scanDone: scanDone,
 			scanErr:  make(chan error, 1),
 			control:  cp,
+			toolSig:  hashToolNames(nil), // spawned with the continuation's (empty) tool set
 		},
 	}
 	cleanup := seedSession(t, c, c.activeSession)

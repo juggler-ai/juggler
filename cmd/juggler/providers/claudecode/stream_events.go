@@ -34,7 +34,11 @@ func (c *Client) handleStreamEvent(ev *StreamEventDetail, result *turnResult, ca
 	case "content_block_delta":
 		return onContentBlockDelta(ev, result, callback)
 	case "content_block_stop":
-		return onContentBlockStop(ev, result, callback)
+		var served map[string]bool
+		if live := c.liveProcess(); live != nil {
+			served = live.servedTools
+		}
+		return onContentBlockStop(ev, result, served, callback)
 	case "message_delta":
 		return onMessageDelta(ev, result, callback)
 	case "message_stop":
@@ -149,7 +153,8 @@ func onContentBlockDelta(ev *StreamEventDetail, result *turnResult, callback pro
 }
 
 // onContentBlockStop finalises the block at ev.Index into result.Blocks.
-func onContentBlockStop(ev *StreamEventDetail, result *turnResult, callback provider.StructuredStreamCallback) (bool, int, error) {
+// served is the live CLI's tools/list (liveCLI.servedTools), nil when unknown.
+func onContentBlockStop(ev *StreamEventDetail, result *turnResult, served map[string]bool, callback provider.StructuredStreamCallback) (bool, int, error) {
 	pb := result.partialBlocks[ev.Index]
 	if pb == nil {
 		return false, 0, nil
@@ -167,7 +172,7 @@ func onContentBlockStop(ev *StreamEventDetail, result *turnResult, callback prov
 			return false, 0, err
 		}
 	case "tool_use":
-		return finishToolUseBlock(pb, result, callback)
+		return finishToolUseBlock(pb, result, served, callback)
 	}
 	return false, 0, nil
 }
@@ -230,7 +235,15 @@ func finishThinkingBlock(pb *partialBlock, result *turnResult, callback provider
 // same case from the other side: tools/list advertises unprefixed names and
 // the CLI prefixes each once, so no such tool exists, the CLI rejects it, and
 // no tools/call follows. It is skipped and counted exactly like a bare name.
-func finishToolUseBlock(pb *partialBlock, result *turnResult, callback provider.StructuredStreamCallback) (bool, int, error) {
+//
+// A well-formed name the CLI was never given on tools/list (served) is rejected
+// by the CLI just the same, with no tools/call to follow: the CLI reads the list
+// once, at spawn, so a tool added since — an MCP server started or restarted
+// mid-turn — is one the model can name and this CLI cannot serve. Dispatching it
+// leaves its result with no call to answer while the CLI carries on past it, so
+// it is skipped too. It is not counted toward maxBareToolNameRounds: the model
+// used the name it was given, and the tool is simply not in this process yet.
+func finishToolUseBlock(pb *partialBlock, result *turnResult, served map[string]bool, callback provider.StructuredStreamCallback) (bool, int, error) {
 	if !isServableToolName(pb.toolName) {
 		if isCLINativeToolName(pb.toolName) {
 			jlog.Error("claudecode: CLI native tool %q leaked past --disallowedTools — skipping the block rather than dispatching it as juggler's own (which deadlocks the conversation). The CLI may have served it itself, unseen by juggler. Add it to disallowedNativeTools.", pb.toolName)
@@ -247,6 +260,15 @@ func finishToolUseBlock(pb *partialBlock, result *turnResult, callback provider.
 		return false, 0, nil
 	}
 	toolName := canonicalToolName(pb.toolName)
+	if served != nil && !served[toolName] {
+		jlog.Info("claudecode: model called %q, which this CLI was not given on tools/list — skipping the block; the CLI rejects it itself and the model carries on", toolName)
+		result.cliServedThisCall++
+		_, _ = callback(provider.StreamChunk{
+			Type:    provider.ContentBlockTypeStatus,
+			Content: fmt.Sprintf("Tool %s isn't available to Claude Code yet — the model has been told", toolName),
+		})
+		return false, 0, nil
+	}
 	input := map[string]any{}
 	if raw := pb.toolJSON.String(); raw != "" {
 		if err := json.Unmarshal([]byte(raw), &input); err != nil {

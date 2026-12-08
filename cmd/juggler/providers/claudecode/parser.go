@@ -174,7 +174,7 @@ type turnResult struct {
 	// can span several API calls, and the tool_use pause decision is about the
 	// call that just ended: dispatchableThisCall counts tool_use blocks emitted
 	// for juggler to execute, cliServedThisCall counts blocks the CLI answers
-	// itself (unparseable tool input). A pause with the first at zero and the
+	// itself (unparseable tool input, a name it was not served). A pause with the first at zero and the
 	// second above it parks nothing on our side — see onStopReason.
 	dispatchableThisCall int
 	cliServedThisCall    int

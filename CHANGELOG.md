@@ -30,6 +30,7 @@ the current release). The project follows semantic versioning.
 - Fixed the agent pinning a second copy of something you'd already pinned
 - The Git pin shows a spinner wherever it is waiting on git
 - Fixed agents refusing to open threads inside threads you nested yourself
+- Fixed Claude Code turns stalling when an MCP server starts mid-turn
 
 ## [0.8.5] - 2026-12-04
 

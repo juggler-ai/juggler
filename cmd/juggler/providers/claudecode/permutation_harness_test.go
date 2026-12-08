@@ -571,7 +571,7 @@ func driveToolScenario(t *testing.T, c *Client, convID string, sc toolScenario) 
 
 	send := func(msgs []provider.Message) (*provider.StreamResult, error) {
 		return c.streamMessage(ctx, provider.MessageRequest{
-			ConversationID: convID, SystemPrompt: "sys", Messages: msgs,
+			ConversationID: convID, SystemPrompt: "sys", Messages: msgs, Tools: harnessTools(),
 		}, nopCallback())
 	}
 

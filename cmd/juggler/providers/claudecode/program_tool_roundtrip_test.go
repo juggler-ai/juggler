@@ -97,6 +97,7 @@ func TestProgramToolRoundTripsThroughClaudeCode(t *testing.T) {
 		t.Helper()
 		res, err := c.streamMessage(context.Background(), provider.MessageRequest{
 			ConversationID: "conv-program-tool", SystemPrompt: "sys", Messages: msgs,
+			Tools: []provider.ToolDefinition{toolDef("program_tool")},
 		}, record)
 		if err != nil {
 			t.Fatalf("streamMessage: %v", err)

@@ -195,6 +195,14 @@ func (c *Client) attachControlProtocol(tools []provider.ToolDefinition) error {
 	}
 	cp.tools = func() ([]json.RawMessage, error) { return marshalled, nil }
 	c.activeSession.live.control = cp
+	served := make(map[string]bool, len(marshalled))
+	for _, raw := range marshalled {
+		var def mcpToolDef
+		if json.Unmarshal(raw, &def) == nil {
+			served[def.Name] = true
+		}
+	}
+	c.activeSession.live.servedTools = served
 	// Record the tool-set fingerprint this CLI is being spawned with. The CLI
 	// answers tools/list once and freezes it, so dispatchTurn compares a later
 	// turn's req.Tools against this to decide whether a respawn is needed to

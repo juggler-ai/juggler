@@ -554,13 +554,9 @@ func (c *Client) dispatchTurn(ctx context.Context, req provider.MessageRequest, 
 	// resume respawn re-runs tools/list with the current set and the prompt cache
 	// re-warms (a warm-history cold-cache restart, not a cold start).
 	//
-	// Only at a turn boundary (no pending tools). A CLI parked mid-round inside a
-	// tools/call must receive its result to unwedge — tearing it down here would
-	// strand the parked call, and the CLI can't be re-advertised a new tools/list
-	// mid-round anyway. When pendingTools is non-empty the turn either continues
-	// (regimeContinue, must keep the CLI) or soft-resets (regimeResumeDelta, which
-	// tears the CLI down itself); either way the tool-set change lands correctly
-	// on the next boundary spawn. Skipping here keeps that invariant.
+	// Only at a turn boundary (no pending tools). Tearing down a CLI parked
+	// mid-round here would lose the round it is parked in; regimeFor handles that
+	// case instead, by routing the round's results to a warm respawn.
 	if c.activeSession != nil && c.activeSession.hasLiveCLI() &&
 		len(c.activeSession.pendingTools) == 0 &&
 		c.activeSession.live.toolSig != hashToolNames(req.Tools) {
@@ -598,7 +594,7 @@ func (c *Client) dispatchTurn(ctx context.Context, req provider.MessageRequest, 
 				shortID(c.activeSession.sessionUUID), c.consecutiveStalls))
 	}
 
-	dec := classifyRegime(c.activeSession, c.model, req.SystemPrompt, req.Messages, c.activeSession.hasLiveCLI())
+	dec := c.regimeFor(req)
 	switch dec.Regime {
 	case regimeContinue:
 		return c.continueSession(ctx, req, callback)
@@ -644,6 +640,27 @@ func (c *Client) dispatchTurn(ctx context.Context, req provider.MessageRequest, 
 		return c.coldStartFallback(ctx, req, callback, reason)
 	}
 	return nil, fmt.Errorf("claudecode: unknown regime %d", dec.Regime)
+}
+
+// regimeFor is dispatchTurn's routing decision for req against the current
+// session.
+//
+// A parked CLI takes the round's results only while it still serves the
+// request's tool set. Its list is frozen at spawn, so once the set has changed
+// mid-round (a tool call restarted an MCP server, say) the model's next call is
+// likely to be to a tool that CLI rejects itself. Treating it as unable to
+// continue routes the results to a respawn instead — regimeResumeAppendResult,
+// which tears the parked CLI down, appends the results to its session file, and
+// resumes warm with the current tools/list.
+func (c *Client) regimeFor(req provider.MessageRequest) regimeDecision {
+	canContinue := c.activeSession.hasLiveCLI()
+	if canContinue && len(c.activeSession.pendingTools) > 0 &&
+		c.activeSession.live.toolSig != hashToolNames(req.Tools) {
+		jlog.Info("claudecode: MCP tool set changed while the CLI was parked mid-round — respawning it with the round's results conv=%s",
+			shortID(req.ConversationID))
+		canContinue = false
+	}
+	return classifyRegime(c.activeSession, c.model, req.SystemPrompt, req.Messages, canContinue)
 }
 
 func hasAssistantHistory(messages []provider.Message) bool {

@@ -468,9 +468,16 @@ type liveCLI struct {
 	// list for its whole lifetime, so when a later turn's req.Tools set differs
 	// (MCP servers finished discovering, or started/stopped mid-conversation)
 	// dispatchTurn tears this CLI down and respawns so tools/list re-runs with
-	// the current set. Lives on liveCLI (not activeSession) so it dies with the
+	// the current set — at a turn boundary directly, mid-round by routing the
+	// round's results to a warm respawn (regimeFor). Lives on liveCLI (not activeSession) so it dies with the
 	// process it describes and a respawn re-captures it fresh.
 	toolSig uint64
+
+	// servedTools is the set of names this CLI was given on tools/list,
+	// unprefixed. The CLI rejects a call to any other name itself, without a
+	// tools/call, so the parser never dispatches one (finishToolUseBlock).
+	// Nil until the control protocol is attached; nil means unknown.
+	servedTools map[string]bool
 }
 
 // hasLiveCLI reports whether a CLI process is currently alive and ready to

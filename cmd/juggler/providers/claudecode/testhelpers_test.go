@@ -42,12 +42,18 @@ func orphanCall(cmd string) scriptCall {
 	return scriptCall{Name: "bash", CallArgs: map[string]any{"command": cmd}}
 }
 
+// harnessTools is the tool set every harness request offers: every scripted call
+// is to "bash", and the CLI serves only what a request offered on tools/list.
+func harnessTools() []provider.ToolDefinition {
+	return []provider.ToolDefinition{toolDef("bash")}
+}
+
 // sendMsg streams one message request through the client and fails the test on a
 // transport error, returning the StreamResult for assertions.
 func sendMsg(t *testing.T, c *Client, convID string, msgs []provider.Message) *provider.StreamResult {
 	t.Helper()
 	res, err := c.streamMessage(context.Background(), provider.MessageRequest{
-		ConversationID: convID, SystemPrompt: "sys", Messages: msgs,
+		ConversationID: convID, SystemPrompt: "sys", Messages: msgs, Tools: harnessTools(),
 	}, nopCallback())
 	if err != nil {
 		t.Fatalf("streamMessage: %v", err)

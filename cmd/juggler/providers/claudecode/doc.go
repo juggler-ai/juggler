@@ -59,7 +59,10 @@
 //     the parked CLI via the control protocol — no new spawn — and reads
 //     the rest of the turn off the same stdio. Not taken when the system
 //     prompt has changed since spawn: the CLI only reads --system-prompt at
-//     start, so an edit made while it is parked routes to a fresh start.
+//     start, so an edit made while it is parked routes to a fresh start. Nor
+//     when the tool set has: the CLI reads tools/list once too, so the
+//     results go to a respawn that appends them to its session file and
+//     resumes warm (regimeResumeAppendResult).
 //
 // regimeResumeDelta with SoftReset=true is the user-interjection path:
 // pending tool calls didn't get results before the user typed something

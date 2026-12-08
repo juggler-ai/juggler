@@ -822,7 +822,7 @@ func TestCancel_KillsLiveSubprocess(t *testing.T) {
 	go func() {
 		res, err := c.streamMessage(ctx, provider.MessageRequest{
 			ConversationID: convID, SystemPrompt: "sys",
-			Messages: []provider.Message{userMsg("do a tool")},
+			Messages: []provider.Message{userMsg("do a tool")}, Tools: fakeToolUseTools(),
 		}, nopCallback())
 		done <- streamOutcome{res, err}
 	}()
@@ -924,7 +924,7 @@ func TestToolUsePark_AdvancesResumeAnchor(t *testing.T) {
 	c := mkClient(t, "claude-sonnet-4-6")
 	msgs := []provider.Message{userMsg("do a tool")}
 	res, err := c.streamMessage(context.Background(), provider.MessageRequest{
-		ConversationID: "conv-park", SystemPrompt: "sys", Messages: msgs,
+		ConversationID: "conv-park", SystemPrompt: "sys", Messages: msgs, Tools: fakeToolUseTools(),
 	}, nopCallback())
 	if err != nil {
 		t.Fatalf("streamMessage: %v", err)
@@ -954,7 +954,7 @@ func TestCancelParkedTool_ThenContinue_ResumesWarm(t *testing.T) {
 	ctx := context.Background()
 	if _, err := c.streamMessage(ctx, provider.MessageRequest{
 		ConversationID: "conv-warm", SystemPrompt: "sys",
-		Messages: []provider.Message{userMsg("do a tool")},
+		Messages: []provider.Message{userMsg("do a tool")}, Tools: fakeToolUseTools(),
 	}, nopCallback()); err != nil {
 		t.Fatalf("streamMessage: %v", err)
 	}
@@ -982,7 +982,7 @@ func TestCancelParkedTool_ThenRollback_StartsFresh(t *testing.T) {
 	ctx := context.Background()
 	if _, err := c.streamMessage(ctx, provider.MessageRequest{
 		ConversationID: "conv-rollback", SystemPrompt: "sys",
-		Messages: []provider.Message{userMsg("do a tool")},
+		Messages: []provider.Message{userMsg("do a tool")}, Tools: fakeToolUseTools(),
 	}, nopCallback()); err != nil {
 		t.Fatalf("streamMessage: %v", err)
 	}
@@ -1007,6 +1007,13 @@ func toolDef(name string) provider.ToolDefinition {
 		Description: name,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{}}`),
 	}
+}
+
+// fakeToolUseTools is the tool set a request offers for fakeModeToolUse's call
+// (mcp__juggler__bash) to be one the CLI was served. Without it the parser
+// skips the call as one the CLI rejects itself, and the turn never parks.
+func fakeToolUseTools() []provider.ToolDefinition {
+	return []provider.ToolDefinition{toolDef("bash")}
 }
 
 // TestHashToolNames_OrderIndependentAndSetSensitive pins the two properties the

@@ -203,7 +203,39 @@ export async function runTests(_ctx) {
       systemPrompt, tools, messages: history, contextItems: [], reportedTokens: reported, addsOwnContext: true,
     });
     assert(!byKey(unmeasured).has('provider'),
-      `with nothing measured the gap is spread, not invented as the provider's: ${byKey(unmeasured).json}`);
+      `with nothing measured the gap is not invented as the provider's: ${byKey(unmeasured).json}`);
+  });
+
+  // The setup costs the same on every request of a conversation; only the
+  // conversation grows. So once it has grown, what a report shows beyond the
+  // estimate is the conversation's, and the setup stays where the first
+  // request measured it. Spreading that gap over every part in proportion
+  // put a 300k conversation's estimation error into its MCP tools: a 19k
+  // server read 35k.
+  await run('a long conversation\'s gap is the conversation\'s, and the setup stays as first measured', () => {
+    const first = contextBreakdown({
+      systemPrompt, tools, messages, contextItems: [], reportedTokens: Math.round(estimated * 0.7),
+    });
+    assert(Math.abs(Number(first.fixedScale) - 0.7) < 0.01, `a first request measures its setup's scale: ${first.fixedScale}`);
+    const firstAtlassian = byKey(first).get('mcp:atlassian');
+
+    const history = [{ type: 'user', content: 'hello' },
+      ...Array.from({ length: 40 }, (_, i) => ({ type: i % 2 ? 'user' : 'assistant', content: 'w'.repeat(4000) }))];
+    const est = estimated + estimateValueTokens(history.slice(1).map((m) => m.content).join(''));
+    const reported = est + 150_000;
+    const b = contextBreakdown({
+      systemPrompt, tools, messages: history, contextItems: [], reportedTokens: reported, fixedScale: first.fixedScale,
+    });
+    const keys = byKey(b);
+    assert(Math.abs(keys.get('mcp:atlassian') - firstAtlassian) <= 2,
+      `atlassian should stay at the first request's ${firstAtlassian}: ${keys.json}`);
+    assert(sum(b) === reported, `parts sum to ${sum(b)}, reported ${reported}`);
+    assert(b.fixedScale === undefined, 'a long conversation measures nothing about the setup');
+
+    const unscaled = contextBreakdown({ systemPrompt, tools, messages: history, contextItems: [], reportedTokens: reported });
+    const estimatedAtlassian = byKey(contextBreakdown({ systemPrompt, tools, messages, contextItems: [] })).get('mcp:atlassian');
+    assert(Math.abs(byKey(unscaled).get('mcp:atlassian') - estimatedAtlassian) <= 2,
+      `with no first measurement the setup stands as estimated: ${byKey(unscaled).json}`);
   });
 
   await run('seeded instruction files are their own part; other context items are the conversation', () => {
@@ -232,11 +264,11 @@ export async function runTests(_ctx) {
   // =========================================================================
   // The threshold the nudge and the start-cost chip share.
   // =========================================================================
-  await run('fixed cost is notable from 15k tokens, or from 10% of a small window', () => {
-    assert(notableFixedCost({ fixed: 15000 }, 1_000_000), '15k is notable on any window');
-    assert(!notableFixedCost({ fixed: 14000 }, 1_000_000), '14k of a million is not');
-    assert(notableFixedCost({ fixed: 9000 }, 64000), '9k of 64k is over 10%');
-    assert(!notableFixedCost({ fixed: 5000 }, 0), 'an unknown window falls back to the absolute bar');
+  await run('fixed cost is notable from 15% of the window, whatever its size', () => {
+    assert(notableFixedCost({ fixed: 30000 }, 200_000), '30k of 200k is 15%');
+    assert(!notableFixedCost({ fixed: 29000 }, 200_000), '29k of 200k is not');
+    assert(!notableFixedCost({ fixed: 35000 }, 1_000_000), '35k of a million is not');
+    assert(!notableFixedCost({ fixed: 50000 }, 0), 'an unknown window says nothing');
   });
 
   await run('the dominant source is an MCP server or the provider holding over half the fixed cost', () => {

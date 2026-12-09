@@ -129,7 +129,7 @@ class ConversationFooter extends JugglerElement {
    * worked out from the blob's input as it loads, so the input itself (which
    * can run to megabytes) is not held. Null for a round-trip whose input was
    * not kept. `ownContextBy` is who the provider says adds context of its own.
-   * @type {Map<string, {breakdown: import('../services/context-breakdown.js').ContextBreakdown, ownContextBy: string, modelKnown: boolean, ownContext: number|null}|null>}
+   * @type {Map<string, {breakdown: import('../services/context-breakdown.js').ContextBreakdown, ownContextBy: string, modelKnown: boolean, firstRoundTrip: object|null}|null>}
    * @private
    */
   _blobBreakdownCache = new Map();
@@ -149,16 +149,20 @@ class ConversationFooter extends JugglerElement {
   _startCostAgain = false;
 
   /**
-   * What this thread's provider adds of its own, as the thread's first
-   * round-trip measured it (0 when that round-trip could not measure it);
-   * null until it has been read. Never carried from another conversation.
-   * @type {number|null}
+   * What this thread's first round-trip measured (services/context-breakdown.js),
+   * for a later one to be broken down with: what its provider adds of its own
+   * (`ownContext`, 0 when it could not measure it), and what its setup's
+   * estimates were scaled by (`fixedScale`, 0 when it could not measure it).
+   * `ownContextBy` is who the reading took to add context of its own: a
+   * reading taken on another answer to that is taken again. Null until read.
+   * Never carried from another conversation.
+   * @type {{ownContext: number, fixedScale: number, ownContextBy: string}|null}
    * @private
    */
-  _ownContext = null;
+  _firstRoundTrip = null;
 
-  /** @type {boolean} @private - The first round-trip is being read for _ownContext. */
-  _measuringOwnContext = false;
+  /** @type {boolean} @private - The first round-trip is being read for _firstRoundTrip. */
+  _measuringFirstRoundTrip = false;
 
   /** @type {boolean} @private - Waiting on the settled provider list to refresh the meter (_recheckWhenProvidersReady). */
   _awaitingProviders = false;
@@ -378,8 +382,8 @@ class ConversationFooter extends JugglerElement {
       this._lastLiveUsage = null;
       this._nudgeTokens = null;
       this._startCost = null;
-      this._ownContext = null;
-      this._measuringOwnContext = false;
+      this._firstRoundTrip = null;
+      this._measuringFirstRoundTrip = false;
       this._cancelBlobRetry();
     }
     this._cancelDeferredTokenDisplayUpdate();
@@ -802,7 +806,7 @@ class ConversationFooter extends JugglerElement {
    * The answer is provisional while the provider list does not know the
    * model (`modelKnown` false): {@link _recheckProvisionalBreakdown} works it
    * out again once it does.
-   * @returns {{breakdown: import('../services/context-breakdown.js').ContextBreakdown, ownContextBy: string, modelKnown: boolean, ownContext: number|null}|null} The breakdown, or null when the blob kept no input.
+   * @returns {{breakdown: import('../services/context-breakdown.js').ContextBreakdown, ownContextBy: string, modelKnown: boolean, firstRoundTrip: object|null}|null} The breakdown, or null when the blob kept no input.
    * @private
    */
   _breakdownFromBlob(blob, thread) {
@@ -810,6 +814,8 @@ class ConversationFooter extends JugglerElement {
     if (!input) return null;
     const entry = modelEntryFor(blob.modelConfig) || this._threadModelEntry();
     const ownContextBy = String(entry?.ownContextBy || '');
+    if (this._firstRoundTrip && this._firstRoundTrip.ownContextBy !== ownContextBy) this._firstRoundTrip = null;
+    const first = this._firstRoundTrip;
     const reading = contextReadingFromBlob(blob);
     const breakdown = contextBreakdown({
       systemPrompt: input.systemPrompt || '',
@@ -818,28 +824,31 @@ class ConversationFooter extends JugglerElement {
       contextItems: thread?.contextItems || [],
       reportedTokens: reading && !reading.inputTokensApproximate ? reading.inputTokens : 0,
       addsOwnContext: !!ownContextBy,
-      measuredOverhead: this._ownContext ?? 0,
+      measuredOverhead: first?.ownContext ?? 0,
+      fixedScale: first?.fixedScale ?? 0,
     });
     if (!entry) this._recheckWhenProvidersReady();
-    if (ownContextBy && !breakdown.overheadMeasured) this._measureOwnContext();
-    return { breakdown, ownContextBy, modelKnown: !!entry, ownContext: this._ownContext };
+    if (!breakdown.approximate && breakdown.fixedScale === undefined) this._measureFirstRoundTrip(ownContextBy);
+    return { breakdown, ownContextBy, modelKnown: !!entry, firstRoundTrip: first };
   }
 
   /**
-   * Read this thread's first round-trip for what its provider adds of its own.
-   * Only that round-trip, with no conversation yet to hide a gap in, measures
-   * it; a later one's gap is mostly the estimate falling short of the
-   * conversation (services/context-breakdown.js). Once read, the meter's
+   * Read this thread's first round-trip for what a later one is broken down
+   * with: what its provider adds of its own, and how far the setup's estimates
+   * were off. Only that round-trip, with no conversation yet to hide a gap in,
+   * measures either; a later one's gap is mostly the estimate falling short of
+   * the conversation (services/context-breakdown.js). Once read, the meter's
    * breakdown is worked out again with it.
+   * @param {string} ownContextBy - Who the provider says adds context of its own; '' for none.
    * @private
    */
-  async _measureOwnContext() {
+  async _measureFirstRoundTrip(ownContextBy) {
     const thread = this._messageThread;
     const convId = thread?.conversation?.id;
     const firstId = findFirstRoundTripTxnId(thread?.items);
-    if (!convId || !firstId || this._ownContext !== null || this._measuringOwnContext) return;
-    this._measuringOwnContext = true;
-    /** @type {number|null} */
+    if (!convId || !firstId || this._firstRoundTrip !== null || this._measuringFirstRoundTrip) return;
+    this._measuringFirstRoundTrip = true;
+    /** @type {{ownContext: number, fixedScale: number, ownContextBy: string}|null} */
     let measured = null;
     try {
       const { default: workerManager } = await import('../services/worker-manager.js');
@@ -853,17 +862,21 @@ class ConversationFooter extends JugglerElement {
           messages: input.messages || [],
           contextItems: thread?.contextItems || [],
           reportedTokens: reading && !reading.inputTokensApproximate ? reading.inputTokens : 0,
-          addsOwnContext: true,
+          addsOwnContext: !!ownContextBy,
         }) : null;
-        measured = b?.overheadMeasured ? (b.parts.find((p) => p.kind === 'provider')?.tokens ?? 0) : 0;
+        measured = {
+          ownContext: b?.overheadMeasured ? (b.parts.find((p) => p.kind === 'provider')?.tokens ?? 0) : 0,
+          fixedScale: b?.fixedScale ?? 0,
+          ownContextBy,
+        };
       }
     } catch {
       // Unanswered: the next breakdown asks again.
     } finally {
-      this._measuringOwnContext = false;
+      this._measuringFirstRoundTrip = false;
     }
     if (measured === null || !this.isConnected || !this._isOwnThread(thread)) return;
-    this._ownContext = measured;
+    this._firstRoundTrip = measured;
     this._updateTokenDisplay();
   }
 
@@ -871,9 +884,9 @@ class ConversationFooter extends JugglerElement {
    * Work out again a cached breakdown made on less than is known now: before
    * the provider list knew its model (without it, a provider that adds
    * context of its own is broken down as one that adds none), or before the
-   * thread's first round-trip measured what that provider adds. Nothing else
-   * would ever correct either. The round-trip is fetched again, since its
-   * input is not kept.
+   * thread's first round-trip was read (what that provider adds, how far the
+   * setup's estimates are off). Nothing else would ever correct either. The
+   * round-trip is fetched again, since its input is not kept.
    * @private
    */
   _recheckProvisionalBreakdown() {
@@ -881,9 +894,9 @@ class ConversationFooter extends JugglerElement {
     const cached = id ? this._blobBreakdownCache.get(id) : null;
     if (!cached) return;
     const modelNowKnown = !cached.modelKnown && !!this._threadModelEntry();
-    const ownContextNowKnown = !!cached.ownContextBy && !cached.breakdown.overheadMeasured
-      && cached.ownContext !== this._ownContext;
-    if (!modelNowKnown && !ownContextNowKnown) return;
+    const firstNowRead = !cached.breakdown.approximate && cached.breakdown.fixedScale === undefined
+      && cached.firstRoundTrip !== this._firstRoundTrip;
+    if (!modelNowKnown && !firstNowRead) return;
     this._blobTokenCache.delete(id);
     this._blobBreakdownCache.delete(id);
     void this._ensureBlobLoaded(id);
@@ -1158,6 +1171,9 @@ class ConversationFooter extends JugglerElement {
       return;
     }
     const { breakdown } = this._startCost;
+    // The reading stays at 0 while the estimate moves, so the hint is told of
+    // each new one here rather than through _setNudgeReading.
+    this._syncNudge();
     tokenDisplay.setBreakdown(breakdown);
     tokenDisplay.setUsage({
       total: breakdown.total,
@@ -1219,7 +1235,14 @@ class ConversationFooter extends JugglerElement {
       nudge.context = { turnActive: true };
       return;
     }
-    const breakdown = this._blobBreakdownCache.get(this._anchorTxnId) ?? null;
+    // The setup is offered to a hint only while the conversation is at its
+    // start: before a first message, as the start cost; after, only from a
+    // reply that measured the provider's own context, which nothing could
+    // before it.
+    const measured = this._blobBreakdownCache.get(this._anchorTxnId) ?? null;
+    const breakdown = findRoundTripTxnIds(thread.items, 1).length === 0
+      ? (this._startCost ? { ...this._startCost, atStart: true } : null)
+      : (measured ? { ...measured, atStart: !!measured.breakdown.overheadMeasured } : null);
     nudge.context = {
       conversationId: thread.conversation?.id,
       thread,

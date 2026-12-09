@@ -198,6 +198,9 @@ export async function runTests(_ctx) {
         timeoutMs: budgetFor(2000),
         description: `the long request's provider part to be the first request's ${measured} (shows ${shownProvider()})`,
       });
+      const nudgeContext = /** @type {any} */ (footer.querySelector('juggler-nudge'))?.context;
+      assert(!nudgeContext?.contextBreakdown?.atStart,
+        'a conversation under way offers its setup to no hint: the time to say it was before it started');
     } finally {
       providersCache.get = realGet;
       workerManager.getTransaction = realGetTransaction;
@@ -208,6 +211,55 @@ export async function runTests(_ctx) {
   } catch (e) {
     failed++;
     errors.push(`a long conversation's provider part: ${msg(e)}`);
+  }
+
+  // The setup costs the same on every request; only the conversation grows.
+  // A long request's gap over the estimate is the conversation's, and its MCP
+  // part stays at what the conversation's first request measured — the footer
+  // reads that request for the scale.
+  try {
+    const conversation = await createTestConversation(session);
+    /** @type {any} */
+    let footer = null;
+    try {
+      const first = /** @type {any} */ (blob(true));
+      const firstEstimate = contextBreakdown({ ...first.input, contextItems: [] }).total;
+      first.inputTokens = Math.round(firstEstimate * 0.7);
+      const firstAtlassian = contextBreakdown({ ...first.input, contextItems: [], reportedTokens: first.inputTokens })
+        .parts.find((p) => p.kind === 'mcp')?.tokens ?? 0;
+      const history = Array.from({ length: 40 }, (_, i) => ({ type: i % 2 ? 'user' : 'assistant', content: 'w'.repeat(4000) }));
+      const longInput = { ...first.input, messages: [...first.input.messages, ...history] };
+      const longEstimate = contextBreakdown({ ...longInput, contextItems: [] }).total;
+      const latest = { ...first, input: longInput, inputTokens: longEstimate + 150_000, cachedTokens: 0 };
+
+      const thread = conversation.rootMessageThread;
+      thread.addEvent({ type: 'user', content: 'hello' });
+      thread.addEvent({ type: 'assistant', content: 'hi', transactionId: 'txn-setup-first' });
+      thread.addEvent({ type: 'user', content: 'and more' });
+      thread.addEvent({ type: 'assistant', content: 'sure', transactionId: 'txn-setup-latest' });
+      workerManager.getTransaction = async (_conv, id) => (id === 'txn-setup-first' ? first : latest);
+      conversation.contextWindow = 1_000_000;
+      footer = document.createElement('conversation-footer');
+      document.body.appendChild(footer);
+      footer._scheduleTokenDisplayUpdate = () => {};
+      footer.setMessageThread(thread);
+      footer._scheduleTokenDisplayUpdate = () => {};
+      /** @returns {number|null} The MCP part the meter's breakdown shows, or null without one. */
+      const shownMcp = () => footer._blobBreakdownCache.get('txn-setup-latest')?.breakdown.parts
+        .find((/** @type {any} */ p) => p.kind === 'mcp')?.tokens ?? null;
+      await waitFor(() => Math.abs((shownMcp() ?? -1e9) - firstAtlassian) <= 2, {
+        timeoutMs: budgetFor(2000),
+        description: `the long request's MCP part to be the first request's ${firstAtlassian} (shows ${shownMcp()})`,
+      });
+    } finally {
+      workerManager.getTransaction = realGetTransaction;
+      footer?.remove();
+      await releaseTestConversation(session, conversation.id, 'context-breakdown-setup-scale');
+    }
+    passed++;
+  } catch (e) {
+    failed++;
+    errors.push(`a long conversation's setup: ${msg(e)}`);
   }
 
   // Mid-turn, the meter shows a reading the turn is measuring as it goes; a
@@ -287,6 +339,9 @@ export async function runTests(_ctx) {
         timeoutMs: budgetFor(2000), description: 'the meter to state the start cost before any request',
       });
       assert(pill.classList.contains('token-estimate'), 'the estimate is drawn as one, not as a measured reading');
+      const nudgeContext = /** @type {any} */ (footer.querySelector('juggler-nudge'))?.context;
+      assert(nudgeContext?.contextBreakdown?.atStart === true && nudgeContext.contextBreakdown.breakdown?.approximate === true,
+        'before the first message, the heavy-setup hint is offered the start cost');
       assert(!!pill.querySelector('.token-seg[data-source="setup"]'), 'its bar is drawn by source');
       const before = shown();
 

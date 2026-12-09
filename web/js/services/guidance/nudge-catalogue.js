@@ -73,15 +73,17 @@ function isLong(tokens) {
 }
 
 /**
- * The one source someone could act on that holds most of a big setup — what
- * the initial context, before anything is written — when the footer's reading
- * has one; otherwise null. The threshold is notableFixedCost's
+ * The one source someone could act on that holds most of a big setup — the
+ * initial context, before anything is written — when the footer's reading
+ * has one and the conversation is still at its start; otherwise null. Once a
+ * conversation is under way its setup is old news and a small share of it: the
+ * time to say so is before it starts. The threshold is notableFixedCost's
  * (services/context-breakdown.js).
  * @param {NudgeContext} ctx - The footer's context.
  * @returns {import('../context-breakdown.js').BreakdownPart|null} That source, or null.
  */
 function heavySource(ctx) {
-  const b = ctx.contextBreakdown?.breakdown;
+  const b = ctx.contextBreakdown?.atStart ? ctx.contextBreakdown.breakdown : null;
   if (!b || !notableFixedCost(b, ctx.tokens?.budget ?? 0)) return null;
   return dominantSource(b);
 }
@@ -93,8 +95,10 @@ function heavySource(ctx) {
  * @property {any} [thread] - Its MessageThread, which actions run against.
  * @property {boolean} [turnActive] - A turn is running there; nothing is shown.
  * @property {{total: number, budget: number}} [tokens] - The context meter's reading (footer).
- * @property {{breakdown: import('../context-breakdown.js').ContextBreakdown, ownContextBy: string}} [contextBreakdown] - Where
- *   the meter's reading went, by source, and who adds the provider's own context (footer).
+ * @property {{breakdown: import('../context-breakdown.js').ContextBreakdown, ownContextBy: string, atStart?: boolean}} [contextBreakdown] - Where
+ *   the meter's reading went, by source, and who adds the provider's own context (footer). `atStart`: the
+ *   conversation has not got going — the start cost before a first message, or a first reply that
+ *   measured the provider's own context.
  * @property {Record<string, any>} [facts] - Anything else the surface knows.
  */
 
@@ -229,8 +233,10 @@ export const NUDGES = Object.freeze([
   },
 
   // Most of the initial context is one MCP server's tools — the surprise
-  // of a 28k-token "hello". Said once per project: the server is a project's
-  // choice, and the breakdown stays one click away on the meter after.
+  // of a 28k-token "hello" on a small window. Said before the first message,
+  // from the start cost, while turning the server off still saves something;
+  // once per project: the server is a project's choice, and the breakdown
+  // stays one click away on the meter after.
   {
     id: 'mcp-heavy',
     kind: 'situational',
@@ -251,7 +257,8 @@ export const NUDGES = Object.freeze([
 
   // The same, when it is the provider's own context: Claude Code puts its own
   // preamble, instruction files and memory in front of every request. Nothing
-  // here can trim it, so the hint only says so and shows where.
+  // measures it before the first reply, so this one is said at that reply.
+  // Nothing here can trim it, so the hint only says so and shows where.
   {
     id: 'provider-overhead',
     kind: 'situational',

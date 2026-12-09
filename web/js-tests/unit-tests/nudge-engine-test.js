@@ -274,6 +274,7 @@ export async function runTests() {
       approximate: false,
     },
     ownContextBy,
+    atStart: true,
   });
   const juggler = [
     { kind: 'tools', toolCount: 32, tokens: 8_500, fixed: true },
@@ -281,22 +282,26 @@ export async function runTests() {
     { kind: 'conversation', tokens: 50, fixed: false },
   ];
   const atlassian = { kind: 'mcp', server: 'atlassian', toolCount: 26, tokens: 18_600, fixed: true };
-  const window200k = { total: 28_550, budget: 200_000 };
+  const window128k = { total: 0, budget: 128_000 };
 
   await run('10c: heavy setup', () => {
     const e = real();
-    const heavy = { conversationId: 'c1', thread: root, tokens: window200k, contextBreakdown: setup([atlassian, ...juggler]) };
+    const heavy = { conversationId: 'c1', thread: root, tokens: window128k, contextBreakdown: setup([atlassian, ...juggler]) };
     const n = e.nudgeFor('footer', heavy);
-    eq(id(n), 'mcp-heavy', 'one MCP server holding most of a 28k setup');
+    eq(id(n), 'mcp-heavy', 'one MCP server holding most of a 28k setup on a 128k window');
     eq([n?.params?.server, n?.params?.count], ['atlassian', 26], 'names the server and its tool count');
     eq(n?.actions.map((a) => a.run), ['open-mcp-settings', 'show-context-breakdown'], 'manage it, or see the breakdown');
 
     eq(id(e.nudgeFor('footer', { ...heavy, contextBreakdown: setup([{ ...atlassian, tokens: 4_000 }, ...juggler]) })), null,
       'not below the threshold');
-    eq(id(e.nudgeFor('footer', { ...heavy, contextBreakdown: setup([{ ...atlassian, tokens: 9_000 }, ...juggler]) })), null,
+    eq(id(e.nudgeFor('footer', { ...heavy, tokens: { total: 0, budget: 100_000 }, contextBreakdown: setup([{ ...atlassian, tokens: 9_000 }, ...juggler]) })), null,
       'not when the server is under half of it');
     eq(id(e.nudgeFor('footer', { ...heavy, turnActive: true })), null, 'not mid-turn');
     eq(id(e.nudgeFor('footer', { ...heavy, contextBreakdown: undefined })), null, 'not without a breakdown');
+    eq(id(e.nudgeFor('footer', { ...heavy, tokens: { total: 0, budget: 1_000_000 } })), null,
+      'not when the setup is a small share of the window');
+    eq(id(e.nudgeFor('footer', { ...heavy, contextBreakdown: { ...setup([atlassian, ...juggler]), atStart: false } })), null,
+      'not once the conversation is under way: the time to say it is before it starts');
 
     const cc = { ...heavy, contextBreakdown: setup([{ kind: 'provider', tokens: 15_000, fixed: true }, ...juggler], 'Claude Code') };
     const p = e.nudgeFor('footer', cc);

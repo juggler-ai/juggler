@@ -26,6 +26,7 @@ import pinboardItemRegistry from '../../js/registries/pinboard-item-registry.js'
 import wsService from '../../js/services/websocket.js';
 import { isMac } from '../../js/services/key-shortcut-manager.js';
 import { REGISTRIES_RELOADED } from '../../js/registries/reload-registries.js';
+import { listUnsavedWork } from '../../js/services/unsaved-work.js';
 import { __resetPopupManagerForTests, isAnyPopupOpen } from '../../js/utils/popup-manager.js';
 import PinboardItemType from 'juggler/pinboard-item-type';
 import '../../js/components/pinboard-shell.js';
@@ -272,6 +273,41 @@ class KeysPin extends PinboardItemType {
         /** @type {HTMLElement} */ (container.querySelector('.keys-input')).focus();
       },
     };
+  }
+}
+
+/**
+ * The view state each StatefulPin mount was handed, in order, and what its live
+ * mount will say it holds when asked.
+ */
+const statefulCalls = { handed: /** @type {any[]} */ ([]), holds: /** @type {any} */ (undefined) };
+
+/** A type that keeps view state between mounts, as the File pin keeps an edit. */
+class StatefulPin extends PinboardItemType {
+  static MANIFEST = {
+    id: 'stateful',
+    name: 'Stateful',
+    version: '1.0.0',
+    description: 'A pin with something to hand its next mount',
+    instances: 'multiple',
+  };
+
+  describe(config) {
+    return { title: config.label || 'Stateful' };
+  }
+
+  mount(container, pinContext) {
+    statefulCalls.handed.push(pinContext.viewState);
+    container.textContent = 'stateful body';
+    const own = pinContext.pin.id;
+    return {
+      teardown: () => {},
+      saveViewState: () => (typeof statefulCalls.holds === 'function' ? statefulCalls.holds(own) : statefulCalls.holds),
+    };
+  }
+
+  hasUnsavedChanges(viewState) {
+    return viewState?.unsaved === true;
   }
 }
 
@@ -692,6 +728,7 @@ export async function runTests(_ctx) {
   pinboardItemRegistry.registerClass(TallPin, { extensionId: 'test' });
   pinboardItemRegistry.registerClass(TintedPin, { extensionId: 'test' });
   pinboardItemRegistry.registerClass(DocPin, { extensionId: 'test' });
+  pinboardItemRegistry.registerClass(StatefulPin, { extensionId: 'test' });
 
   try {
     await run('a rail tab\'s tooltip follows the rail opening under the pointer, and a file always names its path', async () => {
@@ -2397,6 +2434,69 @@ export async function runTests(_ctx) {
       }
     });
 
+    await run('an extension reload rebuilds each pin with the state it left, on screen or put away', async () => {
+      // A reload replaces the class behind every pin, so each is torn down and
+      // built again — but what a pin hands its next mount is the user's (an
+      // unsaved edit, among others), and a reload is not the user leaving it.
+      statefulCalls.handed.length = 0;
+      const { shell, teardown } = await mountShell([
+        { id: 'pin_on', type: 'stateful', config: {} },
+        { id: 'pin_away', type: 'stateful', config: {} },
+      ]);
+      try {
+        pinboardView.open();
+        pinboardView.setActivePin('pin_away');
+        await nextTask();
+        statefulCalls.holds = { edit: 'away' };
+        pinboardView.setActivePin('pin_on');
+        await nextTask();
+        statefulCalls.holds = { edit: 'on' };
+        statefulCalls.handed.length = 0;
+
+        document.dispatchEvent(new CustomEvent(REGISTRIES_RELOADED));
+        await nextTask();
+        assert(bodyText(shell) === 'stateful body', 'the pin on screen is mounted again');
+        assert(statefulCalls.handed.at(-1)?.edit === 'on',
+          `the pin on screen gets back what it held, got ${JSON.stringify(statefulCalls.handed)}`);
+
+        statefulCalls.handed.length = 0;
+        pinboardView.setActivePin('pin_away');
+        await nextTask();
+        assert(statefulCalls.handed.at(-1)?.edit === 'away',
+          `a pin put away before the reload gets back what it left, got ${JSON.stringify(statefulCalls.handed)}`);
+      } finally {
+        statefulCalls.holds = undefined;
+        teardown();
+      }
+    });
+
+    await run('a close is told which pins hold unsaved work, on screen or put away', async () => {
+      // What the close handshake and a browser tab's beforeunload ask: each pin
+      // whose type says its state holds unsaved work, named as its tab is.
+      const { teardown } = await mountShell([
+        { id: 'pin_clean', type: 'stateful', config: { label: 'clean.txt' } },
+        { id: 'pin_away', type: 'stateful', config: { label: 'away.txt' } },
+        { id: 'pin_on', type: 'stateful', config: { label: 'on.txt' } },
+      ]);
+      try {
+        statefulCalls.holds = (/** @type {string} */ id) => ({ unsaved: id !== 'pin_clean' });
+        pinboardView.open();
+        for (const id of ['pin_clean', 'pin_away', 'pin_on']) {
+          pinboardView.setActivePin(id);
+          await nextTask();
+        }
+        assert(JSON.stringify(listUnsavedWork()) === '["away.txt","on.txt"]',
+          `the dirty pins are named in board order, got ${JSON.stringify(listUnsavedWork())}`);
+        statefulCalls.holds = { unsaved: false };
+        assert(JSON.stringify(listUnsavedWork()) === '["away.txt"]',
+          `the pin on screen is asked now, got ${JSON.stringify(listUnsavedWork())}`);
+      } finally {
+        statefulCalls.holds = undefined;
+        teardown();
+      }
+      assert(listUnsavedWork().length === 0, 'a board out of the document holds nothing a close must ask about');
+    });
+
     await run('the surface stays away until something can fill it', async () => {
       // Nothing provides a pin and nothing is pinned: a toggle that opens an
       // empty board offering nothing to put in it is worse than no toggle.
@@ -2431,6 +2531,7 @@ export async function runTests(_ctx) {
         pinboardItemRegistry.registerClass(TallPin, { extensionId: 'test' });
         pinboardItemRegistry.registerClass(TintedPin, { extensionId: 'test' });
         pinboardItemRegistry.registerClass(DocPin, { extensionId: 'test' });
+        pinboardItemRegistry.registerClass(StatefulPin, { extensionId: 'test' });
       }
     });
 
@@ -2552,6 +2653,7 @@ export async function runTests(_ctx) {
           'A pin that exists only in this test', 'A pin that fails on purpose', 'A pin that offers the toolbar something',
           'A pin that watches files', 'A pin that has opinions about the keyboard', 'A pin with more in it than fits',
           'A pin with an icon and a colour of its own', 'A pin listed with the files',
+          'Stateful', 'A pin with something to hand its next mount',
         ],
       });
       assert(raw.length === 0, `plain English under en-XA: ${JSON.stringify(raw)}`);

@@ -92,6 +92,7 @@ import { itemField } from '../sdk/lib/message.js';
 import { showNotice } from './components/modal-dialog.js';
 import { failedModulesMessage, showConversationLimitAlert } from './services/app-notices.js';
 import { answerCloseRequest, flushRescuedDrafts } from './services/draft-close-flush.js';
+import { keepUnsavedWork, listUnsavedWork, installUnloadGuard } from './services/unsaved-work.js';
 import { SESSION_MESSAGE_HANDLERS } from './protocol/session-message-handlers.js';
 import { markUntranslated } from '../sdk/lib/i18n.js';
 import { exportConversation } from './components/conversation-export-dialog.js';
@@ -256,6 +257,7 @@ class JugglerApp {
       // Comfortably inside the host's close wait: a wedged worker is answered
       // for as unsaved well before the host would give up on this page.
       flush: (id) => workerManager.flushPersistence(id, CLOSE_FLUSH_ACK_TIMEOUT_MS),
+      edits: keepUnsavedWork,
       report: reportDraftsFlushed,
     };
   }
@@ -304,13 +306,16 @@ class JugglerApp {
     // while booting still has drafts worth rescuing, and _flushDraftsForClose
     // reaches for the composers and the worker only when it runs.
     //
-    // Answered in every mode. A detached board has no drafts to flush, but the
-    // host waits for an answer either way, so silence here would be charged to
-    // every window close.
+    // Answered in every mode. A detached board has no drafts to flush, but its
+    // pins can hold unsaved edits, and the host waits for an answer either way,
+    // so silence here would be charged to every window close.
     window.addEventListener('juggler:window-close-requested', (e) => {
       const token = /** @type {CustomEvent} */ (e).detail?.ackToken;
       void this._flushDraftsForClose(token);
     });
+    // A browser tab has no close handshake: it asks the browser to ask, and
+    // sends the copies of unsaved edits still settling as it goes.
+    installUnloadGuard();
 
     // Take over the overlay index.html painted before the first frame, and keep
     // it until the session is loaded. It follows the phase itself, so the rest
@@ -385,13 +390,14 @@ class JugglerApp {
     });
 
     // A UI language chosen in another window reaches this one as a settings
-    // broadcast; the page is reloaded into it once nothing is running, open or
-    // being typed. Drafts go to disk first, as on a window close.
+    // broadcast; the page is reloaded into it once nothing is running, open,
+    // being typed or edited unsaved in a pin. Drafts go to disk first, as on a
+    // window close.
     const localeReloader = createUILocaleReloader({
       isBusy: anyLocalConversationBusy,
       isModalOpen: isAnyPopupOpen,
-      hasUnsavedDraft: () => Array.from(document.querySelectorAll('composer-box'))
-        .some((box) => box.hasUnsavedDraft?.() === true),
+      hasUnsavedDraft: () => listUnsavedWork().length > 0
+        || Array.from(document.querySelectorAll('composer-box')).some((box) => box.hasUnsavedDraft?.() === true),
       reload: () => {
         void this._flushDraftsForClose().finally(() => window.location.reload());
       },

@@ -41,7 +41,7 @@ __scriptGitClients((services, signal) => services.git ?? (services.topics ? gitC
 
 /** juggler-core's English for this pin, standing in for its catalogue. */
 const CORE_TEXT = [
-  'No project', 'File', 'Add a file to view', 'File or folder path…', 'Add', 'Loading…', 'Refresh',
+  'No project', 'File', 'Add a file to view', 'File or folder path…', 'Add', 'Loading…', 'Refresh', 'Edit',
   '{kind, select, folder {The agent pinned a folder from outside this project.} other {The agent pinned a file from outside this project.}}',
   '{kind, select, folder {Show folder} other {Show file}}',
   '{shown, plural, one {First line of {total}.} other {First {shown} lines of {total}.}}',
@@ -840,11 +840,13 @@ export async function runTests(ctx) {
       const actions = mounted.controller.getActions?.() || [];
       // Opening, copying and revealing the path belong to the host, which offers
       // them for any pin that names one — and offers them the same way here as
-      // in a properties panel. Re-reading the file is this pin's alone.
-      assert(actions.map((a) => a.id).join(',') === 'refresh',
-        `expected Refresh alone, got ${JSON.stringify(actions.map((a) => a.id))}`);
-      assert(actions[0]?.primary === true && actions[0]?.icon === 'refresh',
-        'it is drawn as the refresh glyph, in the toolbar rather than the overflow');
+      // in a properties panel. Editing and re-reading the file are this pin's alone.
+      assert(actions.map((a) => a.id).join(',') === 'edit,refresh',
+        `expected Edit and Refresh, got ${JSON.stringify(actions.map((a) => a.id))}`);
+      const refresh = actions.find((a) => a.id === 'refresh');
+      assert(refresh?.primary === true && refresh?.icon === 'refresh',
+        'Refresh is drawn as the refresh glyph, in the toolbar rather than the overflow');
+      assert(actions[0]?.primary === true, 'Edit is a button of its own');
       assert(actions.every((a) => typeof a.run === 'function' && a.label),
         'every action has words and something to do');
     } finally {
@@ -861,7 +863,7 @@ export async function runTests(ctx) {
       await waitFor(() => ids().includes('view-source'),
         () => `the toggle to reach the toolbar (it offers ${JSON.stringify(ids())})`);
       assert(mounted.actionsChanged() > 0, 'the pin must tell the host, which asks for actions at no other time');
-      assert(ids().join(',') === 'view-source,refresh', `the toggle sits before Refresh, got ${JSON.stringify(ids())}`);
+      assert(ids().join(',') === 'view-source,edit,refresh', `the toggle leads the pin's own actions, got ${JSON.stringify(ids())}`);
       assert(!mounted.body.querySelector('.markdown-view-bar'), 'and is not drawn in the body as well');
       const toggle = /** @type {any} */ (mounted.controller.getActions?.()[0]);
       assert(toggle.primary === true && toggle.label === 'Source', `a button of its own saying Source, got ${JSON.stringify(toggle)}`);
@@ -882,7 +884,7 @@ export async function runTests(ctx) {
     try {
       await settled(mounted.body);
       const ids = (mounted.controller.getActions?.() || []).map((a) => a.id);
-      assert(ids.join(',') === 'refresh', `expected Refresh alone, got ${JSON.stringify(ids)}`);
+      assert(ids.join(',') === 'edit,refresh', `expected the pin's own Edit and Refresh alone, got ${JSON.stringify(ids)}`);
     } finally {
       mounted.teardown();
     }
@@ -1146,7 +1148,9 @@ export async function runTests(ctx) {
           await waitFor(() => mounted.body.querySelector('.file-pin__note'),
             () => `the cut-short note (the pin shows "${mounted.body.textContent}")`);
           shown['cut-short note'] = String(mounted.body.querySelector('.file-pin__note')?.textContent);
-          shown['refresh action'] = String(mounted.controller.getActions?.()[0]?.label);
+          const actions = mounted.controller.getActions?.() || [];
+          shown['refresh action'] = String(actions.find((/** @type {any} */ a) => a.id === 'refresh')?.label);
+          shown['edit action'] = String(actions.find((/** @type {any} */ a) => a.id === 'edit')?.label);
         } finally {
           mounted.teardown();
         }

@@ -191,20 +191,23 @@ export function closeThisWindow() {
  * close/quit it announced may proceed. The host is blocked waiting for this —
  * unlike the other control signals it is a reply, not a command, and the token
  * identifies which announcement it answers so a stale reply can't release a
- * later one. unsaved names the conversations whose drafts could not be
- * confirmed on disk, and makes the host ask before the window goes; a reply
- * without it means everything was saved.
+ * later one. unsaved counts the conversations whose drafts could not be
+ * confirmed on disk, and edits names the files holding edits never saved;
+ * either makes the host ask before the window goes, and a reply with neither
+ * means everything was saved.
  *
  * A no-op without a native host (a browser tab has nothing waiting on it, and
  * pagehide covers that case instead). Failures are swallowed: the host bounds
  * its own wait, so a dropped reply costs a timeout, never a hang.
  * @param {string} token - The ackToken from the close-requested event.
  * @param {number} [unsaved] - Conversations not confirmed on disk.
+ * @param {string[]} [edits] - Files edited and never saved, by name.
  * @returns {Promise<void>}
  */
-export async function reportDraftsFlushed(token, unsaved = 0) {
+export async function reportDraftsFlushed(token, unsaved = 0, edits = []) {
   const count = unsaved > 0 ? `&unsaved=${unsaved}` : '';
-  const url = windowControlURL('drafts-flushed', `?token=${encodeURIComponent(token)}${count}`);
+  const named = edits.map((name) => `&edit=${encodeURIComponent(name)}`).join('');
+  const url = windowControlURL('drafts-flushed', `?token=${encodeURIComponent(token)}${count}${named}`);
   if (!url) return;
   try {
     await fetch(url, { method: 'POST' });

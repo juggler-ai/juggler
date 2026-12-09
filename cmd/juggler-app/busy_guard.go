@@ -77,22 +77,35 @@ func (a *appState) confirmThenQuit() bool {
 	return went
 }
 
-// settleWindowsForQuit has every window's page put its drafts on disk ahead of
-// a quit that is not yet committed and, when some could not be confirmed
+// settleWindowsForQuit has every window's page put its drafts on disk, and its
+// unsaved edits' copies, ahead of a quit that is not yet committed and, when
+// some drafts could not be confirmed saved or some files hold edits never
 // saved, asks the user — as a sheet on parent, or app-modal when nil — in
 // action's words. It reports whether the quit goes ahead. A quit already agreed
 // (the system's, or one already authorised) is not asked about: nothing the
 // user answers would stop it, so the loss is only logged.
 func (a *appState) settleWindowsForQuit(parent application.Window, action stoppingAction, agreed bool) bool {
-	unsaved := a.notifyAllWindowsCloseRequested()
-	if unsaved == 0 {
-		return true
-	}
+	report := a.notifyAllWindowsCloseRequested()
 	if agreed {
-		logf("quitting with %d conversation(s) not confirmed on disk", unsaved)
+		if report.unsaved > 0 {
+			logf("quitting with %d conversation(s) not confirmed on disk", report.unsaved)
+		}
+		if len(report.edits) > 0 {
+			logf("quitting with unsaved edits to %d file(s); their copies are kept", len(report.edits))
+		}
 		return true
 	}
-	return confirmUnsavedDiscard(a, parent, action.title, action.confirm, unsaved)
+	return a.confirmUnsaved(parent, action.title, action.confirm, report)
+}
+
+// confirmUnsaved asks about what report says a close or quit would leave
+// unsaved, one question per kind, and reports whether to go ahead: true when
+// nothing is unsaved, or when the user agreed to every question asked.
+func (a *appState) confirmUnsaved(parent application.Window, title, confirm msg.Message, report flushReport) bool {
+	if report.unsaved > 0 && !confirmUnsavedDiscard(a, parent, title, confirm, report.unsaved) {
+		return false
+	}
+	return len(report.edits) == 0 || confirmUnsavedEdits(a, parent, title, confirm, report.edits)
 }
 
 // issueQuit dispatches the app's quit, once authorised, on the main thread. A
@@ -148,6 +161,23 @@ var confirmUnsavedDiscard = func(a *appState, parent application.Window, title, 
 // unsavedPrompt is the body of the question confirmUnsavedDiscard asks.
 func unsavedPrompt(unsaved int) msg.Message {
 	return msg.New("{n, plural, one {A conversation could not be saved. Your latest typing in it may be lost.} other {# conversations could not be saved. Your latest typing in them may be lost.}}", "n", unsaved)
+}
+
+// confirmUnsavedEdits asks the user whether to go ahead with a close or quit
+// though pages hold edits to files that were never saved, and blocks until
+// they answer. A variable so a test can answer it without a native dialog.
+var confirmUnsavedEdits = func(a *appState, parent application.Window, title, confirm msg.Message, edits []string) bool {
+	return a.confirmDiscard(parent, title, unsavedEditsPrompt(edits), confirm)
+}
+
+// unsavedEditsPrompt is the body of the question confirmUnsavedEdits asks:
+// the file by name when there is one, how many when there are more.
+func unsavedEditsPrompt(edits []string) msg.Message {
+	name := ""
+	if len(edits) == 1 {
+		name = edits[0]
+	}
+	return msg.New("{n, plural, one {{name} has unsaved changes.} other {# files have unsaved changes.}}", "n", len(edits), "name", name)
 }
 
 // dialogParent is the native window a question about e's request is a sheet

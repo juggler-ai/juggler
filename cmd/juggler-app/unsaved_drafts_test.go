@@ -258,6 +258,131 @@ func TestARestartWithUnsavedDraftsAsksBeforeStarting(t *testing.T) {
 	}
 }
 
+// A page also names the files it holds unsaved edits to (a File pin being
+// edited). Its recovery copy is written before it answers, but an edit the user
+// never saved is still not in the file, so a close or quit says so first, naming
+// the file when there is one.
+
+// editAsks records the unsaved-edits question as confirmUnsavedEdits is asked it.
+type editAsks struct {
+	n              int
+	edits          []string
+	title, confirm msg.Message
+}
+
+func answerEdits(t *testing.T, goAhead bool) *editAsks {
+	t.Helper()
+	asks := &editAsks{}
+	orig := confirmUnsavedEdits
+	confirmUnsavedEdits = func(_ *appState, _ application.Window, title, confirm msg.Message, edits []string) bool {
+		asks.n++
+		asks.edits, asks.title, asks.confirm = edits, title, confirm
+		return goAhead
+	}
+	t.Cleanup(func() { confirmUnsavedEdits = orig })
+	return asks
+}
+
+func TestAWindowCloseWithUnsavedEditsAsks(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		goAhead bool
+	}{
+		{"keep working", false},
+		{"close anyway", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newTestAppState(t)
+			registerTestWindow(a, "other")
+			e := registerTestWindow(a, "w1")
+			answeringPages(t, a, "&edit=idempotency.js")
+			drafts := answerUnsaved(t, true)
+			asks := answerEdits(t, tc.goAhead)
+
+			a.claimSettle(e)
+			closes := a.settleClose(e)
+			if asks.n != 1 || len(asks.edits) != 1 || asks.edits[0] != "idempotency.js" {
+				t.Fatalf("asked %d times about %q, want once about idempotency.js", asks.n, asks.edits)
+			}
+			if asks.title.Key != closeWindowTitle.Key || asks.confirm.Key != closeWindowConfirm.Key {
+				t.Errorf("asked under %q with %q, want the window close's own words", asks.title.English(), asks.confirm.English())
+			}
+			if drafts.n != 0 {
+				t.Errorf("asked about drafts %d times with none unsaved", drafts.n)
+			}
+			if closes != tc.goAhead {
+				t.Fatalf("close goes ahead = %v, want %v", closes, tc.goAhead)
+			}
+			if !tc.goAhead && settledNow(a, "w1") {
+				t.Fatal("a window kept open for its edits was marked settled")
+			}
+		})
+	}
+}
+
+// Every window's edits are named in the one question a quit asks, and keeping
+// working commits nothing — as with drafts.
+func TestAQuitWithUnsavedEditsAsksBeforeItIsCommitted(t *testing.T) {
+	a := newIdleServerApp(t)
+	registerTestWindow(a, "w1")
+	registerTestWindow(a, "w2")
+	answeringPages(t, a, "&edit=a.js")
+	asks := answerEdits(t, false)
+	issued := countQuits(t)
+
+	if a.confirmThenQuit() {
+		t.Fatal("the user kept working, and the quit went ahead")
+	}
+	if asks.n != 1 || len(asks.edits) != 2 {
+		t.Fatalf("asked %d times about %q, want once about both windows' files", asks.n, asks.edits)
+	}
+	if asks.title.Key != quitAction.title.Key {
+		t.Errorf("asked under %q, want the quit's own title", asks.title.English())
+	}
+	if quittingNow(a) || *issued != 0 {
+		t.Fatalf("kept working, yet quitting = %v and %d quits issued", quittingNow(a), *issued)
+	}
+
+	answerEdits(t, true)
+	if !a.confirmThenQuit() || !quittingNow(a) || *issued != 1 {
+		t.Fatalf("quit anyway: quitting = %v, %d quits issued, want authorised and issued once", quittingNow(a), *issued)
+	}
+}
+
+// A restart into an update asks about edits too, before anything starts.
+func TestARestartWithUnsavedEditsAsksBeforeStarting(t *testing.T) {
+	a := newIdleServerApp(t)
+	e := registerTestWindow(a, "w1")
+	answeringPages(t, a, "&edit=a.js")
+	asks := answerEdits(t, false)
+
+	started := false
+	rec := httptest.NewRecorder()
+	a.quitInto(rec, e, "updater: restart", restartAction, func() error { started = true; return errors.New("not reached") })
+	if asks.n != 1 || asks.title.Key != restartAction.title.Key {
+		t.Fatalf("asked %d times under %q, want once under the restart's title", asks.n, asks.title.English())
+	}
+	if rec.Code != http.StatusConflict || started || quittingNow(a) {
+		t.Fatalf("kept working: status %d, started = %v, quitting = %v; want 409, nothing started or authorised", rec.Code, started, quittingNow(a))
+	}
+}
+
+// A quit the system authorised is not asked about edits either; the pages have
+// still been told, so their recovery copies are written.
+func TestAnAgreedQuitIsNotAskedAboutEdits(t *testing.T) {
+	a := newIdleServerApp(t)
+	registerTestWindow(a, "w1")
+	answeringPages(t, a, "&edit=a.js")
+	asks := answerEdits(t, false)
+	issued := countQuits(t)
+	a.reg(func(st *regState) { st.quitting = true })
+
+	a.confirmThenQuit()
+	if asks.n != 0 || *issued != 1 {
+		t.Fatalf("asked %d times, %d quits issued, want no question and the quit issued", asks.n, *issued)
+	}
+}
+
 // A page that never answers — its renderer gone — has nothing left to save, so
 // its silence counts as nothing unsaved rather than a question that holds up
 // every close.
@@ -265,7 +390,7 @@ func TestAPageThatNeverAnswersCountsAsNothingUnsaved(t *testing.T) {
 	a := newTestAppState(t)
 	e := registerTestWindow(a, "w1")
 	_, fw := a.armFlushWait(e)
-	if n := a.awaitFlush(e.id, fw, time.Now().Add(-time.Second)); n != 0 {
-		t.Fatalf("silence counted as %d unsaved", n)
+	if r := a.awaitFlush(e.id, fw, time.Now().Add(-time.Second)); r.unsaved != 0 || len(r.edits) != 0 {
+		t.Fatalf("silence counted as %d unsaved and %q edited", r.unsaved, r.edits)
 	}
 }

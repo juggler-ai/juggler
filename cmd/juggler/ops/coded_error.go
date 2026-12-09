@@ -32,3 +32,10 @@ const CodeNoProject = "NO_PROJECT"
 // detail carries `path` and `contentHash` (the file's current bytes), so a
 // caller can tell a stale read from a wrong old_str.
 const CodeSearchNotFound = "SEARCH_NOT_FOUND"
+
+// CodeFileChanged is a writeFile refused because the file's bytes no longer
+// hash to the caller's expectedHash: something else wrote it since the caller
+// read it. Its detail carries `path` and `contentHash` (the file's current
+// bytes), so an editor can offer to reload or overwrite rather than report a
+// failure.
+const CodeFileChanged = "FILE_CHANGED"

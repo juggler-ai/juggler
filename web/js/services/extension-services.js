@@ -29,6 +29,7 @@ import jobsService from './jobs-service.js';
 import { createTopicsService } from './topics.js';
 import { visibleWorkspaceId, onVisibleWorkspaceChange } from './visible-workspace.js';
 import { shellListProcesses, shellStopProcess } from './ops-api.js';
+import { discardEditRecovery, loadEditRecovery, saveEditRecovery } from './edit-recovery.js';
 import { findNearestContextItem, focusedThreadItemId, THREAD_FOCUS_CHANGED } from './nearest-context-item.js';
 import { satelliteLink } from './pinboard-link.js';
 import { workspaceFinishOptions } from './workspace-provisioning.js';
@@ -443,6 +444,13 @@ export function createExtensionServices(host) {
         wsService.on('file-change', handler);
         return tiedTo(signal, () => wsService.off('file-change', handler));
       },
+    },
+
+    // Not tied to the signal: a copy outlives whoever made it, which is its point.
+    editRecovery: {
+      save: saveEditRecovery,
+      discard: discardEditRecovery,
+      load: loadEditRecovery,
     },
 
     contextItems: {

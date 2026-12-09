@@ -21,6 +21,7 @@
  */
 
 import { createPinSight } from '../services/pin-visibility.js';
+import { registerUnsavedWork } from '../services/unsaved-work.js';
 import JugglerElement from './juggler-element.js';
 import pinboardItemRegistry from '../registries/pinboard-item-registry.js';
 import pinboardStore from '../services/pinboard-store.js';
@@ -376,10 +377,19 @@ class PinboardContent extends JugglerElement {
     this._onWindowVisibility = () => {
       for (const sight of this._sights.values()) sight.set('window', document.hidden);
     };
+    /**
+     * Takes this board out of what a close asks about; set while it is in the
+     * document, where its pins can hold work.
+     * @type {(() => void)|null}
+     * @private
+     */
+    this._stopUnsavedWork = null;
   }
 
   connectedCallback() {
     document.addEventListener('visibilitychange', this._onWindowVisibility);
+    this._stopUnsavedWork?.();
+    this._stopUnsavedWork = registerUnsavedWork(() => this.unsavedWork());
     this._build();
     // Leaving the document ended the pin, and the panel above will not hand the
     // same one over again: show it afresh rather than stand empty.
@@ -414,6 +424,8 @@ class PinboardContent extends JugglerElement {
   disconnectedCallback() {
     super.disconnectedCallback();
     document.removeEventListener('visibilitychange', this._onWindowVisibility);
+    this._stopUnsavedWork?.();
+    this._stopUnsavedWork = null;
     this._closeOverflow?.();
     if (this._active) this._leftShowing = { pin: this._pin };
     this._unmount();
@@ -1264,6 +1276,21 @@ class PinboardContent extends JugglerElement {
   }
 
   /**
+   * End every retained mount while keeping what each hands its next mount. For
+   * a board that must stop running its pins without the user having left them:
+   * an extension reload replacing the class behind each, or a board with no
+   * conversation to be a view of for now. The pins are still on the board, and
+   * what they hold — an unsaved edit among it — is still the user's.
+   * @returns {void}
+   */
+  endRetained() {
+    for (const [pinId, kept] of [...this._retained]) {
+      this._saveViewState(pinId, kept.controller);
+      this._dropSlot(pinId);
+    }
+  }
+
+  /**
    * Say which pins are still on the board, so the ones that have gone can be
    * ended rather than left running out of sight. The board is shared, so a pin
    * may be removed by a viewer that is not this one.
@@ -1425,6 +1452,40 @@ class PinboardContent extends JugglerElement {
     if (at < 0) return false;
     pending.splice(0, at + 1);
     return true;
+  }
+
+  /**
+   * Whether removing a pin would lose work it holds unsaved, by its type's
+   * `hasUnsavedChanges` over its view state: the live mount's, asked for now,
+   * or the one held for a pin that is not on screen. Best-effort: a type that
+   * throws is taken to hold nothing, so it can never stop a removal.
+   * @param {{id: string, type: string}} pin - The pin about to be removed.
+   * @returns {boolean} True when the user should be asked first.
+   */
+  hasUnsavedChanges(pin) {
+    const type = pinboardItemRegistry.getType(pin.type);
+    if (typeof type?.hasUnsavedChanges !== 'function') return false;
+    try {
+      const controller = this._pin?.id === pin.id ? this._controller : this._retained.get(pin.id)?.controller;
+      const state = typeof controller?.saveViewState === 'function'
+        ? controller.saveViewState()
+        : this._viewStates.get(pin.id);
+      return type.hasUnsavedChanges(state) === true;
+    } catch (err) {
+      console.error(`[Pinboard] Item type "${pin.type}" failed to say whether it holds unsaved work:`, err);
+      return false;
+    }
+  }
+
+  /**
+   * Name each pin on the board holding work that would be lost with this page,
+   * as its tab names it: what a close or quit asks about.
+   * @returns {string[]} The pins' titles, in board order.
+   */
+  unsavedWork() {
+    return pinboardStore.get()
+      .filter((pin) => this.hasUnsavedChanges(pin))
+      .map((pin) => describePin(pin, this._active).title);
   }
 
   /**

@@ -990,16 +990,17 @@ var startQuit = func(a *appState) { go a.confirmThenQuit() }
 // controlDraftsFlushed is the page's reply to a close-requested announcement:
 // its composer drafts are rescued and it has tried to put the affected
 // conversations on disk, so the pending close/quit may proceed — or ask first,
-// when unsaved names conversations it could not confirm saved. A reply without
-// unsaved (a page with no drafts, or one that predates the field) means all
-// saved. Unlike every other action this is a reply to something the app asked,
+// when unsaved names conversations it could not confirm saved, or edit (once
+// per file) names a file it holds edits to that were never saved. A reply
+// without either (a page with nothing unsaved, or one that predates the
+// fields) means all saved. Unlike every other action this is a reply to something the app asked,
 // so it only counts when it quotes the token from that announcement — a reply
 // to an earlier one must not release a later one. Always 204: the page has
 // nothing to do about a mismatch, and the waiter times out on its own.
 func (a *appState) controlDraftsFlushed(w http.ResponseWriter, r *http.Request, e *winEntry) {
 	q := r.URL.Query()
 	unsaved, _ := strconv.Atoi(q.Get("unsaved"))
-	a.releaseFlushWait(e, q.Get("token"), unsaved)
+	a.releaseFlushWait(e, q.Get("token"), flushReport{unsaved: unsaved, edits: q["edit"]})
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -1336,8 +1337,12 @@ func (a *appState) quitIntoOnce(start func() error, unlessQuitting bool) error {
 	// A start the app makes on its own has had no settleWindowsForQuit, so the
 	// pages flush their drafts here.
 	if unlessQuitting {
-		if unsaved := a.notifyAllWindowsCloseRequested(); unsaved > 0 {
-			logf("relaunching with %d conversation(s) not confirmed on disk", unsaved)
+		report := a.notifyAllWindowsCloseRequested()
+		if report.unsaved > 0 {
+			logf("relaunching with %d conversation(s) not confirmed on disk", report.unsaved)
+		}
+		if len(report.edits) > 0 {
+			logf("relaunching with unsaved edits to %d file(s); their copies are kept", len(report.edits))
 		}
 	}
 	a.saveWindowSpaces()

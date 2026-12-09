@@ -15,6 +15,7 @@ the current release). The project follows semantic versioning.
 - Commands whose model is unavailable stop instead of using the conversation's model
 - Settings, accounts and MCP servers saved by newer versions survive using older ones
 - File source views have a copy button, and selecting text skips line numbers
+- Files pinned on the pinboard can be edited and saved in place
 - Suggested replies offer a standard "Go ahead" when the agent awaits your say-so
 - Long conversations get a suggested reply handing the task to a new conversation
 - New conversations suggest prompts from the project's git state, plus Juggler tips

@@ -122,7 +122,8 @@ func (a *appState) settleThenClose(e *winEntry) {
 
 // settleClose runs the gate for e, which holds its claim (claimSettle), and
 // reports whether the close goes ahead. When the page could not confirm some
-// conversations' drafts on disk, the user is asked first; kept working, the
+// conversations' drafts on disk, or holds edits to files that were never
+// saved, the user is asked first (confirmUnsaved); kept working, the
 // window stays and gives up its claim, as in confirmCloseEndingTheApp.
 func (a *appState) settleClose(e *winEntry) bool {
 	if !a.confirmCloseEndingTheApp(e) {
@@ -131,8 +132,8 @@ func (a *appState) settleClose(e *winEntry) bool {
 	// The page is live here, which is the whole reason the gate exists. A window
 	// with nothing to rescue answers in a few milliseconds; the deadline is for
 	// one that cannot answer at all.
-	unsaved := a.awaitFlush(e.id, a.notifyWindowCloseRequested(e), time.Now().Add(closeFlushTimeout))
-	if unsaved > 0 && !confirmUnsavedDiscard(a, dialogParent(e), closeWindowTitle, closeWindowConfirm, unsaved) {
+	report := a.awaitFlush(e.id, a.notifyWindowCloseRequested(e), time.Now().Add(closeFlushTimeout))
+	if !a.confirmUnsaved(dialogParent(e), closeWindowTitle, closeWindowConfirm, report) {
 		a.reg(func(st *regState) {
 			if w := st.windows[e.id]; w != nil {
 				w.settling = false

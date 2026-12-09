@@ -46,6 +46,7 @@ import { budgetFor } from '../utilities/test-deadline.js';
 import { underPseudoLocale } from '../utilities/pseudo-locale.js';
 import { t, isPseudoLocalized } from '../../sdk/lib/i18n.js';
 import { threadLabel } from '../../js/services/extension-services.js';
+import { saveEditRecovery, discardEditRecovery } from '../../js/services/edit-recovery.js';
 
 /**
  * @typedef {object} TestResult
@@ -2030,6 +2031,44 @@ export async function runTests() {
         assert(sent.x === Math.round(rect.left) && sent.y === Math.round(rect.top),
           `and where the panel is, so the window can open over it, got ${sent.x},${sent.y} for ${rect.left},${rect.top}`);
       } finally {
+        ownerLink.detach = detach;
+        teardown();
+        opened.restore();
+        __resetPopupManagerForTests();
+      }
+    });
+
+    await run('popping out writes the copy of an unsaved edit before the window opens', async () => {
+      // The new window builds its pins afresh and finds an edit only in the
+      // server's copy, which waits for typing to settle before it is written.
+      // A pop-out inside that wait would open on the file as last saved, with
+      // the edit left in a hidden panel behind it.
+      const opened = stubWindowOpen();
+      const session = makeSession({ conversation: { id: 'conv_main', name: 'Main' } });
+      const { shell, teardown } = await mountShell({ pins: PROBE_BOARD, search: '', session });
+      const detach = ownerLink.detach;
+      const fetchBefore = window.fetch;
+      /** @type {string[]} */
+      const written = [];
+      /** @type {string[]|null} */
+      let writtenAtDetach = null;
+      try {
+        window.fetch = /** @type {any} */ (async (/** @type {any} */ url, /** @type {any} */ opts) => {
+          if (!String(url).includes('/edit-recovery')) return fetchBefore(url, opts);
+          if (opts?.method === 'PUT') written.push(JSON.parse(opts.body).text);
+          return { ok: true, status: 204, json: async () => ({}), text: async () => '' };
+        });
+        await openBoard();
+        await nextTask();
+        ownerLink.detach = async () => { writtenAtDetach = [...written]; return ''; };
+        saveEditRecovery('/tmp/popout/edited.txt', () => ({ text: 'typed', saved: 'saved', hash: 'h' }));
+        shell.querySelector('.pinboard-rail__popout').click();
+        await waitFor(() => writtenAtDetach !== null, 'the pop-out to detach');
+        assert(JSON.stringify(writtenAtDetach) === '["typed"]',
+          `the edit is on the server before the board detaches, got ${JSON.stringify(writtenAtDetach)}`);
+      } finally {
+        await discardEditRecovery('/tmp/popout/edited.txt');
+        window.fetch = fetchBefore;
         ownerLink.detach = detach;
         teardown();
         opened.restore();

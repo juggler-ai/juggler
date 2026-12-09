@@ -367,6 +367,7 @@ import { runTests as runMachineSessionsPageTests } from '../unit-tests/machine-s
 import { runTests as runMachineSettingsTests } from '../unit-tests/machine-settings-test.js';
 import { runTests as runMachineFeedTests } from '../unit-tests/machine-feed-test.js';
 import { runTests as runProjectNavigationTests } from '../unit-tests/project-navigation-test.js';
+import { runTests as runUnsavedWorkTests } from '../unit-tests/unsaved-work-test.js';
 import { runTests as runJumpToAttentionAnywhereTests } from '../unit-tests/jump-to-attention-anywhere-test.js';
 import { runTests as runProjectPickerRecentsTests } from '../unit-tests/project-picker-recents-test.js';
 import { runTests as runStarterPromptsTests } from '../unit-tests/starter-prompts-test.js';
@@ -1034,6 +1035,7 @@ const UNIT_TEST_SUITES = [
   { name: 'unit:machine-settings', run: runMachineSettingsTests },
   { name: 'unit:machine-feed', run: runMachineFeedTests },
   { name: 'unit:project-navigation', run: runProjectNavigationTests },
+  { name: 'unit:unsaved-work', run: runUnsavedWorkTests },
   { name: 'unit:jump-to-attention-anywhere', run: runJumpToAttentionAnywhereTests },
   { name: 'unit:project-picker-recents', run: runProjectPickerRecentsTests },
   { name: 'unit:starter-prompts', run: runStarterPromptsTests },

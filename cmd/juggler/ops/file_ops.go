@@ -208,6 +208,7 @@ type writeFileParams struct {
 	DryRun            bool   `param:"dryRun"`
 	OutOfRootApproved bool   `param:"outOfRootApproved"`
 	ExpectedHash      string `param:"expectedHash"`
+	KeepFormat        bool   `param:"keepFormat"`
 }
 
 // editFileParams are editFile's params.
@@ -698,14 +699,31 @@ func (ops *FileOperations) writeFile(params map[string]any) (any, error) {
 	// preview and this write, so the approved diff no longer describes what
 	// would be destroyed. A file deleted in the interim is not an error — the
 	// write then simply creates it with the approved content.
-	if expectedHash := p.ExpectedHash; expectedHash != "" && fileExists {
+	//
+	// Optional: keepFormat - the content is the text of the existing file as a
+	// raw loadFile gave it (UTF-8, LF, no BOM), rewritten whole; lay it out as
+	// that file was (textFormat), so an editor's save leaves the encoding, BOM
+	// and CRLF endings it never showed alone. A new file is plain UTF-8.
+	out := []byte(content)
+	if fileExists && (p.ExpectedHash != "" || p.KeepFormat) {
 		raw, readErr := os.ReadFile(absPath)
 		if readErr != nil {
 			return nil, fmt.Errorf("failed to read file '%s' for change detection: %w", path, readErr)
 		}
 		currentHashBytes := sha256.Sum256(raw)
-		if hex.EncodeToString(currentHashBytes[:]) != expectedHash {
-			return nil, fmt.Errorf("file '%s' has changed on disk since the write was prepared. Re-read the file and retry", path)
+		if currentHash := hex.EncodeToString(currentHashBytes[:]); p.ExpectedHash != "" && currentHash != p.ExpectedHash {
+			return nil, &CodedError{
+				Code:   CodeFileChanged,
+				Msg:    fmt.Sprintf("file '%s' has changed on disk since the write was prepared. Re-read the file and retry", path),
+				Detail: map[string]any{"path": path, "contentHash": currentHash},
+			}
+		}
+		if p.KeepFormat {
+			encoded, encErr := detectTextFormat(raw).encode(content)
+			if encErr != nil {
+				return nil, fmt.Errorf("failed to encode '%s' as it was saved: %w", path, encErr)
+			}
+			out = encoded
 		}
 	}
 
@@ -724,14 +742,16 @@ func (ops *FileOperations) writeFile(params map[string]any) (any, error) {
 	if fileExists {
 		mode = info.Mode()
 	}
-	if err := writeFileAtomic(absPath, []byte(content), mode); err != nil {
+	if err := writeFileAtomic(absPath, out, mode); err != nil {
 		return nil, fmt.Errorf("failed to write file '%s': %w. Check permissions and disk space", path, err)
 	}
 
 	// Echo the post-write hash: it lands in the transcript's record of this
 	// write, becoming the freshness baseline that lets a follow-up mutation of
-	// the same file pass the JS staleness guard without a re-read.
-	writtenHashBytes := sha256.Sum256([]byte(content))
+	// the same file pass the JS staleness guard without a re-read. It is the
+	// hash of the bytes on disk, which keepFormat may have laid out differently
+	// from the content sent.
+	writtenHashBytes := sha256.Sum256(out)
 	writtenHash := hex.EncodeToString(writtenHashBytes[:])
 
 	// Get file info for response
@@ -741,7 +761,7 @@ func (ops *FileOperations) writeFile(params map[string]any) (any, error) {
 		return map[string]any{
 			"path":        path,
 			"created":     !fileExists,
-			"size":        len(content),
+			"size":        len(out),
 			"contentHash": writtenHash,
 		}, nil
 	}

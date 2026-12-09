@@ -85,7 +85,7 @@ func TestFlushHandshakeReleasesOnMatchingToken(t *testing.T) {
 		t.Fatal("handshake was already complete before the page replied")
 	}
 
-	a.releaseFlushWait(e, token, 0)
+	a.releaseFlushWait(e, token, flushReport{})
 	if !closed(done) {
 		t.Fatal("a reply quoting the announced token must release the waiter")
 	}
@@ -97,11 +97,11 @@ func TestFlushHandshakeIgnoresWrongToken(t *testing.T) {
 
 	_, done := a.armFlushWait(e)
 
-	a.releaseFlushWait(e, "not-the-token", 0)
+	a.releaseFlushWait(e, "not-the-token", flushReport{})
 	if closed(done) {
 		t.Fatal("a reply with the wrong token must not release the waiter")
 	}
-	a.releaseFlushWait(e, "", 0)
+	a.releaseFlushWait(e, "", flushReport{})
 	if closed(done) {
 		t.Fatal("an empty token must not release the waiter")
 	}
@@ -122,7 +122,7 @@ func TestFlushHandshakeJoinsAnAnnouncementAwaitingAReply(t *testing.T) {
 		t.Fatalf("joining must quote the announced token, got %q for an announcement of %q", joined, first)
 	}
 
-	a.releaseFlushWait(e, first, 0)
+	a.releaseFlushWait(e, first, flushReport{})
 	if !closed(waiting) || !closed(alsoWaiting) {
 		t.Fatal("the page's one reply must release everyone waiting on that announcement")
 	}
@@ -136,7 +136,7 @@ func TestFlushHandshakeIgnoresStaleTokenAfterANewAnnouncement(t *testing.T) {
 	e := registerTestWindow(a, "w1")
 
 	stale, first := a.armFlushWait(e)
-	a.releaseFlushWait(e, stale, 0)
+	a.releaseFlushWait(e, stale, flushReport{})
 	if !closed(first) {
 		t.Fatal("the announced token must release its own waiter")
 	}
@@ -146,12 +146,12 @@ func TestFlushHandshakeIgnoresStaleTokenAfterANewAnnouncement(t *testing.T) {
 		t.Fatal("an announcement made after a reply must mint a new token")
 	}
 
-	a.releaseFlushWait(e, stale, 0)
+	a.releaseFlushWait(e, stale, flushReport{})
 	if closed(second) {
 		t.Fatal("a repeat of the previous reply must not release the current waiter")
 	}
 
-	a.releaseFlushWait(e, fresh, 0)
+	a.releaseFlushWait(e, fresh, flushReport{})
 	if !closed(second) {
 		t.Fatal("the current token must still release the current waiter")
 	}
@@ -183,7 +183,7 @@ func TestAwaitFlushReturnsWhenPageReplies(t *testing.T) {
 	token, done := a.armFlushWait(e)
 	go func() {
 		time.Sleep(10 * time.Millisecond)
-		a.releaseFlushWait(e, token, 0)
+		a.releaseFlushWait(e, token, flushReport{})
 	}()
 
 	returned := make(chan struct{})

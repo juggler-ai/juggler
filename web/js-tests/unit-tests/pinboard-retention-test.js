@@ -132,6 +132,42 @@ class ThrowingRetainedPin extends PinboardItemType {
   }
 }
 
+/** Whether the unsaved-work probe's live mount holds work, as its view state will say. */
+let probeUnsaved = false;
+
+/**
+ * A pin whose view state carries unsaved work, as the File pin's does mid-edit,
+ * to assert where the host looks for it: the live mount's state, asked for at
+ * once, or the state it kept for a pin not on screen.
+ */
+class UnsavedProbePin extends PinboardItemType {
+  static MANIFEST = {
+    id: 'unsaved-probe',
+    name: 'Unsaved-work probe',
+    version: '1.0.0',
+    description: 'A pin that exists only in this test',
+    instances: 'multiple',
+  };
+
+  /**
+   * @param {HTMLElement} container - The body region to fill.
+   * @returns {any} The controller.
+   */
+  mount(container) {
+    container.textContent = 'unsaved probe';
+    return { saveViewState: () => ({ unsaved: probeUnsaved }) };
+  }
+
+  /**
+   * @param {any} viewState - What saveViewState gave.
+   * @returns {boolean} Whether it holds unsaved work.
+   */
+  hasUnsavedChanges(viewState) {
+    if (viewState === 'throw') throw new Error('probe cannot tell');
+    return viewState?.unsaved === true;
+  }
+}
+
 /**
  * @returns {Promise<{passed: number, failed: number, errors: string[]}>} Aggregated test results.
  */
@@ -179,7 +215,7 @@ export async function runTests() {
   const plainPin = { id: 'pin_plain', type: 'plain-probe', config: {} };
 
   try {
-    for (const Type of [probeType(true, 'retain-probe'), probeType(false, 'plain-probe'), ThrowingRetainedPin]) {
+    for (const Type of [probeType(true, 'retain-probe'), probeType(false, 'plain-probe'), ThrowingRetainedPin, UnsavedProbePin]) {
       const reg = pinboardItemRegistry.registerClass(/** @type {any} */ (Type), { modulePath: '(test)' });
       assert(reg.registered, `registerClass refused a probe: ${reg.reason}`);
     }
@@ -382,6 +418,24 @@ export async function runTests() {
       // rather than holding a broken mount it thinks is fine.
       content.setPin(plainPin, active);
       assert(tally('pin_plain').mounts >= 2, 'the board must go on working after a pin refuses to mount');
+    });
+
+    await run('unsaved work is found in a live mount and in the state kept for a pin put away', () => {
+      const unsavedPin = { id: 'pin_unsaved', type: 'unsaved-probe', config: {} };
+      probeUnsaved = false;
+      content.setPin(unsavedPin, active);
+      assert(content.hasUnsavedChanges(unsavedPin) === false, 'a clean live mount holds nothing');
+      probeUnsaved = true;
+      assert(content.hasUnsavedChanges(unsavedPin) === true,
+        'the live mount is asked now, not judged by a state saved earlier');
+      content.setPin(plainPin, active);
+      probeUnsaved = false;
+      assert(content.hasUnsavedChanges(unsavedPin) === true,
+        'a pin put away is judged by the state it left, which held the work');
+      assert(content.hasUnsavedChanges(plainPin) === false, 'a type with no opinion holds nothing');
+      content._viewStates.set('pin_unsaved', 'throw');
+      assert(content.hasUnsavedChanges(unsavedPin) === false, 'a type that throws can never stop a removal');
+      content._viewStates.delete('pin_unsaved');
     });
 
     await run('the element coming back shows the pin it was showing', () => {

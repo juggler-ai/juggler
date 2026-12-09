@@ -178,6 +178,26 @@ export async function runTests() {
     await answer(undefined, ['failed']);
     check(reports.length === 0, `with no announcement there is no host to answer; got ${JSON.stringify(reports)}`);
 
+    // ---- E: edits to files that were never saved are named too --------------
+    // A File pin mid-edit holds work no conversation does. Its copy is kept
+    // before the answer goes (edits() does that), and the files are named so
+    // the host can ask: the file itself still lacks the edit.
+    /** @type {string[]} */
+    const answered = [];
+    let copiesKept = false;
+    await answerCloseRequest('9', {
+      rescue: () => [],
+      flush,
+      edits: async () => { copiesKept = true; return ['idempotency.js']; },
+      report: async (t, unsaved, edits) => {
+        answered.push(`${t}:${unsaved}:${(edits || []).join(',')}:${copiesKept}`);
+      },
+    });
+    check(
+      JSON.stringify(answered) === '["9:0:idempotency.js:true"]',
+      `the answer must name the files with unsaved edits, after their copies are kept; got ${JSON.stringify(answered)}`
+    );
+
     if (failed === 0) {
       logger.info('[draft-close-flush-test] Test PASSED - draft rescued inside the debounce window reached disk');
     }

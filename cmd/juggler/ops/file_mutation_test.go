@@ -5,11 +5,16 @@
 package ops
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
+
+	"golang.org/x/text/encoding/unicode"
 )
 
 // TestWriteFilePreservesMode asserts that a full rewrite of an existing file
@@ -440,6 +445,105 @@ func TestEditPreservesCRLF(t *testing.T) {
 		}
 		if got, _ := os.ReadFile(abs); string(got) != "alpha\nBETA\ngamma\n" {
 			t.Fatalf("mixed file not LF-normalized: %q", string(got))
+		}
+	})
+}
+
+// TestWriteFileKeepFormat asserts that a full rewrite with keepFormat puts back
+// what a raw loadFile took away: the text an editor gets from loadFile is UTF-8
+// with LF endings and no BOM, and saving it must not rewrite a Windows file's
+// line endings, drop its BOM or turn UTF-16 into UTF-8. A raw read must also
+// return long lines whole, or the save writes the cut-down line back. The
+// reported contentHash is that of the bytes written, so the next save's
+// expectedHash matches; a stale expectedHash is refused with CodeFileChanged.
+func TestWriteFileKeepFormat(t *testing.T) {
+	dir := t.TempDir()
+	ops := NewFileOperations(NewPathScope(dir, nil))
+
+	utf16 := func(order unicode.Endianness, s string) []byte {
+		t.Helper()
+		b, err := unicode.UTF16(order, unicode.UseBOM).NewEncoder().Bytes([]byte(s))
+		if err != nil {
+			t.Fatalf("encode: %v", err)
+		}
+		return b
+	}
+	long := strings.Repeat("x", MaxLineLength+50)
+
+	for _, tc := range []struct {
+		name       string
+		seed, want []byte
+	}{
+		{"lf", []byte("alpha\nbeta\n"), []byte("alpha\nBETA\n")},
+		{"crlf", []byte("alpha\r\nbeta\r\n"), []byte("alpha\r\nBETA\r\n")},
+		{"mixed endings go to LF", []byte("alpha\r\nbeta\n"), []byte("alpha\nBETA\n")},
+		{"utf-8 bom", []byte("\xEF\xBB\xBFalpha\nbeta\n"), []byte("\xEF\xBB\xBFalpha\nBETA\n")},
+		{"utf-8 bom crlf", []byte("\xEF\xBB\xBFalpha\r\nbeta\r\n"), []byte("\xEF\xBB\xBFalpha\r\nBETA\r\n")},
+		{"utf-16le crlf", utf16(unicode.LittleEndian, "alpha\r\nbeta\r\n"), utf16(unicode.LittleEndian, "alpha\r\nBETA\r\n")},
+		{"utf-16be", utf16(unicode.BigEndian, "alpha\nbeta\n"), utf16(unicode.BigEndian, "alpha\nBETA\n")},
+		{"long line", []byte(long + "\nbeta\n"), []byte(long + "\nBETA\n")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			name := strings.NewReplacer(" ", "-").Replace(tc.name) + ".txt"
+			abs := filepath.Join(dir, name)
+			if err := os.WriteFile(abs, tc.seed, 0o644); err != nil {
+				t.Fatalf("seed: %v", err)
+			}
+			read, err := ops.Execute(context.Background(), "loadFile", map[string]any{
+				"path": name, "raw": true, "maxLines": float64(0),
+			})
+			if err != nil {
+				t.Fatalf("loadFile: %v", err)
+			}
+			loaded := read.(map[string]any)
+			content := loaded["content"].(string)
+			baseline := loaded["contentHash"].(string)
+
+			// A stale baseline is refused, by code, and leaves the bytes alone.
+			_, err = ops.Execute(context.Background(), "writeFile", map[string]any{
+				"path": name, "content": "clobbered\n", "keepFormat": true,
+				"expectedHash": strings.Repeat("0", 64),
+			})
+			var coded *CodedError
+			if !errors.As(err, &coded) || coded.Code != CodeFileChanged {
+				t.Fatalf("stale write: want CodedError %s, got %v", CodeFileChanged, err)
+			}
+			if got, _ := os.ReadFile(abs); !bytes.Equal(got, tc.seed) {
+				t.Fatalf("stale write changed the file: %q", got)
+			}
+
+			res, err := ops.Execute(context.Background(), "writeFile", map[string]any{
+				"path": name, "content": strings.Replace(content, "beta", "BETA", 1),
+				"keepFormat": true, "expectedHash": baseline,
+			})
+			if err != nil {
+				t.Fatalf("writeFile: %v", err)
+			}
+			got, err := os.ReadFile(abs)
+			if err != nil {
+				t.Fatalf("read back: %v", err)
+			}
+			if !bytes.Equal(got, tc.want) {
+				t.Fatalf("written bytes:\n got %q\nwant %q", got, tc.want)
+			}
+			hash, err := ops.Execute(context.Background(), "getFileHash", map[string]any{"path": name})
+			if err != nil {
+				t.Fatalf("getFileHash: %v", err)
+			}
+			if h, want := res.(map[string]any)["contentHash"], hash.(map[string]any)["contentHash"]; h != want {
+				t.Fatalf("writeFile contentHash %v != getFileHash %v", h, want)
+			}
+		})
+	}
+
+	t.Run("a new file is plain UTF-8", func(t *testing.T) {
+		if _, err := ops.Execute(context.Background(), "writeFile", map[string]any{
+			"path": "fresh.txt", "content": "alpha\nbeta\n", "keepFormat": true,
+		}); err != nil {
+			t.Fatalf("writeFile: %v", err)
+		}
+		if got, _ := os.ReadFile(filepath.Join(dir, "fresh.txt")); string(got) != "alpha\nbeta\n" {
+			t.Fatalf("new file: %q", got)
 		}
 	})
 }

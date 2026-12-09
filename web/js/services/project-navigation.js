@@ -11,7 +11,8 @@
  * a pick switches the window in place:
  * - This project: the conversation is shown here, landed on as ⌘J lands. A
  *   project has one window, so a new one asked for is this.
- * - A desktop window, on this machine's server or a server by URL: the drafts
+ * - A desktop window, on this machine's server or a server by URL: asked first
+ *   when a pin holds an unsaved edit, the drafts
  *   typed here go to disk, as for a close, and the app shows the session in
  *   this window (`attach`), which replaces this page — or, when another window
  *   already shows that project, raises that one at the conversation and leaves
@@ -39,6 +40,7 @@ import { projectsOpenInNewWindow } from '../utils/project-open-mode.js';
 import { hasNativeHost } from '../../sdk/lib/window-control.js';
 import { revealLinkedConversation } from './conversation-commands.js';
 import { uiPort } from './ui-port.js';
+import { confirmLeavingUnsavedWork } from './unsaved-work.js';
 
 /** Dispatched on window by the desktop app when it raises this window at a conversation; detail: {conversation}. */
 const OPEN_CONVERSATION_EVENT = 'juggler:open-conversation';
@@ -66,6 +68,8 @@ const OPEN_CONVERSATION_EVENT = 'juggler:open-conversation';
  * @property {(o: {project: string, conversation: string}) => Promise<boolean>} [newWindow] - Has the
  *   app open a window, or raise the one on that project.
  * @property {() => Promise<void>} [flushDrafts] - Puts the drafts typed here on disk.
+ * @property {() => Promise<boolean>} [confirmLeave] - Asks before this page is
+ *   replaced while it holds unsaved edits; true to go ahead.
  * @property {(o: AttachTarget) => Promise<boolean>} [attach] - Has the app show
  *   a session in this window; true when it raised another window instead.
  * @property {(message: string) => void} [showError] - Says why a move was refused.
@@ -159,6 +163,7 @@ export async function goTo(to, deps = {}) {
     openTab = (url) => { window.open(url, '_blank', 'noopener'); },
     newWindow = appWindow,
     flushDrafts = bound.flushDrafts,
+    confirmLeave = confirmLeavingUnsavedWork,
     attach = appAttach,
     showError = noticeError,
   } = deps;
@@ -184,6 +189,9 @@ export async function goTo(to, deps = {}) {
     return;
   }
 
+  // The drafts are rescued whatever happens, but an edit to a file is only in
+  // this page until it is saved.
+  if (!(await confirmLeave())) return;
   await flushDrafts();
   try {
     // Answers whether another window was raised; otherwise this page is on

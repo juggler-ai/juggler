@@ -29,6 +29,7 @@ adds to its size.
 | `prism-core.js` | [Prism](https://github.com/PrismJS/prism) | 1.30.0 | jsDelivr (`npm/prismjs@1.30.0/prism.min.js`, minified by jsDelivr with Terser 5.39.0) | MIT | 2026-10-26 |
 | `prism-{markup,css,javascript,typescript,python,go,bash,json,markdown}.js` | Prism | 1.30.0 | jsDelivr (`npm/prismjs@1.30.0/components/prism-<lang>.min.js`) | MIT | before this file existed; unchanged by 1.30.0 |
 | `prism-{markup-templating,scss,sass,c,cpp,csharp,java,kotlin,ruby,rust,swift,php,yaml,toml,sql,diff,ini,docker,makefile,cmake,properties,groovy}.js` | Prism | 1.30.0 | jsDelivr (`npm/prismjs@1.30.0/components/prism-<lang>.min.js`) | MIT | 2026-09-09; unchanged by 1.30.0 |
+| `codemirror/` | [CodeMirror 6](https://codemirror.net) | view 6.44.2, state 6.7.6 (every package pinned in `tooling/vendor-codemirror/package.json`) | npm packages bundled by esbuild (see CodeMirror notes) | MIT (`codemirror/LICENSE`) | 2026-12-09 |
 
 The rows marked "before this file existed" were backfilled from the version
 banners inside the files themselves; treat their vendored dates as unknown.
@@ -66,6 +67,40 @@ and prepend `// @ts-nocheck - Bundled Yjs library with all dependencies`. The
 `lib0` it bundles is whatever that `yjs` resolves to, which the version column
 records. Keep `tooling/package.json`'s `yjs` (the type declarations `tsc` checks
 against) on the same version.
+
+## CodeMirror notes
+
+The file pin's editor. Upstream ships only npm packages, so `codemirror/` is
+built, and the recipe is committed in `tooling/vendor-codemirror/`: its
+`package.json` pins every package, `core.js` and `legacy-modes.js` are the
+entries, and `build.mjs` writes the directory.
+
+```bash
+cd tooling/vendor-codemirror && npm ci && npm run build
+```
+
+It replaces `codemirror/` wholesale, banners included. To upgrade, bump the
+versions in that `package.json`, run `npm install` there, then build; update
+the row above.
+
+**One core, one file per grammar.** `codemirror.mjs` carries every package more
+than one grammar imports (`@codemirror/state`, `view`, `language`, `commands`,
+`search`, `autocomplete`, `@lezer/common`, `lr`, `highlight`). Each
+`lang-<name>.mjs` leaves those, and any other grammar it embeds (HTML takes
+JavaScript and CSS), as imports of its sibling file. A grammar is therefore
+fetched only when a file in it is edited, and nothing is bundled twice: a
+second copy of `@codemirror/state` or `@lezer/common` would break CodeMirror's
+`instanceof` and facet identity. `build.mjs` fails if an `export *` clash
+dropped a name from the core, and imports every output under Node to prove each
+one links.
+
+`legacy-modes.mjs` holds the stream-parser modes for the languages with no
+Lezer grammar (shell, TOML, Ruby, Swift, Kotlin, C#, Groovy, properties/INI,
+CMake, Dockerfile, diff). Which language id loads which file is
+`web/extensions/juggler-core/lib/code-editor-languages.js`.
+
+Nothing here uses `eval` or `new Function`, and no worker, so it runs under the
+main page's CSP unchanged.
 
 ## marked notes
 

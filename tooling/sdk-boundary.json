@@ -99,6 +99,28 @@
       "why": "searches with the backends the user's Web search setting names, from the host's search-backend registry; a backend never needs either",
       "imports": ["web/js/services/web-search-backends.js"]
     },
+    "web/extensions/juggler-core/lib/code-editor-languages.js": {
+      "why": "loads the vendored CodeMirror (MIT, web/js/vendor/README.md) on demand, one grammar at a time; not app code",
+      "imports": [
+        "web/js/vendor/codemirror/codemirror.mjs",
+        "web/js/vendor/codemirror/lang-cpp.mjs",
+        "web/js/vendor/codemirror/lang-css.mjs",
+        "web/js/vendor/codemirror/lang-go.mjs",
+        "web/js/vendor/codemirror/lang-html.mjs",
+        "web/js/vendor/codemirror/lang-java.mjs",
+        "web/js/vendor/codemirror/lang-javascript.mjs",
+        "web/js/vendor/codemirror/lang-json.mjs",
+        "web/js/vendor/codemirror/lang-markdown.mjs",
+        "web/js/vendor/codemirror/lang-php.mjs",
+        "web/js/vendor/codemirror/lang-python.mjs",
+        "web/js/vendor/codemirror/lang-rust.mjs",
+        "web/js/vendor/codemirror/lang-sass.mjs",
+        "web/js/vendor/codemirror/lang-sql.mjs",
+        "web/js/vendor/codemirror/lang-xml.mjs",
+        "web/js/vendor/codemirror/lang-yaml.mjs",
+        "web/js/vendor/codemirror/legacy-modes.mjs"
+      ]
+    },
     "web/extensions/juggler-core/strategies/auto-approve-strategy-type.js": {
       "why": "reads the host's file-editing permission toggle",
       "imports": ["web/js/services/file-editing-permission.js"]

@@ -39,6 +39,7 @@ import { t, markForTranslation } from '../../sdk/lib/i18n.js';
 import { setupHeaderOverflowMenu } from '../utils/header-overflow-menu.js';
 import { updateBoardWindowTitle } from '../utils/window-title.js';
 import { openAddPicker } from './pinboard-add-picker.js';
+import { showConfirm } from './modal-dialog.js';
 import { describePin, revealInConversation, composeForThread, showConversation } from './pinboard-content.js';
 import { closeThisWindow, isDesktopWindow } from '../../sdk/lib/window-control.js';
 import { ownerLink, satelliteLink, canLinkBoards, onLinkAvailability, frameHintOf } from '../services/pinboard-link.js';
@@ -46,6 +47,7 @@ import { isPinboardView, boardConversationId, ownerViewerId } from '../utils/vie
 import { displayConversationName } from '../model/conversation-naming.js';
 import { focusedThreadItemId } from '../services/nearest-context-item.js';
 import { basename } from '../../sdk/lib/path-containment.js';
+import { flushEditRecovery } from '../services/edit-recovery.js';
 import './pinboard-tabbar.js';
 import './pinboard-rail.js';
 import './pinboard-mobile-bar.js';
@@ -467,7 +469,7 @@ class PinboardPanel extends JugglerElement {
         pinboardView.setActivePin(/** @type {CustomEvent} */ (e).detail.pinId);
       },
       'pinboard-remove': (e) => {
-        void pinboardView.remove(/** @type {CustomEvent} */ (e).detail.pinId, this._activeContext());
+        void this._removePin(/** @type {CustomEvent} */ (e).detail.pinId);
       },
       'pinboard-move': (e) => {
         const { pinId, index } = /** @type {CustomEvent} */ (e).detail;
@@ -755,6 +757,10 @@ class PinboardPanel extends JugglerElement {
     // looking at it: this is what the window opens over, and the awaited detach
     // below ends with the panel put away.
     const frame = frameHintOf(this);
+    // The new window builds its pins afresh, and finds an unsaved edit only in
+    // the server's copy of it — which waits for typing to settle before it is
+    // written. Written now, the window opens on the edit, not on the file.
+    await flushEditRecovery();
     // The new window starts as a copy of this panel, so detaching changes
     // nothing about what is on screen — it puts what is on screen into a window,
     // which is what the word says. The two go their own ways from there.
@@ -864,8 +870,9 @@ class PinboardPanel extends JugglerElement {
     this._content.setPin(null, this._activeContext());
     // Including the retained ones, which setPin only hides: a pin kept alive
     // here would go on running against a conversation this board can no longer
-    // show, which is the very thing this branch exists to prevent.
-    this._content.syncPins([]);
+    // show, which is the very thing this branch exists to prevent. What each
+    // hands its next mount is kept, for a board whose conversation comes back.
+    this._content.endRetained();
 
     const gone = this._boardState === 'missing';
     const line = document.createElement('p');
@@ -887,9 +894,31 @@ class PinboardPanel extends JugglerElement {
     this._content?.setPin(null, this._activeContext());
     // Retention must not survive a reload: the class behind a retained pin has
     // just been replaced, so keeping the old one alive would be keeping exactly
-    // the thing the reload was meant to get rid of.
-    this._content?.syncPins([]);
+    // the thing the reload was meant to get rid of. What each pin hands its next
+    // mount does survive it — that is the user's, not the class's.
+    this._content?.endRetained();
     this.render();
+  }
+
+  /**
+   * Remove a pin the user closed, asking first when it holds work that would
+   * be lost with it (an unsaved edit). Declining keeps the pin as it was.
+   * @param {string} pinId - The pin.
+   * @returns {Promise<void>}
+   * @private
+   */
+  async _removePin(pinId) {
+    const pin = pinboardStore.get().find((p) => p.id === pinId);
+    if (pin && /** @type {any} */ (this._content)?.hasUnsavedChanges?.(pin)) {
+      const name = describePin(pin, this._activeContext()).title;
+      const remove = await showConfirm(
+        t('{name} has unsaved changes. Remove it anyway?', { name }),
+        t('Unsaved changes'),
+        { confirmText: t('Remove'), danger: true },
+      );
+      if (!remove) return;
+    }
+    await pinboardView.remove(pinId, this._activeContext());
   }
 
   /**

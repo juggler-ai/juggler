@@ -505,6 +505,26 @@ class PinboardItemType {
   }
 
   /**
+   * Whether removing a pin in this view state would lose work the user has
+   * not kept anywhere else — an edit not yet saved. When it would, the host
+   * asks the user before removing the pin, and keeps it if they say no.
+   *
+   * The view state is what the mount's `saveViewState()` gives: the live
+   * mount's, asked for on the spot, or the one the host is holding for a pin
+   * not on screen. So work worth asking about must be in the view state, which
+   * is also what carries it across a switch to another pin and back.
+   *
+   * Asked only when the user removes the pin. Synchronous and cheap: it reads
+   * the state it is handed and nothing else.
+   * @param {unknown} viewState - What `saveViewState()` gave, or undefined.
+   * @returns {boolean} True to have the host ask before removing.
+   */
+  hasUnsavedChanges(viewState) {
+    void viewState;
+    return false;
+  }
+
+  /**
    * Validate and normalize a config before it is stored or rendered. This runs on
    * config that has been sitting in session state since a previous version of your
    * extension, so treat every field as untrusted and migrate rather than throw.

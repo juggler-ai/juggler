@@ -244,12 +244,26 @@ type winEntry struct {
 }
 
 // flushWait is one close-requested handshake with one window's page. done
-// closes when the page answers; unsaved is what that answer reported — how many
-// conversations it could not confirm on disk — written before done closes and
-// read only after it has.
+// closes when the page answers; report is what that answer said, written
+// before done closes and read only after it has.
 type flushWait struct {
-	done    chan struct{}
+	done   chan struct{}
+	report flushReport
+}
+
+// flushReport is what pages answered a close-requested announcement with:
+// unsaved, how many conversations they could not confirm on disk, and edits,
+// the files they hold edits to that were never saved (a copy of each is kept,
+// but the file itself does not have them).
+type flushReport struct {
 	unsaved int
+	edits   []string
+}
+
+// add folds another page's answer into r.
+func (r *flushReport) add(o flushReport) {
+	r.unsaved += o.unsaved
+	r.edits = append(r.edits, o.edits...)
 }
 
 // regState is the registry's owned data: the open windows, and what the next
@@ -1725,17 +1739,18 @@ func (a *appState) armFlushWait(e *winEntry) (string, *flushWait) {
 }
 
 // releaseFlushWait completes the handshake for e when token names the current
-// announcement, recording unsaved — the conversations the page could not
-// confirm on disk — and unblocking whoever is waiting to close or quit.
-// Anything else — a stale sequence number, a repeat of one already answered —
-// is ignored: the waiter keeps waiting and eventually times out.
-func (a *appState) releaseFlushWait(e *winEntry, token string, unsaved int) {
+// announcement, recording what the page reported, and unblocking whoever is
+// waiting to close or quit. Anything else — a stale sequence number, a repeat
+// of one already answered — is ignored: the waiter keeps waiting and
+// eventually times out.
+func (a *appState) releaseFlushWait(e *winEntry, token string, report flushReport) {
 	a.reg(func(st *regState) {
 		w := st.windows[e.id]
 		if w == nil || w.flush == nil || token != strconv.Itoa(w.flushSeq) {
 			return
 		}
-		w.flush.unsaved = max(unsaved, 0)
+		report.unsaved = max(report.unsaved, 0)
+		w.flush.report = report
 		close(w.flush.done)
 		w.flush = nil
 	})
@@ -1777,37 +1792,35 @@ var (
 // notifyAllWindowsCloseRequested dispatches the close-requested lifecycle event
 // to every live window and waits for them all to report back before returning,
 // so app-wide termination can't outrun a page still writing its drafts to disk.
-// It returns how many conversations, across every window, the pages could not
-// confirm on disk.
+// It returns what the pages reported across every window: the conversations
+// they could not confirm on disk, and the files they hold unsaved edits to, in
+// window order.
 //
 // Every window is notified first and waited on afterwards, against one shared
 // deadline: the flushes are independent, so N windows should cost one timeout
 // rather than N.
-func (a *appState) notifyAllWindowsCloseRequested() int {
+func (a *appState) notifyAllWindowsCloseRequested() flushReport {
 	var wins []*winEntry
 	a.reg(func(st *regState) { wins = sortedWindows(st) })
 
-	waits := make(map[string]*flushWait, len(wins))
-	for _, e := range wins {
-		if fw := a.notifyWindowCloseRequested(e); fw != nil {
-			waits[e.id] = fw
-		}
+	waits := make([]*flushWait, len(wins))
+	for i, e := range wins {
+		waits[i] = a.notifyWindowCloseRequested(e)
 	}
 
 	deadline := time.Now().Add(closeFlushTimeout)
-	unsaved := 0
-	for id, fw := range waits {
-		unsaved += a.awaitFlush(id, fw, deadline)
+	var report flushReport
+	for i, fw := range waits {
+		report.add(a.awaitFlush(wins[i].id, fw, deadline))
 	}
-	return unsaved
+	return report
 }
 
 // awaitFlush blocks until the page answers the handshake fw, or deadline
-// passes, and returns how many conversations the answer said were not
-// confirmed on disk. A nil fw means there was nothing to notify. Callers
-// waiting on several windows share one deadline, so the whole set costs at most
-// one timeout — an already-expired deadline returns at once, with the answer if
-// it has come.
+// passes, and returns what the answer reported. A nil fw means there was
+// nothing to notify. Callers waiting on several windows share one deadline, so
+// the whole set costs at most one timeout — an already-expired deadline returns
+// at once, with the answer if it has come.
 //
 // A page that does not answer in time counts as nothing unsaved, and is only
 // logged. A live page always answers inside the deadline, its own flushes
@@ -1815,23 +1828,23 @@ func (a *appState) notifyAllWindowsCloseRequested() int {
 // answers with the conversations it could not save. Silence means its renderer
 // is gone or wedged, and then there is nothing a question could save: keeping
 // the window would hold up every close and quit on a page that can never answer.
-func (a *appState) awaitFlush(id string, fw *flushWait, deadline time.Time) int {
+func (a *appState) awaitFlush(id string, fw *flushWait, deadline time.Time) flushReport {
 	if fw == nil {
-		return 0
+		return flushReport{}
 	}
 	select {
 	case <-fw.done:
-		return fw.unsaved
+		return fw.report
 	default:
 	}
 	timer := time.NewTimer(time.Until(deadline))
 	defer timer.Stop()
 	select {
 	case <-fw.done:
-		return fw.unsaved
+		return fw.report
 	case <-timer.C:
 		logf("window %s did not answer its draft flush in time; closing anyway", id)
-		return 0
+		return flushReport{}
 	}
 }
 

@@ -17,9 +17,11 @@ import { reportFault } from '../utils/fault-report.js';
  *   its conversation and returns the conversations it rescued.
  * @property {(conversationId: string) => Promise<unknown>} flush - Forces one
  *   conversation to disk; rejects when the save failed or went unanswered.
- * @property {(token: string, unsaved: number) => Promise<void>} report -
+ * @property {() => Promise<string[]>} [edits] - Keeps a copy of every unsaved
+ *   edit to a file and names the files edited and never saved.
+ * @property {(token: string, unsaved: number, edits?: string[]) => Promise<void>} report -
  *   Answers the host's announcement, naming how many conversations could not
- *   be confirmed on disk.
+ *   be confirmed on disk, and the files holding edits never saved.
  */
 
 /**
@@ -45,8 +47,9 @@ export async function flushRescuedDrafts({ rescue, flush }) {
 
 /**
  * Answer the native host's warning that this window is about to close: put the
- * drafts on disk, then tell the host it may proceed, naming the conversations
- * that could not be confirmed saved so it can ask before the window goes. The
+ * drafts on disk and keep a copy of every unsaved edit, then tell the host it
+ * may proceed, naming the conversations that could not be confirmed saved and
+ * the files edited and never saved, so it can ask before the window goes. The
  * host waits on that reply, so this always answers.
  * @param {string | undefined} token - Ack token identifying the host's
  *   announcement; without one there is no host waiting.
@@ -54,6 +57,12 @@ export async function flushRescuedDrafts({ rescue, flush }) {
  * @returns {Promise<void>}
  */
 export async function answerCloseRequest(token, parts) {
-  const unsaved = await flushRescuedDrafts(parts);
-  if (token) await parts.report(token, unsaved);
+  const [unsaved, edits] = await Promise.all([
+    flushRescuedDrafts(parts),
+    parts.edits ? parts.edits().catch((err) => {
+      reportFault('edit-flush', err);
+      return /** @type {string[]} */ ([]);
+    }) : [],
+  ]);
+  if (token) await parts.report(token, unsaved, edits);
 }

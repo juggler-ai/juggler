@@ -29,7 +29,8 @@ import { pageURL } from '../../js/utils/page-url.js';
 /**
  * Stand-ins for everything goTo does, each recording what it was asked.
  * @param {'tab'|'url'|'local'} surface - Where the page is.
- * @param {{raised?: boolean, refuse?: string}} [app] - How the app answers an attach.
+ * @param {{raised?: boolean, refuse?: string, stay?: boolean}} [app] - How the app
+ *   answers an attach, and whether the user keeps working when asked about unsaved edits.
  * @returns {any} The stand-ins, and the log.
  */
 function world(surface, app = {}) {
@@ -63,6 +64,11 @@ function world(surface, app = {}) {
        */
       newWindow: async (o) => { log.push(['window', o.project, o.conversation]); return false; },
       flushDrafts: async () => { log.push(['flush']); },
+      confirmLeave: async () => {
+        if (!app.stay) return true;
+        log.push(['asked']);
+        return false;
+      },
       /**
        * @param {{sessionId: string, project: string, link: string, conversation: string}} o
        * @returns {Promise<boolean>} Whether the app raised another window.
@@ -161,6 +167,15 @@ export async function runTests() {
     const w = world('local', { raised: true });
     await goTo(alpha, w.deps);
     same(w.log, [['flush'], attached], 'raised');
+  });
+
+  // Attaching replaces this page, and with it any file edit a pin holds unsaved.
+  await test('a desktop window holding unsaved edits asks, and keeping working goes nowhere', async () => {
+    for (const surface of /** @type {const} */ (['local', 'url'])) {
+      const w = world(surface, { stay: true });
+      await goTo(alpha, w.deps);
+      same(w.log, [['asked']], surface);
+    }
   });
 
   await test('a refused attach is shown', async () => {

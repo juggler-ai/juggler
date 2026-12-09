@@ -465,6 +465,13 @@ func (s *Server) setupRoutes() {
 	api.HandleFunc("/settings", s.handleGetSettings).Methods("GET")
 	api.HandleFunc("/settings", s.handlePutSettings).Methods("PUT")
 	api.HandleFunc("/project-state", handlers.NewProjectStateAPI(s.ProjectPath).HandleGet).Methods("GET")
+	// Unsaved editor work, kept on disk while it is unsaved so it outlives the
+	// page holding it (handlers.EditRecoveryAPI). Not local-only: a remote
+	// viewer edits files too.
+	editRecovery := handlers.NewEditRecoveryAPI(s.ProjectPath)
+	api.HandleFunc("/edit-recovery", editRecovery.HandleGet).Methods("GET")
+	api.HandleFunc("/edit-recovery", editRecovery.HandlePut).Methods("PUT")
+	api.HandleFunc("/edit-recovery", editRecovery.HandleDelete).Methods("DELETE")
 	api.HandleFunc("/i18n/catalog", s.handleUICatalog).Methods("GET")
 	api.HandleFunc("/i18n/locales", s.handleUILocales).Methods("GET")
 

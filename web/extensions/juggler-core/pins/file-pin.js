@@ -6,9 +6,10 @@
 import PinboardItemType from 'juggler/pinboard-item-type';
 import { translator } from 'juggler/i18n';
 import { basename } from 'juggler/item-utils';
-import { buildPickerPanel, createElement, injectStylesOnce } from 'juggler/ui';
+import { buildPickerPanel, createElement, injectStylesOnce, languageForPath } from 'juggler/ui';
 import { stat } from 'juggler/ops';
 import { fetchLiveFile, renderLiveFileBody } from '../lib/live-file.js';
+import { MAX_EDITABLE_BYTES, openFileEditSession } from '../lib/file-pin-editor.js';
 import { absoluteFilePinPath, comparablePath, filePinPath, normalizeFilePinParameters } from '../lib/file-pin-config.js';
 import { pathPinController } from '../lib/path-pin.js';
 import { createPinRefresh } from '../lib/pin-refresh.js';
@@ -207,6 +208,16 @@ class FilePin extends PinboardItemType {
   }
 
   /**
+   * A pin put away mid-edit keeps its document in its view state, and that
+   * document is all there is of the work until it is saved.
+   * @param {unknown} viewState - What the pin's `saveViewState` gave.
+   * @returns {boolean} True when it holds unsaved edits.
+   */
+  hasUnsavedChanges(viewState) {
+    return /** @type {any} */ (viewState)?.edit?.dirty === true;
+  }
+
+  /**
    * The tab is named for the file; the toolbar is the path itself, which the
    * host draws along with the controls that act on it. The name above the path
    * said the same thing twice, and the tab was already saying the short half.
@@ -279,8 +290,22 @@ class FilePin extends PinboardItemType {
      */
     let browser = null;
     let browserRoot = '';
+    /** Unsaved work a previous mount put away, to reopen the editor on. */
+    const resumeEdit = /** @type {any} */ (context.viewState)?.edit;
     /** The board's view state is for the first browser this mount draws, not a later folder's. */
-    let viewState = context.viewState;
+    let viewState = resumeEdit ? undefined : context.viewState;
+
+    /**
+     * The edit session while the file is open for editing. While it is, the
+     * body is the editor, and a change on disk goes to the session to reconcile
+     * with the document rather than redrawing the file over it.
+     * @type {import('../lib/file-pin-editor.js').FileEditSession|null}
+     */
+    let editing = null;
+    /** The path the session is editing. */
+    let editingPath = '';
+    /** Whether the file last drawn is one the editor can take: text, within the write op's size. */
+    let editable = false;
 
     /**
      * The viewer's Source / Preview controls, drawn in the toolbar beside the
@@ -412,6 +437,12 @@ class FilePin extends PinboardItemType {
     const read = async (mine) => {
       stopArrival();
       const path = absoluteFilePinPath(context.pin.config, context.active);
+      if (editing && editingPath === path) {
+        await editing.diskChanged();
+        return;
+      }
+      if (editing) dropEditor();
+      editable = false;
       // Say which file the body below belongs to, so selecting part of it can be
       // pasted into the prompt as a reference rather than as loose text. A pin
       // may point anywhere, so a file outside the project says so and is named
@@ -451,7 +482,7 @@ class FilePin extends PinboardItemType {
         } catch {
           // Whatever refused the stat will refuse the read too, and say why.
         }
-        if (!refresh.isCurrent(mine) || !live()) return;
+        if (!refresh.isCurrent(mine) || !live() || editing) return;
         if (present) {
           showBrowser(path, userInitiated);
           return;
@@ -463,7 +494,7 @@ class FilePin extends PinboardItemType {
         whole: true,
         userInitiated,
       });
-      if (!refresh.isCurrent(mine) || !live()) return;
+      if (!refresh.isCurrent(mine) || !live() || editing) return;
       if (result.isDirectory && result.exists) {
         showBrowser(path, userInitiated);
         return;
@@ -479,6 +510,12 @@ class FilePin extends PinboardItemType {
         viewActions: offerViews,
       });
       if (!result.exists) awaitArrival(mine, !result.error);
+      // Every other body this read can draw offers no Edit, and says so through
+      // offerViews; this one says whether it does here. The host redraws the
+      // toolbar only when what it offers changed.
+      editable = result.exists && !result.isDirectory && !result.isBinary
+        && (result.size || 0) <= MAX_EDITABLE_BYTES;
+      context.actionsChanged?.();
 
       // The pin asks for the whole file, so this only speaks up when the read
       // op cut the file short anyway — over the size a read will return at all.
@@ -503,7 +540,111 @@ class FilePin extends PinboardItemType {
       }
     });
 
-    void refresh.now();
+    /** Set while an edit session is opening, so a second Edit does not open another. */
+    let opening = false;
+    /**
+     * Unsaved work being reopened, until an editor holds it. Put away before
+     * then, the pin hands this on as it is; and it is kept if the editor cannot
+     * open at all, since it is still all there is of the work.
+     * @type {import('../lib/file-pin-editor.js').FileEditSnapshot|null}
+     */
+    let reopening = null;
+
+    /**
+     * Open the file for editing, in place of the viewer.
+     * @param {import('../lib/file-pin-editor.js').FileEditSnapshot} [resume] - Work a previous mount put away.
+     * @param {boolean} [restored] - The work is the host's kept copy rather than a previous mount's.
+     * @returns {Promise<void>}
+     */
+    const startEditing = async (resume, restored = false) => {
+      if (editing || opening) return;
+      opening = true;
+      if (resume?.dirty) reopening = resume;
+      const path = absoluteFilePinPath(context.pin.config, context.active);
+      try {
+        const session = await openFileEditSession({
+          path,
+          language: languageForPath(path),
+          userInitiated: userMade(context.pin.config),
+          resume,
+          restored,
+          recovery: context.services.editRecovery,
+          signal: context.signal,
+          onStateChange: () => { if (live()) context.actionsChanged?.(); },
+        });
+        if (!live()) {
+          session.destroy();
+          return;
+        }
+        // A read that was drawing the viewer is superseded by the editor.
+        refresh.cancel();
+        stopArrival();
+        dropBrowser();
+        editing = session;
+        editingPath = path;
+        reopening = null;
+        body.replaceChildren(session.element);
+        offerViews([]);
+        if (!resume) session.focus();
+      } finally {
+        opening = false;
+      }
+    };
+
+    /** Put the editor away without asking, and show the file again. */
+    const dropEditor = () => {
+      editing?.destroy();
+      editing = null;
+      editingPath = '';
+    };
+
+    /**
+     * Leave edit mode, asking first when that would lose unsaved work.
+     * @returns {Promise<void>}
+     */
+    const stopEditing = async () => {
+      if (!editing) return;
+      if (editing.isDirty()) {
+        const name = basename(editingPath) || editingPath;
+        const confirm = /** @type {any} */ (window).showConfirm;
+        const discard = await confirm?.(
+          t('Discard your unsaved changes to {name}?', { name }),
+          t('Unsaved changes'),
+          { confirmText: t('Discard'), danger: true },
+        );
+        if (discard !== true || !live()) return;
+        editing?.forget();
+      }
+      dropEditor();
+      await refresh.now();
+    };
+
+    /**
+     * Reopen the editor on unsaved work the host kept a copy of, when no
+     * previous mount handed any over: the page that held it went without
+     * asking (a reload, a quit the system forced, a board torn down elsewhere),
+     * or it is being edited in another window. The viewer is drawn meanwhile.
+     * @returns {Promise<void>}
+     */
+    const restoreKeptWork = async () => {
+      const recovery = context.services.editRecovery;
+      if (!recovery || context.pin.config.isDirectory === true) return;
+      const kept = await recovery.load(absoluteFilePinPath(context.pin.config, context.active), context.signal);
+      if (!kept || kept.text === kept.saved || !live() || editing) return;
+      await startEditing({ text: kept.text, saved: kept.saved, hash: kept.hash, dirty: true }, true);
+    };
+
+    if (resumeEdit) {
+      startEditing(resumeEdit).catch((err) => {
+        console.error('[FilePin] Couldn\'t reopen the editor:', err);
+        void refresh.now();
+      });
+    } else {
+      void refresh.now();
+      restoreKeptWork().catch((err) => {
+        console.error('[FilePin] Couldn\'t restore unsaved changes:', err);
+      });
+    }
 
     const controller = pathPinController({
       getContext: () => context,
@@ -516,16 +657,38 @@ class FilePin extends PinboardItemType {
         stopArrival();
         stopWatching();
         dropBrowser();
+        dropEditor();
       },
     });
     return {
       ...controller,
-      getActions: () => [
-        ...viewActions.map((action) => ({ ...action, primary: true })),
-        ...(controller.getActions?.() || []),
-      ],
-      focus: () => browser?.focus(),
-      saveViewState: () => browser?.saveViewState(),
+      getActions: () => {
+        if (editing) {
+          const session = editing;
+          return [
+            {
+              id: 'save',
+              label: t('Save'),
+              primary: true,
+              disabled: !session.isDirty() || session.isSaving(),
+              run: () => session.save(),
+            },
+            { id: 'done', label: t('Done'), primary: true, run: stopEditing },
+            ...(controller.getActions?.() || []),
+          ];
+        }
+        return [
+          ...viewActions.map((action) => ({ ...action, primary: true })),
+          ...(editable ? [{ id: 'edit', label: t('Edit'), primary: true, run: () => startEditing() }] : []),
+          ...(controller.getActions?.() || []),
+        ];
+      },
+      focus: () => (editing ? editing.focus() : browser?.focus()),
+      saveViewState: () => {
+        if (editing) return { edit: editing.snapshot() };
+        if (reopening) return { edit: reopening };
+        return browser?.saveViewState();
+      },
     };
   }
 }

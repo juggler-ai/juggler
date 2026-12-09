@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"golang.org/x/text/encoding/unicode"
+
 	"juggler/internal/atomicio"
 )
 
@@ -155,6 +157,65 @@ func (ops *FileOperations) openForMutation(path string) (absPath string, info os
 	crlfCount := strings.Count(rawStr, "\r\n")
 	usedCRLF = crlfCount > 0 && crlfCount == strings.Count(rawStr, "\n")
 	return absPath, info, strings.ReplaceAll(rawStr, "\r\n", "\n"), usedCRLF, hex.EncodeToString(hashBytes[:]), unlock, nil
+}
+
+// textEncoding is how a text file's characters are stored: what loadFile's
+// decodeTextBytes undoes.
+type textEncoding int
+
+const (
+	encodingUTF8 textEncoding = iota
+	encodingUTF8BOM
+	encodingUTF16LE
+	encodingUTF16BE
+)
+
+// textFormat is the on-disk layout of a text file that loadFile hides: its
+// encoding and byte-order mark, and whether it is pure-CRLF (the same rule as
+// openForMutation's usedCRLF). A caller that read the file's text and writes
+// it back whole asks writeFile to keep it (keepFormat), so a save from an
+// editor changes the lines the user changed and nothing else.
+type textFormat struct {
+	encoding textEncoding
+	crlf     bool
+}
+
+// detectTextFormat reads the layout of an existing file's raw bytes. Line
+// endings are judged on the decoded text, since in UTF-16 a CR LF is not the
+// byte pair "\r\n".
+func detectTextFormat(raw []byte) textFormat {
+	var f textFormat
+	switch {
+	case len(raw) >= 2 && raw[0] == 0xFF && raw[1] == 0xFE:
+		f.encoding = encodingUTF16LE
+	case len(raw) >= 2 && raw[0] == 0xFE && raw[1] == 0xFF:
+		f.encoding = encodingUTF16BE
+	case len(raw) >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF:
+		f.encoding = encodingUTF8BOM
+	}
+	text := string(decodeTextBytes(raw))
+	crlfCount := strings.Count(text, "\r\n")
+	f.crlf = crlfCount > 0 && crlfCount == strings.Count(text, "\n")
+	return f
+}
+
+// encode lays text out in this format. The text's own line endings are
+// normalized to LF first, so a CRLF file gets exactly one CR per line whatever
+// the caller sent.
+func (f textFormat) encode(text string) ([]byte, error) {
+	if f.crlf {
+		text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\n", "\r\n")
+	}
+	switch f.encoding {
+	case encodingUTF8BOM:
+		return append([]byte{0xEF, 0xBB, 0xBF}, text...), nil
+	case encodingUTF16LE:
+		return unicode.UTF16(unicode.LittleEndian, unicode.UseBOM).NewEncoder().Bytes([]byte(text))
+	case encodingUTF16BE:
+		return unicode.UTF16(unicode.BigEndian, unicode.UseBOM).NewEncoder().Bytes([]byte(text))
+	default:
+		return []byte(text), nil
+	}
 }
 
 // writeFileAtomic writes data to path via a temp file in the same directory

@@ -203,6 +203,7 @@ function rootedArgs(signal, allowedPaths, workspaceId) {
  * @property {number} [maxLines] - Line ceiling for a whole-file read; 0 means no ceiling. Omitted, the op's own default applies
  * @property {boolean} [userInitiated] - If true (a user pin), paths outside the project root are allowed, relative or absolute
  * @property {boolean} [reportDirectory] - If true, a folder answers `{exists: true, isDirectory: true}` instead of failing, so a caller need not stat first
+ * @property {boolean} [raw] - If true, no line is shortened and no line ceiling applies: the text whole (still UTF-8 with LF endings), for a caller that writes it back
  */
 
 /**
@@ -230,7 +231,8 @@ function rootedArgs(signal, allowedPaths, workspaceId) {
  * @property {string} path - File path (relative to project root, or absolute — JS approval is the gate)
  * @property {string} content - Content to write (max 10MB)
  * @property {boolean} [dryRun] - If true, validate path/parent/writability without modifying the file (used for pre-approval feasibility check)
- * @property {string} [expectedHash] - SHA-256 the existing file's bytes must still hash to; the write is refused if the file changed since the approved diff
+ * @property {string} [expectedHash] - SHA-256 the existing file's bytes must still hash to; the write is refused, with code `FILE_CHANGED` and the current `contentHash` in its detail, if the file changed since then
+ * @property {boolean} [keepFormat] - The content is a raw loadFile's text of the existing file, rewritten whole: write it in that file's encoding, byte-order mark and (pure) CRLF endings
  * @property {boolean} [outOfRootApproved] - Marks a write outside the project root + allowed paths as user-approved, satisfying the backend's defence-in-depth check (set only on the modal-approved execution path)
  */
 

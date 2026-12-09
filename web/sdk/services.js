@@ -37,6 +37,32 @@
  */
 
 /**
+ * Unsaved editor work, as the host keeps a copy of it.
+ * @typedef {object} EditRecoveryRecord
+ * @property {string} path - The file, as the editor names it.
+ * @property {string} text - The document.
+ * @property {string} saved - The text as last read or saved, which `text` is measured against.
+ * @property {string} hash - The hash of the bytes `saved` came from.
+ * @property {string} [updatedAt] - When the copy was written (ISO 8601); set by the host.
+ */
+
+/**
+ * A copy of unsaved editor work kept on the server while it is unsaved, so the
+ * work outlives the page: a page can be reloaded, closed by the system or torn
+ * down in another window without anyone being asked, and the next editor of the
+ * file finds the work here. One copy per file, shared by every viewer of the
+ * project. An editor saves on every change (the host lets changes settle before
+ * writing), discards when the work is saved or thrown away, and loads when it
+ * opens a file.
+ * @typedef {object} EditRecoveryService
+ * @property {(path: string, read: () => {text: string, saved: string, hash: string}) => void} save -
+ *   Keep (or replace) the file's copy. `read` is called when the copy is written,
+ *   not now, so it should read the work as it stands then.
+ * @property {(path: string) => Promise<void>} discard - Forget the file's copy.
+ * @property {(path: string, signal?: AbortSignal) => Promise<EditRecoveryRecord|null>} load - The file's copy, or null.
+ */
+
+/**
  * Which thread a context item was found on.
  * @typedef {object} ContextItemSource
  * @property {string|null} threadId - The thread that owns the item. Null for the
@@ -408,6 +434,7 @@
  * against what is here rather than what you expect to be.
  * @typedef {object} Services
  * @property {FilesService} files - Files changing on disk
+ * @property {EditRecoveryService} editRecovery - The kept copy of unsaved editor work
  * @property {ContextItemsService} contextItems - The conversation's context items
  * @property {JobsService} jobs - The server's jobs, of every kind
  * @property {TasksService} tasks - The background tasks this conversation is running

@@ -1025,12 +1025,13 @@ func (w *ConversationWorker) signalParentThread(completedThreadID string) bool {
 // plain text message stays byte-identical to the legacy shape.
 func newUserItem(input UserMessageInput) ConversationItem {
 	return ConversationItem{
-		Type:        ItemTypeUser,
-		ItemID:      generateItemID(),
-		Content:     input.Text,
-		Timestamp:   time.Now().Format(time.RFC3339),
-		Attachments: input.Attachments,
-		TaskSource:  input.TaskSource,
+		Type:         ItemTypeUser,
+		ItemID:       generateItemID(),
+		Content:      input.Text,
+		Timestamp:    time.Now().Format(time.RFC3339),
+		Attachments:  input.Attachments,
+		TaskSource:   input.TaskSource,
+		SlashCommand: input.SlashCommand,
 	}
 }
 

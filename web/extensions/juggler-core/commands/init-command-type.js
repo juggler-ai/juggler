@@ -43,7 +43,7 @@ class InitCommandType extends CommandType {
   async execute() {
     const thread = this.messageThread;
     if (!thread) return { handled: true, error: true, message: t('No conversation is open.') };
-    await thread.conversation.sendMessage(INIT_PROMPT, thread.threadItemId ?? null, thread);
+    await thread.conversation.sendMessage(INIT_PROMPT, thread.threadItemId ?? null, thread, { slashCommand: { name: 'init' } });
     return { handled: true };
   }
 }

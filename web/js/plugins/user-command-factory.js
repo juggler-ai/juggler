@@ -225,6 +225,9 @@ export function makeUserCommandClass(def) {
      */
     async execute(args, rest) {
       const text = UserCommand.expand(args, rest);
+      // Recorded on the message the command sends, whose content is `text`:
+      // the only trace that the user ran a command rather than typed it.
+      const slashCommand = { name: def.name, args: (rest ?? args.join(' ')).trim() };
       const thread = this.messageThread;
       if (!thread) return { handled: true, error: true, message: t('No conversation is open.') };
 
@@ -247,6 +250,7 @@ export function makeUserCommandClass(def) {
             prompt: text,
             strategyId: fm.strategy || '',
             modelConfig,
+            slashCommand,
           });
           // Swallow cancellation/teardown — the parent surfaces the result.
           promise.catch((/** @type {unknown} */ err) => {
@@ -259,7 +263,7 @@ export function makeUserCommandClass(def) {
         case 'send':
         default:
           // Expand → send as a normal user turn on this thread.
-          await thread.conversation.sendMessage(text, thread.threadItemId ?? null, thread);
+          await thread.conversation.sendMessage(text, thread.threadItemId ?? null, thread, { slashCommand });
           return { handled: true };
       }
     }

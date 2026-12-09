@@ -159,7 +159,8 @@ All items may optionally carry:
 ### `type: 'user'` — `UserMessage`
 | Key | Type | Notes |
 |---|---|---|
-| `content` | string | The user's typed text. |
+| `content` | string | The user's typed text — or, when `slashCommand` is set, the prompt the command expanded to. |
+| `slashCommand` | `{name, args?}` | Optional. The slash command that sent this message (a prompt command's send, `/init`, or the first message of a sub-thread a subthread command opened): its name without the slash, and its argument text as typed. Nothing reads it to decide anything; it is the only record that the user ran `/name args` rather than typed `content`. |
 | `runToolUseId` | string | Optional. Present on an **invocation message**: a user item appended by a parent's tool call (`create_thread`, or a `delegatesToSubthread` tool) to start one run of this thread. The parent's tool-use id, which `buildMessages` pairs its `tool_result` against. |
 | `runToolName` | string | The tool the parent called. |
 | `runToolInput` | object | That call's input, replayed verbatim in the parent's `tool_use` block. |

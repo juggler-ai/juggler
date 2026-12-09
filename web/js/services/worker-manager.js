@@ -613,8 +613,10 @@ export class WorkerManager {
    *   the worker queues it and fires it at `notBefore`, or when the run ends.
    * @param {string} [shellCommand] - A command the user typed as `! cmd`; the worker
    *   posts it as an approved `bash` tool-action and starts no turn for it.
+   * @param {{name: string, args?: string}|null} [slashCommand] - The slash command that
+   *   expanded to `text`, recorded on the user item the worker writes.
    */
-  sendMessage(conversationId, text, threadItemId, attachments, skills, schedule, shellCommand) {
+  sendMessage(conversationId, text, threadItemId, attachments, skills, schedule, shellCommand, slashCommand) {
     // Store only the reference fields on the doc item — never raw bytes / data
     // URLs. Omit the key entirely when there are no attachments so the worker
     // writes a byte-identical user item to a plain text message.
@@ -637,7 +639,8 @@ export class WorkerManager {
       skills: skillNames,
       shellCommand: shellCommand || undefined,
       notBefore: schedule?.notBefore,
-      hold: schedule?.hold
+      hold: schedule?.hold,
+      slashCommand: slashCommand || undefined
     });
   }
 

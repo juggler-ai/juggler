@@ -74,6 +74,7 @@ const (
 	keyAttachments            = "attachments"
 	keyHeldAssets             = "heldAssets"
 	keyTaskSource             = "taskSource"
+	keySlashCommand           = "slashCommand"
 	keyLLMCreated             = "llmCreated"
 	keyStrategyCreated        = "strategyCreated"
 	keyCanSpawnThreads        = "canSpawnThreads"

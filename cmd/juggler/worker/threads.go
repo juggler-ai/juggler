@@ -65,6 +65,10 @@ type threadSpec struct {
 	// ModelChoice, when set, records how ModelConfigJSON was chosen for the
 	// call that asked for it (ConversationItem.ModelChoice).
 	ModelChoice string
+
+	// SlashCommand, when set, is the slash command that opened the thread (a
+	// user-defined subthread command), stamped on its invocation message.
+	SlashCommand *SlashCommandRef
 }
 
 // toolSpawn is what a thread opened by a model's tool call carries beyond its

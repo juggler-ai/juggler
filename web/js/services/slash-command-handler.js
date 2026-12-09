@@ -221,9 +221,9 @@ class SlashCommandHandler {
    * - a built-in or extension command acts on the app itself, so it can only
    *   run now.
    * @param {string} input - Full user input, leading `/` included
-   * @returns {Promise<{text: string, shellCommand?: string}|{refusal: string}>}
-   *   What to hold — the text, and for `/shell` the command line — or why the
-   *   command can't be held
+   * @returns {Promise<{text: string, shellCommand?: string, slashCommand?: {name: string, args: string}}|{refusal: string}>}
+   *   What to hold — the text, and for `/shell` the command line, or for a
+   *   prompt command the command it came from — or why the command can't be held
    */
   async resolveScheduled(input) {
     await this.init();
@@ -254,7 +254,7 @@ class SlashCommandHandler {
         refusal: t("/{command} runs in a sub-thread, and a scheduled send can only deliver a message to this thread. Run it now instead.", { command: commandName })
       };
     }
-    return { text: CommandClass.expand(args, rest) };
+    return { text: CommandClass.expand(args, rest), slashCommand: { name: manifest.id, args: (rest ?? '').trim() } };
   }
 
   /**

@@ -244,6 +244,7 @@ export const ACTION_STATES = Object.freeze({
  * @property {number} contextTokens - A thread's estimated transcript size, stamped when a run settles
  * @property {number} resultTokens - A thread's estimated answer size, stamped when a run settles
  * @property {string} taskSource - What queued the item
+ * @property {{name: string, args?: string}} slashCommand - The slash command that sent a user item
  * @property {string} runToolUseId - Run record: the parent's tool use id
  * @property {string} runToolName - Run record: the parent's tool name
  * @property {unknown} runToolInput - Run record: the parent's tool input
@@ -273,7 +274,7 @@ export const ACTION_STATES = Object.freeze({
  * @property {function(): object} toJSON - Convert to plain object
  */
 
-/** @typedef {YMapItem & {type: 'user', content: string, itemId?: string, transactionId?: string, attachments?: Array<{id:string,mime:string,filename:string,bytes:number,width:number,height:number}>}} UserMessage */
+/** @typedef {YMapItem & {type: 'user', content: string, itemId?: string, transactionId?: string, attachments?: Array<{id:string,mime:string,filename:string,bytes:number,width:number,height:number}>, slashCommand?: {name: string, args?: string}}} UserMessage */
 
 /** @typedef {YMapItem & {type: 'assistant', content: string, itemId?: string, transactionId?: string}} AssistantMessage */
 

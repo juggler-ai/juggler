@@ -268,6 +268,7 @@ func invocationMessage(spec threadSpec, call toolSpawn) ConversationItem {
 		RunToolName:  call.ToolName,
 		RunToolInput: call.ToolInput,
 		RunGoal:      call.RunGoal,
+		SlashCommand: spec.SlashCommand,
 	}
 }
 

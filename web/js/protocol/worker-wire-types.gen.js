@@ -303,6 +303,7 @@
  * @property {string} [shellCommand] - ShellCommand is a command line the user typed as `! cmd` (or `/shell cmd`). It is posted as an ordinary `bash` tool-action, already approved because the user typed it, and asks for no LLM turn (see shell_command.go).
  * @property {number} [notBefore] - NotBefore schedules the send: epoch milliseconds before which it waits in the thread's pending queue. A time already passed holds nothing, and the send is an ordinary one.
  * @property {string} [hold] - Hold "run-end" keeps the send queued until the thread's run ends or rests. Any other non-empty value is read the same way. A continuation, and a send with no message, ignore both holds.
+ * @property {SlashCommandRef} [slashCommand] - SlashCommand names the slash command the user ran to make this send, when a command made it: Text is then the command's expanded prompt, not what the user typed.
  */
 
 /**
@@ -534,6 +535,15 @@
  * @property {number} bytes - size in bytes
  * @property {number} [width] - image width in px (0 if unknown)
  * @property {number} [height] - image height in px (0 if unknown)
+ */
+
+/**
+ * SlashCommandRef is the slash command behind a user item (see
+ * ConversationItem.SlashCommand): its name without the slash, and its argument
+ * text as typed.
+ * @typedef {object} SlashCommandRef
+ * @property {string} name
+ * @property {string} [args]
  */
 
 /**

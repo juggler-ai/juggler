@@ -93,7 +93,7 @@
         "needsStrategyRun", "noAutoSelect", "noContextSeed", "forceTool", "handoffPromote", "foldedRuns",
         "preventUserDeletion", "isNew", "error", "runToolUseId", "runToolName", "runToolInput", "runGoal",
         "runStatus", "runResult", "continuation", "runItemId", "recoversError", "runResultFed", "transactionId",
-        "providerData", "attachments", "heldAssets", "taskSource", "llmCreated", "strategyCreated",
+        "providerData", "attachments", "heldAssets", "taskSource", "slashCommand", "llmCreated", "strategyCreated",
         "canSpawnThreads", "delegated", "readOnly", "resultSpec", "draft", "executor", "userInvoked"
       ],
       "itemUntyped": {

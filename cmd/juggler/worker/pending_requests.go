@@ -63,11 +63,12 @@ type pendingEntrySnapshot struct {
 	parentThreadID   string
 	isContinuation   bool
 	continueThreadID string
-	deliverTaskID    string // deliverTaskOutput: background task whose output to stream
-	deliverLabel     string // deliverTaskOutput: display label shown with each batch
-	deliverConvID    string // deliverTaskOutput: conversation that submitted the binding (see deliveryIsForeign)
-	strategyID       string // createThread: optional strategy override for the new thread
-	modelConfigJSON  string // createThread: optional model-config override (JSON), applied to the new thread
+	deliverTaskID    string           // deliverTaskOutput: background task whose output to stream
+	deliverLabel     string           // deliverTaskOutput: display label shown with each batch
+	deliverConvID    string           // deliverTaskOutput: conversation that submitted the binding (see deliveryIsForeign)
+	strategyID       string           // createThread: optional strategy override for the new thread
+	modelConfigJSON  string           // createThread: optional model-config override (JSON), applied to the new thread
+	slashCommand     *SlashCommandRef // createThread: the slash command that asked for the thread, if one did
 }
 
 // scanPendingRequests is invoked from handleItemsChange. Walks the
@@ -146,6 +147,7 @@ func (w *ConversationWorker) snapshotPendingEntries() []pendingEntrySnapshot {
 				snap.deliverTaskID = yMapString(req, keyTaskID)
 				snap.deliverLabel = yMapString(req, keyLabel)
 				snap.deliverConvID = yMapString(req, keyConvID)
+				snap.slashCommand = slashCommandRef(req)
 			}
 			out = append(out, snap)
 		}
@@ -239,6 +241,7 @@ func (r *run) claimAndDispatchPendingEntry(e pendingEntrySnapshot) {
 			ParentThreadItemID: e.parentThreadID,
 			StrategyID:         e.strategyID,
 			ModelConfigJSON:    e.modelConfigJSON,
+			SlashCommand:       e.slashCommand,
 		})
 		if err != nil {
 			r.writePendingEntryError(e.ownerThreadID, e.id, err.Error())

@@ -314,6 +314,10 @@ type SendMessageMessage struct {
 	// Any other non-empty value is read the same way. A continuation, and a send
 	// with no message, ignore both holds.
 	Hold string `json:"hold,omitempty"`
+	// SlashCommand names the slash command the user ran to make this send, when
+	// a command made it: Text is then the command's expanded prompt, not what the
+	// user typed.
+	SlashCommand *SlashCommandRef `json:"slashCommand,omitempty"`
 }
 
 // UserInput returns the send's payload as the single inseparable submission
@@ -321,7 +325,7 @@ type SendMessageMessage struct {
 // takes this whole value so the text can never be carried without its
 // attachments.
 func (m SendMessageMessage) UserInput() UserMessageInput {
-	return UserMessageInput{Text: m.Text, Attachments: m.Attachments}
+	return UserMessageInput{Text: m.Text, Attachments: m.Attachments, SlashCommand: m.SlashCommand}
 }
 
 // UserMessageInput is the inseparable unit of a user submission: the message
@@ -340,6 +344,9 @@ type UserMessageInput struct {
 	// binding and offer the same Stop control the monitor's tool-action shows.
 	// nil for ordinary user messages.
 	TaskSource *TaskSourceRef
+	// SlashCommand, when set, names the slash command that produced Text (see
+	// ConversationItem.SlashCommand). nil for a message the user typed.
+	SlashCommand *SlashCommandRef
 }
 
 // isEmpty reports whether the submission carries nothing at all — no text AND
@@ -1316,6 +1323,13 @@ type ConversationItem struct {
 	// monitor's own tool-action shows. A pointer so an ordinary user message
 	// omits the key entirely and stays byte-identical to the legacy shape.
 	TaskSource *TaskSourceRef `json:"taskSource,omitempty"`
+
+	// SlashCommand marks a user item a slash command sent — a prompt command's
+	// send, or the first message of the sub-thread one opened — with the command
+	// as the user ran it. Content holds the expanded prompt, which is what the
+	// model reads; this is the only record that the user typed `/name args`
+	// rather than that text. A pointer so a typed message omits the key.
+	SlashCommand *SlashCommandRef `json:"slashCommand,omitempty"`
 }
 
 // FoldedRun is one delegated run's record, preserved on the compaction fold
@@ -1345,6 +1359,14 @@ type FoldedRun struct {
 type TaskSourceRef struct {
 	TaskID string `json:"taskId"`
 	Label  string `json:"label,omitempty"`
+}
+
+// SlashCommandRef is the slash command behind a user item (see
+// ConversationItem.SlashCommand): its name without the slash, and its argument
+// text as typed.
+type SlashCommandRef struct {
+	Name string `json:"name"`
+	Args string `json:"args,omitempty"`
 }
 
 // ConversationItemType defines conversation item types

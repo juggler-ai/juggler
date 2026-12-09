@@ -173,7 +173,7 @@ export async function runTests(_ctx) {
     let sent = null;
     const fakeThread = {
       threadItemId: 'thr-1',
-      conversation: { sendMessage: (/** @type {any} */ text, /** @type {any} */ tid, /** @type {any} */ mt) => { sent = { text, tid, mt }; return Promise.resolve(null); } },
+      conversation: { sendMessage: (/** @type {any} */ text, /** @type {any} */ tid, /** @type {any} */ mt, /** @type {any} */ opts) => { sent = { text, tid, mt, opts }; return Promise.resolve(null); } },
     };
     const Cls = makeUserCommandClass({
       name: 'send-it', scope: 'user', path: '/x',
@@ -184,6 +184,8 @@ export async function runTests(_ctx) {
     assert(res.handled === true, 'handled');
     assert(sent && sent.text === 'Do it now', `sent text=${sent && sent.text}`);
     assert(sent.tid === 'thr-1', `threadItemId forwarded=${sent && sent.tid}`);
+    const sc = sent.opts?.slashCommand;
+    assert(sc?.name === 'send-it' && sc?.args === 'it', `slashCommand=${JSON.stringify(sc)}`);
   });
 
   await test('subthread mode calls runInThread with goal, prompt, and strategy override', async () => {
@@ -203,6 +205,7 @@ export async function runTests(_ctx) {
     assert(call && call.goal === 'PR review', `goal=${call && call.goal}`);
     assert(call.prompt === 'Review 42', `prompt=${call.prompt}`);
     assert(call.strategyId === 'read-only', `strategyId=${call.strategyId}`);
+    assert(call.slashCommand?.name === 'review' && call.slashCommand?.args === '42', `slashCommand=${JSON.stringify(call.slashCommand)}`);
   });
 
   await test('subthread mode carries a multi-line argument into the prompt', async () => {

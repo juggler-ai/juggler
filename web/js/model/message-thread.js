@@ -1362,11 +1362,11 @@ export default class MessageThread {
    * under a different strategy (e.g. read-only) or model than this thread —
    * used by user-defined subthread commands.
    * @plugin-api
-   * @param {{goal: string, prompt: string, isContinuation?: boolean, signal?: AbortSignal|null, strategyId?: string, modelConfig?: object|null}} options - `goal` is a short UI label; `prompt` is the complete task.
+   * @param {{goal: string, prompt: string, isContinuation?: boolean, signal?: AbortSignal|null, strategyId?: string, modelConfig?: object|null, slashCommand?: {name: string, args?: string}|null}} options - `goal` is a short UI label; `prompt` is the complete task; `slashCommand` is the command that asked for the thread, recorded on its first message.
    * @returns {Promise<{threadItemId: string, result: string}>} Thread item ID and result
    * @throws {Error} If thread creation fails or is cancelled
    */
-  async runInThread({ goal, prompt, isContinuation = false, signal = null, strategyId = '', modelConfig = null }) {
+  async runInThread({ goal, prompt, isContinuation = false, signal = null, strategyId = '', modelConfig = null, slashCommand = null }) {
     return submitPendingRequest(this, 'createThread', (reqMap) => {
       reqMap.set('goal', goal);
       reqMap.set('prompt', prompt);
@@ -1379,6 +1379,7 @@ export default class MessageThread {
       if (modelConfig && typeof modelConfig === 'object') {
         reqMap.set('modelConfig', JSON.stringify(modelConfig));
       }
+      if (slashCommand?.name) reqMap.set('slashCommand', { name: slashCommand.name, args: slashCommand.args ?? '' });
       reqMap.set('isContinuation', isContinuation === true);
     }, signal ?? undefined);
   }

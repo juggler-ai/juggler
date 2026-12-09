@@ -217,6 +217,21 @@ func yMapRawJSON(m *ycrdt.YMap, key string) json.RawMessage {
 	return data
 }
 
+// slashCommandRef reads the slash command a Y.Map records under
+// keySlashCommand — a user item's, or a createThread request's — or nil when it
+// records none.
+func slashCommandRef(m *ycrdt.YMap) *SlashCommandRef {
+	raw := yMapRawJSON(m, keySlashCommand)
+	if raw == nil {
+		return nil
+	}
+	var ref SlashCommandRef
+	if json.Unmarshal(raw, &ref) != nil || ref.Name == "" {
+		return nil
+	}
+	return &ref
+}
+
 // threadResultString extracts the plain string from a thread item's Result field.
 // Thread results are stored as JSON-encoded strings in ConversationItem.Result.
 func threadResultString(item ConversationItem) string {
@@ -522,6 +537,8 @@ func yMapToConversationItem(m *ycrdt.YMap) ConversationItem {
 			item.TaskSource = &ts
 		}
 	}
+
+	item.SlashCommand = slashCommandRef(m)
 
 	return item
 }

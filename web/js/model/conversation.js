@@ -1996,7 +1996,7 @@ class Conversation {
    * @param {string} userMessage - User's message content
    * @param {string|null} [threadItemId] - Thread item ID if sending from a thread column
    * @param {import('./message-thread.js').MessageThread} [messageThread] - Column-scoped message thread
-   * @param {{preemptProcessing?: boolean, consumeComposer?: boolean, interpretCommands?: boolean, attachments?: Array<{id:string,mime:string,filename:string,bytes:number,width:number,height:number}>, skills?: string[], schedule?: SendSchedule, shellCommand?: string}} [options] -
+   * @param {{preemptProcessing?: boolean, consumeComposer?: boolean, interpretCommands?: boolean, attachments?: Array<{id:string,mime:string,filename:string,bytes:number,width:number,height:number}>, skills?: string[], schedule?: SendSchedule, shellCommand?: string, slashCommand?: {name: string, args?: string}}} [options] -
    *   When `preemptProcessing` is set, an in-flight turn is cancelled-and-settled
    *   (worker truth) before this message is delivered, instead of the message
    *   being silently dropped by the "already processing" guard. A visible notice
@@ -2013,6 +2013,9 @@ class Conversation {
    *   `interpretCommands: false` says the text is a message whatever it starts
    *   with, so generated text that happens to begin with `/` is sent rather than
    *   run.
+   *
+   *   `slashCommand` names the slash command whose expanded prompt
+   *   `userMessage` is; the worker records it on the user item it writes.
    *
    *   `shellCommand` is a command the user typed as `! cmd`: the worker posts
    *   it as an approved bash call and starts no turn for it.
@@ -2037,6 +2040,7 @@ class Conversation {
     // What goes to the worker.
     let outgoingMessage = userMessage;
     let shellCommand = options.shellCommand;
+    let slashCommand = options.slashCommand ?? null;
     // `! cmd` is how `/shell cmd` is typed: from here on it is that command, so
     // both spellings run, schedule and report alike. `typed` is still what the
     // box holds, and is what up-arrow history keeps.
@@ -2059,6 +2063,7 @@ class Conversation {
       }
       outgoingMessage = held.text;
       if (held.shellCommand) shellCommand = held.shellCommand;
+      if (held.slashCommand) slashCommand = held.slashCommand;
       interpretCommands = false;
     }
 
@@ -2282,7 +2287,7 @@ class Conversation {
       const skills = startSkills.length
         ? [...new Set([...(options.skills ?? []), ...startSkills])]
         : options.skills;
-      this._workerManager.sendMessage(this.id, outgoingMessage, messageThread?.threadItemId || threadItemId, options.attachments, skills, schedule, shellCommand);
+      this._workerManager.sendMessage(this.id, outgoingMessage, messageThread?.threadItemId || threadItemId, options.attachments, skills, schedule, shellCommand, slashCommand);
       if (startSkills.length) this.setStartSkills([]);
       const acceptedConfig = messageThread?.modelConfig || this.modelConfig;
       if (acceptedConfig?.provider && acceptedConfig?.model) {

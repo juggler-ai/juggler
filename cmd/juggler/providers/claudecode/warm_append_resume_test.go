@@ -810,6 +810,58 @@ func TestAppendToolResultsToWarmSession_SnapshotWinsOverDiskWreckage(t *testing.
 	}
 }
 
+// TestAppendToolResultsToWarmSession_SnapshotBeforeParkedTurnWasJournalled
+// covers a snapshot taken before the CLI wrote the turn it is parked on. The
+// CLI journals an assistant turn some time after it issues the turn's
+// tools/call, so a message typed the moment a quick tool returns finds the
+// file still ending on the PREVIOUS call's result. The turn only reaches disk
+// as the CLI exits, with its own stale answer to the parked call after it.
+// Refusing here cold-started a ~150k-token conversation to deliver one message.
+func TestAppendToolResultsToWarmSession_SnapshotBeforeParkedTurnWasJournalled(t *testing.T) {
+	userpathstest.Isolate(t)
+	workingDir := filepath.Join(t.TempDir(), "proj")
+	if err := os.MkdirAll(workingDir, 0o755); err != nil {
+		t.Fatalf("mkdir workingDir: %v", err)
+	}
+	const uuid = "uuid-unjournalled"
+	path := seedWarmSession(t, workingDir, uuid, "call_0")
+	appendRawEntries(t, path, newSyntheticEntry("user", []map[string]any{{
+		"type": "tool_result", "tool_use_id": "call_0", "content": "earlier answer",
+	}}, "uuid-result-0", "uuid-asst-1", uuid, workingDir, time.Now()))
+
+	c := &Client{workingDir: workingDir, activeSession: &activeSession{sessionUUID: uuid}}
+	snapshot := c.snapshotWarmSession()
+
+	// The CLI, exiting, journals the parked turn and its own interrupted answer.
+	appendRawEntries(t, path,
+		newSyntheticEntry("assistant", []map[string]any{{
+			"type": "tool_use", "id": "call_1", "name": "bash", "input": map[string]any{"command": "echo hi"},
+		}}, "uuid-asst-2", "uuid-result-0", uuid, workingDir, time.Now()),
+		newSyntheticEntry("user", []map[string]any{{
+			"type": "tool_result", "tool_use_id": "call_1", "is_error": true,
+			"content": "The tool call was interrupted before a result was received.",
+		}}, "uuid-interrupted", "uuid-asst-2", uuid, workingDir, time.Now()),
+		map[string]any{"type": "last-prompt", "sessionId": uuid})
+
+	if err := c.appendToolResultsToWarmSession([]provider.Message{toolResultMsg("call_1", "the answer")}, snapshot); err != nil {
+		t.Fatalf("appendToolResultsToWarmSession: %v", err)
+	}
+	entries := readJSONL(t, path)
+	if len(entries) != 5 {
+		t.Fatalf("expected 5 entries (seed, earlier result, parked turn, real result); got %d", len(entries))
+	}
+	last := entries[4]
+	if last["parentUuid"] != "uuid-asst-2" {
+		t.Fatalf("real result chains to %v, want the parked turn uuid-asst-2", last["parentUuid"])
+	}
+	msg, _ := last["message"].(map[string]any)
+	content, _ := msg["content"].([]any)
+	block, _ := content[0].(map[string]any)
+	if block["tool_use_id"] != "call_1" || block["content"] != "the answer" {
+		t.Fatalf("appended block = %+v, want call_1's real result", block)
+	}
+}
+
 // TestAppendToolResultsToWarmSession_ParallelToolUses closes a turn that called
 // two tools at once. The CLI journals one entry per content block, so the file
 // ends on TWO chained assistant tool_use entries and its last entry names only

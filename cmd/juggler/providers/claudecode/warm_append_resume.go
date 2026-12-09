@@ -52,11 +52,12 @@ func (c *Client) runWarmAppendResume(ctx context.Context, req provider.MessageRe
 		return c.coldStartFallback(ctx, req, callback, "warm-append-split-lost")
 	}
 
-	// Snapshot the warm session file BEFORE the teardown below. A CLI parked on a
-	// tools/call writes nothing until that call is answered, so what is on disk
-	// now is the file's last good state. Appending to the snapshot rather than to
-	// whatever the file has become by the time we read it means a dying CLI's
-	// final writes can neither race us nor survive us.
+	// Snapshot the warm session file BEFORE the teardown below, while the CLI is
+	// parked on a tools/call: a dying CLI journals a stale answer to that call,
+	// and appending to the snapshot keeps its final writes out. The CLI may not
+	// yet have journalled the parked turn itself, though, in which case
+	// appendToolResultsToWarmSession falls back to the file as it stands after
+	// the teardown.
 	snapshot := c.snapshotWarmSession()
 
 	// We are about to mutate the warm session file and re-resume it, so no live
@@ -129,8 +130,9 @@ func (c *Client) warmSessionPath() string {
 }
 
 // snapshotWarmSession reads the warm session file while the CLI is still parked
-// on its tools/call — the last moment the file is guaranteed quiescent. Returns
-// nil on any problem, so the caller simply reads the file itself instead.
+// on its tools/call, before a teardown makes it journal a stale answer to that
+// call. Returns nil on any problem, so the caller simply reads the file itself
+// instead.
 func (c *Client) snapshotWarmSession() []byte {
 	path := c.warmSessionPath()
 	if path == "" {
@@ -153,6 +155,13 @@ func (c *Client) snapshotWarmSession() []byte {
 // read it from disk now. Writing snapshot+entry over the file discards anything
 // a dying CLI journalled in between.
 //
+// A snapshot can also be too EARLY: the CLI journals a turn some time after it
+// issues that turn's tools/call, so a snapshot taken just after a quick tool
+// returned can still end on the previous call's result. When the snapshot holds
+// no dangling call these results answer, the file as it stands now is used
+// instead — the CLI has exited by then, having journalled the parked turn (and
+// usually its own stale answer to it, which the healing below cuts).
+//
 // It refuses (returns an error, so the caller cold-starts fresh) unless the file
 // exists AND ends on assistant tool_use entries that the results answer exactly,
 // one for one — the guard that keeps the file's tool_use→tool_result adjacency
@@ -167,46 +176,28 @@ func (c *Client) appendToolResultsToWarmSession(results []provider.Message, snap
 	if path == "" {
 		return fmt.Errorf("no claude projects dir for working dir %q", c.workingDir)
 	}
-
-	data := snapshot
-	if len(data) == 0 {
-		var err error
-		if data, err = os.ReadFile(path); err != nil {
-			return fmt.Errorf("read warm session %s: %w", path, err)
-		}
-	}
-	trimmed := bytes.TrimRight(data, "\n")
-	if len(trimmed) == 0 {
-		return fmt.Errorf("warm session %s is empty", path)
-	}
 	blocks := toolResultBlocks(results)
 	if len(blocks) == 0 {
 		return fmt.Errorf("no tool_result blocks to append")
 	}
-	appending := make(map[string]bool, len(blocks))
-	for _, b := range blocks {
-		appending[b.ToolUseID] = true
-	}
 
-	lines := bytes.Split(trimmed, []byte("\n"))
-	dangling, err := trailingToolUses(lines)
-	if err != nil {
-		healed, ok := dropTeardownWreckage(lines, appending)
-		if !ok {
+	var lines [][]byte
+	var entries []map[string]any
+	var err error
+	if len(snapshot) > 0 {
+		lines, entries, err = c.warmAppendEntries(snapshot, blocks)
+		if err != nil {
+			jlog.Debug("warm-append: snapshot holds no call these results answer (%v) — using the file as the exited CLI left it", err)
+		}
+	}
+	if len(snapshot) == 0 || err != nil {
+		data, readErr := os.ReadFile(path)
+		if readErr != nil {
+			return fmt.Errorf("read warm session %s: %w", path, readErr)
+		}
+		if lines, entries, err = c.warmAppendEntries(data, blocks); err != nil {
 			return fmt.Errorf("warm session %s: %w", path, err)
 		}
-		healedDangling, healErr := trailingToolUses(healed)
-		if healErr != nil {
-			return fmt.Errorf("warm session %s: %w", path, err)
-		}
-		jlog.Debug("warm-append: dropped %d trailing entr(ies) an abandoned call left behind (%v) — resuming warm",
-			len(lines)-len(healed), err)
-		lines, dangling = healed, healedDangling
-	}
-
-	entries, err := pairResultsWithToolUses(blocks, dangling, c.activeSession.sessionUUID, c.workingDir)
-	if err != nil {
-		return fmt.Errorf("warm session %s: %w", path, err)
 	}
 
 	body := bytes.Join(lines, []byte("\n"))
@@ -234,6 +225,44 @@ func (c *Client) appendToolResultsToWarmSession(results []provider.Message, snap
 		return fmt.Errorf("replace warm session: %w", err)
 	}
 	return nil
+}
+
+// warmAppendEntries reads one version of the warm session file: the lines to
+// keep (any teardown wreckage cut) and the entries that close its dangling calls
+// with blocks. It errors when that version ends on no call the blocks answer
+// exactly.
+func (c *Client) warmAppendEntries(data []byte, blocks []warmToolResultBlock) ([][]byte, []map[string]any, error) {
+	trimmed := bytes.TrimRight(data, "\n")
+	if len(trimmed) == 0 {
+		return nil, nil, fmt.Errorf("file is empty")
+	}
+	appending := make(map[string]bool, len(blocks))
+	for _, b := range blocks {
+		appending[b.ToolUseID] = true
+	}
+
+	lines := bytes.Split(trimmed, []byte("\n"))
+	dangling, err := trailingToolUses(lines)
+	if err != nil {
+		healed, ok := dropTeardownWreckage(lines, appending)
+		if !ok {
+			return nil, nil, err
+		}
+		healedDangling, healErr := trailingToolUses(healed)
+		if healErr != nil {
+			return nil, nil, fmt.Errorf("%w; after cutting %d trailing entr(ies) answering these calls: %w",
+				err, len(lines)-len(healed), healErr)
+		}
+		jlog.Debug("warm-append: dropped %d trailing entr(ies) an abandoned call left behind (%v) — resuming warm",
+			len(lines)-len(healed), err)
+		lines, dangling = healed, healedDangling
+	}
+
+	entries, err := pairResultsWithToolUses(blocks, dangling, c.activeSession.sessionUUID, c.workingDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	return lines, entries, nil
 }
 
 // isMessageEntry reports whether a session entry type is one of the two that

@@ -125,6 +125,26 @@ func (cd *ConversationDocument) GetThreadItems(threadItemID string) []Conversati
 	return cd.getItemsFromArrayLocked(arr)
 }
 
+// itemsRead is one array's items as read in a single ycrdtMu hold, and the
+// document revision they were read at.
+type itemsRead struct {
+	items    []ConversationItem
+	revision uint64
+}
+
+// readThreadItems returns the items of the array threadItemID names ("" is the
+// root's) with the revision they were read at, both in one hold; nil items when
+// no thread has the id.
+func (cd *ConversationDocument) readThreadItems(threadItemID string) itemsRead {
+	ycrdtMu.Lock()
+	defer ycrdtMu.Unlock()
+	read := itemsRead{revision: cd.revision}
+	if arr := cd.threadItemsArrayLocked(threadItemID); arr != nil {
+		read.items = cd.getItemsFromArrayLocked(arr)
+	}
+	return read
+}
+
 // GetThreadItemsLength returns a thread's item count, 0 when no thread has the
 // id.
 func (cd *ConversationDocument) GetThreadItemsLength(threadItemID string) int {

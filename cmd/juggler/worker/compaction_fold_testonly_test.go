@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"juggler/cmd/juggler/providers/provider"
@@ -426,6 +427,53 @@ func TestCompactedDocumentReloadsAtTheSizeOfItsHistory(t *testing.T) {
 	history := turns * turnSize
 	if size := len(reloaded.ToState()); size > history*3/2 {
 		t.Errorf("a reloaded compacted document saves %d bytes for %d bytes of history; the fold's deleted originals are still in it", size, history)
+	}
+}
+
+// /compact reads and fingerprints the history once, and the splice skips doing
+// it again when the document's revision has not moved since. A change that
+// lands between the two must move it — a deletion included, which advances no
+// state vector — or the fold splices at indices that no longer hold what was
+// read. Here the window resolver, which the fold asks between its read and its
+// splice (manualTailStart), deletes the conversation's last message.
+func TestCompactRefusesWhenTheHistoryChangesMidFold(t *testing.T) {
+	w := NewConversationWorker("test-conv", "user:test")
+	defer w.doc.Destroy()
+	w.currentRun().storeState(StateIdle)
+	w.doc.SetMetadata("defaultModelConfig", map[string]any{"provider": "test", "model": "test"})
+	feedCompactionContextAndTools(w)
+	w.SetLLMCaller(func(_ context.Context, _ json.RawMessage, _ func(StreamChunk)) (*LLMResponse, error) {
+		return &LLMResponse{Blocks: []LLMResponseBlock{{Type: provider.ContentBlockTypeText, Content: "summary"}}}, nil
+	})
+	const turns = 12
+	for i := range turns {
+		typ := ItemTypeUser
+		if i%2 == 1 {
+			typ = ItemTypeAssistant
+		}
+		w.tracker.InsertMessage(i, ConversationItem{Type: typ, ItemID: generateItemID(), Content: strings.Repeat("history ", 2000)})
+	}
+	var deleted atomic.Bool
+	w.SetWindowResolver(func(ModelConfig) ContextWindowInfo {
+		if !deleted.Swap(true) {
+			w.doc.DeleteMessages([]int{turns - 1})
+		}
+		return ContextWindowInfo{}
+	})
+	before := itemIDs(w.doc.GetItems())
+
+	waitAck := captureAck(t, w, "client-1", "c1")
+	w.currentRun().handleCompact(json.RawMessage(`{"type":"compact","ackId":"c1","keepRecent":true}`))
+	w.quiesce(t)
+
+	if !deleted.Load() {
+		t.Fatal("the fold never asked the window resolver, so nothing changed under it")
+	}
+	if result, _ := waitAck()["result"].(map[string]any); result["folded"] != false || result["error"] == nil {
+		t.Fatalf("ack result = %v, want a refusal: the history changed under the fold", result)
+	}
+	if after := itemIDs(w.doc.GetItems()); !strings.HasPrefix(before, after) || after == before {
+		t.Fatalf("root = %s after a refused fold, want the history less its deleted last message (%s)", after, before)
 	}
 }
 

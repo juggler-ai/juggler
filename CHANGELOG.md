@@ -25,6 +25,7 @@ the current release). The project follows semantic versioning.
 - Z.AI conversations start on GLM-5.4 by default, not GLM-4.5
 - Fixed compaction failing with "final call returned no summary"
 - Fixed conversations growing with every compaction until they could no longer open
+- Fixed /compact timing out on long conversations
 - Closing the window stops a conversation copy, and a stopped copy leaves nothing behind
 - A loaded skill's own files are readable without granting its folder
 - ⌘/Ctrl+Enter always sends a message; Alt+Enter still starts a new line

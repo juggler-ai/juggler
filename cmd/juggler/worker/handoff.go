@@ -164,12 +164,7 @@ func (r *run) prepareHandoffFold(resultID, note string, opening []string) (prepa
 		return preparedHandoffFold{}, freshContextFailedRefusal
 	}
 
-	nested := make([]ConversationItem, 0, len(plan.folded)+1)
-	for _, it := range plan.folded {
-		nested = append(nested, condenseForRefold(it))
-	}
-	nested = append(nested, ConversationItem{Type: ItemTypeUser, ItemID: promptID, Content: handoffPromptMarker})
-	nestedJSON, err := json.Marshal(nested)
+	nestedJSON, err := foldPromptItems(ConversationItem{Type: ItemTypeUser, ItemID: promptID, Content: handoffPromptMarker})
 	if err != nil {
 		r.log.Error("[handoff] could not encode the folded items: %v", err)
 		return preparedHandoffFold{}, freshContextFailedRefusal

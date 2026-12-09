@@ -486,7 +486,13 @@ func (r *run) compactNow(dest threadContext, opts compactFoldOptions, answer fun
 	// never gets its summary and that nothing re-drives.
 	r.dropPoliteStopsCovering(dest.itemID)
 
+	// The fold reads, fingerprints and copies the whole history in one step on
+	// the loop, and sends nothing until it ends: on a long conversation, longer
+	// than a client's silence bound on the ack, and on every request queued
+	// behind it.
+	stopAnnouncing := r.announceWorking()
 	_, folded, err := r.foldConversationForCompaction(dest, opts)
+	stopAnnouncing()
 	if err != nil {
 		r.log.Error("[compact] fold failed: %v", err)
 	}
@@ -557,7 +563,9 @@ func condenseForRefold(it ConversationItem) ConversationItem {
 func foldedItemSnapshot(v any) yNode {
 	n := snapshotYValue(v)
 	m, ok := v.(*ycrdt.YMap)
-	if !ok {
+	// Only a compaction thread can be a summarized one; the two keys rule out
+	// every other item without decoding it.
+	if !ok || yMapString(m, keyType) != ItemTypeThread || !yMapBool(m, keyBoundedCompaction) {
 		return n
 	}
 	item := yMapToConversationItem(m)
@@ -575,6 +583,14 @@ func foldedItemSnapshot(v any) yNode {
 		}
 	}
 	return n
+}
+
+// foldPromptItems is the Items a fold's summary carries into the splice: its
+// prompt item alone. The nested copy of the folded range is taken from the live
+// maps in the splice's hold (spliceSummaryIntoPrefix), so encoding the range
+// here as well would only cost a copy of the whole history that nothing reads.
+func foldPromptItems(prompt ConversationItem) (json.RawMessage, error) {
+	return json.Marshal([]ConversationItem{prompt})
 }
 
 // compactFoldOptions shapes a /compact or /handoff fold.
@@ -615,7 +631,8 @@ type compactFoldOptions struct {
 // nil) when there was nothing foldable, and a BoundedCompactionError when
 // encoding or the fingerprinted commit failed.
 func (r *run) foldConversationForCompaction(dest threadContext, opts compactFoldOptions) (string, bool, error) {
-	items := r.itemsIn(dest)
+	read := r.doc.readThreadItems(dest.itemID)
+	items := read.items
 
 	// Classify by POSITION, matching the browser /compact fold (not recovery's
 	// per-item token rule): keep only the LEADING run of standing context — rules,
@@ -718,22 +735,16 @@ func (r *run) foldConversationForCompaction(dest threadContext, opts compactFold
 	}
 	fingerprint := compactionSourceFingerprint(records)
 
-	// Nested items: the folded run (prior summaries stripped of their run-control
-	// flags, everything else verbatim) + the summarization prompt item. Its content is
-	// DefaultSummarizationPrompt, the same text the summarizer sends as the
-	// final user message, so the visible item states the instruction that
-	// actually ran; CompactionPromptItemID excludes it from the source history.
-	promptItem := ConversationItem{
+	// The summarization prompt item, which the splice nests after the folded
+	// run. Its content is DefaultSummarizationPrompt, the same text the
+	// summarizer sends as the final user message, so the visible item states the
+	// instruction that actually ran; CompactionPromptItemID excludes it from the
+	// source history.
+	nestedJSON, err := foldPromptItems(ConversationItem{
 		Type:    ItemTypeUser,
 		ItemID:  promptID,
 		Content: DefaultSummarizationPrompt,
-	}
-	nested := make([]ConversationItem, 0, len(folding)+1)
-	for _, it := range folding {
-		nested = append(nested, condenseForRefold(it))
-	}
-	nested = append(nested, promptItem)
-	nestedJSON, err := json.Marshal(nested)
+	})
 	if err != nil {
 		return "", false, &BoundedCompactionError{Reason: BoundedCompactionSourceEncoding, Message: "compaction fold could not encode folded items: " + err.Error(), Cause: err}
 	}
@@ -754,7 +765,7 @@ func (r *run) foldConversationForCompaction(dest threadContext, opts compactFold
 		FoldedRuns:             foldedRunsIn(folding),
 	}
 
-	if !r.foldPrefixIntoSummaryTracked(dest.itemID, prefixStart, prefixEnd-prefixStart, keep, summaryItem, promptID, fingerprint) {
+	if !r.foldPrefixIntoSummaryTrackedWith(dest.itemID, prefixStart, prefixEnd-prefixStart, keep, summaryItem, promptID, fingerprint, trackedFold{read: &read}) {
 		return "", false, &BoundedCompactionError{Reason: BoundedCompactionSourceChanged, Message: "conversation changed during compaction; nothing was folded"}
 	}
 	return threadID, true, nil
@@ -836,6 +847,10 @@ type trackedFold struct {
 	// summaryFirst places the summary ahead of the kept items rather than after
 	// them (spliceSummaryIntoPrefix).
 	summaryFirst bool
+	// read is the array's items the fingerprint was taken from, with the
+	// revision they were read at, so a document unchanged since is not read and
+	// fingerprinted again in the splice's hold (foldFingerprintUnchangedLocked).
+	read *itemsRead
 }
 
 // foldPrefixIntoSummaryTrackedWith is foldPrefixIntoSummaryTracked with opts.
@@ -849,7 +864,7 @@ func (w *ConversationWorker) foldPrefixIntoSummaryTrackedWith(threadItemID strin
 	if arr == nil {
 		return false
 	}
-	current, ok := w.doc.foldFingerprintUnchangedLocked(arr, start, count, promptID, expectedFingerprint)
+	current, ok := w.doc.foldFingerprintUnchangedLocked(arr, start, count, promptID, expectedFingerprint, opts.read)
 	if !ok {
 		return false
 	}

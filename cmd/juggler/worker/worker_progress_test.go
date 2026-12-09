@@ -9,9 +9,13 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"juggler/cmd/juggler/providers/provider"
 )
 
 // A worker answering one client is still working through the queue every other
@@ -86,6 +90,61 @@ func TestFirstLoadIsHeardWhileItReads(t *testing.T) {
 
 	if gaveUp {
 		t.Fatalf("the page heard no %s frame while the first load was reading", msgWorking)
+	}
+}
+
+// A /compact fold runs on the worker loop and sends nothing until its ack, for
+// a time that grows with the history it moves: on a long conversation, long
+// enough to outlast the client's silence bound on the ack, which then reports a
+// timeout for a fold that lands moments later. So a fold in progress is
+// announced as `working` until it ends. The stand-in window resolver, which the
+// fold asks partway through (manualTailStart), does not answer until a
+// `working` frame has reached the page.
+func TestCompactFoldIsHeardWhileItRuns(t *testing.T) {
+	w := NewConversationWorker("conv-slow-fold", "user:test")
+	defer w.doc.Destroy()
+	w.workingEvery = time.Millisecond
+	w.currentRun().storeState(StateIdle)
+	w.doc.SetMetadata("defaultModelConfig", map[string]any{"provider": "test", "model": "test"})
+	feedCompactionContextAndTools(w)
+	w.SetLLMCaller(func(_ context.Context, _ json.RawMessage, _ func(StreamChunk)) (*LLMResponse, error) {
+		return &LLMResponse{Blocks: []LLMResponseBlock{{Type: provider.ContentBlockTypeText, Content: "summary"}}}, nil
+	})
+	for i := range 6 {
+		typ := ItemTypeUser
+		if i%2 == 1 {
+			typ = ItemTypeAssistant
+		}
+		w.tracker.InsertMessage(i, ConversationItem{Type: typ, ItemID: generateItemID(), Content: strings.Repeat("history ", 2000)})
+	}
+
+	heard := make(chan struct{})
+	var heardOnce sync.Once
+	w.SetCallback("page", func(msg []byte) {
+		var m struct {
+			Type string `json:"type"`
+		}
+		if json.Unmarshal(msg, &m) == nil && m.Type == string(msgWorking) {
+			heardOnce.Do(func() { close(heard) })
+		}
+	})
+	var gaveUp atomic.Bool
+	w.SetWindowResolver(func(ModelConfig) ContextWindowInfo {
+		select {
+		case <-heard:
+		case <-time.After(30 * time.Second):
+			gaveUp.Store(true)
+			// The later asks, after the fold, are not what is tested.
+			heardOnce.Do(func() { close(heard) })
+		}
+		return ContextWindowInfo{}
+	})
+
+	w.currentRun().handleCompact(json.RawMessage(`{"type":"compact","ackId":"f1","keepRecent":true}`))
+	w.quiesce(t)
+
+	if gaveUp.Load() {
+		t.Fatalf("the page heard no %s frame while the /compact fold ran", msgWorking)
 	}
 }
 

@@ -685,22 +685,16 @@ func (r *run) compactToFit(limitErr *provider.ContextLimitExceededError, modelCo
 	// than a bespoke flat summary item: the folded prefix is preserved as the
 	// thread's nested items (for undo/inspection and future re-folding) — prior
 	// summarized compaction threads nested whole (condenseForRefold),
-	// everything else verbatim — a synthesized prompt item is referenced by
-	// CompactionPromptItemID (and thereby excluded from canonical history), and
-	// the reducer's summary + accounting live on the thread. It renders to the
-	// wire through the same bounded-compaction thread path as a browser fold
-	// (buildThreadResultMap's inert framing).
-	promptItem := ConversationItem{
+	// everything else verbatim, copied by the splice — a synthesized prompt item
+	// is referenced by CompactionPromptItemID (and thereby excluded from
+	// canonical history), and the reducer's summary + accounting live on the
+	// thread. It renders to the wire through the same bounded-compaction thread
+	// path as a browser fold (buildThreadResultMap's inert framing).
+	nestedJSON, err := foldPromptItems(ConversationItem{
 		Type:    ItemTypeUser,
 		ItemID:  promptID,
 		Content: defaultSummarizationPromptMarker,
-	}
-	nested := make([]ConversationItem, 0, len(folded)+1)
-	for _, it := range folded {
-		nested = append(nested, condenseForRefold(it))
-	}
-	nested = append(nested, promptItem)
-	nestedJSON, err := json.Marshal(nested)
+	})
 	if err != nil {
 		r.recordCompactionOutcome(compactionKindAuto, "error", result, map[string]any{"reason": string(BoundedCompactionSourceEncoding)})
 		return contextRecoveryResult{}, &BoundedCompactionError{Reason: BoundedCompactionSourceEncoding, Message: "context recovery could not encode folded thread items: " + err.Error(), Cause: err}

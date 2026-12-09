@@ -102,6 +102,12 @@ type ConversationDocument struct {
 	// length of that apply, and is "" otherwise. The update observer reads it to
 	// tag the delta that apply produces with its writer. Guarded by ycrdtMu.
 	applyingFrom string
+
+	// revision counts the transactions that changed the document, local and
+	// applied alike, so two reads at the same revision read the same document.
+	// A state vector cannot say that: a deletion does not advance it. Guarded
+	// by ycrdtMu, which every transaction runs under.
+	revision uint64
 }
 
 // pendingUpdate is one outbound Yjs delta and the client it must not be sent
@@ -175,6 +181,18 @@ func NewConversationDocument(conversationID, authorID string) *ConversationDocum
 		authors:        doc.GetMap("authors").(*ycrdt.YMap),
 		updateSignal:   make(chan struct{}, 1), // coalesced wake-up; updates buffer in pendingUpdates
 	}
+	// afterTransaction, not update: it fires whether or not anything listens
+	// for updates, and encodes nothing.
+	doc.On("afterTransaction", &ycrdt.ObserverHandler{
+		Callback: func(v ...any) {
+			if len(v) > 0 {
+				trans, ok := v[0].(*ycrdt.Transaction)
+				if ok && (len(trans.Changed) > 0 || (trans.DeleteSet != nil && len(trans.DeleteSet.Clients) > 0)) {
+					cd.revision++
+				}
+			}
+		},
+	})
 
 	return cd
 }
@@ -555,7 +573,7 @@ func (cd *ConversationDocument) FoldPrefixIntoSummaryIfUnchanged(arr *ycrdt.YArr
 	}
 	ycrdtMu.Lock()
 	defer ycrdtMu.Unlock()
-	if _, ok := cd.foldFingerprintUnchangedLocked(arr, start, count, promptID, expectedFingerprint); !ok {
+	if _, ok := cd.foldFingerprintUnchangedLocked(arr, start, count, promptID, expectedFingerprint, nil); !ok {
 		return false
 	}
 	cd.doc.Transact(func(_ *ycrdt.Transaction) {
@@ -571,7 +589,15 @@ func (cd *ConversationDocument) FoldPrefixIntoSummaryIfUnchanged(arr *ycrdt.YArr
 // atomic critical section. Shared by the untracked
 // (FoldPrefixIntoSummaryIfUnchanged) and tracked (foldPrefixIntoSummaryTracked)
 // fold paths.
-func (cd *ConversationDocument) foldFingerprintUnchangedLocked(arr *ycrdt.YArray, start, count int, promptID, expectedFingerprint string) ([]ConversationItem, bool) {
+//
+// read, when given, is arr's items as the caller read them and fingerprinted
+// into expectedFingerprint. If the document has not changed since, they are
+// what arr holds now, and are returned without reading and fingerprinting the
+// whole array a second time.
+func (cd *ConversationDocument) foldFingerprintUnchangedLocked(arr *ycrdt.YArray, start, count int, promptID, expectedFingerprint string, read *itemsRead) ([]ConversationItem, bool) {
+	if read != nil && read.revision == cd.revision {
+		return read.items, start >= 0 && start+count <= len(read.items)
+	}
 	current := cd.getItemsFromArrayLocked(arr)
 	records, err := canonicalCompactionRecords(current, promptID)
 	if err != nil || compactionSourceFingerprint(records) != expectedFingerprint {

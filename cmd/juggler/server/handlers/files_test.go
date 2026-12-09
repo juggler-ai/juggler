@@ -217,6 +217,69 @@ func TestFileRoutesServeUnderASandbox(t *testing.T) {
 	}
 }
 
+// TestFileRoutesRelayPinchFromSVG: an SVG previewed in its sandboxed frame keeps
+// the pinches made over it, which the viewer cannot hear, so asked with
+// `?pinch=1` the routes serve it with a script that forwards them. Only an SVG
+// with a closing root tag gets it; everything else, and an SVG asked without
+// the flag, is served byte for byte, under the same sandbox.
+func TestFileRoutesRelayPinchFromSVG(t *testing.T) {
+	api, project, _ := newFilesTestAPI(t)
+	const svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"4\" height=\"3\"><rect width=\"4\" height=\"3\"/></svg>\n"
+	files := map[string]string{
+		"pic.svg":    svg,
+		"broken.svg": "<svg xmlns=\"http://www.w3.org/2000/svg\">",
+		"page.html":  "<html><svg></svg></html>",
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(project, name), []byte(body), 0o600); err != nil {
+			t.Fatalf("write: %v", err)
+		}
+	}
+	get := func(target string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, target, nil)
+		rec := httptest.NewRecorder()
+		if strings.HasPrefix(target, FileTreePrefix) {
+			api.HandleGetFileTree(rec, req)
+		} else {
+			api.HandleGetFileContent(rec, req)
+		}
+		return rec
+	}
+	tree := func(name string) string {
+		return FileTreePrefix + "tok/" + strings.TrimPrefix(filepath.ToSlash(filepath.Join(project, name)), "/")
+	}
+
+	for route, target := range map[string]string{
+		"tree route":  tree("pic.svg") + "?pinch=1",
+		"query route": "/api/session/files/content?pinch=1&path=" + filepath.Join(project, "pic.svg"),
+	} {
+		rec := get(target)
+		body := rec.Body.String()
+		head, _, _ := strings.Cut(svg, "</svg>")
+		if rec.Code != http.StatusOK || !strings.HasPrefix(body, head) || !strings.HasSuffix(body, "</svg>\n") {
+			t.Fatalf("%s: status %d, body %q; want the SVG with the relay before its closing tag", route, rec.Code, body)
+		}
+		if !strings.Contains(body, "<script") || !strings.Contains(body, "gesturechange") || !strings.Contains(body, "postMessage") {
+			t.Errorf("%s: body %q carries no pinch relay", route, body)
+		}
+		if got := rec.Header().Get("Content-Security-Policy"); got != projectFileCSP {
+			t.Errorf("%s: CSP %q, want the same sandbox as every project file", route, got)
+		}
+		if got := rec.Header().Get("Content-Type"); got != "image/svg+xml" {
+			t.Errorf("%s: Content-Type %q, want image/svg+xml", route, got)
+		}
+	}
+	for name, target := range map[string]string{
+		"pic.svg":    tree("pic.svg"),
+		"broken.svg": tree("broken.svg") + "?pinch=1",
+		"page.html":  tree("page.html") + "?pinch=1",
+	} {
+		if rec := get(target); rec.Body.String() != files[name] {
+			t.Errorf("%s: body %q, want the file's own bytes", target, rec.Body.String())
+		}
+	}
+}
+
 // TestFileTreeRejectsTraversal: a page's `../` links are exactly how this route
 // is asked for a path outside the project, so it must refuse them as the query
 // route does.

@@ -33,6 +33,7 @@ the current release). The project follows semantic versioning.
 - Fixed the agent pinning a second copy of something you'd already pinned
 - The Git pin shows a spinner wherever it is waiting on git
 - Markdown and HTML file pins have a Source button in their toolbar
+- SVG previews scale to fit the view, and zoom by pinch, Ctrl/⌘-scroll or buttons
 - Fixed agents refusing to open threads inside threads you nested yourself
 - Fixed Claude Code turns stalling when an MCP server starts mid-turn
 

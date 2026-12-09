@@ -5,6 +5,7 @@
 package handlers
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -206,9 +207,61 @@ func (api *FilesAPI) serveProjectFile(w http.ResponseWriter, r *http.Request, re
 	// answers conditional requests from the modtime below.
 	w.Header().Set("Cache-Control", "no-cache, must-revalidate")
 
+	if contentType == "image/svg+xml" && r.URL.Query().Get("pinch") == "1" {
+		data, err := io.ReadAll(file)
+		if err != nil {
+			http.Error(w, "Couldn't read file", http.StatusInternalServerError)
+			return
+		}
+		http.ServeContent(w, r, info.Name(), info.ModTime(), bytes.NewReader(withPinchRelay(data)))
+		return
+	}
+
 	// ServeContent supplies Accept-Ranges and range handling, so a viewer can
 	// fetch incrementally instead of buffering the whole file.
 	http.ServeContent(SendfileFallback(w), r, info.Name(), info.ModTime(), file)
+}
+
+// svgPinchRelay forwards the zoom gestures made over an SVG to the viewer that
+// framed it: a trackpad pinch (WebKit's gesture events, or the Ctrl-wheel
+// Chromium and Firefox turn one into) and a Ctrl- or ⌘-wheel. The frame is
+// sandboxed into an opaque origin, so the viewer cannot listen inside it, and
+// the SVG keeps every other event, so its own links, hovers and scripts work.
+// It sends only numbers, and the viewer reads nothing else from the message
+// (html-file-viewer.js, mountZoomStage), so the SVG's own scripts, which can
+// post the same message, can do no more than zoom it.
+const svgPinchRelay = `<script xmlns="http://www.w3.org/2000/svg"><![CDATA[
+(function () {
+  if (parent === window) return;
+  var gesturing = false;
+  var opts = { passive: false };
+  function send(kind, e, scale) {
+    parent.postMessage({ jugglerPinch: { kind: kind, scale: scale, x: e.clientX, y: e.clientY } }, '*');
+  }
+  addEventListener('gesturestart', function (e) { e.preventDefault(); gesturing = true; send('start', e, 1); }, opts);
+  addEventListener('gesturechange', function (e) { e.preventDefault(); send('change', e, e.scale); }, opts);
+  addEventListener('gestureend', function (e) { e.preventDefault(); gesturing = false; send('end', e, e.scale); }, opts);
+  addEventListener('wheel', function (e) {
+    if (!(e.ctrlKey || e.metaKey) || gesturing) return;
+    e.preventDefault();
+    var unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1;
+    send('wheel', e, Math.exp(-Math.max(-50, Math.min(50, e.deltaY * unit)) / 100));
+  }, opts);
+})();
+]]></script>`
+
+// withPinchRelay returns an SVG document with svgPinchRelay placed just inside
+// its closing root tag, where it runs once the document has parsed. A document
+// without a closing tag to put it in is returned unchanged.
+func withPinchRelay(svg []byte) []byte {
+	end := bytes.LastIndex(svg, []byte("</svg>"))
+	if end < 0 {
+		return svg
+	}
+	out := make([]byte, 0, len(svg)+len(svgPinchRelay))
+	out = append(out, svg[:end]...)
+	out = append(out, svgPinchRelay...)
+	return append(out, svg[end:]...)
 }
 
 // FileBytesRequest is the body of a raw-bytes read. It mirrors the read op's

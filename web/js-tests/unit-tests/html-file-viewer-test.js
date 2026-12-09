@@ -21,7 +21,7 @@ import { shell, writeFile } from '../../js/services/ops-api.js';
 import { apiUrl } from '../../js/utils/api-url.js';
 import { createBoundOps } from '../../sdk/ops.js';
 import { createFileSource, fileSourceFromText, toDescriptor } from '../../sdk/file-source.js';
-import HtmlFileViewer from '../../extensions/juggler-core/viewers/html-file-viewer.js';
+import HtmlFileViewer, { nextZoomStep, svgIntrinsicSize } from '../../extensions/juggler-core/viewers/html-file-viewer.js';
 import TextFileViewer from '../../extensions/juggler-core/viewers/text-file-viewer.js';
 import { isPseudoLocalized } from '../../sdk/lib/i18n.js';
 import { underPseudoLocale, shownStrings } from '../utilities/pseudo-locale.js';
@@ -36,6 +36,7 @@ const CORE_TEXT = [
   'Source', 'Preview', 'Show rendered preview',
   '{kind, select, svg {Show SVG source} other {Show HTML source}}',
   '{kind, select, svg {SVG preview} other {HTML preview}}',
+  'Zoom out', 'Zoom in', 'Actual size', 'Fit to view', 'Fit',
 ];
 
 const PAGE = '<!DOCTYPE html>\n<html><body><h1>Report</h1><script>document.title = "x";</script></body></html>\n';
@@ -178,6 +179,114 @@ export async function runTests() {
     dispose(svg);
   }
 
+  // An SVG's own size, from which it is scaled: lengths in absolute units, one
+  // length and the viewBox's aspect, or the viewBox alone. A relative length
+  // with no viewBox gives it no size, and it is framed to fill as a page is.
+  for (const [markup, want] of /** @type {const} */ ([
+    ['<svg width="4" height="3">', [4, 3]],
+    ['<?xml version="1.0"?><!-- <svg width="9"> --><svg\n  width="2in" height=\'72pt\'>', [192, 96]],
+    ['<svg width="200" viewBox="0 0 100 50">', [200, 100]],
+    ['<svg height="10mm" viewBox="0,0,2,1">', [96 / 2.54 * 2, 96 / 2.54]],
+    ['<svg viewBox="0 0 24 12" data-x="a>b">', [24, 12]],
+    ['<svg width="100%" height="100%" viewBox="0 0 24 12">', [24, 12]],
+    ['<svg width="100%" height="50%">', null],
+    ['<svg width="40">', null],
+    ['<svg>', null],
+    ['<html></html>', null],
+  ])) {
+    const got = svgIntrinsicSize(markup);
+    const ok = want === null ? got === null
+      : !!got && Math.abs(got.width - want[0]) < 1e-6 && Math.abs(got.height - want[1]) < 1e-6;
+    tally(check(ok, `svgIntrinsicSize(${JSON.stringify(markup)}) should be ${JSON.stringify(want)}, got ${JSON.stringify(got)}`, errors));
+  }
+  tally(check(nextZoomStep(1, 1) === 1.25 && nextZoomStep(1, -1) === 0.9 && nextZoomStep(1.1, -1) === 1
+    && nextZoomStep(32, 1) === 0 && nextZoomStep(0.1, -1) === 0,
+  'zoom should step through its levels from wherever fitting left it, and stop at the ends', errors));
+
+  // A sized SVG is framed at its own size and scaled to fit the stage, still
+  // sandboxed, and zooms from there. The 4×3 picture is far smaller than the
+  // stage, so fitting scales it up.
+  const zoomed = await render(svgSource);
+  try {
+    zoomed.host.style.width = '400px';
+    const stage = /** @type {HTMLElement|null} */ (zoomed.host.querySelector('.svg-view-stage'));
+    const canvas = /** @type {HTMLElement|null} */ (zoomed.host.querySelector('.svg-view-canvas'));
+    const frame = zoomed.host.querySelector('iframe');
+    tally(check(!!stage && !!canvas && !!frame && frame.hasAttribute('sandbox') && ![...frame.sandbox].includes('allow-same-origin'),
+      'a sized SVG should preview in a sandboxed frame inside a zoom stage', errors));
+    tally(check(frame?.style.width === '4px' && frame?.style.height === '3px',
+      `the frame should be the SVG's own size, got ${frame?.style.width}×${frame?.style.height}`, errors));
+    /** @param {string} cls - The control */
+    const press = (cls) => { /** @type {HTMLButtonElement|null} */ (zoomed.host.querySelector(`.${cls}`))?.click(); };
+    press('svg-view-zoom-fit');
+    /** @returns {number} The scaled picture's width in pixels */
+    const width = () => parseFloat(canvas?.style.width || '0');
+    const fitted = width();
+    const room = stage ? stage.clientWidth : 0;
+    tally(check(fitted > 4 && fitted <= room && Math.abs(fitted / 4 - parseFloat(canvas?.style.height || '0') / 3) < 1e-6,
+      `fitting should scale the SVG up to the stage (${room}px wide) at its own aspect, got ${canvas?.style.width}×${canvas?.style.height}`, errors));
+    press('svg-view-zoom-level');
+    tally(check(width() === 4, `Actual size should show it at 100%, got ${canvas?.style.width}`, errors));
+    press('svg-view-zoom-in');
+    tally(check(width() === 5, `zooming in from 100% should step to 125%, got ${canvas?.style.width}`, errors));
+    tally(check(zoomed.host.querySelector('.svg-view-zoom-fit')?.getAttribute('aria-pressed') === 'false',
+      'zooming should leave fit mode', errors));
+
+    // A pinch or a Ctrl/⌘-wheel over the picture happens inside the frame, which
+    // the server serves with a relay (?pinch=1) that posts it here. Only the
+    // frame's own messages count, and a pinch's scale runs from where it began.
+    tally(check(/[?&]pinch=1(&|$)/.test(frame?.getAttribute('src') || ''),
+      `the frame should ask for the pinch relay, got ${frame?.getAttribute('src')}`, errors));
+    /**
+     * @param {Record<string, unknown>} pinch - What the relay sends
+     * @param {MessageEventSource|null} [from] - Who sends it
+     */
+    const relay = (pinch, from = frame?.contentWindow || null) => {
+      window.dispatchEvent(new MessageEvent('message', { data: { jugglerPinch: { x: 2, y: 1.5, ...pinch } }, source: from }));
+    };
+    press('svg-view-zoom-level');
+    relay({ kind: 'start', scale: 1 });
+    relay({ kind: 'change', scale: 3 });
+    relay({ kind: 'change', scale: 2 });
+    tally(check(Math.abs(width() - 8) < 1e-6, `a relayed pinch to 2× from 100% should show it at 200%, got ${canvas?.style.width}`, errors));
+    relay({ kind: 'end', scale: 2 });
+    relay({ kind: 'wheel', scale: 1.5 });
+    tally(check(Math.abs(width() - 12) < 1e-6, `a relayed wheel should zoom by its factor, got ${canvas?.style.width}`, errors));
+    relay({ kind: 'wheel', scale: 2 }, window);
+    relay({ kind: 'wheel', scale: 'x' });
+    tally(check(Math.abs(width() - 12) < 1e-6, `messages not from the frame, or malformed, should be ignored, got ${canvas?.style.width}`, errors));
+
+    // Over the stage's own margins the events reach the viewer directly: a
+    // Ctrl- or ⌘-wheel zooms, a Shift-wheel (sideways scrolling) does not.
+    /** @param {WheelEventInit} init - The wheel */
+    const wheel = (init) => {
+      stage?.dispatchEvent(new window.WheelEvent('wheel', { deltaY: -50, bubbles: true, cancelable: true, ...init }));
+    };
+    wheel({ shiftKey: true });
+    wheel({});
+    tally(check(Math.abs(width() - 12) < 1e-6, `a plain or Shift-wheel should not zoom, got ${canvas?.style.width}`, errors));
+    wheel({ ctrlKey: true });
+    const afterCtrl = width();
+    tally(check(Math.abs(afterCtrl - 12 * Math.exp(0.5)) < 1e-6, `a Ctrl-wheel over the stage should zoom in, got ${canvas?.style.width}`, errors));
+    wheel({ metaKey: true, deltaY: 50 });
+    tally(check(Math.abs(width() - 12) < 1e-6, `a ⌘-wheel back should zoom out again, got ${canvas?.style.width}`, errors));
+    /**
+     * @param {string} type - gesturestart / gesturechange / gestureend
+     * @param {number} scale - Cumulative scale
+     */
+    const gesture = (type, scale) => {
+      const e = new Event(type, { bubbles: true, cancelable: true });
+      Object.assign(e, { scale, clientX: 0, clientY: 0 });
+      stage?.dispatchEvent(e);
+    };
+    gesture('gesturestart', 1);
+    gesture('gesturechange', 0.5);
+    gesture('gestureend', 0.5);
+    tally(check(Math.abs(width() - 6) < 1e-6, `a pinch over the stage should zoom, got ${canvas?.style.width}`, errors));
+  } finally {
+    dispose(zoomed);
+  }
+
   // A whole file with a URL previews in a frame that cannot reach the app.
   const served = await render(servedSource());
   try {
@@ -276,6 +385,53 @@ export async function runTests() {
     }
   } finally {
     await project.copyTree({ to: '.', delete: [dir] });
+  }
+
+  // The relay really runs in the sandboxed frame, under the file's own CSP:
+  // an SVG on disk that sends itself a Ctrl-wheel once loaded is zoomed by it.
+  const pinchDir = `html-view-pinch-${stamp}`;
+  try {
+    const root = String((await fetchJson(apiUrl('/session')))?.projectPath || '').replace(/[\\/]+$/, '');
+    // Big enough that fitting it leaves room to zoom in, unlike a 4×3 at the ceiling.
+    const markup = '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300"/>'
+      + '<script>addEventListener("load", () => dispatchEvent(new WheelEvent("wheel",'
+      + ' { ctrlKey: true, deltaY: -50, clientX: 2, clientY: 1, cancelable: true })));</script></svg>\n';
+    await writeFile({ path: `${pinchDir}/pinch.svg`, content: markup });
+    const host = document.createElement('div');
+    document.body.append(host);
+    const relayed = new Promise((resolve) => {
+      /** @param {MessageEvent} event - A message from some frame */
+      const onMessage = (event) => {
+        if (event.source !== host.querySelector('iframe')?.contentWindow || !event.data?.jugglerPinch) return;
+        window.removeEventListener('message', onMessage);
+        resolve(event.data.jugglerPinch);
+      };
+      window.addEventListener('message', onMessage);
+    });
+    const teardown = await new HtmlFileViewer().render(createFileSource({
+      path: `${pinchDir}/pinch.svg`,
+      absPath: `${root}/${pinchDir}/pinch.svg`,
+      size: markup.length,
+      text: markup,
+      exists: true,
+    }), host, { signal: new AbortController().signal });
+    try {
+      const canvas = /** @type {HTMLElement|null} */ (host.querySelector('.svg-view-canvas'));
+      const before = parseFloat(canvas?.style.width || '0');
+      const message = /** @type {any} */ (await relayed);
+      // This listener was added first, so its promise settles before the
+      // viewer's listener has run; every listener has by the next task.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      tally(check(message?.kind === 'wheel' && message.scale > 1,
+        `the frame should relay its Ctrl-wheel as a zoom in, got ${JSON.stringify(message)}`, errors));
+      tally(check(parseFloat(canvas?.style.width || '0') > before,
+        `the relayed wheel should zoom the stage, ${before}px became ${canvas?.style.width}`, errors));
+    } finally {
+      if (typeof teardown === 'function') teardown();
+      host.remove();
+    }
+  } finally {
+    await project.copyTree({ to: '.', delete: [pinchDir] });
   }
 
   // A page outside the project that the user chose to open renders like one
@@ -378,6 +534,13 @@ export async function runTests() {
         try {
           const frame = r.host.querySelector('iframe');
           shown[`${kind} frame`] = frame?.getAttribute('aria-label') || '';
+          // The zoom controls' names, and Fit's word; the others show a sign or a percentage.
+          r.host.querySelectorAll('.svg-view-zoom button').forEach((b, i) => {
+            shown[`${kind} zoom ${i}`] = b.getAttribute('aria-label') || '';
+          });
+          const fitWord = r.host.querySelector('.svg-view-zoom-fit')?.textContent;
+          if (fitWord !== undefined) shown[`${kind} zoom fit`] = fitWord || '';
+          if (kind === 'svg' && !r.host.querySelector('.svg-view-zoom')) throw new Error('svg: no zoom controls drawn');
           collect(`${kind} previewing`, r.header.querySelector('.html-view-bar'));
           /** @type {HTMLButtonElement|null} */ (r.header.querySelector('button'))?.click();
           await new Promise((resolve) => setTimeout(resolve, 0));

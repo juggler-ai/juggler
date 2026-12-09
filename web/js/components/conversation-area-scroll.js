@@ -921,7 +921,14 @@ export class ColumnScroll {
     const scroller = this._list;
     if (!scroller) return;
     const shift = anchor.el.getBoundingClientRect().top - anchor.top;
-    if (Math.abs(shift) <= 0.5) return;
+    if (Math.abs(shift) <= 0.5) {
+      // Growth above the anchored row moves nothing in this bottom-anchored
+      // scroller, but the height the anchor was recorded against is still the
+      // one _recordAnchorFromScroll compares with: left stale, the reader's next
+      // scroll reads as drift and is undone.
+      anchor.contentHeight = this._content?.offsetHeight ?? 0;
+      return;
+    }
     scroller.scrollTo({ top: scroller.scrollTop + shift, behavior: 'instant' });
     // Re-measure rather than assume the nudge landed in full: scrollTop clamps
     // at both ends of the range, and a clamped correction is the true new place.

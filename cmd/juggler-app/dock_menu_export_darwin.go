@@ -9,6 +9,10 @@ package main
 
 import "C"
 
+// The deadcode analyser can't follow cgo //export edges; reference the export
+// here so it knows it is reachable.
+var _ = []func(){dockMenuNewWindow}
+
 // dockMenuNewWindow is the Dock menu's New Window, called on the main thread.
 // openNewWindow does its work off it.
 //

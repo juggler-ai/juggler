@@ -31,7 +31,7 @@ import { t, formatNumber } from '../../sdk/lib/i18n.js';
 import { escapeHtml } from '../../sdk/lib/html.js';
 
 /** The popup id the popover registers under. */
-export const CONTEXT_BREAKDOWN_POPUP_ID = 'context-breakdown';
+const CONTEXT_BREAKDOWN_POPUP_ID = 'context-breakdown';
 
 /** Room kept between the popover and the window's edges, in px. */
 const EDGE = 12;

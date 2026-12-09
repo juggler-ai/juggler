@@ -202,6 +202,26 @@ export async function runTests() {
       `a load-time scroll restore arriving after the reader has scrolled must stand ` +
       `down, but moved the view from ${beforeRestore} to ${list.scrollTop}`);
 
+    // --- Growth that moves nothing still refreshes the anchor's content height ---
+    //
+    // The anchor tells the reader's scroll from drift by the content height it
+    // was recorded against. Growth ABOVE the anchored row moves nothing in this
+    // bottom-anchored scroller, so its correction is a shift of zero — and if
+    // that left the recorded height stale, the reader's next scroll read as
+    // drift and the following resize hauled them back to the old place.
+    rootCol._scroll.recordAnchor();
+    assert(!!rootCol._scroll.anchor, 'test setup: a reader anchor should be held');
+    /** @type {HTMLElement} */ (first).style.paddingTop = '300px';
+    rootCol._scroll.holdAnchor();
+    const readerAt = sign * range * 0.3;
+    list.scrollTo({ top: readerAt, behavior: 'instant' });
+    const scrolledTo = list.scrollTop;
+    list.dispatchEvent(new Event('scroll'));
+    rootCol._scroll.holdAnchor();
+    assert(Math.abs(list.scrollTop - scrolledTo) < 2,
+      `the reader's scroll after growth above their place must be kept, but the ` +
+      `anchor hauled the view from ${scrolledTo} back to ${list.scrollTop}`);
+
     passed = 1;
   } catch (e) {
     failed = 1;

@@ -23,7 +23,7 @@ the current release). The project follows semantic versioning.
 - Settings' Defaults tab is split into Models, Conversations and Sub-agents tabs
 - `$` skills and `/` commands match anywhere in names, then descriptions
 - Z.AI conversations start on GLM-5.4 by default, not GLM-4.5
-- Fixed automatic compaction failing on long threads with "final call returned no summary"
+- Fixed compaction failing with "final call returned no summary"
 - A loaded skill's own files are readable without granting its folder
 - ⌘/Ctrl+Enter always sends a message; Alt+Enter still starts a new line
 - Fixed Enter sending the message while confirming Japanese, Chinese or Korean input

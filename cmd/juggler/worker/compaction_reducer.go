@@ -289,6 +289,10 @@ func (r *boundedReducer) run(records []string) (result CompactionResult, err err
 // final-call handling but never chunks: chunking is the caller's follow-up
 // through the bounded reducer once the window is known. result carries the
 // accumulated accounting on every path.
+//
+// req is the history in its live-turn wire form followed by the summarization
+// instruction; the summary's progress is measured against that history as the
+// model was shown it (probeTranscript).
 func (r *boundedReducer) probeRequest(req hiddenLLMRequest, fingerprint string) (result CompactionResult, overflow *provider.ContextLimitExceededError, err error) {
 	started := time.Now()
 	result = CompactionResult{
@@ -312,11 +316,7 @@ func (r *boundedReducer) probeRequest(req hiddenLLMRequest, fingerprint string) 
 		if summary == "" {
 			return result, nil, r.budget.err(BoundedCompactionEmptyOutput, 0, "bounded compaction final call returned empty output", nil)
 		}
-		var source string
-		if len(req.Messages) > 0 {
-			source = req.Messages[0].Content
-		}
-		if progressErr := r.summaryProgressErr(0, source, summary); progressErr != nil {
+		if progressErr := r.summaryProgressErr(0, probeTranscript(req.Messages), summary); progressErr != nil {
 			return result, nil, progressErr
 		}
 		result.Summary = summary
@@ -329,6 +329,30 @@ func (r *boundedReducer) probeRequest(req hiddenLLMRequest, fingerprint string) 
 		return result, contextLimit, nil
 	}
 	return result, nil, callErr
+}
+
+// probeTranscript is the history a probe request shows the model, as text: every
+// message but the last, which is the summarization instruction, by its content
+// and, for a tool call, its input. It is what an echo of the probe reproduces —
+// the canonical records run measures against are JSON the probe never sends,
+// longer than any echo of the text in them. The whole history, not its first
+// message: that one is only whatever opens the conversation, and a summary that
+// quotes it, as the summarization prompt asks, is longer than it.
+func probeTranscript(messages []provider.Message) string {
+	if len(messages) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for _, m := range messages[:len(messages)-1] {
+		b.WriteString(m.Content)
+		if len(m.ToolInput) > 0 {
+			if input, err := json.Marshal(m.ToolInput); err == nil {
+				b.Write(input)
+			}
+		}
+		b.WriteByte('\n')
+	}
+	return b.String()
 }
 
 // compactionEchoWindow is how long a verbatim run must be to count as the

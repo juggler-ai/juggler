@@ -236,13 +236,18 @@ func TestHandleCompactLeavesAnEchoedSummaryUnsummarized(t *testing.T) {
 	w.currentRun().storeState(StateIdle)
 	w.doc.SetMetadata("defaultModelConfig", map[string]any{"provider": "test", "model": "test"})
 	feedCompactionContextAndTools(w)
-	// The fault in the wild: the transcript handed back instead of a summary.
+	// The fault in the wild: the transcript handed back instead of a summary —
+	// every message the summarizer was shown, short of its instruction.
 	w.SetLLMCaller(func(_ context.Context, encoded json.RawMessage, _ func(StreamChunk)) (*LLMResponse, error) {
 		var req hiddenLLMRequest
 		if err := json.Unmarshal(encoded, &req); err != nil {
 			return nil, err
 		}
-		return &LLMResponse{Blocks: []LLMResponseBlock{{Type: provider.ContentBlockTypeText, Content: req.Messages[0].Content}}}, nil
+		history := make([]string, 0, len(req.Messages))
+		for _, m := range req.Messages[:len(req.Messages)-1] {
+			history = append(history, m.Content)
+		}
+		return &LLMResponse{Blocks: []LLMResponseBlock{{Type: provider.ContentBlockTypeText, Content: strings.Join(history, "\n")}}}, nil
 	})
 	w.doc.doc.Transact(func(_ *ycrdt.Transaction) {
 		arr := w.doc.ensureItems()

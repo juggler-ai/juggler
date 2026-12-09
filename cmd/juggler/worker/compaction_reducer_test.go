@@ -722,6 +722,37 @@ func TestBoundedReducerRejectsAnEchoedTranscript(t *testing.T) {
 	}
 }
 
+// TestBoundedProbeMeasuresTheWholeTranscript pins that the single-call probe a
+// folded compaction makes judges its summary against the whole transcript, not
+// the request's first message. The probe's request is the history as a live turn
+// renders it, so its first message is whatever opens the conversation — often
+// one short user message — and a summary that quoted it verbatim, as the
+// summarization prompt asks, was rejected as an echo of a "source" a fraction of
+// its length.
+func TestBoundedProbeMeasuresTheWholeTranscript(t *testing.T) {
+	opening := "Please keep TODO.md's CRLF line endings exactly as they are, and read the project memory before you start."
+	history := strings.Repeat("a long stretch of the conversation ", 400)
+	records := reducerTestRecords(t, opening, history)
+	stub := &stubCompactionDispatcher{}
+	summary := "## Summary\nThe user asked: \"" + opening + "\"\nWork continued on the editor; nothing is outstanding."
+	stub.handle = func(_ int, _ hiddenLLMRequest) (*LLMResponse, error) {
+		return compactionTextResponse(summary, 50, 20), nil
+	}
+	req := hiddenLLMRequest{Messages: []provider.Message{
+		{Type: ItemTypeUser, Content: opening},
+		{Type: ItemTypeUser, Content: history},
+		{Type: ItemTypeUser, Content: DefaultSummarizationPrompt},
+	}}
+	result, overflow, err := newStubBoundedReducer(records, 200_000, 64_000, 0, stub).
+		probeRequest(req, compactionSourceFingerprint(records))
+	if err != nil || overflow != nil {
+		t.Fatalf("probe rejected a summary that quotes the opening message: err=%v overflow=%v", err, overflow)
+	}
+	if result.Summary != summary {
+		t.Fatalf("summary = %q, want the model's reply", result.Summary)
+	}
+}
+
 // TestBoundedReducerAcceptsAFinalThatQuotesItsMapLayer pins that the echo check
 // measures a final call against the transcript being folded, not the map layer
 // it was handed. After a map pass that layer is already a dense summary, and an

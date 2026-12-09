@@ -4,7 +4,11 @@
 
 package worker
 
-import ycrdt "github.com/skyterra/y-crdt"
+import (
+	"bytes"
+
+	ycrdt "github.com/skyterra/y-crdt"
+)
 
 // metaForkParked is a one-shot doc-metadata marker stamped on a conversation
 // copied from a running source. It tells the clone's first init to load stopped
@@ -58,7 +62,14 @@ func (w *ConversationWorker) snapshotParked() []byte {
 // conversation: the copy would otherwise fire each one a second time. A message
 // queued untimed stays, like the rest of what is copied. changed is false when
 // there was nothing to take out, and state is then returned as given.
+//
+// Finding them means decoding the whole document under ycrdtMu, which every
+// conversation in the process waits on, so a state that cannot hold one is
+// returned without being decoded (mayHoldHeldSends).
 func WithoutHeldSends(state []byte) (out []byte, changed bool, err error) {
+	if !mayHoldHeldSends(state) {
+		return state, false, nil
+	}
 	doc := NewConversationDocument("clone", "server:clone")
 	defer doc.Destroy()
 	if err := doc.LoadFromState(state); err != nil {
@@ -68,6 +79,33 @@ func WithoutHeldSends(state []byte) (out []byte, changed bool, err error) {
 		return state, false, nil
 	}
 	return doc.ToState(), true, nil
+}
+
+// heldSendKeys are the keys dropHeldSends looks for, each as a V1 update writes
+// a map key: its length as one varuint byte, then its bytes. A held send is
+// stamped with keyNotBefore or keyHold, and a queued /compact with
+// keyQueuedCompaction (readPendingEntriesLocked).
+var heldSendKeys = func() [][]byte {
+	keys := [][]byte{}
+	for _, key := range []string{keyNotBefore, keyHold, keyQueuedCompaction} {
+		keys = append(keys, append([]byte{byte(len(key))}, key...))
+	}
+	return keys
+}()
+
+// mayHoldHeldSends reports whether an encoded document state could hold
+// anything dropHeldSends would take out. A V1 update writes every key of every
+// map entry it holds verbatim, so a state in which none of heldSendKeys appears
+// has no entry carrying one, and false is certain. True may be a key of that
+// name somewhere else, or the bytes inside some text; the caller then decodes,
+// as it would have anyway.
+func mayHoldHeldSends(state []byte) bool {
+	for _, key := range heldSendKeys {
+		if bytes.Contains(state, key) {
+			return true
+		}
+	}
+	return false
 }
 
 // dropHeldSends deletes every held send from every thread's queue, in one

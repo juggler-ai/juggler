@@ -5,6 +5,8 @@
 package core
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -25,7 +27,7 @@ func TestCopyFileIfExists(t *testing.T) {
 	if err := os.WriteFile(src, want, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := copyFileIfExists(src, dst); err != nil {
+	if err := copyFileIfExists(t.Context(), src, dst); err != nil {
 		t.Fatalf("copyFileIfExists: %v", err)
 	}
 	got, err := os.ReadFile(dst)
@@ -38,7 +40,7 @@ func TestCopyFileIfExists(t *testing.T) {
 
 	// Missing source is a no-op (no error, no dst created).
 	missingDst := filepath.Join(dir, "clone", "absent.yjs")
-	if err := copyFileIfExists(filepath.Join(dir, "absent.yjs"), missingDst); err != nil {
+	if err := copyFileIfExists(t.Context(), filepath.Join(dir, "absent.yjs"), missingDst); err != nil {
 		t.Errorf("missing source should be a no-op, got %v", err)
 	}
 	if _, err := os.Stat(missingDst); !os.IsNotExist(err) {
@@ -66,7 +68,7 @@ func TestCopyDirContents(t *testing.T) {
 		}
 	}
 
-	if err := copyDirContents(srcTxns, dstTxns); err != nil {
+	if err := copyDirContents(t.Context(), srcTxns, dstTxns); err != nil {
 		t.Fatalf("copyDirContents: %v", err)
 	}
 	for name, body := range files {
@@ -80,7 +82,7 @@ func TestCopyDirContents(t *testing.T) {
 	}
 
 	// Missing source directory is a no-op (source had no txns).
-	if err := copyDirContents(filepath.Join(dir, "nope"), filepath.Join(dir, "clone2", "txns")); err != nil {
+	if err := copyDirContents(t.Context(), filepath.Join(dir, "nope"), filepath.Join(dir, "clone2", "txns")); err != nil {
 		t.Errorf("missing source dir should be a no-op, got %v", err)
 	}
 }
@@ -133,7 +135,7 @@ func TestCloneConvFolder(t *testing.T) {
 			if err := os.MkdirAll(dst, 0o755); err != nil {
 				t.Fatal(err)
 			}
-			if err := CloneConvFolder(src, dst, tc.doc); err != nil {
+			if err := CloneConvFolder(t.Context(), src, dst, tc.doc); err != nil {
 				t.Fatalf("CloneConvFolder: %v", err)
 			}
 			if got := read(t, ConvDocPath(dst)); got != tc.wantDoc {
@@ -158,10 +160,44 @@ func TestCloneConvFolder(t *testing.T) {
 	if err := os.MkdirAll(empty, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := CloneConvFolder(filepath.Join(dir, "never-saved"), empty, nil); err != nil {
+	if err := CloneConvFolder(t.Context(), filepath.Join(dir, "never-saved"), empty, nil); err != nil {
 		t.Fatalf("clone of an unsaved source: %v", err)
 	}
 	if _, err := os.Stat(ConvDocPath(empty)); !os.IsNotExist(err) {
 		t.Errorf("an unsaved source must not produce a doc, stat err = %v", err)
+	}
+}
+
+// TestAnAbandonedCloneStops: a clone whose caller has gone — the viewer that
+// asked for the copy closed, or cancelled — copies nothing more and says why.
+// On a slow disk a large conversation takes minutes to copy, and nothing else
+// can stop it.
+func TestAnAbandonedCloneStops(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "src")
+	if err := os.MkdirAll(ConvTxnsDir(src), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ConvDocPath(src), []byte("on-disk-doc"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ConvTxnsDir(src), "txn_1.json"), []byte(`{"t":1}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, doc := range [][]byte{nil, []byte("live-snapshot")} {
+		dst := filepath.Join(t.TempDir(), "dst")
+		if err := os.MkdirAll(dst, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if err := CloneConvFolder(ctx, src, dst, doc); !errors.Is(err, context.Canceled) {
+			t.Errorf("an abandoned clone returned %v, want context.Canceled", err)
+		}
+		for _, path := range []string{ConvDocPath(dst), ConvTxnsDir(dst)} {
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Errorf("an abandoned clone wrote %s (stat err %v)", filepath.Base(path), err)
+			}
+		}
 	}
 }

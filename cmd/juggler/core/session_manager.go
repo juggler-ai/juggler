@@ -556,9 +556,12 @@ func (m *SessionManager) CreateConversationAt(name, requestedID string, place Co
 // doc.yjs starts a worker on an empty document that never reads the copy.
 //
 // fill runs outside the session actor: it may flush a worker, whose save goes
-// through it. When fill fails, or the session reached MaxConversations while it
-// ran, the id is not added, and the folder is left for the next load's
-// reconcile, as a crash between the two would leave it.
+// through it. When fill fails — a copy that broke, or one its caller abandoned —
+// the id is not added and the folder is deleted: the next load adopts every
+// folder the order does not name, so one left behind would come back as a
+// stray, half-written conversation. Only a crash between the two still leaves
+// one. When the session reached MaxConversations while fill ran, the copy is
+// whole and the folder is left for that reconcile.
 func (m *SessionManager) CreateConversationFilled(name, requestedID string, place ConversationPlacement, fill func(id string) error) (string, string, error) {
 	if fill == nil {
 		return m.createConversationOrdered(name, requestedID, place)
@@ -575,6 +578,11 @@ func (m *SessionManager) CreateConversationFilled(name, requestedID string, plac
 	}
 	id, finalName := created.a, created.b
 	if err := fill(id); err != nil {
+		if _, rmErr := runWrite(m, func(s *sessionState) (struct{}, error) {
+			return struct{}{}, s.store.removeConversationFiles(id, true)
+		}); rmErr != nil {
+			jlog.Error("[session.CreateFilled] conv=%s: removing the folder of a failed fill: %v", id, rmErr)
+		}
 		return "", "", err
 	}
 	_, err = runWrite(m, func(s *sessionState) (struct{}, error) {

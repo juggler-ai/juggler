@@ -178,6 +178,44 @@ func TestACloneDropsHeldSends(t *testing.T) {
 	}
 }
 
+// TestACloneWithNothingHeldIsNotDecoded: finding a copy's held sends means
+// decoding the whole document under the process-wide y-crdt lock, which every
+// conversation waits on, so a state that cannot hold one is passed through
+// untouched. The state here is not a document at all: decoding it would fail,
+// so passing it through is the proof it was never decoded.
+func TestACloneWithNothingHeldIsNotDecoded(t *testing.T) {
+	state := []byte("\x01\x02 not a y-crdt update, and nothing in it is held \xff")
+	out, changed, err := WithoutHeldSends(state)
+	if err != nil || changed || string(out) != string(state) {
+		t.Fatalf("WithoutHeldSends = (%q, changed %v, err %v); want the state back untouched", out, changed, err)
+	}
+}
+
+// TestACloneDropsAQueuedCompactWithNoHold: a queued /compact waits on a turn
+// the copy does not have, and is dropped like a held send even when no entry
+// carries a hold — the skip for a state with nothing held must not miss it.
+func TestACloneDropsAQueuedCompactWithNoHold(t *testing.T) {
+	doc := NewConversationDocument("conv-clone-src", "user:test")
+	t.Cleanup(doc.Destroy)
+	ycrdtMu.Lock()
+	arr := doc.ensurePendingArrayLocked("")
+	m := conversationItemToYMap(newUserItem(UserMessageInput{Text: "/compact"}))
+	arr.Insert(0, ycrdt.ArrayAny{m})
+	doc.doc.Transact(func(_ *ycrdt.Transaction) { m.Set(keyQueuedCompaction, queuedCompactAll) }, doc.txOrigin())
+	ycrdtMu.Unlock()
+
+	stripped, changed, err := WithoutHeldSends(doc.ToState())
+	if err != nil || !changed {
+		t.Fatalf("WithoutHeldSends = changed %v, err %v; want the queued /compact dropped", changed, err)
+	}
+	clone := NewConversationDocument("conv-clone-src", "user:test")
+	t.Cleanup(clone.Destroy)
+	if err := clone.LoadFromState(stripped); err != nil {
+		t.Fatal(err)
+	}
+	requireLabels(t, "the clone's queue", docQueuedLabels(clone, ""), nil)
+}
+
 // TestHeldIndexWritesOutlastAReader: every write and the final removal of the
 // index land while another process keeps opening the file — a scanner, the
 // search indexer, or a test polling it. Windows refuses to replace or delete a

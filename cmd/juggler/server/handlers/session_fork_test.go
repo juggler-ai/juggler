@@ -61,7 +61,7 @@ func TestCloneDocSource_LiveWorkerUsesSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("cloneDocSource: %v", err)
 	}
-	if err := core.CloneConvFolder(srcDir, dstDir, doc); err != nil {
+	if err := core.CloneConvFolder(t.Context(), srcDir, dstDir, doc); err != nil {
 		t.Fatalf("CloneConvFolder: %v", err)
 	}
 
@@ -101,7 +101,7 @@ func TestCloneDocSource_NoWorkerFlushesAndCopies(t *testing.T) {
 	if err != nil {
 		t.Fatalf("cloneDocSource: %v", err)
 	}
-	if err := core.CloneConvFolder(srcDir, dstDir, doc); err != nil {
+	if err := core.CloneConvFolder(t.Context(), srcDir, dstDir, doc); err != nil {
 		t.Fatalf("CloneConvFolder: %v", err)
 	}
 

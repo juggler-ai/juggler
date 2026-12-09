@@ -67,11 +67,18 @@ func TestCreateConversationFilledOrdersOnlyOnceFilled(t *testing.T) {
 		}
 	})
 
-	t.Run("a failed fill is never ordered", func(t *testing.T) {
+	// Its folder goes too: the next start adopts every folder the order does not
+	// name, so one left behind comes back as a stray copy — empty or half
+	// written — after a copy that failed, or that the user abandoned.
+	t.Run("a failed fill is never ordered and leaves no folder", func(t *testing.T) {
 		mgr := newManager(t)
-		var made string
+		var made, madeDir string
 		_, _, err := mgr.CreateConversationFilled("Copy", "", ConversationPlacement{}, func(id string) error {
 			made = id
+			madeDir, _ = mgr.ConvDir(id)
+			if err := os.WriteFile(ConvDocPath(madeDir), []byte("half a copy"), 0o644); err != nil {
+				t.Fatal(err)
+			}
 			return errors.New("source unreadable")
 		})
 		if err == nil {
@@ -79,6 +86,12 @@ func TestCreateConversationFilledOrdersOnlyOnceFilled(t *testing.T) {
 		}
 		if slices.Contains(mgr.GetSession().ConversationOrder, made) {
 			t.Errorf("order %v names %s, whose fill failed", mgr.GetSession().ConversationOrder, made)
+		}
+		if _, ok := mgr.ConvDir(made); ok {
+			t.Errorf("the session still knows %s, whose fill failed", made)
+		}
+		if _, err := os.Stat(madeDir); !os.IsNotExist(err) {
+			t.Errorf("the folder %s of a failed fill is still on disk (stat err %v)", madeDir, err)
 		}
 	})
 }

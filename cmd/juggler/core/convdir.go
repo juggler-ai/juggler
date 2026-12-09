@@ -5,8 +5,10 @@
 package core
 
 import (
+	"context"
 	"crypto/rand"
 	"fmt"
+	"io"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -131,41 +133,79 @@ func ConvProgramsDir(convDir string) string {
 // source's on-disk one, for a caller holding a more current copy (a live
 // worker's snapshot). When nil, the source's doc.yjs is copied, and a source
 // that has never saved one yields an empty clone rather than an error.
-func CloneConvFolder(srcDir, dstDir string, doc []byte) error {
+//
+// Once ctx is done the clone stops where it is, mid-file included, and returns
+// ctx's error; what it had written is the caller's to remove. A large
+// conversation on a slow disk takes minutes to copy, and the caller going away
+// is the only way to stop one.
+func CloneConvFolder(ctx context.Context, srcDir, dstDir string, doc []byte) error {
 	var err error
+	if err = ctx.Err(); err != nil {
+		return err
+	}
 	if doc != nil {
 		err = os.WriteFile(ConvDocPath(dstDir), doc, 0o644)
 	} else {
-		err = copyFileIfExists(ConvDocPath(srcDir), ConvDocPath(dstDir))
+		err = copyFileIfExists(ctx, ConvDocPath(srcDir), ConvDocPath(dstDir))
 	}
 	if err != nil {
 		return fmt.Errorf("write clone %s: %w", docFileName, err)
 	}
-	if err := copyDirContents(ConvTxnsDir(srcDir), ConvTxnsDir(dstDir)); err != nil {
+	if err := copyDirContents(ctx, ConvTxnsDir(srcDir), ConvTxnsDir(dstDir)); err != nil {
 		return fmt.Errorf("copy %s: %w", txnsDirName, err)
 	}
-	if err := copyDirContents(ConvAssetsDir(srcDir), ConvAssetsDir(dstDir)); err != nil {
+	if err := copyDirContents(ctx, ConvAssetsDir(srcDir), ConvAssetsDir(dstDir)); err != nil {
 		return fmt.Errorf("copy %s: %w", assetsDirName, err)
 	}
 	return nil
 }
 
-// copyFileIfExists copies src→dst. A missing src is not an error (it means the
-// source has nothing persisted yet); any other read/write failure is returned.
-func copyFileIfExists(src, dst string) error {
-	data, err := os.ReadFile(src)
+// copyFileIfExists copies src→dst, streaming, and stops with ctx's error once
+// ctx is done. A missing src is not an error (it means the source has nothing
+// persisted yet); any other read/write failure is returned.
+func copyFileIfExists(ctx context.Context, src, dst string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	in, err := os.Open(src)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil
 		}
 		return err
 	}
-	return os.WriteFile(dst, data, 0o644)
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, ctxReader{ctx, in})
+	if closeErr := out.Close(); err == nil {
+		err = closeErr
+	}
+	return err
+}
+
+// ctxReader is r, failing with ctx's error once ctx is done, so a copy through
+// it stops at the next read.
+type ctxReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (c ctxReader) Read(p []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return c.r.Read(p)
 }
 
 // copyDirContents copies every regular file in srcDir into dstDir (non-recursive
 // — txns/ and assets/ are flat). A missing srcDir is not an error.
-func copyDirContents(srcDir, dstDir string) error {
+func copyDirContents(ctx context.Context, srcDir, dstDir string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	entries, err := os.ReadDir(srcDir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -180,7 +220,7 @@ func copyDirContents(srcDir, dstDir string) error {
 		if e.IsDir() {
 			continue
 		}
-		if err := copyFileIfExists(filepath.Join(srcDir, e.Name()), filepath.Join(dstDir, e.Name())); err != nil {
+		if err := copyFileIfExists(ctx, filepath.Join(srcDir, e.Name()), filepath.Join(dstDir, e.Name())); err != nil {
 			return err
 		}
 	}

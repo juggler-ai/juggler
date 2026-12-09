@@ -634,12 +634,14 @@ func (api *SessionAPI) HandleCreateConversation(w http.ResponseWriter, r *http.R
 	}
 
 	// A duplicate is filled before it is ordered (CreateConversationFilled):
-	// until the copy is in, nothing can find the id to load it.
+	// until the copy is in, nothing can find the id to load it. The copy runs
+	// for as long as the request does: a viewer that closes, or aborts it,
+	// stops the copy, and the half-made copy is removed.
 	var fill func(id string) error
 	var dupErr error
 	if req.DuplicateFrom != "" {
 		fill = func(id string) error {
-			dupErr = api.duplicateConversationFiles(req.DuplicateFrom, id)
+			dupErr = api.duplicateConversationFiles(r.Context(), req.DuplicateFrom, id)
 			return dupErr
 		}
 	}
@@ -781,8 +783,9 @@ func (api *SessionAPI) seedModelFor(ctx context.Context, workspaceID string) *co
 // into the already-created destination folder, with no cross-worker writes, so
 // the destination is complete before it is announced. What a folder holds, and
 // so what a clone carries, is core.CloneConvFolder's to say; this decides only
-// which copy of the document is current.
-func (api *SessionAPI) duplicateConversationFiles(srcID, dstID string) error {
+// which copy of the document is current. It stops with ctx's error once ctx is
+// done, between steps and mid-file.
+func (api *SessionAPI) duplicateConversationFiles(ctx context.Context, srcID, dstID string) error {
 	mgr := api.manager()
 	srcDir, ok := mgr.ConvDir(srcID)
 	if !ok {
@@ -796,17 +799,22 @@ func (api *SessionAPI) duplicateConversationFiles(srcID, dstID string) error {
 	if err != nil {
 		return err
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if doc, err = withoutHeldSends(srcDir, doc); err != nil {
 		return err
 	}
-	return core.CloneConvFolder(srcDir, dstDir, doc)
+	return core.CloneConvFolder(ctx, srcDir, dstDir, doc)
 }
 
 // withoutHeldSends is the clone's document with the source's held sends taken
 // out (worker.WithoutHeldSends), read from srcDir when doc is nil. It returns
-// doc as given — nil meaning the file is copied as it stands — when there are
-// none to take out, and when the document cannot be read as one: what it holds
-// is then the clone's to fail on, as the source's own load would.
+// the document as it stands — the bytes it read, so the clone writes them
+// rather than reading the file a second time — when there are none to take
+// out, and when the document cannot be read as one: what it holds is then the
+// clone's to fail on, as the source's own load would. nil means the source has
+// no document.
 func withoutHeldSends(srcDir string, doc []byte) ([]byte, error) {
 	state := doc
 	if state == nil {
@@ -822,10 +830,10 @@ func withoutHeldSends(srcDir string, doc []byte) ([]byte, error) {
 	stripped, changed, err := worker.WithoutHeldSends(state)
 	if err != nil {
 		jlog.Error("[session.Duplicate] %s could not be read to drop its held sends, copying it as it stands: %v", srcDir, err)
-		return doc, nil
+		return state, nil
 	}
 	if !changed {
-		return doc, nil
+		return state, nil
 	}
 	return stripped, nil
 }

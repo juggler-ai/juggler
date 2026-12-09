@@ -2086,7 +2086,8 @@ function checkScaleLiterals(root = repoRoot) {
   }
 
   // A script's CSS is in its string and template literals, and nowhere else:
-  // not its comments, and not its object literals (`{ gap: 8 }`).
+  // not its comments, and not its object literals (`{ gap: 8 }`). Nor the CSS
+  // comments inside a literal, which are prose ("the pin's own padding: the").
   const { espree } = loadParser();
   for (const file of scripts) {
     const rel = relPath(root, file);
@@ -2098,7 +2099,7 @@ function checkScaleLiterals(root = repoRoot) {
     }
     for (const token of tokens) {
       if (token.type !== 'String' && token.type !== 'Template') continue;
-      token.value.split('\n').forEach((text, index) => {
+      stripComments(token.value).split('\n').forEach((text, index) => {
         for (const match of text.matchAll(SCALE_PROPERTY)) {
           const raw = /^[^;}\n"'`]*/.exec(text.slice(match.index + match[0].length))[0];
           const use = scaleProblem(match[1], raw);

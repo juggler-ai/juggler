@@ -728,6 +728,9 @@ try {
       '.d { border-radius: var(--radius-md) 0; }',
       '.e { border-top-left-radius: 50%; font-size: 1.2em !important; }',
       '.f { font-size: ${size}; padding: ${pad} 1rem; }',
+      // A CSS comment in the template is prose, apostrophes and all.
+      "/* inset by the pin's own padding: the",
+      '   rest of the sentence */ .g { padding: 0.5rem; }',
       '`;',
       '// a comment saying padding: 1rem is not CSS',
       'const box = { gap: 8, margin: 0 };',
@@ -777,7 +780,7 @@ try {
     'web/machine/m.css': '.m { gap: 0.75rem; }\n',
   });
   expectItems('scale-literal', arch.checkScaleLiterals(scaleRoot), [
-    'web/js/a.js:2', 'web/js/a.js:4', 'web/sdk/s.js:1', 'web/extensions/ext/style.css:1',
+    'web/js/a.js:2', 'web/js/a.js:4', 'web/js/a.js:9', 'web/sdk/s.js:1', 'web/extensions/ext/style.css:1',
     'web/css/components/x.css:1', 'web/css/components/x.css:2', 'web/css/components/x.css:4',
     'web/css/components/x.css:6', 'web/css/components/x.css:10', 'web/css/components/x.css:14',
     'web/css/components/x.css:16', 'web/css/components/x.css:19', 'web/machine/m.css:1',

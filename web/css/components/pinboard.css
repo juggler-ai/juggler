@@ -112,15 +112,22 @@ pinboard-shell.is-open .pinboard-panel {
 }
 
 /* Docked: a column of the row, the board's width, beside the conversation.
-   Nothing slides and nothing is dimmed — the board is part of the workspace,
+   Nothing slides and nothing is dimmed — the board is beside the conversation,
    not in front of it — and it opens and closes at once, since easing its width
-   would reflow the conversation on every frame of the way. */
+   would reflow the conversation on every frame of the way.
+
+   It is still the board, not one more of the conversation's columns, so it
+   keeps the panel's own border and shadow: the same surface as when it floats,
+   only placed differently. The margin is room for that shadow to fall on the
+   workspace instead of straight onto the last column. It sits outside the
+   board's width, so a drag still sets exactly the width the panel shows. */
 pinboard-shell.is-docked {
     position: relative;
     inset: auto;
     flex: none;
     width: var(--pinboard-width, 34rem);
     max-width: 100%;
+    margin-left: var(--space-16);
     pointer-events: auto;
 }
 
@@ -131,7 +138,6 @@ pinboard-shell.is-docked .pinboard-scrim {
 
 pinboard-shell.is-docked .pinboard-panel {
     width: 100%;
-    box-shadow: none;
     transform: none;
     transition: none;
 }

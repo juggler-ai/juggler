@@ -182,7 +182,7 @@ injectStylesOnce('code-editor-styles', `
 
 .code-editor .tok-heading,
 .code-editor .tok-strong {
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
 }
 
 .code-editor .tok-emphasis {
@@ -248,6 +248,7 @@ function phrases() {
  * @param {string} options.label - What the editor is, for a screen reader: usually the file's name.
  * @param {() => void} [options.onChange] - Heard after every change to the document.
  * @param {() => void} [options.onSave] - Heard on the save key (Ctrl/Cmd-S).
+ * @param {string} [options.className] - A class for the editor's element, beside `code-editor`.
  * @returns {Promise<CodeEditor>} The editor.
  */
 export async function createCodeEditor(options) {
@@ -256,6 +257,7 @@ export async function createCodeEditor(options) {
 
   const element = document.createElement('div');
   element.className = 'code-editor';
+  if (options.className) element.classList.add(options.className);
 
   const extensions = () => [
     cm.lineNumbers(),

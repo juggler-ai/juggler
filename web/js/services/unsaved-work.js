@@ -99,7 +99,7 @@ export function installUnloadGuard({ target = window, isDesktop = isDesktopWindo
  * @param {string[]} names - What is unsaved.
  * @returns {string} The sentence.
  */
-export function unsavedWorkSentence(names) {
+function unsavedWorkSentence(names) {
   return t('{n, plural, one {{name} has unsaved changes.} other {# files have unsaved changes.}}', {
     n: names.length, name: names.length === 1 ? names[0] : '',
   });

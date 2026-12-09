@@ -60,11 +60,11 @@ export async function runTests() {
         same(formatTokens(1000000), '1M', 'a round million');
         same(formatTokens(1500000), '1.5M', 'a part million');
         same(formatTokens(999999), '999k', 'the thousand tier floors');
-        same(formatTokens(2000), '2k', 'the thousand tier starts at 2000');
-        // Grouping is the locale's: with no UI language the runtime's default
-        // decides it (a POSIX default has none), so `1,500` is pinned for `en`.
-        same(formatTokens(1500), locale === 'en' ? '1,500' : new Intl.NumberFormat().format(1500),
-          'below 2000 the exact count, grouped');
+        same(formatTokens(1539), '1.5k', 'under 10k keeps one decimal, floored');
+        same(formatTokens(9999), '9.9k', 'the one-decimal tier floors');
+        same(formatTokens(2000), '2k', 'a redundant decimal is dropped');
+        same(formatTokens(10500), '10k', 'from 10k whole thousands');
+        same(formatTokens(999), '999', 'below 1000 the exact count');
         // A sub-second run rounds to zero; Intl.DurationFormat drops every
         // zero unit, which would leave "Completed in " with nothing after it.
         same(formatDuration(0), '0s', 'a zero duration');

@@ -194,8 +194,10 @@ export async function runTests() {
   try {
     /** @type {string[]} */
     const raw = [];
-    // A bare figure — the total, `~` for an estimate, the `/ window` — is data.
+    // A bare figure — the total, `~` for an estimate, the `/ window` — is data,
+    // and so is that `~` or `/` glued to a compact count such as `/ [1.9ķ ·]`.
     const DATA = /^[~\d,.\s/\u00A0]+$/;
+    const DATA_PREFIX = /^[~/\s\u00A0]+/;
     /**
      * Record every plain-English string the meter shows.
      * @param {string} where - The state, for the failure.
@@ -204,7 +206,7 @@ export async function runTests() {
       const shown = shownStrings(host);
       assert(shown.length >= 2, `expected the count and the aria-label (${where}), found ${shown.length}`);
       for (const s of shown) {
-        if (!DATA.test(s) && !isPseudoLocalized(s)) raw.push(`${where}: ${s}`);
+        if (!DATA.test(s) && !isPseudoLocalized(s.replace(DATA_PREFIX, ''))) raw.push(`${where}: ${s}`);
       }
     };
     /**

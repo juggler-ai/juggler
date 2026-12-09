@@ -25,6 +25,14 @@ import { assert } from '../utilities/test-helpers.js';
  */
 const ALLOWED = ['.window-caption-btn--close:hover'];
 
+/**
+ * A rule of CodeMirror's own theme, which it injects once the first editor
+ * mounts, so whether a lane holds them depends on which suites ran before.
+ * Its scoping classes are `ͼ` and a serial number; the app's rules for the
+ * editor are scoped under `.code-editor` instead.
+ */
+const CODEMIRROR_THEME = /^\.ͼ[0-9a-z]+(?![\w-])/;
+
 /** A declared colour value that is white written out. */
 const LITERAL_WHITE = /^(#fff|#ffffff|white|rgb\(255,\s*255,\s*255\)|rgba\(255,\s*255,\s*255,\s*1\))$/i;
 
@@ -78,6 +86,7 @@ export async function runTests() {
     const own = rules
       .filter(rule => LITERAL_WHITE.test(rule.style.getPropertyValue('color').trim()))
       .map(rule => rule.selectorText)
+      .filter(selector => !selector.split(',').every(part => CODEMIRROR_THEME.test(part.trim())))
       .filter(selector => !ALLOWED.some(allowed => selector.split(',').some(part => part.trim().endsWith(allowed))));
     assert(own.length === 0, `these write white text out: ${own.join(' | ')}`);
   });

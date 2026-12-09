@@ -10,8 +10,8 @@
  * grammar on the first file in that language. The ids are the ones
  * `sdk/lib/languages.js` resolves a path to, so the editor colours a file in the
  * language the viewer did. `unit:code-editor-languages` fails when that table
- * names a language that is neither here nor in {@link PLAIN_LANGUAGES}, and
- * loads every grammar here to prove it links.
+ * names a language that is neither here nor declared plain there, and loads
+ * every grammar here to prove it links.
  *
  * Each import below is a literal path, one per file, because the SDK boundary
  * lint declares every crossing into `web/js/vendor/` by name.
@@ -83,12 +83,6 @@ export const CODE_EDITOR_LANGUAGES = {
   docker: (cm) => legacyMode(cm, 'dockerFile'),
   diff: (cm) => legacyMode(cm, 'diff'),
 };
-
-/**
- * Language ids the editor deliberately shows uncoloured: `text` is no language,
- * and CodeMirror has no Makefile mode.
- */
-export const PLAIN_LANGUAGES = new Set(['text', 'makefile']);
 
 /**
  * The grammar for a language id, or none for plain text. A grammar that fails

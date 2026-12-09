@@ -196,6 +196,21 @@ const DYNAMIC_IMPORTS = [
     why: 'resolved from the engine snapshot\'s root, where engine_snapshot.go writes this file as engine-host.mjs',
   },
   {
+    file: 'tooling/vendor-codemirror/build.mjs', expr: "pathToFileURL(path.join(outDir, 'codemirror.mjs')).href",
+    targets: [], names: '*',
+    why: 'the bundle this build just wrote under web/js/vendor/codemirror, which the tree excludes',
+  },
+  {
+    file: 'tooling/vendor-codemirror/build.mjs', expr: 'pkg',
+    targets: [], names: '*',
+    why: 'a CodeMirror npm package, from the build\'s own node_modules: never a module of this tree',
+  },
+  {
+    file: 'tooling/vendor-codemirror/build.mjs', expr: 'pathToFileURL(path.join(outDir, file)).href',
+    targets: [], names: '*',
+    why: 'each bundle this build just wrote under web/js/vendor/codemirror, which the tree excludes',
+  },
+  {
     file: 'web/js/workers/diff-worker.js', expr: "new URL('../lib/diff-snapshot.js', scope.location.href).href",
     targets: ['web/js/lib/diff-snapshot.js'], names: '*',
     why: 'a classic worker resolves against its own location, which is this file',

@@ -159,7 +159,8 @@ export async function runTests() {
   // Suppressing the ring outside a focus state switches it off for good: the
   // base rule is at zero specificity, so it never comes back on :focus-visible.
   // That is right for a text field, which shows focus through the field look,
-  // and for nothing else.
+  // and for nothing else. CodeMirror marks its focused editor `.cm-focused`,
+  // which is a focus state as much as `.is-focused` is.
   check('only a text field suppresses the ring outside a focus state', () => {
     const field = /(^|[\s>])(input|textarea)$|-(input|field|textarea)$/;
     const offenders = rules
@@ -167,7 +168,7 @@ export async function runTests() {
       .flatMap(rule => rule.selectorText.split(/,\s*/))
       // A trailing `:not(…)` narrows which element it is, not what kind:
       // `textarea:not(.field-input)` is still a textarea.
-      .filter(part => !/:focus|:has\(|\.is-focused\b/.test(part) && !field.test(part.replace(/(:not\([^)]*\))+$/, '')));
+      .filter(part => !/:focus|:has\(|\.(is|cm)-focused\b/.test(part) && !field.test(part.replace(/(:not\([^)]*\))+$/, '')));
     assert(offenders.length === 0, `these switch the ring off for good: ${offenders.join(' | ')}`);
   });
 

@@ -109,19 +109,22 @@ export function formatTimeAgo(ms) {
 
 /**
  * Compact token count for UI labels: a million or more collapses to "NM" with
- * at most one decimal, 2000+ to "Nk", below that the exact count with thousands
- * separators. Both tiers floor, so a count never reads higher than it is.
+ * at most one decimal, 10,000+ to whole "Nk", 1000+ to "Nk" with at most one
+ * decimal, below that the exact count. Every tier floors, so a count never
+ * reads higher than it is. The counts are mostly estimates, so a fourth
+ * significant digit would claim precision they lack.
  * Shared by the footer token pill, thinking-message summaries, and the model
  * selector so token counts read consistently everywhere.
  * @param {number} n - Token count
- * @returns {string} Formatted count, e.g. "1.5M", "272k" or "1,500"
+ * @returns {string} Formatted count, e.g. "1.5M", "272k", "1.5k" or "614"
  */
 export function formatTokens(n) {
   const v = Math.max(0, Number(n) || 0);
   if (v >= 1000000) {
     return t('{n}M', { n: digits(Math.floor(v / 100000) / 10) }, { context: 'millions, in a compact count' });
   }
-  if (v >= 2000) return t('{n}k', { n: digits(Math.floor(v / 1000)) }, { context: 'thousands, in a compact count' });
+  if (v >= 10000) return t('{n}k', { n: digits(Math.floor(v / 1000)) }, { context: 'thousands, in a compact count' });
+  if (v >= 1000) return t('{n}k', { n: digits(Math.floor(v / 100) / 10) }, { context: 'thousands, in a compact count' });
   return formatLocaleNumber(v);
 }
 

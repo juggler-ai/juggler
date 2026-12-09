@@ -9,16 +9,23 @@
  * A language the app resolves a file to, with no grammar in the editor, opens
  * uncoloured and says nothing — the twin of what `unit:language-coverage` guards
  * for the viewer. Naming a language in `sdk/lib/languages.js` without giving it
- * a CodeMirror grammar in `lib/code-editor-languages.js`, or saying there it is
- * plain, fails here. Every grammar is also loaded, so a vendored file that does
- * not link against the core fails here rather than in a user's editor.
+ * a CodeMirror grammar in `lib/code-editor-languages.js`, or declaring it plain
+ * in {@link PLAIN_LANGUAGES}, fails here. Every grammar is also loaded, so a
+ * vendored file that does not link against the core fails here rather than in a
+ * user's editor.
  * @module _tests/code-editor-languages-test
  */
 
-import { CODE_EDITOR_LANGUAGES, PLAIN_LANGUAGES, loadCodeMirror } from '../lib/code-editor-languages.js';
+import { CODE_EDITOR_LANGUAGES, loadCodeMirror } from '../lib/code-editor-languages.js';
 import { createCodeEditor } from '../lib/code-editor.js';
 import { LANGUAGE_BY_EXT, LANGUAGE_BY_FILENAME } from '../../../sdk/lib/languages.js';
 import { assert } from '../../../js-tests/utilities/test-helpers.js';
+
+/**
+ * Language ids the editor deliberately shows uncoloured: `text` is no language,
+ * and CodeMirror has no Makefile mode.
+ */
+const PLAIN_LANGUAGES = new Set(['text', 'makefile']);
 
 /**
  * @typedef {object} TestResult

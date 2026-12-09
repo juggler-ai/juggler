@@ -411,11 +411,12 @@ export default [
   // ===================================================================
   // Node-side code, held to the same rules
   // ===================================================================
-  // ES modules run by Node: the lint and dead-code tooling with its tests, and
-  // the engine's Node host (web/js/*.mjs — engine-host-node.mjs, the sandbox
-  // it spawns, and their loader hooks).
+  // ES modules run by Node: the lint and dead-code tooling with its tests, the
+  // vendoring builds (tooling/vendor-*/build.mjs), and the engine's Node host
+  // (web/js/*.mjs — engine-host-node.mjs, the sandbox it spawns, and their
+  // loader hooks).
   {
-    files: ['tooling/**/*.js', 'web/js/**/*.mjs'],
+    files: ['tooling/**/*.js', 'tooling/**/*.mjs', 'web/js/**/*.mjs'],
     plugins: { '@stylistic': stylistic },
     languageOptions: {
       ecmaVersion: 'latest',

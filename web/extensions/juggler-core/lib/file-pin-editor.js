@@ -179,6 +179,7 @@ export async function openFileEditSession(options) {
     saved: baseline.text,
     language: options.language,
     label: basename(path) || path,
+    className: 'ci-code-content',
     onChange: () => {
       const dirty = editor.isDirty();
       if (dirty || wasDirty) keepCopy();
@@ -191,7 +192,6 @@ export async function openFileEditSession(options) {
   });
   wasDirty = editor.isDirty();
   if (resume?.position) editor.setPosition(resume.position);
-  editor.element.classList.add('ci-code-content');
   element.append(bar, editor.element);
 
   const hideBar = () => {

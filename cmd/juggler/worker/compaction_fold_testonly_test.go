@@ -387,6 +387,48 @@ func TestCompactUndoRestoresHistoryWithAssumedWindowNotice(t *testing.T) {
 	compactThenUndoOnce(t, w)
 }
 
+// A fold moves the history into its thread as copies and deletes the originals.
+// Once the undo stack that kept them is gone — as it is in a reload — the
+// originals' content has to go too: a document that still carries them after a
+// reload carries one more copy of the history for every fold it ever made, in
+// every save, and grows past what a load can finish.
+func TestCompactedDocumentReloadsAtTheSizeOfItsHistory(t *testing.T) {
+	w := NewConversationWorker("test-conv", "user:test")
+	defer w.doc.Destroy()
+	w.currentRun().storeState(StateIdle)
+	w.doc.SetMetadata("defaultModelConfig", map[string]any{"provider": "test", "model": "test"})
+	feedCompactionContextAndTools(w)
+	w.SetLLMCaller(func(_ context.Context, _ json.RawMessage, _ func(StreamChunk)) (*LLMResponse, error) {
+		return &LLMResponse{Blocks: []LLMResponseBlock{{Type: provider.ContentBlockTypeText, Content: "short summary"}}}, nil
+	})
+	const turns, turnSize = 20, 50_000
+	for i := range turns {
+		typ := ItemTypeUser
+		if i%2 == 1 {
+			typ = ItemTypeAssistant
+		}
+		w.tracker.InsertMessage(i, ConversationItem{Type: typ, ItemID: generateItemID(), Content: strings.Repeat(string(rune('a'+i)), turnSize)})
+		w.tracker.StopCapturing()
+	}
+
+	waitAck := captureAck(t, w, "client-1", "a1")
+	w.currentRun().handleCompact(json.RawMessage(`{"type":"compact","ackId":"a1"}`))
+	w.quiesce(t)
+	if result, _ := waitAck()["result"].(map[string]any); result["folded"] != true {
+		t.Fatalf("ack result = %v, want {folded:true}", result)
+	}
+
+	reloaded := NewConversationDocument("test-conv", "user:reload")
+	defer reloaded.Destroy()
+	if err := reloaded.LoadFromState(w.doc.ToState()); err != nil {
+		t.Fatal(err)
+	}
+	history := turns * turnSize
+	if size := len(reloaded.ToState()); size > history*3/2 {
+		t.Errorf("a reloaded compacted document saves %d bytes for %d bytes of history; the fold's deleted originals are still in it", size, history)
+	}
+}
+
 // Re-summarise is the recovery route, so it has to clear the marker and the
 // marker has to survive only until a summary actually exists.
 func TestResummariseClearsUnsummarizedMarker(t *testing.T) {

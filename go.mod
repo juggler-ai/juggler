@@ -101,3 +101,8 @@ replace github.com/fsnotify/fsnotify => ./3rdparty/fsnotify
 // otherwise links and which stops the linker pruning unused methods.
 // docs/genai-fork.md has the patch and when to drop it.
 replace google.golang.org/genai => ./3rdparty/genai
+
+// y-crdt plus Yjs's ContentType.delete and gc, which it leaves as TODO stubs,
+// so a deleted Y.Map or Y.Array never deleted what it held and every save kept
+// it. docs/y-crdt-fork.md has the patch and when to drop it.
+replace github.com/skyterra/y-crdt => ./3rdparty/y-crdt

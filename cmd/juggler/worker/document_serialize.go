@@ -384,26 +384,31 @@ func snapshotYValue(v any) yNode {
 	}
 }
 
-// appendYNode writes n at the end of the live array arr. Shared-type children
+// appendYNode writes n at the end of the live array arr (insertYNode). Callers
+// must be inside an active Transact and hold ycrdtMu.
+func appendYNode(arr *ycrdt.YArray, n yNode) {
+	insertYNode(arr, arr.GetLength(), n)
+}
+
+// insertYNode writes n into the live array arr at index. Shared-type children
 // are written only once their parent is in the document, the order
 // insertItemWithNested keeps for the reason it gives. A nil plain value is
 // skipped: y-crdt corrupts nil on encode. Callers must be inside an active
 // Transact and hold ycrdtMu.
-func appendYNode(arr *ycrdt.YArray, n yNode) {
-	end := arr.GetLength()
+func insertYNode(arr *ycrdt.YArray, index ycrdt.Number, n yNode) {
 	switch {
 	case n.isMap:
 		m := prelimYMap(n)
-		arr.Insert(end, ycrdt.ArrayAny{m})
+		arr.Insert(index, ycrdt.ArrayAny{m})
 		fillYMap(m, n)
 	case n.isArray:
 		child := ycrdt.NewYArray()
-		arr.Insert(end, ycrdt.ArrayAny{child})
+		arr.Insert(index, ycrdt.ArrayAny{child})
 		for _, el := range n.elems {
 			appendYNode(child, el)
 		}
 	case n.plain != nil:
-		arr.Insert(end, ycrdt.ArrayAny{n.plain})
+		arr.Insert(index, ycrdt.ArrayAny{n.plain})
 	}
 }
 

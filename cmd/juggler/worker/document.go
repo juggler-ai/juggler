@@ -768,10 +768,12 @@ func (cd *ConversationDocument) moveMessage(fromIndex, toIndex int) error {
 		return fmt.Errorf("to index %d out of bounds", toIndex)
 	}
 
+	// A Y.Map cannot be put back once deleted: deleting it deletes everything
+	// it holds. The message moves as a copy, written whole at its new place.
 	cd.doc.Transact(func(_ *ycrdt.Transaction) {
-		msg := cd.ensureItems().Get(ycrdt.Number(fromIndex))
+		msg := snapshotYValue(cd.ensureItems().Get(ycrdt.Number(fromIndex)))
 		cd.ensureItems().Delete(ycrdt.Number(fromIndex), 1)
-		cd.ensureItems().Insert(ycrdt.Number(toIndex), ycrdt.ArrayAny{msg})
+		insertYNode(cd.ensureItems(), ycrdt.Number(toIndex), msg)
 	}, cd.txOrigin())
 
 	return nil

@@ -24,6 +24,7 @@ the current release). The project follows semantic versioning.
 - `$` skills and `/` commands match anywhere in names, then descriptions
 - Z.AI conversations start on GLM-5.4 by default, not GLM-4.5
 - Fixed compaction failing with "final call returned no summary"
+- Fixed conversations growing with every compaction until they could no longer open
 - A loaded skill's own files are readable without granting its folder
 - ⌘/Ctrl+Enter always sends a message; Alt+Enter still starts a new line
 - Fixed Enter sending the message while confirming Japanese, Chinese or Korean input

@@ -50,16 +50,17 @@ injectStylesOnce('tasks-pin-styles', `
 .tasks-pin__list {
   display: flex;
   flex-direction: column;
-  gap: var(--space-8);
 }
 
 .tasks-pin__row {
   display: flex;
   flex-direction: column;
   gap: var(--space-8);
-  padding: var(--space-8);
-  border: 0.0625rem solid var(--border-color);
-  border-radius: var(--radius-md, 0.25rem);
+  padding-block: var(--space-8);
+}
+
+.tasks-pin__row + .tasks-pin__row {
+  border-top: 0.0625rem solid var(--border-subtle);
 }
 
 .tasks-pin__open {

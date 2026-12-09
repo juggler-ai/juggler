@@ -27,7 +27,6 @@ const STYLES = `
   width: 100%;
   height: auto;
   background: var(--bg-secondary);
-  border-radius: var(--radius-md);
 }
 
 .pdf-view-pagecount {

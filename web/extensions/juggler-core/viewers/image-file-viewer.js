@@ -19,8 +19,6 @@ const STYLES = `
   max-width: 100%;
   height: auto;
   align-self: flex-start;
-  border-radius: var(--radius-md);
-  background: var(--bg-secondary);
   cursor: zoom-in;
 }
 `;

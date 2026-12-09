@@ -43,6 +43,14 @@ injectStylesOnce('file-pin-styles', `
   flex: 1 0 auto;
 }
 
+/* Source sits straight on the pin, inset only by the pin's own padding: the
+   fill that sets code apart from prose in a transcript would be a second panel
+   inside this one. */
+.file-pin .ci-code-content {
+  padding: 0;
+  background: transparent;
+}
+
 .file-pin__note {
   color: var(--text-tertiary);
   font-size: var(--font-size-sm);

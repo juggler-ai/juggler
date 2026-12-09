@@ -16,8 +16,6 @@ const STYLES = `
 .media-view-player {
   display: block;
   max-width: 100%;
-  border-radius: var(--radius-md);
-  background: var(--bg-secondary);
 }
 
 video.media-view-player {
@@ -26,15 +24,12 @@ video.media-view-player {
 
 audio.media-view-player {
   width: 100%;
-  background: transparent;
 }
 
 .file-view-image {
   max-width: 100%;
   height: auto;
   align-self: flex-start;
-  border-radius: var(--radius-md);
-  background: var(--bg-secondary);
   cursor: zoom-in;
 }
 

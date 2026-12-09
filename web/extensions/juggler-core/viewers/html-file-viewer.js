@@ -47,13 +47,15 @@ const STYLES = `
   margin-bottom: var(--space-6);
 }
 
+/* No border or rounding: the frame sits flush in whatever panel shows it.
+   The canvas colour stays, because a page that sets no background of its own
+   is written for white and would be unreadable on a dark theme. */
 .html-view-frame {
   display: block;
   width: 100%;
   height: 70vh;
   min-height: 20rem;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
+  border: 0;
   background: var(--document-canvas);
 }
 
@@ -77,8 +79,6 @@ const STYLES = `
   min-height: 20rem;
   contain: size;
   overflow: hidden;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
   background: var(--document-canvas);
 }
 

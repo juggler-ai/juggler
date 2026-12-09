@@ -18,9 +18,9 @@ const t = translator('@juggler/core');
 // The cards stop at a readable width: on a wide board a row's controls would
 // otherwise sit a screen's width from the name they act on.
 //
-// Each file is a card whose rows share one grid — name, value, then the row's
-// two controls — through subgrid, so names, values and controls line up down
-// the card and the add row's two fields sit under the columns they fill.
+// Each file is a section whose rows share one grid — name, value, then the
+// row's two controls — through subgrid, so names, values and controls line up
+// down the section and the add row's two fields sit under the columns they fill.
 injectStylesOnce('env-pin-styles', `
 .env-pin {
   display: flex;
@@ -35,8 +35,8 @@ injectStylesOnce('env-pin-styles', `
   max-width: 56rem;
 }
 
-/* The explanation is an intro over the cards, not a placeholder in their
-   place: its own height, not the card's. */
+/* The explanation is an intro over the sections, not a placeholder in their
+   place: its own height, not the pin's. */
 .env-pin > .pin-empty {
   min-height: 0;
   padding: 0 var(--space-16);
@@ -66,20 +66,14 @@ injectStylesOnce('env-pin-styles', `
   font-size: var(--font-size-meta);
 }
 
-.env-pin__scope {
-  border: 0.0625rem solid var(--border-color);
-  border-radius: var(--radius-lg);
-  background: var(--bg-secondary);
-  overflow: hidden;
-}
-
+/* A file is a section under its heading, not a card: the pin is already the
+   panel, so the rows sit straight on it. */
 .env-pin__scope-head {
   display: flex;
   flex-direction: column;
   gap: var(--stack-gap-tight);
-  padding: var(--stack-gap) var(--pane-inset);
+  padding-bottom: var(--stack-gap);
   border-bottom: 0.0625rem solid var(--border-color);
-  background: var(--wash-1);
 }
 
 .env-pin__scope-title {
@@ -105,7 +99,7 @@ injectStylesOnce('env-pin-styles', `
   display: grid;
   grid-template-columns: subgrid;
   align-items: center;
-  padding: var(--space-4) var(--pane-inset);
+  padding-block: var(--space-4);
 }
 
 .env-pin__row {
@@ -138,7 +132,6 @@ injectStylesOnce('env-pin-styles', `
 .env-pin__add {
   padding-block: var(--stack-gap);
   border-top: 0.0625rem solid var(--border-color);
-  background: var(--wash-1);
 }
 
 .env-pin__add-name,

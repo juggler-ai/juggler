@@ -158,7 +158,7 @@ pinboard-shell.is-docked .pinboard-panel {
 
 .pinboard-resize-handle:hover,
 .pinboard-resize-handle.dragging {
-    background: var(--resize-handle-bg);
+    background: var(--accent-blue);
 }
 
 .pinboard-panel__main {
@@ -242,7 +242,7 @@ pinboard-rail.is-resizing .pinboard-rail__resize {
 
 .pinboard-rail__resize:hover,
 .pinboard-rail__resize.dragging {
-    background: var(--resize-handle-bg);
+    background: var(--accent-blue);
 }
 
 .pinboard-rail__inner {

@@ -369,6 +369,57 @@ func snapshotYValue(v any) yNode {
 	}
 }
 
+// boundCompactionTranscripts empties the transcript of a compaction thread
+// nested at depth, and of every compaction thread under it, once the chain has
+// reached maxNestedCompactionTranscripts. It edits the snapshot in place, before
+// it is written, because this is the copy that lands in the document: the
+// condensation on the way in works on ConversationItem values, and the fold
+// re-reads its source from the live maps, so only the written nodes can be held
+// to the bound reliably.
+//
+// A thread's goal and result are left alone; only the transcript below the bound
+// goes, and with it everything nested inside it.
+func boundCompactionTranscripts(n *yNode, depth int) {
+	if n == nil || !n.isMap {
+		return
+	}
+	item := nodeConversationItem(*n)
+	if !summarizedCompactionThread(item) {
+		return
+	}
+	items, ok := n.entries[keyItems]
+	if !ok || !items.isArray || len(items.elems) == 0 {
+		return
+	}
+	if depth >= maxNestedCompactionTranscripts {
+		n.entries[keyItems] = yNode{isArray: true}
+		return
+	}
+	for i := range items.elems {
+		boundCompactionTranscripts(&items.elems[i], depth+1)
+	}
+}
+
+// nodeConversationItem reads the fields of a snapshot that decide what an item
+// is: its type, and whether it is a summarized compaction thread.
+func nodeConversationItem(n yNode) ConversationItem {
+	it := ConversationItem{}
+	if v, ok := n.entries[keyType]; ok {
+		it.Type, _ = v.plain.(string)
+	}
+	if v, ok := n.entries[keyBoundedCompaction]; ok {
+		it.BoundedCompaction, _ = v.plain.(bool)
+	}
+	if v, ok := n.entries[keyResult]; ok {
+		// A committed summary is a JSON string. An absent or null result is an
+		// unsummarized fold, which is never condensed.
+		if text, isString := v.plain.(string); isString && text != "" {
+			it.Result = json.RawMessage(`""`)
+		}
+	}
+	return it
+}
+
 // appendYNode writes n at the end of the live array arr. Shared-type children
 // are written only once their parent is in the document, the order
 // insertItemWithNested keeps for the reason it gives. A nil plain value is

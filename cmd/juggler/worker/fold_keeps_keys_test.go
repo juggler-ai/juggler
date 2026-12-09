@@ -65,7 +65,7 @@ func TestCompactionFoldKeepsEveryKeyOfWhatItFolds(t *testing.T) {
 	// the prompt.
 	nestedItems := []ConversationItem{}
 	for _, it := range items[0:4] {
-		nestedItems = append(nestedItems, condenseForRefold(it))
+		nestedItems = append(nestedItems, condenseForRefold(it, 1))
 	}
 	nestedItems = append(nestedItems, ConversationItem{Type: ItemTypeUser, ItemID: promptID, Content: "summarize"})
 	nestedJSON, err := json.Marshal(nestedItems)

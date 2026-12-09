@@ -638,10 +638,18 @@ func spliceSummaryIntoPrefix(arr *ycrdt.YArray, start, count int, keep []int, su
 	}
 	var folded []yNode
 	if summary.Items != nil {
+		// The items are being lifted into the new summary, so they stand one
+		// compaction thread deeper than the array they leave. A chain that has
+		// reached its bound keeps only summaries from there down, which is what
+		// boundCompactionTranscripts enforces on the copy that lands.
+		depth := 1 + compactionDepthOf(arr)
 		for i := start; i < start+count; i++ {
-			if !kept[i] {
-				folded = append(folded, foldedItemSnapshot(arr.Get(ycrdt.Number(i))))
+			if kept[i] {
+				continue
 			}
+			n := foldedItemSnapshot(arr.Get(ycrdt.Number(i)), depth)
+			boundCompactionTranscripts(&n, depth)
+			folded = append(folded, n)
 		}
 	}
 	if len(keep) == 0 {

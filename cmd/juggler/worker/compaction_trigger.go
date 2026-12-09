@@ -695,9 +695,12 @@ func (r *run) compactToFit(limitErr *provider.ContextLimitExceededError, modelCo
 		ItemID:  promptID,
 		Content: defaultSummarizationPromptMarker,
 	}
+	// The folded prefix is lifted into the new summary thread, so it stands one
+	// compaction deeper than the array it leaves.
+	depth := 1 + r.targetCompactionDepth()
 	nested := make([]ConversationItem, 0, len(folded)+1)
 	for _, it := range folded {
-		nested = append(nested, condenseForRefold(it))
+		nested = append(nested, condenseForRefold(it, depth))
 	}
 	nested = append(nested, promptItem)
 	nestedJSON, err := json.Marshal(nested)

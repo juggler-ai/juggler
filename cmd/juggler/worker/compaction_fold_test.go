@@ -6,6 +6,7 @@ package worker
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -294,6 +295,116 @@ func TestFoldConversationForCompactionSwallowsPriorSummary(t *testing.T) {
 	}
 }
 
+// TestFoldConversationForCompactionBoundsNestedTranscripts verifies that
+// re-folding does not lengthen the compaction chain: a fold nests the prior
+// summary with its transcript only up to maxNestedCompactionTranscripts, and
+// deeper than that the summary nests without one. Without the bound every fold
+// copied the whole chain again, so a conversation compacted on every long day
+// grew by itself until the document could no longer be loaded.
+func TestFoldConversationForCompactionBoundsNestedTranscripts(t *testing.T) {
+	w := NewConversationWorker("test-conv", "user:test")
+	defer w.doc.Destroy()
+	w.currentRun().storeState(StateIdle)
+
+	// A chain already deeper than the bound: the prior summary's transcript
+	// holds a second summary, whose transcript holds a third.
+	deepestID := generateItemID()
+	deepestNested, _ := json.Marshal([]ConversationItem{{Type: ItemTypeUser, ItemID: generateItemID(), Content: "ancient history"}})
+	middleID := generateItemID()
+	middleNested, _ := json.Marshal([]ConversationItem{{
+		Type: ItemTypeThread, ItemID: deepestID, Goal: "Compacted conversation history",
+		BoundedCompaction: true, Result: json.RawMessage(`"deepest summary"`), Items: deepestNested,
+	}})
+	priorID := generateItemID()
+	priorNested, _ := json.Marshal([]ConversationItem{{
+		Type: ItemTypeThread, ItemID: middleID, Goal: "Compacted conversation history",
+		BoundedCompaction: true, Result: json.RawMessage(`"middle summary"`), Items: middleNested,
+	}})
+	w.doc.doc.Transact(func(_ *ycrdt.Transaction) {
+		arr := w.doc.ensureItems()
+		arr.Push(ycrdt.ArrayAny{conversationItemToYMap(ConversationItem{
+			Type: ItemTypeThread, ItemID: priorID, Goal: "Compacted conversation history",
+			BoundedCompaction: true, Result: json.RawMessage(`"latest summary"`), Items: priorNested,
+		})})
+		arr.Push(ycrdt.ArrayAny{conversationItemToYMap(ConversationItem{Type: ItemTypeUser, ItemID: generateItemID(), Content: "new work"})})
+	}, w.doc.authorID)
+
+	threadID, folded, err := w.currentRun().foldConversationForCompaction(w.turn.thread, compactFoldOptions{})
+	if err != nil || !folded {
+		t.Fatalf("fold = (%q, %v, %v), want folded success", threadID, folded, err)
+	}
+
+	// Walk what actually landed. The prior summary is now the root summary's
+	// transcript; the middle summary sits one level down and is at the bound, so
+	// its transcript is gone while its own text survives.
+	nodes := compactChainNodes(t, w, threadID)
+	if len(nodes) != maxNestedCompactionTranscripts {
+		t.Fatalf("landed chain has %d browsable levels, want %d", len(nodes), maxNestedCompactionTranscripts)
+	}
+	if nodes[0].id != priorID || nodes[1].id != middleID {
+		t.Fatalf("chain ids = %v, want [%s %s]", nodeIDs(nodes), priorID, middleID)
+	}
+	if nodes[0].transcriptLen == 0 {
+		t.Fatal("prior summary at depth 0 lost its transcript")
+	}
+	// The half at the bound may keep the summarization prompt it was folded
+	// with, but nothing from the history below it.
+	sawHistory := false
+	for _, it := range w.doc.GetItemsFromArray(w.doc.GetThreadItemsArray(nodes[1].id)) {
+		if it.Type != ItemTypeUser || it.ItemID != nodes[1].promptID {
+			sawHistory = true
+		}
+	}
+	if sawHistory {
+		t.Fatalf("summary at the bound kept history: %+v", w.doc.GetItemsFromArray(w.doc.GetThreadItemsArray(nodes[1].id)))
+	}
+	if nodes[1].result != "middle summary" {
+		t.Fatalf("summary at the bound lost its result: %q", nodes[1].result)
+	}
+}
+
+// TestNestedCompactionChainStaysBoundedAcrossFolds folds five times in a row
+// and checks the chain does not grow past maxNestedCompactionTranscripts
+// levels of transcript. This is the property the load depends on.
+func TestNestedCompactionChainStaysBoundedAcrossFolds(t *testing.T) {
+	w := NewConversationWorker("test-conv", "user:test")
+	defer w.doc.Destroy()
+	w.currentRun().storeState(StateIdle)
+
+	add := func(i int) {
+		w.doc.doc.Transact(func(_ *ycrdt.Transaction) {
+			w.doc.ensureItems().Push(ycrdt.ArrayAny{conversationItemToYMap(ConversationItem{
+				Type: ItemTypeUser, ItemID: generateItemID(), Content: echoableTurn(fmt.Sprintf("turn %d", i)),
+			})})
+		}, w.doc.authorID)
+	}
+
+	var lastID string
+	for round := 0; round < 5; round++ {
+		add(round)
+		id, folded, err := w.currentRun().foldConversationForCompaction(w.turn.thread, compactFoldOptions{})
+		if err != nil || !folded {
+			t.Fatalf("round %d: fold = (%q, %v, %v), want folded", round, id, folded, err)
+		}
+		lastID = id
+		// Commit the summary the pickup would write, so the next fold sees a
+		// summarized thread and nests it.
+		w.doc.doc.Transact(func(_ *ycrdt.Transaction) {
+			m := w.doc.GetThreadYMap(id)
+			m.Set("result", fmt.Sprintf(`"summary %d"`, round))
+		}, w.doc.authorID)
+	}
+
+	nodes := compactChainNodes(t, w, lastID)
+	for i, n := range nodes {
+		t.Logf("level %d id=%s transcript=%d result=%q", i, n.id, n.transcriptLen, n.result)
+	}
+	depth := len(nodes)
+	if depth > maxNestedCompactionTranscripts+1 {
+		t.Fatalf("compaction chain is %d transcripts deep after 5 folds, want <= %d", depth, maxNestedCompactionTranscripts)
+	}
+}
+
 // TestFoldConversationForCompactionPinsPendingFold verifies that an in-flight
 // unsummarized fold thread (no result yet) is pinned: the fold covers only the
 // fresh history after it and never nests the pending fold.
@@ -367,4 +478,56 @@ func threadResult(w *ConversationWorker, threadID string) string {
 	defer ycrdtMu.Unlock()
 	v, _ := m.Get("result").(string)
 	return v
+}
+
+// compactChainNode is one level of a landed compaction chain.
+type compactChainNode struct {
+	id            string
+	result        string
+	transcriptLen int
+	promptID      string
+}
+
+// compactChainNodes walks the compaction chain that actually landed, from the
+// newest summary down, reading each level's live transcript.
+func compactChainNodes(t *testing.T, w *ConversationWorker, threadID string) []compactChainNode {
+	t.Helper()
+	var out []compactChainNode
+	for threadID != "" {
+		items := w.doc.GetItemsFromArray(w.doc.GetThreadItemsArray(threadID))
+		node := compactChainNode{transcriptLen: len(items)}
+		for _, it := range items {
+			if !summarizedCompactionThread(it) {
+				continue
+			}
+			node.id = it.ItemID
+			node.result = threadResultString(it)
+			break
+		}
+		if node.id == "" {
+			break
+		}
+		out = append(out, node)
+		threadID = node.id
+	}
+	return out
+}
+
+// nodeIDs formats a chain's ids for a failure message.
+func nodeIDs(nodes []compactChainNode) []string {
+	out := make([]string, len(nodes))
+	for i, n := range nodes {
+		out[i] = n.id
+	}
+	return out
+}
+
+// threadYMaps returns a thread's live transcript array for a nested thread read.
+func threadYMaps(t *testing.T, w *ConversationWorker, threadID string) *ycrdt.YArray {
+	t.Helper()
+	arr := w.doc.GetThreadItemsArray(threadID)
+	if arr == nil {
+		t.Fatalf("thread %s not found", threadID)
+	}
+	return arr
 }

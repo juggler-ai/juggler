@@ -518,19 +518,33 @@ func summarizedCompactionThread(it ConversationItem) bool {
 	return it.Type == ItemTypeThread && it.BoundedCompaction && hasThreadResult(it)
 }
 
+// maxNestedCompactionTranscripts bounds how many compaction transcripts one
+// chain keeps. Re-folding merely moves history, so an earlier fold never needs
+// its own transcript to summarize the next one: a thread's wire form is its
+// goal + result. Without a bound each fold nests the whole chain again, so a
+// conversation compacted on every long day doubles its document per fold — a
+// few dozen folds reach hundreds of megabytes, past what a load can finish.
+// The newest transcripts are kept because they are the ones a reader is
+// likeliest to open; everything older stays as its summary.
+const maxNestedCompactionTranscripts = 2
+
 // condenseForRefold returns the form in which an item nests inside a new
 // compaction fold. A summarized prior compaction thread sheds its prompt pointer
 // and run-control flags, which belonged to the summarization run it has
 // finished. Every other item nests verbatim.
 //
-// Its folded transcript (Items) nests with it, so every earlier compaction
-// stays browsable at any depth: compaction moves history, it never deletes it.
+// Its folded transcript (Items) nests with it, so the compactions just behind
+// the new one stay browsable: compaction moves history, it never deletes it.
 // Keeping it costs the model nothing — a thread's wire form (appendThreadMessages)
 // is its goal + result and never reads Items, so the reducer's source and
 // fingerprint see the prior summary exactly as the live conversation rendered it.
 // FoldedRuns survive for the same reason: they are the caller's pairing for
 // calls that have already returned.
-func condenseForRefold(it ConversationItem) ConversationItem {
+//
+// depth is how many compaction threads already stand between the root and this
+// item. At maxNestedCompactionTranscripts and beyond the transcript is dropped
+// and the item nests as its summary alone; see condenseTranscript.
+func condenseForRefold(it ConversationItem, depth int) ConversationItem {
 	if !summarizedCompactionThread(it) {
 		return it
 	}
@@ -545,16 +559,55 @@ func condenseForRefold(it ConversationItem) ConversationItem {
 		// note, not a summary, and it is still shown as its tool's.
 		HandedOff:  it.HandedOff,
 		FoldedBy:   it.FoldedBy,
-		Items:      it.Items,
+		Items:      condenseTranscript(it.Items, depth),
 		FoldedRuns: it.FoldedRuns,
 	}
+}
+
+// condenseTranscript returns a compaction thread's transcript as it should nest
+// at depth, with every compaction thread inside it condensed in turn. At the
+// bound it returns nil, dropping the transcript and everything under it.
+//
+// The recursion has to work on the transcript's own JSON rather than on the
+// ConversationItem values the caller holds: condenseForRefold returns a copy,
+// and a fold re-reads its source from the live document (refoldFromLive), so a
+// copy made at one level does not survive into the next.
+func condenseTranscript(raw json.RawMessage, depth int) json.RawMessage {
+	if len(raw) == 0 || depth >= maxNestedCompactionTranscripts {
+		return nil
+	}
+	var items []ConversationItem
+	if json.Unmarshal(raw, &items) != nil {
+		return raw
+	}
+	condensed := make([]ConversationItem, len(items))
+	changed := false
+	for i, it := range items {
+		if summarizedCompactionThread(it) {
+			condensed[i] = condenseForRefold(it, depth+1)
+			changed = true
+			continue
+		}
+		condensed[i] = it
+	}
+	if !changed {
+		return raw
+	}
+	out, err := json.Marshal(condensed)
+	if err != nil {
+		return raw
+	}
+	return out
 }
 
 // foldedItemSnapshot reads one item of a range being folded in the form it nests
 // in the fold, every key and every value's shape included: verbatim, except that
 // a summarized prior compaction thread keeps only the fields condenseForRefold
-// keeps. Callers MUST hold ycrdtMu.
-func foldedItemSnapshot(v any) yNode {
+// keeps, with its transcript once the chain is deep enough.
+//
+// depth is the number of compaction threads between the root and this item; the
+// caller counts as it descends (see compactionDepthOf). Callers MUST hold ycrdtMu.
+func foldedItemSnapshot(v any, depth int) yNode {
 	n := snapshotYValue(v)
 	m, ok := v.(*ycrdt.YMap)
 	if !ok {
@@ -564,7 +617,7 @@ func foldedItemSnapshot(v any) yNode {
 	if !summarizedCompactionThread(item) {
 		return n
 	}
-	data, err := json.Marshal(condenseForRefold(item))
+	data, err := json.Marshal(condenseForRefold(item, depth))
 	var keep map[string]json.RawMessage
 	if err != nil || json.Unmarshal(data, &keep) != nil {
 		return n
@@ -575,6 +628,53 @@ func foldedItemSnapshot(v any) yNode {
 		}
 	}
 	return n
+}
+
+// compactionDepthOf counts the summarized compaction threads above item, on the
+// path from the root to it. A compaction item's nested transcript is a child of
+// it, so the item stands one deeper than the compaction thread holding it.
+//
+// This is the same measure the reader sees: the root's summary is depth 0, the
+// one it swallowed depth 1, and so on. Callers must hold at least a read hold.
+func compactionDepthOf(parent ycrdt.IAbstractType) int {
+	depth := 0
+	for p := parent; p != nil; {
+		item := p.GetItem()
+		if item == nil || item.Parent == nil {
+			break
+		}
+		holder, ok := item.Parent.(ycrdt.IAbstractType)
+		if !ok {
+			break
+		}
+		holderMap, ok := holder.(*ycrdt.YMap)
+		if !ok || !summarizedCompactionThread(yMapToConversationItem(holderMap)) {
+			break
+		}
+		depth++
+		p = holder
+	}
+	return depth
+}
+
+// targetCompactionDepth is how far the run's target array stands below the
+// root: 0 for the root's own array, 1 inside the newest summary's transcript,
+// and so on.
+func (r *run) targetCompactionDepth() int {
+	return r.compactionDepthOfThread(r.t.thread.itemID)
+}
+
+// compactionDepthOfThread is compactionDepthOf for the transcript of the thread
+// threadItemID names, or 0 when the document has no such thread. It takes the
+// hold compactionDepthOf expects and gives it straight back.
+func (r *run) compactionDepthOfThread(threadItemID string) int {
+	ycrdtMu.Lock()
+	defer ycrdtMu.Unlock()
+	arr := r.doc.threadItemsArrayLocked(threadItemID)
+	if arr == nil {
+		return 0
+	}
+	return compactionDepthOf(arr)
 }
 
 // compactFoldOptions shapes a /compact or /handoff fold.
@@ -728,9 +828,12 @@ func (r *run) foldConversationForCompaction(dest threadContext, opts compactFold
 		ItemID:  promptID,
 		Content: DefaultSummarizationPrompt,
 	}
+	// These items are about to be lifted into the new summary thread, so each
+	// stands one compaction deeper than the array they leave.
+	depth := 1 + r.compactionDepthOfThread(dest.itemID)
 	nested := make([]ConversationItem, 0, len(folding)+1)
 	for _, it := range folding {
-		nested = append(nested, condenseForRefold(it))
+		nested = append(nested, condenseForRefold(it, depth))
 	}
 	nested = append(nested, promptItem)
 	nestedJSON, err := json.Marshal(nested)

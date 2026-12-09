@@ -391,7 +391,7 @@ func TestHandoffFoldIsSwallowedWithItsFlag(t *testing.T) {
 		Type: ItemTypeThread, ItemID: "h-fold", Goal: handoffFoldGoal,
 		BoundedCompaction: true, HandedOff: true, FoldedBy: freshContextToolName, Result: json.RawMessage(`"the note"`),
 	}
-	if c := condenseForRefold(prior); !c.HandedOff || c.FoldedBy != freshContextToolName {
+	if c := condenseForRefold(prior, 1); !c.HandedOff || c.FoldedBy != freshContextToolName {
 		t.Fatalf("condenseForRefold dropped the handoff flags (handedOff=%v foldedBy=%q): the nested tile would read as a summary", c.HandedOff, c.FoldedBy)
 	}
 }

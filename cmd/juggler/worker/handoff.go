@@ -164,9 +164,12 @@ func (r *run) prepareHandoffFold(resultID, note string, opening []string) (prepa
 		return preparedHandoffFold{}, freshContextFailedRefusal
 	}
 
+	// The plan's items are lifted into the handoff thread, so they stand one
+	// compaction deeper than the array they leave.
+	depth := 1 + r.targetCompactionDepth()
 	nested := make([]ConversationItem, 0, len(plan.folded)+1)
 	for _, it := range plan.folded {
-		nested = append(nested, condenseForRefold(it))
+		nested = append(nested, condenseForRefold(it, depth))
 	}
 	nested = append(nested, ConversationItem{Type: ItemTypeUser, ItemID: promptID, Content: handoffPromptMarker})
 	nestedJSON, err := json.Marshal(nested)

@@ -7,32 +7,28 @@ the current release). The project follows semantic versioning.
 ## [Unreleased]
 
 - Clicking the token meter shows where tokens go: MCP servers, tools, instructions, provider
+- Files pinned on the pinboard can be edited and saved in place
 - New conversations show their starting token cost when tools make it large
 - Plan approvals let you add a note for the agent when you approve
-- Optional Fresh Context capability lets agents replace their context with a note to themselves
+- Optional "Fresh Context" capability lets agents decide when to replace their context with a note to themselves (enable this in settings/extensions)
+- Added an option for enter to start a new line instead of sending (Settings › Keyboard shortcuts)
 - Agents can run threads and new conversations on your cheap, standard or advanced model
 - Commands can name a model tier, such as `model: cheap`
 - Commands whose model is unavailable stop instead of using the conversation's model
 - Settings, accounts and MCP servers saved by newer versions survive using older ones
-- File source views have a copy button, and selecting text skips line numbers
-- Files pinned on the pinboard can be edited and saved in place
-- Suggested replies offer a standard "Go ahead" when the agent awaits your say-so
-- Long conversations get a suggested reply handing the task to a new conversation
-- New conversations suggest prompts from the project's git state, plus Juggler tips
+- Improved the prompt suggestions system to provide more useful ideas
 - macOS: windows return to their own Spaces when Juggler restarts or updates
 - macOS: the Dock icon's right-click menu has New Window
 - Settings' default-model picker lists accounts added since the panel opened
 - Settings' Defaults tab is split into Models, Conversations and Sub-agents tabs
+- `$` skills and `/` commands match anywhere in names, then descriptions
 - Z.AI conversations start on GLM-5.4 by default, not GLM-4.5
 - Fixed automatic compaction failing on long threads with "final call returned no summary"
-- `$` skills and `/` commands match anywhere in names, then descriptions
-- Batch reads outside the project ask for approval instead of failing, even under YOLO
 - A loaded skill's own files are readable without granting its folder
-- Enter can start a new line instead of sending (Settings › Keyboard shortcuts)
 - ⌘/Ctrl+Enter always sends a message; Alt+Enter still starts a new line
 - Fixed Enter sending the message while confirming Japanese, Chinese or Korean input
 - Fixed the agent pinning a second copy of something you'd already pinned
-- The Git pin shows a spinner wherever it is waiting on git
+- The Git pin shows more spinners when it is waiting
 - Markdown and HTML file pins have a Source button in their toolbar
 - SVG previews scale to fit the view, and zoom by pinch, Ctrl/⌘-scroll or buttons
 - Fixed agents refusing to open threads inside threads you nested yourself

@@ -1114,6 +1114,13 @@ type ProviderInfo struct {
 	// provider whose live numbers are absent, estimated, cumulative across calls,
 	// or otherwise unfit for the meter (e.g. ACP agents) must leave this unset.
 	StreamsLiveUsage bool
+	// OwnContextBy names whoever adds context of their own to every request,
+	// unseen by Juggler — a CLI that puts its own prompt, instruction files and
+	// memory in front of what it is sent. The context meter shows what such a
+	// provider reports beyond Juggler's request as a part under this name, rather than
+	// spreading it over Juggler's parts as estimation error. Set it only for a
+	// provider that reports real input usage; empty for one that adds nothing.
+	OwnContextBy string
 	// ContinuesOnToolResultsOnly marks a provider whose cheap continuation of a
 	// turn carries the results of the tools it called and nothing after them —
 	// the Claude Code CLI, parked mid-turn on its MCP tool calls, takes results

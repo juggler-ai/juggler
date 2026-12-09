@@ -27,6 +27,13 @@ type docRefs struct {
 	// whole. The user message that opened a round-trip carries its id too but
 	// sits on the input side, and is skipped.
 	latestTxns map[string]bool
+	// firstTxns is the transactionId of each thread's first round-trip, read
+	// the same way: the trim keeps these whole too. Only a first round-trip,
+	// with no conversation yet in its input, measures what a provider adds of
+	// its own (the footer's "Added by Claude Code",
+	// web/js/services/context-breakdown.js), and its input is small for the
+	// same reason.
+	firstTxns map[string]bool
 	// assets is every asset id an item, a draft or a queued message names.
 	assets map[string]bool
 	// unsettled is the tool-use id of every tool-action not yet settled.
@@ -49,7 +56,8 @@ type docRefs struct {
 func (cd *ConversationDocument) collectRefs() docRefs {
 	ycrdtMu.Lock()
 	defer ycrdtMu.Unlock()
-	refs := docRefs{txns: map[string]bool{}, latestTxns: map[string]bool{}, assets: map[string]bool{}, unsettled: map[string]bool{}}
+	refs := docRefs{txns: map[string]bool{}, latestTxns: map[string]bool{}, firstTxns: map[string]bool{},
+		assets: map[string]bool{}, unsettled: map[string]bool{}}
 	refs.addDraft(refField(cd.metadata, keyDraft))
 	refs.addQueue(refField(cd.root, keyPendingItems))
 	if arr := cd.getItems(); arr != nil {
@@ -60,21 +68,30 @@ func (cd *ConversationDocument) collectRefs() docRefs {
 
 // addItems adds the references of one items array, and of every array nested
 // in it. Newest first, so the first round-trip output met is the array's
-// latest. An item is a Y.Map, or a plain object where a client wrote one.
+// latest, and the last met its first. An item is a Y.Map, or a plain object where a client wrote one.
 //
 // It descends into any item's nested items, not only a thread's: a set that
 // keeps more than it must costs a few files, one that misses an entry deletes
 // one. Caller holds ycrdtMu.
 func (refs *docRefs) addItems(items []any) {
 	foundLatest := false
+	first := ""
+	defer func() {
+		if first != "" {
+			refs.firstTxns[first] = true
+		}
+	}()
 	for i := len(items) - 1; i >= 0; i-- {
 		it := items[i]
 		itemType := refString(refField(it, keyType))
 		if txn := refString(refField(it, keyTransactionID)); txn != "" {
 			refs.txns[txn] = true
-			if !foundLatest && isRoundTripOutput(itemType) {
-				refs.latestTxns[txn] = true
-				foundLatest = true
+			if isRoundTripOutput(itemType) {
+				if !foundLatest {
+					refs.latestTxns[txn] = true
+					foundLatest = true
+				}
+				first = txn
 			}
 		}
 		settled := isTerminalToolState(refString(refField(it, keyState)))
@@ -259,7 +276,8 @@ type TxnMaxAgeFunc func() int
 // transaction records setting allows, and strip the input of every other one
 // old enough to have lost it. Each thread's newest round-trip is kept whole
 // however old: the footer meter reads its token counts, and the tool-drift
-// check the tools it was offered from its input.
+// check the tools it was offered from its input. So is each thread's first,
+// whose input is what measures a provider's own context (docRefs.firstTxns).
 //
 // Run once a first load has finished, and after every persisted save alongside
 // sweepStored. The tidying runs in the background; this only reads the
@@ -275,7 +293,14 @@ func (w *ConversationWorker) requestTxnTrim(refs docRefs) {
 			maxAge = time.Duration(days) * 24 * time.Hour
 		}
 	}
-	w.txnStore.RequestTrim(w.conversationID, refs.latestTxns, maxAge)
+	keep := make(map[string]bool, len(refs.latestTxns)+len(refs.firstTxns))
+	for id := range refs.latestTxns {
+		keep[id] = true
+	}
+	for id := range refs.firstTxns {
+		keep[id] = true
+	}
+	w.txnStore.RequestTrim(w.conversationID, keep, maxAge)
 }
 
 // isRoundTripOutput reports whether an item of this type is something a

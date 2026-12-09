@@ -103,6 +103,7 @@ func TestCollectRefsReadsEveryShape(t *testing.T) {
 	}{
 		{"txns", refs.txns, set("t-root-user", "t-client", "t-l1-old", "t-l2", "t-l3", "t-l1-new", "t-plain")},
 		{"latestTxns", refs.latestTxns, set("t-client", "t-l1-new", "t-l2", "t-l3", "t-plain")},
+		{"firstTxns", refs.firstTxns, set("t-client", "t-l1-old", "t-l2", "t-l3", "t-plain")},
 		{"assets", refs.assets, set("a-root", "a-diff-old", "a-diff-new", "a-client-att", "a-client-held",
 			"a-l2", "a-l3", "a-plain", "a-pending", "a-draft")},
 		{"unsettled", refs.unsettled, set("tu-client", "tu-l2", "tu-plain")},

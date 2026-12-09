@@ -225,6 +225,15 @@ token-display {
    is set alongside these, so the affordance and the behaviour arrive together. */
 token-display:where([role="button"]) {
     cursor: pointer;
+    padding-inline: var(--space-6);
+    border-radius: var(--radius-md);
+    transition: background var(--duration-fast);
+}
+
+/* A wash on hover says the meter opens something, before anyone presses it. */
+token-display:where([role="button"]):hover,
+token-display:where([role="button"]):focus-visible {
+    background: var(--wash-2);
 }
 
 token-display .token-bar {
@@ -271,6 +280,15 @@ token-display .token-fill {
 /* Capacity escalation — only at 60%+ does the meter earn colour. */
 token-display.token-medium .token-fill { background: var(--warning); }
 token-display.token-high   .token-fill { background: var(--danger); }
+
+/* A bar drawn by source keeps its hues, so capacity outlines the track. */
+token-display.token-medium .token-bar:has(.token-seg) { box-shadow: 0 0 0 1px var(--warning); }
+token-display.token-high   .token-bar:has(.token-seg) { box-shadow: 0 0 0 1px var(--danger); }
+
+/* The start cost, before any request (token-display rule 9): the same meter,
+ * quieter, since nothing has been measured yet. */
+token-display.token-estimate .token-text { color: var(--text-tertiary); }
+token-display.token-estimate .token-seg { opacity: 0.55; }
 
 /* Cache-warn — localised to the `+Nk new` segment inside the cached
  * parenthetical. The total count and the bar fill are unaffected;

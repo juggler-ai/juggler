@@ -6,6 +6,8 @@ the current release). The project follows semantic versioning.
 
 ## [Unreleased]
 
+- Clicking the token meter shows where tokens go: MCP servers, tools, instructions, provider
+- New conversations show their starting token cost when tools make it large
 - Plan approvals let you add a note for the agent when you approve
 - Optional Fresh Context capability lets agents replace their context with a note to themselves
 - Agents can run threads and new conversations on your cheap, standard or advanced model

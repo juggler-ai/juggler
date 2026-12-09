@@ -196,6 +196,13 @@
 			]
 		},
 		{
+			"file": "patterns/token-segments.css",
+			"layer": "patterns",
+			"owns": [
+				"token-seg"
+			]
+		},
+		{
 			"file": "patterns/icons.css",
 			"layer": "patterns",
 			"owns": [
@@ -354,6 +361,15 @@
 				"session-switcher",
 				"session-switcher-*",
 				"session-switcher--*"
+			]
+		},
+		{
+			"file": "components/context-breakdown.css",
+			"layer": "components",
+			"owns": [
+				"context-breakdown",
+				"context-breakdown-*",
+				"--context-breakdown-*"
 			]
 		},
 		{
@@ -815,6 +831,10 @@
 	],
 	"$jsSetProperties": "Custom properties set from JS rather than declared in CSS, so a bare var() referring to one is not a dangling reference.",
 	"jsSetProperties": [
+		"--context-breakdown-left",
+		"--context-breakdown-max-height",
+		"--context-breakdown-top",
+		"--context-breakdown-width",
 		"--session-switcher-left",
 		"--session-switcher-tint",
 		"--session-switcher-top",

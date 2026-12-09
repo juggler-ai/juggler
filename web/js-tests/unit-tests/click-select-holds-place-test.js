@@ -129,10 +129,17 @@ export async function runTests() {
     ])) {
       col.clearSelection();
       readInto(el, into);
+      // What moved, if the place does not hold: the scroll offset, the content
+      // under it, and the footer meter, which can land late on a conversation
+      // with no round-trip (its start-cost estimate is asynchronous).
+      const meter = () => col.querySelector('token-display')?.textContent?.trim() || '(empty)';
+      const was = { scroll: list.scrollTop, height: list.scrollHeight, meter: meter() };
       await twoFrames();
       const before = el.getBoundingClientRect().top;
       assert(Math.abs(before - (viewTop() - into)) < 4,
-        `test setup (${label}): should be ${into}px into the row, got ${viewTop() - before}px`);
+        `test setup (${label}): should be ${into}px into the row, got ${viewTop() - before}px `
+        + `(scrollTop ${Math.round(was.scroll)} → ${Math.round(list.scrollTop)}, `
+        + `scrollHeight ${was.height} → ${list.scrollHeight}, meter "${was.meter}" → "${meter()}")`);
       assert(el.getBoundingClientRect().bottom > list.getBoundingClientRect().bottom + 100,
         `test setup (${label}): the row must run past the viewport bottom, or ` +
         'framing it has nothing to move');

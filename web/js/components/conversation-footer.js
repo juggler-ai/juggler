@@ -43,8 +43,8 @@
  * settled.
  */
 import JugglerElement from './juggler-element.js';
-import './juggler-nudge.js';
-import { findRoundTripTxnIds, findLastRoundTripItemId } from '../utils/transaction-anchor.js';
+import { CONTEXT_BREAKDOWN_REQUESTED_EVENT } from './juggler-nudge.js';
+import { findRoundTripTxnIds, findLastRoundTripItemId, findFirstRoundTripTxnId } from '../utils/transaction-anchor.js';
 // How many round-trips back the meter looks for one that measured its prompt,
 // and how a blob's reading is taken — shared with getConversationUsage, so the
 // meter and what an extension is told cannot disagree.
@@ -60,6 +60,10 @@ import { conversationToMarkdown } from '../utils/conversation-markdown.js';
 import { t } from '../../sdk/lib/i18n.js';
 import { escapeHtml } from '../../sdk/lib/html.js';
 import { TapGuard } from '../utils/tap-guard.js';
+import { contextBreakdown } from '../services/context-breakdown.js';
+import { toggleContextBreakdown } from './context-breakdown-popover.js';
+import { estimateStartCost } from '../services/start-cost.js';
+import providersCache from '../services/providers-cache.js';
 
 const TOKEN_UPDATE_DEBOUNCE_MS = 2000;
 
@@ -119,6 +123,45 @@ class ConversationFooter extends JugglerElement {
    * @private
    */
   _blobTokenCache = new Map();
+
+  /**
+   * Where each cached round-trip's tokens went, keyed like _blobTokenCache and
+   * worked out from the blob's input as it loads, so the input itself (which
+   * can run to megabytes) is not held. Null for a round-trip whose input was
+   * not kept. `ownContextBy` is who the provider says adds context of its own.
+   * @type {Map<string, {breakdown: import('../services/context-breakdown.js').ContextBreakdown, ownContextBy: string, modelKnown: boolean, ownContext: number|null}|null>}
+   * @private
+   */
+  _blobBreakdownCache = new Map();
+
+  /**
+   * The start cost last worked out for a thread with no round-trip yet
+   * (_requestStartCost), or null before one lands.
+   * @type {{breakdown: import('../services/context-breakdown.js').ContextBreakdown, ownContextBy: string}|null}
+   * @private
+   */
+  _startCost = null;
+
+  /** @type {boolean} @private - A start-cost estimate is running. */
+  _startCostRunning = false;
+
+  /** @type {boolean} @private - A refresh asked for one while it ran, so it runs once more. */
+  _startCostAgain = false;
+
+  /**
+   * What this thread's provider adds of its own, as the thread's first
+   * round-trip measured it (0 when that round-trip could not measure it);
+   * null until it has been read. Never carried from another conversation.
+   * @type {number|null}
+   * @private
+   */
+  _ownContext = null;
+
+  /** @type {boolean} @private - The first round-trip is being read for _ownContext. */
+  _measuringOwnContext = false;
+
+  /** @type {boolean} @private - Waiting on the settled provider list to refresh the meter (_recheckWhenProvidersReady). */
+  _awaitingProviders = false;
 
   /**
    * Transaction id currently being fetched, or empty string.
@@ -329,10 +372,14 @@ class ConversationFooter extends JugglerElement {
       // wrong key, but both would be served to the wrong footer for one tick
       // before the new fetch lands.
       this._blobTokenCache.clear();
+      this._blobBreakdownCache.clear();
       this._pendingTxnId = '';
       this._blobRetries.clear();
       this._lastLiveUsage = null;
       this._nudgeTokens = null;
+      this._startCost = null;
+      this._ownContext = null;
+      this._measuringOwnContext = false;
       this._cancelBlobRetry();
     }
     this._cancelDeferredTokenDisplayUpdate();
@@ -721,6 +768,7 @@ class ConversationFooter extends JugglerElement {
         // fetch repeating on every event for the life of the footer, which for
         // a megabyte-sized failed-turn blob is not a free thing to repeat.
         this._blobTokenCache.set(txnId, contextReadingFromBlob(blob));
+        this._blobBreakdownCache.set(txnId, this._breakdownFromBlob(blob, thread));
         resolved = true;
       }
     } catch {
@@ -740,6 +788,179 @@ class ConversationFooter extends JugglerElement {
         }
       }
     }
+  }
+
+  /**
+   * Where a round-trip's tokens went, from its blob: what it sent, set against
+   * what its provider reported (services/context-breakdown.js).
+   *
+   * Who adds context of their own is asked of the round-trip's own model, not
+   * the thread's current one: a conversation switched to another model since
+   * still has this round-trip's numbers on the meter until its next turn.
+   * @param {any} blob - A parsed transaction blob.
+   * @param {import('../model/message-thread.js').default|null} thread - The thread it belongs to.
+   * The answer is provisional while the provider list does not know the
+   * model (`modelKnown` false): {@link _recheckProvisionalBreakdown} works it
+   * out again once it does.
+   * @returns {{breakdown: import('../services/context-breakdown.js').ContextBreakdown, ownContextBy: string, modelKnown: boolean, ownContext: number|null}|null} The breakdown, or null when the blob kept no input.
+   * @private
+   */
+  _breakdownFromBlob(blob, thread) {
+    const input = blob?.input;
+    if (!input) return null;
+    const entry = modelEntryFor(blob.modelConfig) || this._threadModelEntry();
+    const ownContextBy = String(entry?.ownContextBy || '');
+    const reading = contextReadingFromBlob(blob);
+    const breakdown = contextBreakdown({
+      systemPrompt: input.systemPrompt || '',
+      tools: input.tools || [],
+      messages: input.messages || [],
+      contextItems: thread?.contextItems || [],
+      reportedTokens: reading && !reading.inputTokensApproximate ? reading.inputTokens : 0,
+      addsOwnContext: !!ownContextBy,
+      measuredOverhead: this._ownContext ?? 0,
+    });
+    if (!entry) this._recheckWhenProvidersReady();
+    if (ownContextBy && !breakdown.overheadMeasured) this._measureOwnContext();
+    return { breakdown, ownContextBy, modelKnown: !!entry, ownContext: this._ownContext };
+  }
+
+  /**
+   * Read this thread's first round-trip for what its provider adds of its own.
+   * Only that round-trip, with no conversation yet to hide a gap in, measures
+   * it; a later one's gap is mostly the estimate falling short of the
+   * conversation (services/context-breakdown.js). Once read, the meter's
+   * breakdown is worked out again with it.
+   * @private
+   */
+  async _measureOwnContext() {
+    const thread = this._messageThread;
+    const convId = thread?.conversation?.id;
+    const firstId = findFirstRoundTripTxnId(thread?.items);
+    if (!convId || !firstId || this._ownContext !== null || this._measuringOwnContext) return;
+    this._measuringOwnContext = true;
+    /** @type {number|null} */
+    let measured = null;
+    try {
+      const { default: workerManager } = await import('../services/worker-manager.js');
+      const blob = /** @type {any} */ (await workerManager.getTransaction(convId, firstId));
+      if (blob && typeof blob === 'object') {
+        const input = blob.input;
+        const reading = contextReadingFromBlob(blob);
+        const b = input ? contextBreakdown({
+          systemPrompt: input.systemPrompt || '',
+          tools: input.tools || [],
+          messages: input.messages || [],
+          contextItems: thread?.contextItems || [],
+          reportedTokens: reading && !reading.inputTokensApproximate ? reading.inputTokens : 0,
+          addsOwnContext: true,
+        }) : null;
+        measured = b?.overheadMeasured ? (b.parts.find((p) => p.kind === 'provider')?.tokens ?? 0) : 0;
+      }
+    } catch {
+      // Unanswered: the next breakdown asks again.
+    } finally {
+      this._measuringOwnContext = false;
+    }
+    if (measured === null || !this.isConnected || !this._isOwnThread(thread)) return;
+    this._ownContext = measured;
+    this._updateTokenDisplay();
+  }
+
+  /**
+   * Work out again a cached breakdown made on less than is known now: before
+   * the provider list knew its model (without it, a provider that adds
+   * context of its own is broken down as one that adds none), or before the
+   * thread's first round-trip measured what that provider adds. Nothing else
+   * would ever correct either. The round-trip is fetched again, since its
+   * input is not kept.
+   * @private
+   */
+  _recheckProvisionalBreakdown() {
+    const id = this._anchorTxnId;
+    const cached = id ? this._blobBreakdownCache.get(id) : null;
+    if (!cached) return;
+    const modelNowKnown = !cached.modelKnown && !!this._threadModelEntry();
+    const ownContextNowKnown = !!cached.ownContextBy && !cached.breakdown.overheadMeasured
+      && cached.ownContext !== this._ownContext;
+    if (!modelNowKnown && !ownContextNowKnown) return;
+    this._blobTokenCache.delete(id);
+    this._blobBreakdownCache.delete(id);
+    void this._ensureBlobLoaded(id);
+  }
+
+  /**
+   * Refresh the meter once the provider list is settled, for an answer that
+   * was worked out without it. Asked at most once per footer.
+   * @private
+   */
+  _recheckWhenProvidersReady() {
+    if (this._awaitingProviders || providersCache.isReady()) return;
+    this._awaitingProviders = true;
+    void providersCache.waitForReady().then(() => {
+      this._awaitingProviders = false;
+      if (this.isConnected && this._messageThread) this._updateTokenDisplay();
+    });
+  }
+
+  /**
+   * This thread's context window: its own model's, falling back to the
+   * conversation's while the provider list has not arrived.
+   * @returns {number} The window, or 0 when unknown.
+   * @private
+   */
+  _contextBudget() {
+    return Number(this._threadModelEntry()?.contextWindow)
+      || Number(this._messageThread?.conversation?.contextWindow) || 0;
+  }
+
+  /**
+   * Open (or close) the breakdown of what the meter shows, with whatever is
+   * known: the measured round-trip's parts; before any, the start cost; while
+   * a turn runs, its live total over the parts from before it; and for a
+   * round-trip whose input was not kept, its total alone. Answers the meter's
+   * press and the heavy-setup hint's "See breakdown".
+   */
+  showContextBreakdown() {
+    const pill = /** @type {HTMLElement|null} */ (this.querySelector('token-display'));
+    const thread = this._messageThread;
+    if (!pill || !thread) return;
+    const measured = this._anchorTxnId ? this._blobBreakdownCache.get(this._anchorTxnId) ?? null : null;
+    const reading = this._anchorTxnId ? this._blobTokenCache.get(this._anchorTxnId) ?? null : null;
+    const entry = measured || (reading ? null : this._startCost);
+    const live = thread.isProcessing ? this._lastLiveUsage : null;
+    const total = live?.inputTokens || reading?.inputTokens || entry?.breakdown.total || 0;
+    if (!entry && !(total > 0)) return;
+    const hasRoundTrip = findRoundTripTxnIds(thread.items, 1).length > 0;
+    toggleContextBreakdown(pill, {
+      breakdown: entry?.breakdown
+        ?? { parts: [], total, fixed: 0, approximate: !!reading?.inputTokensApproximate },
+      budget: this._contextBudget(),
+      cached: live ? null : (reading?.cachedTokens ?? null),
+      ownContextBy: entry?.ownContextBy ?? '',
+      beforeFirstMessage: !measured && !reading && !!entry,
+      liveTotal: live?.inputTokens ?? null,
+      ...(hasRoundTrip ? { onShowTransaction: () => this._requestAnchorTransaction() } : {}),
+      onManageMcp: () => openSettings('mcp'),
+    });
+  }
+
+  /**
+   * Ask the tab to open the round-trip the meter's numbers came from — after
+   * a walk back past unmeasured calls, not necessarily the newest one. Only
+   * the footer knows which item that is, so it names it and lets the tab do
+   * the selecting.
+   * @private
+   */
+  _requestAnchorTransaction() {
+    const itemId = findLastRoundTripItemId(this._messageThread?.items, this._anchorTxnId)
+      || findLastRoundTripItemId(this._messageThread?.items);
+    if (!itemId) return;
+    this.dispatchEvent(new CustomEvent('show-transaction-requested', {
+      bubbles: true,
+      composed: true,
+      detail: { itemId }
+    }));
   }
 
   /**
@@ -783,8 +1004,7 @@ class ConversationFooter extends JugglerElement {
     // against a small-window model's limit. It stays as the fallback for when
     // the provider list has not arrived yet, which is the case it was already
     // covering.
-    const budget = Number(this._threadModelEntry()?.contextWindow)
-      || Number(conv?.contextWindow) || 0;
+    const budget = this._contextBudget();
     // This column's own thread: a meter measures one transcript, so a sibling's
     // turn must neither fill it nor blank it.
     const processing = !!thread.isProcessing;
@@ -851,6 +1071,13 @@ class ConversationFooter extends JugglerElement {
     const txnIds = findRoundTripTxnIds(this._messageThread?.items, MAX_ANCHOR_LOOKBACK);
     let anchor = null;
     this._anchorTxnId = '';
+    if (txnIds.length === 0) {
+      // Nothing has been sent yet: the meter states what the first request
+      // will carry instead (token-display rule 9).
+      this._requestStartCost();
+      this._drawStartCost();
+      return;
+    }
     for (const id of txnIds) {
       if (!this._blobTokenCache.has(id)) {
         this._ensureBlobLoaded(id);
@@ -864,6 +1091,8 @@ class ConversationFooter extends JugglerElement {
       }
     }
 
+    this._recheckProvisionalBreakdown();
+    /** @type {any} */ (tokenDisplay).setBreakdown(this._blobBreakdownCache.get(this._anchorTxnId)?.breakdown ?? null);
     /** @type {any} */ (tokenDisplay).setUsage({
       total: anchor?.inputTokens ?? 0,
       cached: anchor?.cachedTokens ?? null,
@@ -873,6 +1102,72 @@ class ConversationFooter extends JugglerElement {
       cost,
     });
     this._setNudgeReading({ total: anchor?.inputTokens ?? 0, budget });
+  }
+
+  /**
+   * Work the start cost out again, from the thread as it stands now.
+   *
+   * Asked on every refresh of a thread with no round-trip, never kept by key:
+   * everything it is made of can move while the conversation is still empty
+   * (its instruction files are seeded after the column first draws, its model
+   * and strategy can change, MCP servers connect), and an answer worked out
+   * once and kept is one that stays wrong until something rebuilds the view.
+   * One estimate runs at a time; a refresh asked for meanwhile runs once more
+   * after it, so the last answer drawn is from the thread's latest state.
+   * @private
+   */
+  _requestStartCost() {
+    const thread = this._messageThread;
+    const conversation = thread?.conversation;
+    if (!thread || !conversation || conversation.awaitingSetup || thread.isProcessing) return;
+    if (this._startCostRunning) {
+      this._startCostAgain = true;
+      return;
+    }
+    this._startCostRunning = true;
+    estimateStartCost(thread)
+      .then((breakdown) => {
+        if (!this._isOwnThread(thread)) return;
+        this._startCost = { breakdown, ownContextBy: '' };
+        this._drawStartCost();
+      })
+      // A failed estimate leaves the meter as it was; the next refresh asks again.
+      .catch(() => {})
+      .finally(() => {
+        this._startCostRunning = false;
+        if (!this._startCostAgain) return;
+        this._startCostAgain = false;
+        if (this.isConnected && this._messageThread) this._updateTokenDisplay();
+      });
+  }
+
+  /**
+   * Draw the start cost on the meter, while the thread still has no round-trip
+   * and nothing is running; otherwise leave the meter to the measured path.
+   * @private
+   */
+  _drawStartCost() {
+    const thread = this._messageThread;
+    const tokenDisplay = /** @type {any} */ (this.querySelector('token-display'));
+    if (!thread || !tokenDisplay || this._statusOnly) return;
+    if (findRoundTripTxnIds(thread.items, 1).length > 0) return;
+    const budget = this._contextBudget();
+    this._setNudgeReading({ total: 0, budget });
+    if (!this._startCost || thread.isProcessing || thread.conversation?.awaitingSetup) {
+      tokenDisplay.clear();
+      return;
+    }
+    const { breakdown } = this._startCost;
+    tokenDisplay.setBreakdown(breakdown);
+    tokenDisplay.setUsage({
+      total: breakdown.total,
+      cached: null,
+      budget,
+      processing: false,
+      approximate: true,
+      estimate: true,
+      cost: conversationCost(thread.conversation),
+    });
   }
 
   /**
@@ -924,11 +1219,13 @@ class ConversationFooter extends JugglerElement {
       nudge.context = { turnActive: true };
       return;
     }
+    const breakdown = this._blobBreakdownCache.get(this._anchorTxnId) ?? null;
     nudge.context = {
       conversationId: thread.conversation?.id,
       thread,
       turnActive: this._nudgeBusy === true,
       ...(this._nudgeTokens ? { tokens: this._nudgeTokens } : {}),
+      ...(breakdown ? { contextBreakdown: breakdown } : {}),
     };
   }
 
@@ -1030,25 +1327,20 @@ class ConversationFooter extends JugglerElement {
       });
     }
 
-    // The token pill asks to see the round-trip its numbers came from; only the
-    // footer knows which item that is, so it names it here and lets the tab do
-    // the selecting.
+    // The token pill asks where its numbers came from: the breakdown popover,
+    // which links on to the round-trip itself.
     const tokenPill = this.querySelector('token-display');
     if (tokenPill) {
-      tokenPill.addEventListener('token-display:show-transaction', (e) => {
+      tokenPill.addEventListener('token-display:show-breakdown', (e) => {
         e.stopPropagation();
-        // The round-trip the meter settled on, which after a walk back past
-        // unmeasured calls is not the newest one.
-        const itemId = findLastRoundTripItemId(this._messageThread?.items, this._anchorTxnId)
-          || findLastRoundTripItemId(this._messageThread?.items);
-        if (!itemId) return;
-        this.dispatchEvent(new CustomEvent('show-transaction-requested', {
-          bubbles: true,
-          composed: true,
-          detail: { itemId }
-        }));
+        this.showContextBreakdown();
       });
     }
+    // The heavy-setup hint's "See breakdown" is the same question.
+    this.addEventListener(CONTEXT_BREAKDOWN_REQUESTED_EVENT, (e) => {
+      e.stopPropagation();
+      this.showContextBreakdown();
+    });
 
     // The log is a reading of this conversation like the two beside it, and the
     // only other way to it is the Logs tab's picker — where you have to know

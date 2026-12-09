@@ -87,6 +87,9 @@ type ModelWithContext struct {
 	// others keep the end-of-turn blob anchor. Provider-declared, surfaced per
 	// model so the client reads it off the model config.
 	StreamsLiveUsage bool `json:"streamsLiveUsage,omitempty"`
+	// OwnContextBy names whoever adds context of their own to this model's every
+	// request (see provider.ProviderInfo.OwnContextBy); empty when nobody does.
+	OwnContextBy string `json:"ownContextBy,omitempty"`
 }
 
 // ProviderStatus is one provider's published state.
@@ -213,6 +216,7 @@ func publishedModels(pInfo provider.ProviderInfo, modelInfos []provider.ModelInf
 			DefaultServiceTier:   modelInfo.DefaultServiceTier,
 			Hidden:               settings.IsModelHidden(pInfo.Name, modelInfo.ID),
 			StreamsLiveUsage:     pInfo.StreamsLiveUsage,
+			OwnContextBy:         pInfo.OwnContextBy,
 		}, settings.ModelLimitsFor(pInfo.Name, modelInfo.ID)), modelInfo.MaxOutputDerived))
 	}
 	return models
@@ -236,6 +240,7 @@ func modelContextFallbacks(pInfo provider.ProviderInfo, settings core.GlobalSett
 			WindowAssumed:    pInfo.StaticWindowsAssumed,
 			Hidden:           settings.IsModelHidden(pInfo.Name, id),
 			StreamsLiveUsage: pInfo.StreamsLiveUsage,
+			OwnContextBy:     pInfo.OwnContextBy,
 		}, settings.ModelLimitsFor(pInfo.Name, id)), false))
 	}
 	return models

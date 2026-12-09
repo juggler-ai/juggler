@@ -618,6 +618,7 @@
  * @property {string} [defaultServiceTier] - DefaultServiceTier is the tier the provider bills as this model's default — presentation only, and never applied on the user's behalf.
  * @property {boolean} [hidden] - Hidden is true when the user turned this model off (models.hidden in the global settings). It is published rather than filtered out: the picker still needs to label a hidden model that a conversation is already using, which it can't do if the entry is missing from the list entirely. Everything that CHOOSES a model — the menu, the default resolver, the cheap-model resolver — skips these.
  * @property {boolean} [streamsLiveUsage] - StreamsLiveUsage is true when this model's provider reports authoritative per-step input usage mid-turn (see provider.ProviderInfo.StreamsLiveUsage). The footer meter grows against the live count only for models that set it; others keep the end-of-turn blob anchor. Provider-declared, surfaced per model so the client reads it off the model config.
+ * @property {string} [ownContextBy] - OwnContextBy names whoever adds context of their own to this model's every request (see provider.ProviderInfo.OwnContextBy); empty when nobody does.
  */
 
 /**

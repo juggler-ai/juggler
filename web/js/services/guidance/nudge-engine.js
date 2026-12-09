@@ -84,6 +84,7 @@ const BACK_OFF_AFTER = 2;
  * @property {NudgeEntry['kind']} kind - The entry's kind.
  * @property {string} [title] - English.
  * @property {string} body - English.
+ * @property {Record<string, string|number>} [params] - What the view fills into the body's placeholders.
  * @property {NudgeAction[]} actions - Its buttons.
  * @property {boolean} compact - Draw only the actions.
  */
@@ -198,13 +199,15 @@ export function createNudgeEngine({ catalogue, usage: u, user, project, facts = 
   /**
    * @param {NudgeEntry} entry
    * @param {boolean} compact
+   * @param {NudgeContext} ctx - Where it is shown, for its body's placeholders.
    * @returns {Nudge} What the view draws.
    */
-  const materialise = (entry, compact) => ({
+  const materialise = (entry, compact, ctx) => ({
     id: entry.id,
     kind: entry.kind,
     ...(entry.title ? { title: entry.title } : {}),
     body: entry.body,
+    ...(entry.bodyParams ? { params: entry.bodyParams(ctx) } : {}),
     actions: entry.actions ?? [],
     compact,
   });
@@ -241,14 +244,14 @@ export function createNudgeEngine({ catalogue, usage: u, user, project, facts = 
       for (const entry of catalogue) {
         if (entry.surface !== surface || entry.kind === 'tip') continue;
         if (entry.kind === 'offer') {
-          if (offerDue(state)) return materialise(entry, false);
+          if (offerDue(state)) return materialise(entry, false, ctx);
           continue;
         }
         if (retired(entry) || dismissed(entry, ctx, state)) continue;
         if (entry.kind === 'teach' && !teachable(entry, state)) continue;
         if (!entry.when?.(ctx, /** @type {any} */ (u), facts)) continue;
         const compact = entry.kind === 'situational' && (state.off === true || entry.compactWhen?.(/** @type {any} */ (u)) === true);
-        return materialise(entry, compact);
+        return materialise(entry, compact, ctx);
       }
       return null;
     },

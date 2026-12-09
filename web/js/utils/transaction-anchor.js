@@ -85,6 +85,21 @@ export function findRoundTripTxnIds(items, limit = 1) {
 }
 
 /**
+ * The transactionId of a thread's first round-trip: the one that measured
+ * what the request held before any conversation.
+ * @param {ReadonlyArray<AnchorItem>|null|undefined} items - Y.Array items (or empty)
+ * @returns {string} transactionId, or '' if no round-trip has left an item
+ */
+export function findFirstRoundTripTxnId(items) {
+  if (!items) return '';
+  for (let i = 0; i < items.length; i++) {
+    const txnId = anchoredTxnId(items[i]);
+    if (txnId) return txnId;
+  }
+  return '';
+}
+
+/**
  * The same anchor, named by item rather than by round-trip: the id of the most
  * recent item a round-trip produced — of `txnId`'s round-trip when one is given.
  * The transaction panel is a lens on a selected item, so anything wanting to

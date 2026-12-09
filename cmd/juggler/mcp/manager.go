@@ -71,7 +71,7 @@ type ToolInfo struct {
 	InputSchema  any    `json:"inputSchema"`  // JSON Schema object as decoded from the server
 	ReadOnly     bool   `json:"readOnly"`     // annotations.readOnlyHint
 	Destructive  bool   `json:"destructive"`  // annotations.destructiveHint (meaningful when !ReadOnly)
-	SchemaTokens int    `json:"schemaTokens"` // ~chars/4 estimate of the input schema
+	SchemaTokens int    `json:"schemaTokens"` // ~chars/4 estimate of the whole definition the model is sent (estimateToolTokens)
 	AutoApprove  bool   `json:"autoApprove"`  // the server is pre-approved (ServerConfig.AutoApprove)
 }
 
@@ -889,7 +889,7 @@ func listTools(ctx context.Context, server string, session *mcp.ClientSession) (
 		} else {
 			ti.Destructive = true // unknown → treat as destructive
 		}
-		ti.SchemaTokens = estimateSchemaTokens(t.InputSchema)
+		ti.SchemaTokens = estimateToolTokens(ti)
 		out = append(out, ti)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
@@ -907,17 +907,48 @@ func displayTitle(t *mcp.Tool) string {
 	return t.Name
 }
 
-// estimateSchemaTokens approximates the token cost of a tool's input schema as
-// chars/4 of its JSON encoding.
-func estimateSchemaTokens(schema any) int {
-	if schema == nil {
-		return 0
+// maxDescriptionChars is how much of a server's tool description the model is
+// sent: MAX_DESC_CHARS in web/extensions/juggler-mcp/context-items/
+// mcp-tool-context-item.js, which builds the definition. The two must agree
+// for a server's estimate to match the context meter's.
+const maxDescriptionChars = 1024
+
+// estimateToolTokens approximates the token cost of a tool as the model is sent
+// it — chars/4 of the definition buildToolDefinition (mcp-tool-context-item.js)
+// makes from it: its LLM-facing name, its description (or the stand-in for a
+// missing one) cut to maxDescriptionChars, and its input schema. This is the
+// same count the context meter and the transaction view make of the
+// definition, so Settings → MCP agrees with them for each server.
+func estimateToolTokens(t ToolInfo) int {
+	desc := t.Description
+	if desc == "" {
+		title := t.Title
+		if title == "" {
+			title = t.Name
+		}
+		desc = fmt.Sprintf("%s (via MCP server %q)", title, t.Server)
 	}
-	data, err := json.Marshal(schema)
+	if r := []rune(desc); len(r) > maxDescriptionChars {
+		desc = string(r[:maxDescriptionChars]) + "…"
+	}
+	schema := t.InputSchema
+	if schema == nil {
+		schema = map[string]any{"type": "object", "properties": map[string]any{}}
+	}
+	category := "write"
+	if t.ReadOnly {
+		category = "read"
+	}
+	data, err := json.Marshal(struct {
+		Name        string `json:"name"`
+		Category    string `json:"category"`
+		Description string `json:"description"`
+		InputSchema any    `json:"input_schema"`
+	}{"mcp__" + t.Server + "__" + t.Name, category, desc, schema})
 	if err != nil {
 		return 0
 	}
-	return len(data) / 4
+	return (len(data) + 3) / 4
 }
 
 // listStatuses builds the mcpListServers response.

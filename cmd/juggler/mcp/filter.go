@@ -57,7 +57,7 @@ func applyServerConfig(cfg ServerConfig, tools []ToolInfo) []ToolInfo {
 		}
 		if len(keys) > 0 {
 			t.InputSchema = stripSchemaKeys(t.InputSchema, keys)
-			t.SchemaTokens = estimateSchemaTokens(t.InputSchema)
+			t.SchemaTokens = estimateToolTokens(t)
 		}
 		out = append(out, t)
 	}

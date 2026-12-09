@@ -30,6 +30,7 @@ import strategyRegistry from '../registries/strategy-registry.js';
 import { capabilityLabel } from '../utils/capability-label.js';
 import { t, formatList } from '../../sdk/lib/i18n.js';
 import { INTERACTION_KIND } from '../../sdk/context-item.js';
+import { parseMcpToolName } from '../utils/mcp-tool-name.js';
 
 /**
  * Tools whose point is a person, offered to nobody when nobody is there. Beside
@@ -161,20 +162,7 @@ export function strategyDisplayName(strategy) {
   return String(manifest?.id || strategy.constructor?.name || '');
 }
 
-/**
- * Split `mcp__<server>__<tool>` into its parts, mirroring how the MCP bridge
- * composes the name. Returns null for anything else, which is every built-in
- * tool.
- * @param {string} name - LLM-facing tool name.
- * @returns {{server: string, tool: string}|null} Parts, or null when not an MCP tool.
- */
-export function parseMcpToolName(name) {
-  if (typeof name !== 'string' || !name.startsWith('mcp__')) return null;
-  const rest = name.slice('mcp__'.length);
-  const sep = rest.indexOf('__');
-  if (sep <= 0 || sep + 2 >= rest.length) return null;
-  return { server: rest.slice(0, sep), tool: rest.slice(sep + 2) };
-}
+export { parseMcpToolName };
 
 /**
  * How two tool lists differ, by name.

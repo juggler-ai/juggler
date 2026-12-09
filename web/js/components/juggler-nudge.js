@@ -36,6 +36,7 @@ import {
 import { USAGE_CHANGED_EVENT } from '../services/guidance/usage-signals.js';
 import { FACTS_CHANGED_EVENT } from '../services/guidance/facts.js';
 import { t } from '../../sdk/lib/i18n.js';
+import { openSettings } from '../services/settings-launcher.js';
 
 /** @typedef {import('../services/guidance/nudge-catalogue.js').NudgeContext} NudgeContext */
 /** @typedef {import('../services/guidance/nudge-catalogue.js').NudgeAction} NudgeAction */
@@ -46,6 +47,12 @@ import { t } from '../../sdk/lib/i18n.js';
  * it to its composer.
  */
 export const COMMAND_MENU_REQUESTED_EVENT = 'command-menu-requested';
+
+/**
+ * Bubbled when a hint asks to see where the meter's tokens went; the footer it
+ * sits in opens its breakdown.
+ */
+export const CONTEXT_BREAKDOWN_REQUESTED_EVENT = 'context-breakdown-requested';
 
 /**
  * The part of the engine this view talks to.
@@ -151,7 +158,7 @@ class JugglerNudge extends JugglerElement {
       }
       const body = document.createElement('span');
       body.className = 'juggler-nudge__body';
-      body.textContent = t(nudge.body);
+      body.textContent = t(nudge.body, nudge.params);
       text.appendChild(body);
       parts.push(text);
     }
@@ -197,6 +204,12 @@ class JugglerNudge extends JugglerElement {
     switch (action.run) {
       case 'open-slash-menu':
         this.dispatchEvent(new CustomEvent(COMMAND_MENU_REQUESTED_EVENT, { bubbles: true }));
+        return;
+      case 'open-mcp-settings':
+        openSettings('mcp');
+        return;
+      case 'show-context-breakdown':
+        this.dispatchEvent(new CustomEvent(CONTEXT_BREAKDOWN_REQUESTED_EVENT, { bubbles: true }));
         return;
       case 'dismiss':
         if (this._nudge) this.engine.dismiss(this._nudge.id, this._context);

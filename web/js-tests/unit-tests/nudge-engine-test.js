@@ -258,6 +258,55 @@ export async function runTests() {
     eq(id(e.nudgeFor('footer', { conversationId: 'c2', thread: root, tokens: { total: 75_000, budget: 100_000 } })), 'long-conversation', 'not for c2');
   });
 
+  // A heavy setup: most of what every message sends is one source someone can
+  // act on. The numbers are the measured GLM "hello" (Atlassian's 26 tools) and
+  // its claudecode twin.
+  /**
+   * @param {Array<{kind: any, tokens: number, fixed: boolean, server?: string, toolCount?: number}>} parts
+   * @param {string} [ownContextBy]
+   * @returns {{breakdown: any, ownContextBy: string}} A breakdown as the footer reports it.
+   */
+  const setup = (parts, ownContextBy = '') => ({
+    breakdown: {
+      parts,
+      total: parts.reduce((s, p) => s + p.tokens, 0),
+      fixed: parts.reduce((s, p) => s + (p.fixed ? p.tokens : 0), 0),
+      approximate: false,
+    },
+    ownContextBy,
+  });
+  const juggler = [
+    { kind: 'tools', toolCount: 32, tokens: 8_500, fixed: true },
+    { kind: 'system', tokens: 1_400, fixed: true },
+    { kind: 'conversation', tokens: 50, fixed: false },
+  ];
+  const atlassian = { kind: 'mcp', server: 'atlassian', toolCount: 26, tokens: 18_600, fixed: true };
+  const window200k = { total: 28_550, budget: 200_000 };
+
+  await run('10c: heavy setup', () => {
+    const e = real();
+    const heavy = { conversationId: 'c1', thread: root, tokens: window200k, contextBreakdown: setup([atlassian, ...juggler]) };
+    const n = e.nudgeFor('footer', heavy);
+    eq(id(n), 'mcp-heavy', 'one MCP server holding most of a 28k setup');
+    eq([n?.params?.server, n?.params?.count], ['atlassian', 26], 'names the server and its tool count');
+    eq(n?.actions.map((a) => a.run), ['open-mcp-settings', 'show-context-breakdown'], 'manage it, or see the breakdown');
+
+    eq(id(e.nudgeFor('footer', { ...heavy, contextBreakdown: setup([{ ...atlassian, tokens: 4_000 }, ...juggler]) })), null,
+      'not below the threshold');
+    eq(id(e.nudgeFor('footer', { ...heavy, contextBreakdown: setup([{ ...atlassian, tokens: 9_000 }, ...juggler]) })), null,
+      'not when the server is under half of it');
+    eq(id(e.nudgeFor('footer', { ...heavy, turnActive: true })), null, 'not mid-turn');
+    eq(id(e.nudgeFor('footer', { ...heavy, contextBreakdown: undefined })), null, 'not without a breakdown');
+
+    const cc = { ...heavy, contextBreakdown: setup([{ kind: 'provider', tokens: 15_000, fixed: true }, ...juggler], 'Claude Code') };
+    const p = e.nudgeFor('footer', cc);
+    eq(id(p), 'provider-overhead', 'the provider\'s own context holding most of it');
+    eq(p?.params?.provider, 'Claude Code', 'names who adds it');
+
+    e.dismiss('mcp-heavy', heavy);
+    eq(id(e.nudgeFor('footer', { ...heavy, conversationId: 'c2' })), null, 'dismissed for the whole project');
+  });
+
   await run('10b: long-subthread', () => {
     const e = real();
     const at75 = { conversationId: 'c1', thread: sub, tokens: { total: 75_000, budget: 100_000 } };

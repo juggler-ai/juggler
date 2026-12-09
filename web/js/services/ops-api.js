@@ -1838,7 +1838,7 @@ export async function projectRelocate(params, signal) {
  * @property {object} inputSchema - JSON Schema for the tool's arguments
  * @property {boolean} readOnly - annotations.readOnlyHint
  * @property {boolean} destructive - annotations.destructiveHint (when !readOnly)
- * @property {number} schemaTokens - ~chars/4 estimate of the input schema
+ * @property {number} schemaTokens - ~chars/4 estimate of the whole definition the model is sent
  * @property {boolean} [autoApprove] - The server is pre-approved in the global MCP config
  */
 
@@ -1851,7 +1851,7 @@ export async function projectRelocate(params, signal) {
  * @property {string} transport - Transport kind (stdio)
  * @property {boolean} enabled - Whether the server is enabled in config
  * @property {number} toolCount - Number of discovered tools
- * @property {number} schemaTokens - Estimated schema token cost across tools
+ * @property {number} schemaTokens - Estimated token cost of its tools' definitions, every request
  * @property {string} [serverName] - Server-reported implementation name
  * @property {string} [serverVersion] - Server-reported implementation version
  */

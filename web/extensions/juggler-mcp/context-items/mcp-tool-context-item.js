@@ -24,7 +24,7 @@ const t = translator('@juggler/mcp');
  * @property {object|null} inputSchema - JSON Schema for the tool's arguments; null when the server published none
  * @property {boolean} readOnly - annotations.readOnlyHint
  * @property {boolean} destructive - annotations.destructiveHint
- * @property {number} schemaTokens - ~chars/4 estimate of the input schema
+ * @property {number} schemaTokens - ~chars/4 estimate of the whole definition the model is sent
  * @property {boolean} [autoApprove] - The server is pre-approved in the global MCP config
  */
 

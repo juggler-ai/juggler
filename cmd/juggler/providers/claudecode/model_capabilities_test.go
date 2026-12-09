@@ -10,6 +10,14 @@ import (
 	"juggler/cmd/juggler/providers/provider"
 )
 
+// The CLI puts its own prompt, instruction files and memory in front of every
+// request, and the context meter can only say so for a provider that declares it.
+func TestInfoDeclaresTheCLIsOwnContext(t *testing.T) {
+	if got := Info().OwnContextBy; got != "Claude Code" {
+		t.Fatalf("OwnContextBy = %q, want %q", got, "Claude Code")
+	}
+}
+
 func TestConservativeAliasCapabilities(t *testing.T) {
 	cases := map[string]int64{
 		"opus": 32000, "sonnet": 64000, "haiku": 32000, "fable": 64000,

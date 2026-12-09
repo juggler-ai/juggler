@@ -1,0 +1,37 @@
+/*
+ *     ▄▄ ▄▄ ▄▄  ▄▄▄▄  ▄▄▄▄ ▄▄    ▄▄▄▄▄ ▄▄▄▄
+ *     ██ ██ ██ ██ ▄▄ ██ ▄▄ ██    ██▄▄  ██▄█▄   Copyright (c) 2026 Julian Storer
+ *   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   AGPL-3.0-or-later - see LICENSE
+ */
+
+@layer patterns {
+/* The segments a token bar is drawn with by source
+   (components/context-breakdown-popover.js, segmentsHTML), coloured by their
+   `data-source`. A pattern because
+   three unrelated surfaces draw them — the footer meter, the breakdown
+   popover and the start-cost chip — and the same source must be the same
+   colour on each. The provider's own context is hatched: it is the one part
+   Juggler never sees. */
+.token-seg {
+    height: 100%;
+    flex: none;
+    transition: width var(--duration-slower);
+}
+
+.token-seg + .token-seg {
+    margin-left: 0.0625rem;
+}
+
+.token-seg[data-source="mcp"] { background: var(--accent-orange); }
+.token-seg[data-source="setup"] { background: var(--accent-blue); }
+.token-seg[data-source="instructions"] { background: var(--accent-green); }
+.token-seg[data-source="conversation"] { background: var(--text-tertiary); }
+
+.token-seg[data-source="provider"] {
+    background: repeating-linear-gradient(
+        135deg,
+        var(--accent-purple) 0 0.1875rem,
+        color-mix(in srgb, var(--accent-purple) 55%, transparent) 0.1875rem 0.375rem
+    );
+}
+}

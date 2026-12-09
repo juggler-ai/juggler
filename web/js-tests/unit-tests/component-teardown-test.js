@@ -754,7 +754,7 @@ export async function runTests() {
   try {
     const pill = /** @type {any} */ (document.createElement('token-display'));
     pill.setUsage({ total: 1000 });
-    const heard = () => countEvents(pill, 'token-display:show-transaction', () => pill.click());
+    const heard = () => countEvents(pill, 'token-display:show-breakdown', () => pill.click());
     const elsewhere = document.createElement('div');
     document.body.appendChild(elsewhere);
     try {

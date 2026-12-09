@@ -49,6 +49,8 @@
  */
 
 import { markForTranslation } from '../../../sdk/lib/i18n.js';
+import { notableFixedCost, dominantSource } from '../context-breakdown.js';
+import { formatTokens } from '../../utils/format.js';
 
 /**
  * A conversation counts as long at this fraction of its context window, or at
@@ -71,12 +73,28 @@ function isLong(tokens) {
 }
 
 /**
+ * The one source someone could act on that holds most of a big setup — what
+ * the initial context, before anything is written — when the footer's reading
+ * has one; otherwise null. The threshold is notableFixedCost's
+ * (services/context-breakdown.js).
+ * @param {NudgeContext} ctx - The footer's context.
+ * @returns {import('../context-breakdown.js').BreakdownPart|null} That source, or null.
+ */
+function heavySource(ctx) {
+  const b = ctx.contextBreakdown?.breakdown;
+  if (!b || !notableFixedCost(b, ctx.tokens?.budget ?? 0)) return null;
+  return dominantSource(b);
+}
+
+/**
  * What a surface tells the rules about where it is.
  * @typedef {object} NudgeContext
  * @property {string} [conversationId] - The conversation on screen.
  * @property {any} [thread] - Its MessageThread, which actions run against.
  * @property {boolean} [turnActive] - A turn is running there; nothing is shown.
  * @property {{total: number, budget: number}} [tokens] - The context meter's reading (footer).
+ * @property {{breakdown: import('../context-breakdown.js').ContextBreakdown, ownContextBy: string}} [contextBreakdown] - Where
+ *   the meter's reading went, by source, and who adds the provider's own context (footer).
  * @property {Record<string, any>} [facts] - Anything else the surface knows.
  */
 
@@ -85,7 +103,7 @@ function isLong(tokens) {
  * @typedef {object} NudgeAction
  * @property {string} label - English; the view translates it.
  * @property {string} [command] - A slash command id, run against `ctx.thread`.
- * @property {'turn-off-guidance'|'keep-guidance'|'dismiss'|'open-slash-menu'} [run] - A built-in action.
+ * @property {'turn-off-guidance'|'keep-guidance'|'dismiss'|'open-slash-menu'|'open-mcp-settings'|'show-context-breakdown'} [run] - A built-in action.
  */
 
 /**
@@ -98,6 +116,8 @@ function isLong(tokens) {
  *   conversation's thread, beside the context meter.
  * @property {string} [title] - English headline. A shortcut tip reads its title from the shortcut table.
  * @property {string} body - English, one or two sentences.
+ * @property {(ctx: NudgeContext) => Record<string, string|number>} [bodyParams] - What fills the body's
+ *   placeholders, read off the context it was shown for.
  * @property {string} [shortcutId] - For a tip teaching a key: the KeyShortcutManager id.
  * @property {boolean} [lead] - For a tip: open the strip on it whenever it applies.
  * @property {string[]} [retireOn] - Usage events any of which retire it for good (`slash:*`: any command).
@@ -206,6 +226,45 @@ export const NUDGES = Object.freeze([
     when: (ctx) => !!ctx.thread?.threadItemId && isLong(ctx.tokens),
     compactWhen: (usage) => usage.count('slash:compact') > 0,
     actions: [{ label: markForTranslation('Compact'), command: 'compact' }],
+  },
+
+  // Most of the initial context is one MCP server's tools — the surprise
+  // of a 28k-token "hello". Said once per project: the server is a project's
+  // choice, and the breakdown stays one click away on the meter after.
+  {
+    id: 'mcp-heavy',
+    kind: 'situational',
+    surface: 'footer',
+    scope: 'project',
+    title: markForTranslation('Most of the initial context is MCP tools.'),
+    body: markForTranslation('{server}’s {count, plural, one {# tool adds} other {# tools add}} {tokens} tokens to the initial context, before anything you write.'),
+    when: (ctx) => heavySource(ctx)?.kind === 'mcp',
+    bodyParams: (ctx) => {
+      const part = heavySource(ctx);
+      return { server: part?.server ?? '', count: part?.toolCount ?? 0, tokens: `~${formatTokens(part?.tokens ?? 0)}` };
+    },
+    actions: [
+      { label: markForTranslation('Manage MCP servers'), run: 'open-mcp-settings' },
+      { label: markForTranslation('See breakdown'), run: 'show-context-breakdown' },
+    ],
+  },
+
+  // The same, when it is the provider's own context: Claude Code puts its own
+  // preamble, instruction files and memory in front of every request. Nothing
+  // here can trim it, so the hint only says so and shows where.
+  {
+    id: 'provider-overhead',
+    kind: 'situational',
+    surface: 'footer',
+    scope: 'project',
+    title: markForTranslation('Your provider adds to the initial context.'),
+    body: markForTranslation('{provider} adds {tokens} tokens of its own to the initial context, which Juggler can’t trim.'),
+    when: (ctx) => heavySource(ctx)?.kind === 'provider',
+    bodyParams: (ctx) => ({
+      provider: ctx.contextBreakdown?.ownContextBy ?? '',
+      tokens: `~${formatTokens(heavySource(ctx)?.tokens ?? 0)}`,
+    }),
+    actions: [{ label: markForTranslation('See breakdown'), run: 'show-context-breakdown' }],
   },
 
   // Someone who has been using the app for a while and has never once run a

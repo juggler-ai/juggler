@@ -139,4 +139,13 @@ func TestCollectRefsLatestRoundTrips(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
+
+	// Each thread's first round-trip is kept whole too: it is the only one
+	// whose input measures what a provider adds of its own (the footer's
+	// "Added by Claude Code"), and once stripped that is gone for good.
+	first := doc.collectRefs().firstTxns
+	wantFirst := map[string]bool{"root-old": true, "sub-old": true}
+	if !reflect.DeepEqual(first, wantFirst) {
+		t.Fatalf("first round-trips = %v, want %v", first, wantFirst)
+	}
 }

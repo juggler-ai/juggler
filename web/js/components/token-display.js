@@ -6,6 +6,7 @@ import JugglerElement from './juggler-element.js';
 import { formatTokens as fmtTokens } from '../utils/format.js';
 import { t, htmlSlots, withHtml, formatNumber } from '../../sdk/lib/i18n.js';
 import { escapeHtml } from '../../sdk/lib/html.js';
+import { segmentsHTML } from './context-breakdown-popover.js';
 
 /** Uncached delta above this earns the `cache-warn` treatment (tokens). */
 const UNCACHED_WARN_TOKENS = 5000;
@@ -36,12 +37,25 @@ const NEARLY_FULL_PCT = 95;
  *   7. The conversation's cost, when a provider has reported one, is a line
  *      of the tooltip, not of the pill: it is a running total for the whole
  *      conversation, not a reading of this turn's context.
+ *   8. With a breakdown (setBreakdown), the bar is drawn by source — each MCP
+ *      server, Juggler's setup, the instruction files, the provider's own,
+ *      the conversation — and the cache split moves to the popover. Without
+ *      one (mid-turn, or a round-trip whose input was not kept), the bar is
+ *      the cache split. Either way a press asks for the breakdown popover,
+ *      which opens on whatever the footer has and links to the transaction. Capacity escalation (rule 3)
+ *      outlines the track instead of recolouring it, so the sources stay legible.
+ *   9. Before a thread's first request there is nothing measured to show, so
+ *      the meter states the start cost instead (`estimate`): what the first
+ *      request will carry before anything is written, by source. It is drawn
+ *      quieter than a measured reading, says so in its tooltip, and a press
+ *      opens its breakdown — there is no transaction behind it.
  * @typedef {object} TokenUsage
  * @property {number} total - Total input tokens for the most recent turn
  * @property {number|null} [cached] - Cached portion of `total`; null or absent when the provider reported no cache usage
  * @property {number} [budget] - Context window (0/undefined = unknown)
  * @property {boolean} [processing] - True while a turn is streaming
  * @property {boolean} [approximate] - Input total is a local fallback estimate
+ * @property {boolean} [estimate] - The reading is the start cost, before any request (rule 9)
  * @property {{usd: number, complete: boolean}|null} [cost] - The conversation's provider-billed cost; null or absent when none was reported
  */
 class TokenDisplay extends JugglerElement {
@@ -52,8 +66,10 @@ class TokenDisplay extends JugglerElement {
     /** @type {number}  @private */ this.budget = 0;
     /** @type {boolean} @private */ this.processing = false;
     /** @type {boolean} @private */ this.approximate = false;
+    /** @type {boolean} @private */ this.estimate = false;
     /** @type {boolean} @private */ this._hasData = false;
     /** @type {{usd: number, complete: boolean}|null} @private */ this.cost = null;
+    /** @type {import('../services/context-breakdown.js').ContextBreakdown|null} @private */ this.breakdown = null;
   }
 
   connectedCallback() {
@@ -68,15 +84,16 @@ class TokenDisplay extends JugglerElement {
   }
 
   /**
-   * Ask for the round-trip behind these numbers. The pill is where people look
+   * Ask for the breakdown behind these numbers. The pill is where people look
    * when they wonder what is filling the context, so it is also where they
-   * should be able to go and find out; the footer owns the answer, because only
-   * it knows which thread this is.
+   * should be able to go and find out — mid-turn as much as after; the footer
+   * owns the answer, because only it knows which thread this is and what it
+   * has measured.
    * @private
    */
   _activate() {
     if (!this._hasData) return;
-    this.dispatchEvent(new CustomEvent('token-display:show-transaction', {
+    this.dispatchEvent(new CustomEvent('token-display:show-breakdown', {
       bubbles: true,
       composed: true
     }));
@@ -97,11 +114,12 @@ class TokenDisplay extends JugglerElement {
     const budget = Math.max(0, Number(usage.budget) || 0);
     const processing = !!usage.processing;
     const approximate = !!usage.approximate;
+    const estimate = !!usage.estimate;
     const hasData = total > 0;
     const cost = usage.cost ? { usd: Math.max(0, Number(usage.cost.usd) || 0), complete: !!usage.cost.complete } : null;
     if (this.total === total && this.cached === cached &&
               this.budget === budget && this.processing === processing &&
-              this.approximate === approximate && this._hasData === hasData &&
+              this.approximate === approximate && this.estimate === estimate && this._hasData === hasData &&
               this.cost?.usd === cost?.usd && this.cost?.complete === cost?.complete) return;
     this.cost = cost;
     this.total = total;
@@ -109,19 +127,42 @@ class TokenDisplay extends JugglerElement {
     this.budget = budget;
     this.processing = processing;
     this.approximate = approximate;
+    this.estimate = estimate;
     this._hasData = hasData;
     this.render();
   }
 
   /** Clear all state and hide the element. */
   clear() {
+    this.breakdown = null;
     this.setUsage({ total: 0, cached: null, budget: 0, processing: false });
+  }
+
+  /**
+   * Draw the bar by source, and open the breakdown on a press (rule 8); null
+   * goes back to the cache split.
+   * @param {import('../services/context-breakdown.js').ContextBreakdown|null} breakdown - The reading's breakdown.
+   */
+  setBreakdown(breakdown) {
+    if (this.breakdown === breakdown) return;
+    this.breakdown = breakdown;
+    this.render();
+  }
+
+  /**
+   * Whether the bar is drawn by source: a breakdown of a settled reading
+   * against a known window (rules 2, 5 and 8).
+   * @returns {boolean} True when it is.
+   * @private
+   */
+  _drawsBreakdown() {
+    return !!this.breakdown && this.breakdown.parts.length > 0 && !this.processing && this.budget > 0;
   }
 
   render() {
     if (!this._hasData) {
       this.innerHTML = '';
-      this.classList.remove('token-medium', 'token-high', 'cache-warn');
+      this.classList.remove('token-medium', 'token-high', 'cache-warn', 'token-estimate');
       this.removeAttribute('title');
       this.removeAttribute('role');
       this.removeAttribute('tabindex');
@@ -134,7 +175,8 @@ class TokenDisplay extends JugglerElement {
     // than one that isn't there.
     this.setAttribute('role', 'button');
     this.setAttribute('tabindex', '0');
-    this.setAttribute('aria-label', t('View transaction'));
+    this.setAttribute('aria-label', t('Show where the tokens go'));
+    this.classList.toggle('token-estimate', this.estimate);
 
     // The cached count the render works from: null wherever there is nothing
     // trustworthy to say about the cache, whether because the provider did not
@@ -182,8 +224,11 @@ class TokenDisplay extends JugglerElement {
       leftHTML += ` <span class="token-cached">${cachedHTML}</span>`;
     }
 
+    const fillHTML = this._drawsBreakdown()
+      ? segmentsHTML(/** @type {import('../services/context-breakdown.js').ContextBreakdown} */ (this.breakdown).parts, this.budget)
+      : `<div class="token-fill-cached" style="width: ${cachedPct}%;"></div><div class="token-fill" style="width: ${usedPct}%;"></div>`;
     const meterHTML = hasBudget
-      ? `<div class="token-bar"><div class="token-fill-cached" style="width: ${cachedPct}%;"></div><div class="token-fill" style="width: ${usedPct}%;"></div></div><span class="token-text token-denominator">/\u00A0${fmtTokens(this.budget)}</span>`
+      ? `<div class="token-bar">${fillHTML}</div><span class="token-text token-denominator">/\u00A0${fmtTokens(this.budget)}</span>`
       : '';
 
     // Rule 1 keeps the visible count neutral, so a nearly-full window says so
@@ -197,7 +242,9 @@ class TokenDisplay extends JugglerElement {
     // the news, and a warning repeated on every hover of a state the user chose
     // is not.
     let status = '';
-    if (hasBudget && truePct > 100) {
+    if (this.estimate) {
+      status = t('An estimate of your first request, before anything is sent.');
+    } else if (hasBudget && truePct > 100) {
       status = t('{count} over the window.', { count: fmtTokens(this.total - this.budget) });
     } else if (hasBudget && totalPct >= NEARLY_FULL_PCT) {
       status = t('{percent}% full. Something’s got to give.', { percent: formatNumber(Math.round(totalPct)) });

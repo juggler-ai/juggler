@@ -1,0 +1,112 @@
+/*
+ *     ▄▄ ▄▄ ▄▄  ▄▄▄▄  ▄▄▄▄ ▄▄    ▄▄▄▄▄ ▄▄▄▄
+ *     ██ ██ ██ ██ ▄▄ ██ ▄▄ ██    ██▄▄  ██▄█▄   Copyright (c) 2026 Julian Storer
+ *   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   AGPL-3.0-or-later - see LICENSE
+ */
+
+@layer components {
+/* The popover the footer meter opens (components/context-breakdown-popover.js):
+   where a request's tokens went, by source. Its bar's segments are the shared
+   token-seg pattern (patterns/token-segments.css). */
+.context-breakdown {
+    position: fixed;
+    z-index: var(--z-dropdown);
+    left: var(--context-breakdown-left, auto);
+    top: var(--context-breakdown-top, auto);
+    width: var(--context-breakdown-width, 26rem);
+    max-height: var(--context-breakdown-max-height, none);
+    overflow-y: auto;
+    padding: var(--space-12) var(--space-14) var(--space-10);
+    background: var(--bg-secondary);
+    border: 0.0625rem solid var(--border-color);
+    border-radius: var(--radius-popup);
+    box-shadow: var(--shadow-lg);
+    color: var(--text-primary);
+    font-size: var(--font-size-sm);
+}
+
+.context-breakdown-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: var(--space-8);
+    margin-bottom: var(--space-8);
+}
+
+.context-breakdown-total {
+    font-weight: var(--font-weight-semibold);
+}
+
+.context-breakdown-share,
+.context-breakdown-note {
+    color: var(--text-tertiary);
+}
+
+.context-breakdown-bar {
+    display: flex;
+    height: 0.625rem;
+    overflow: hidden;
+    border-radius: var(--radius-sm);
+    background: var(--border-color);
+}
+
+.context-breakdown-group {
+    display: flex;
+    justify-content: space-between;
+    margin: var(--space-10) 0 var(--space-4);
+    color: var(--text-tertiary);
+}
+
+.context-breakdown-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    padding: var(--space-2) 0;
+}
+
+.context-breakdown-swatch {
+    width: 0.5625rem;
+    height: 0.5625rem;
+    flex: none;
+    border-radius: var(--radius-sm);
+}
+
+.context-breakdown-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.context-breakdown-detail {
+    color: var(--text-tertiary);
+}
+
+.context-breakdown-count {
+    font-variant-numeric: tabular-nums;
+}
+
+/* An MCP row's Manage: its padding and border overhang the row rather than
+   heighten it, so every row stands as tall as its text. */
+.context-breakdown-manage {
+    margin-block: calc(-1 * (var(--space-2) + 0.0625rem));
+    line-height: inherit;
+}
+
+.context-breakdown-hint {
+    padding-left: var(--space-16);
+    color: var(--text-tertiary);
+}
+
+.context-breakdown-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--space-8);
+    margin-top: var(--space-10);
+    padding-top: var(--space-8);
+    border-top: 0.0625rem solid var(--border-color);
+    color: var(--text-tertiary);
+}
+}

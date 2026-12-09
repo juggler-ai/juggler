@@ -74,6 +74,10 @@ func Info() provider.ProviderInfo {
 		// figures the call's transaction blob records — so the footer can grow
 		// against it mid-turn.
 		StreamsLiveUsage: true,
+		// --system-prompt replaces the CLI's prompt, but it still adds its own
+		// preamble, the instruction files and memory it loads for itself, and
+		// its deferred-tool machinery, all inside the usage it reports.
+		OwnContextBy: "Claude Code",
 		// A CLI parked on its MCP tool calls takes their results over the control
 		// stream and nothing else; anything after them in the request costs a
 		// respawn (classifyRegime, userInterjectedAfterPendingTools).

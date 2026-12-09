@@ -14,8 +14,8 @@ import (
 
 // ToJSON returns the document as JSON (unified storage - context items are in items).
 func (cd *ConversationDocument) ToJSON() map[string]any {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	var rawItems []any
 	if arr := cd.getItems(); arr != nil {
 		rawItems = arr.ToArray()

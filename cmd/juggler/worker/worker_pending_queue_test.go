@@ -15,12 +15,12 @@ import (
 // queue, mimicking the client enqueuing an @-mention / dropped-file read
 // alongside a message typed while busy (web: MessageThread.enqueuePendingItem).
 func enqueuePendingItemForTest(w *ConversationWorker, threadItemID string, item ConversationItem) {
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	arr := w.doc.ensurePendingArrayLocked(threadItemID)
 	w.doc.doc.Transact(func(_ *ycrdt.Transaction) {
 		arr.Insert(arr.GetLength(), ycrdt.ArrayAny{conversationItemToYMap(item)})
 	}, w.doc.txOrigin())
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 }
 
 // appendPendingItem appends one item to the end of the thread's pending queue,
@@ -29,8 +29,8 @@ func enqueuePendingItemForTest(w *ConversationWorker, threadItemID string, item 
 // plumbing the strategy loop drains, not an undoable edit — the promotion into
 // the thread is what the user undoes.
 func (w *ConversationWorker) appendPendingItem(threadItemID string, item ConversationItem) bool {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	arr := w.doc.ensurePendingArrayLocked(threadItemID)
 	if arr == nil {
 		return false

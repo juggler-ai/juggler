@@ -194,8 +194,8 @@ func (w *ConversationWorker) currentRunStarterID(threadItemID string) string {
 	if threadItemID == "" {
 		return ""
 	}
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	m := findThreadYMap(w.doc.getItems(), threadItemID)
 	if m == nil {
 		return ""

@@ -142,8 +142,8 @@ func (r *run) updateRunItem(itemID, field string, value any) {
 // dispatch the follow-up LLM turn after the user approves and the tool
 // finishes.
 func (w *ConversationWorker) findThreadWithIncompleteTool() (string, bool) {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	var threadID string
 	found := walkAllItems(w.doc.getItems(), "", func(m *ycrdt.YMap, currentThreadID string) bool {
 		if t := yMapString(m, keyType); t != ItemTypeToolAction {
@@ -205,7 +205,7 @@ func (w *ConversationWorker) CancelAllToolActions(threadItemID string) {
 // walking it are one question and take one hold.
 func (w *ConversationWorker) cancelToolsUnder(threadItemID string, includeApproved, includePending bool) {
 	var executingIDs []toolCancelRef
-	withYDoc(func() {
+	w.doc.withYDoc(func() {
 		arr := w.doc.getItems()
 		if threadItemID != "" {
 			arr = findThreadItemsArray(arr, threadItemID)
@@ -277,8 +277,8 @@ func (w *ConversationWorker) blockedOnlyByApprovals(threadItemID string) bool {
 // (pending && !executing), resumed/working (executing), and idle (neither) —
 // that the elapsed-timer anchor and the cancel-handoff logic both key off.
 func (w *ConversationWorker) approvalBlockState(threadItemID string) (hasPending, hasExecuting bool) {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	arr := w.doc.getItems()
 	if threadItemID != "" {
 		arr = findThreadItemsArray(arr, threadItemID)
@@ -461,7 +461,7 @@ func (w *ConversationWorker) finalizeStuckRunningToolOnField(toolUseID, epochFie
 	wrote := false
 	var cancelEpoch int64
 	var cancelThread string
-	withYDoc(func() {
+	w.doc.withYDoc(func() {
 		walkAllItems(w.doc.getItems(), "", func(m *ycrdt.YMap, threadID string) bool {
 			if t := yMapString(m, keyType); t != ItemTypeToolAction {
 				return false

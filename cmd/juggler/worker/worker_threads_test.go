@@ -411,10 +411,10 @@ func TestSettledRunRecordsWhatItCostAndReturned(t *testing.T) {
 	w.settleThreadRun(threadID, false)
 
 	ymap := w.doc.GetThreadYMap(threadID)
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	contextTokens, okContext := ymap.Get("contextTokens").(ycrdt.Number)
 	resultTokens, okResult := ymap.Get("resultTokens").(ycrdt.Number)
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 	if !okContext || !okResult {
 		t.Fatal("a settled run must record what the thread's own context cost and what it handed back")
 	}
@@ -580,8 +580,8 @@ func TestPromoteThreadSpawnCapable(t *testing.T) {
 		if m == nil {
 			return false
 		}
-		ycrdtMu.Lock()
-		defer ycrdtMu.Unlock()
+		w.doc.ycrdtMu.Lock()
+		defer w.doc.ycrdtMu.Unlock()
 		v, _ := m.Get("canSpawnThreads").(bool)
 		return v
 	}

@@ -294,7 +294,7 @@ func (w *ConversationWorker) finalizeToolsAbsentFromExecReport() {
 // createToolActionMessage does: decoded on this side it reads as ycrdt.Null,
 // not as an absent key.
 func setNullResult(w *ConversationWorker, toolUseID string) {
-	withYDoc(func() {
+	w.doc.withYDoc(func() {
 		walkAllItems(w.doc.getItems(), "", func(m *ycrdt.YMap, _ string) bool {
 			if yMapString(m, keyToolUseID) != toolUseID {
 				return false

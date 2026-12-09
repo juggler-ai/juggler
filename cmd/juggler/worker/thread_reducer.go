@@ -475,7 +475,7 @@ func (r *run) tryReconcile() {
 		if panicValue := recover(); panicValue != nil {
 			stack := debug.Stack()
 			r.log.Error("[reducer] recovered from panic in tryReconcile: %v\n%s", panicValue, stack)
-			requireDocLockAfterPanic("a reducer pass", panicValue, stack)
+			requireDocLockAfterPanic(r.doc, "a reducer pass", panicValue, stack)
 		}
 	}()
 
@@ -820,8 +820,8 @@ func selectThreadFallbackResult(items []ConversationItem) string {
 func (w *ConversationWorker) clearThreadResult(threadItemID string) bool {
 	// Resolve, check, close the undo group and write in one hold, so the map
 	// written is the one checked.
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	threadYMap := findThreadYMap(w.doc.getItems(), threadItemID)
 	if threadYMap == nil {
 		return false

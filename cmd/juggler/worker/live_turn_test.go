@@ -261,8 +261,8 @@ func insertReadOnlyChild(w *ConversationWorker, goal, seed string) string {
 	threadItemID := generateItemID()
 	// Under the document lock, like every production write: the actor loop is
 	// reading the same items while this lands.
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	w.doc.doc.Transact(func(_ *ycrdt.Transaction) {
 		ymap := conversationItemToYMap(ConversationItem{
 			Type:   ItemTypeThread,

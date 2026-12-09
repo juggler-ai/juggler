@@ -63,9 +63,9 @@ func (w *ConversationWorker) snapshotParked() []byte {
 // queued untimed stays, like the rest of what is copied. changed is false when
 // there was nothing to take out, and state is then returned as given.
 //
-// Finding them means decoding the whole document under ycrdtMu, which every
-// conversation in the process waits on, so a state that cannot hold one is
-// returned without being decoded (mayHoldHeldSends).
+// Finding them means decoding the whole document, which takes time that grows
+// with it, so a state that cannot hold one is returned without being decoded
+// (mayHoldHeldSends).
 func WithoutHeldSends(state []byte) (out []byte, changed bool, err error) {
 	if !mayHoldHeldSends(state) {
 		return state, false, nil
@@ -112,8 +112,8 @@ func mayHoldHeldSends(state []byte) bool {
 // untracked transaction per queue, and every queued /compact, which waited on a
 // turn the copy does not have. Reports whether it deleted any.
 func (cd *ConversationDocument) dropHeldSends() bool {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	dropped := false
 	visit := func(_ string, parent *ycrdt.YMap) {
 		queue, ok := yMapArray(parent, keyPendingItems)

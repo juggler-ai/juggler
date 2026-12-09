@@ -121,9 +121,9 @@ func (b *syncBatcher) run() {
 
 // Schedule arms the flush timer if it isn't already running, so any updates the
 // doc has buffered are broadcast within one throttle window. It deliberately
-// does NOT drain the doc: draining takes the global ycrdtMu, so doing it here
-// (once per update signal, per worker) would pile contention onto that shared
-// lock. Flush drains instead — once per broadcast window.
+// does NOT drain the doc: draining takes the document's ycrdtMu, so doing it
+// here (once per update signal) would pile contention onto the lock the turn
+// writes under. Flush drains instead — once per broadcast window.
 //
 // Asynchronous: arming a timer has nothing to report back. A no-op once the
 // actor has retired — a window with nothing left to broadcast in it.

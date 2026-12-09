@@ -21,8 +21,8 @@ import (
 // content, anything else by its item id.
 func queuedLabels(t *testing.T, w *ConversationWorker, threadItemID string) []string {
 	t.Helper()
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	arr := w.doc.getPendingArrayLocked(threadItemID)
 	if arr == nil {
 		return nil
@@ -53,8 +53,8 @@ func labelsOf(items []ConversationItem) []string {
 // send stamp: those belong to the queue and never reach a transcript.
 func requireNoHoldKeys(t *testing.T, w *ConversationWorker) {
 	t.Helper()
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	arr := w.doc.ensureItems()
 	for i := 0; i < int(arr.GetLength()); i++ {
 		m, ok := arr.Get(ycrdt.Number(i)).(*ycrdt.YMap)
@@ -72,8 +72,8 @@ func requireNoHoldKeys(t *testing.T, w *ConversationWorker) {
 // stampLastPending writes keys onto the newest entry of the thread's queue, as
 // a client stamping a context item it queued would.
 func stampLastPending(w *ConversationWorker, threadItemID string, keys map[string]any) {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	arr := w.doc.getPendingArrayLocked(threadItemID)
 	m, _ := arr.Get(ycrdt.Number(int(arr.GetLength()) - 1)).(*ycrdt.YMap)
 	w.doc.doc.Transact(func(_ *ycrdt.Transaction) {

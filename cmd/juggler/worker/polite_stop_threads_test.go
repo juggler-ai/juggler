@@ -83,10 +83,10 @@ func TestPoliteStop_PausedFoldKeepsItsRightToASummary(t *testing.T) {
 	w.driveStrategyLoop(t, "", true)
 
 	ymap := w.doc.GetThreadYMap(fold)
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	armed, _ := ymap.Get("needsStrategyRun").(bool)
 	summary, _ := ymap.Get("result").(string)
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 	if summary != "" {
 		t.Fatalf("the paused fold summarized anyway (result = %q)", summary)
 	}
@@ -98,9 +98,9 @@ func TestPoliteStop_PausedFoldKeepsItsRightToASummary(t *testing.T) {
 	w.handleUnpause("")
 	w.quiesce(t)
 
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	summary, _ = ymap.Get("result").(string)
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 	if summary == "" {
 		t.Error("lifting the pause did not summarize the fold it parked")
 	}

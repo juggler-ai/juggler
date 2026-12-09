@@ -2,22 +2,27 @@
 //     ██ ██ ██ ██ ▄▄ ██ ▄▄ ██    ██▄▄  ██▄█▄   Copyright (c) 2026 Julian Storer
 //   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   AGPL-3.0-or-later - see LICENSE
 
-// Stall detector for the process-wide y-crdt lock.
+// Stall detector for the documents' y-crdt locks.
 //
-// ycrdtMu is the single global lock in the server and every conversation
-// worker's doc access goes through it, so one goroutine that stops releasing
-// it takes down the whole app: every conversation freezes mid-turn and nothing
-// persists, while the layers that never touch a doc (HTTP, session manager,
-// auto-naming) keep answering — which makes the server look alive and hides
-// the cause. The lock is not reentrant, so the cheapest way to reach that
-// state is a path that takes it and then calls a helper that takes it again
-// instead of the helper's ...Locked variant.
+// Every access a conversation's worker makes to its document goes through that
+// document's ycrdtMu, so one goroutine that stops releasing it freezes the
+// conversation mid-turn and nothing of it persists, while the layers that never
+// touch a doc (HTTP, session manager, other conversations) keep answering —
+// which makes the server look alive and hides the cause. The lock is not
+// reentrant, so the cheapest way to reach that state is a path that takes it
+// and then calls a helper that takes it again instead of the helper's ...Locked
+// variant.
 //
-// That failure leaves no trace of its own: the process simply goes quiet.
+// That failure leaves no trace of its own: the conversation simply goes quiet.
 // This watchdog exists to turn it into evidence. It samples how long the
-// current acquisition has been held and, past ycrdtStallThreshold, logs one
-// full goroutine dump. The blocked stacks name the offending path directly,
-// and every other worker is visible parked on the same lock.
+// current acquisition of each running worker's lock has been held and, past
+// ycrdtStallThreshold, logs one full goroutine dump. The blocked stacks name
+// the offending path directly, and everything waiting on that conversation is
+// visible parked on the same lock.
+//
+// Only running workers' documents are watched. A document no worker runs — a
+// copy made for a clone, an import, a digest — lives for one request, and a
+// hold that never ends there stalls that request alone, unreported.
 //
 // Diagnosis only: it never releases the lock or intervenes. A false positive
 // costs one noisy log entry, so the threshold is set well above any legitimate
@@ -49,8 +54,9 @@ const (
 
 // watchedMutex is a sync.Mutex that records when its current holder acquired
 // it, so watchYcrdtStalls can spot a hold that never ends. Lock/Unlock keep
-// the sync.Locker signature, so call sites are unchanged and the two atomic
-// stores are all the added cost on the hot path.
+// the sync.Locker signature, so call sites are unchanged and, in a production
+// build, the two atomic stores are all the added cost on the hot path. Test
+// builds also check the lock order on every acquisition (ycrdt_lock_order.go).
 type watchedMutex struct {
 	mu sync.Mutex //nolint:forbidigo // Required for y-crdt library thread safety
 	// heldSince is the acquiring time in Unix nanoseconds, or 0 when free.
@@ -59,15 +65,21 @@ type watchedMutex struct {
 	// single stuck hold from a rapid series of short ones, and report a given
 	// stall exactly once.
 	generation atomic.Uint64
+	// holder is the goroutine that took the lock, kept by test builds only
+	// (ycrdt_lock_order.go), and 0 when free or in a production build.
+	holder atomic.Int64
 }
 
 func (m *watchedMutex) Lock() {
+	g := checkYcrdtLockOrder(m)
 	m.mu.Lock()
 	m.generation.Add(1)
 	m.heldSince.Store(time.Now().UnixNano())
+	noteYcrdtLockTaken(m, g)
 }
 
 func (m *watchedMutex) Unlock() {
+	noteYcrdtLockReleased(m)
 	m.heldSince.Store(0)
 	m.mu.Unlock()
 }
@@ -104,32 +116,50 @@ func (m *watchedMutex) sample(now time.Time) (age time.Duration, generation uint
 	return now.Sub(time.Unix(0, since)), after, true
 }
 
-// watchYcrdtStalls samples the lock on every tick, calling report at most once
-// per stalled acquisition, until ticks is closed. Each tick carries the time the sample is taken at, so a tick
-// delayed behind a busy scheduler measures the hold as it was when the sample
-// fell due — which can only under-state a stall, never invent one. The tick
-// channel and report are parameters so the detection rule can be driven from a
-// test by hand, without a real clock or captured log output.
-func watchYcrdtStalls(m *watchedMutex, ticks <-chan time.Time, threshold time.Duration, report func(age time.Duration)) {
-	var reported uint64
+// watchedLock is one lock the watchdog samples, and the conversation it is the
+// document lock of, for the report.
+type watchedLock struct {
+	m     *watchedMutex
+	label string
+}
+
+// watchYcrdtStalls samples, on every tick, each lock watched returns then,
+// calling report at most once per stalled acquisition, until ticks is closed.
+// Each tick carries the time the sample is taken at, so a tick delayed behind a
+// busy scheduler measures the hold as it was when the sample fell due — which
+// can only under-state a stall, never invent one. The locks, tick channel and
+// report are parameters so the detection rule can be driven from a test by
+// hand, without a real clock or captured log output.
+func watchYcrdtStalls(watched func() []watchedLock, ticks <-chan time.Time, threshold time.Duration, report func(label string, age time.Duration)) {
+	reported := map[*watchedMutex]uint64{}
 	for now := range ticks {
-		age, generation, ok := m.sample(now)
-		if !ok || age < threshold {
-			continue
+		locks := watched()
+		live := make(map[*watchedMutex]bool, len(locks))
+		for _, l := range locks {
+			live[l.m] = true
+			age, generation, ok := l.m.sample(now)
+			if !ok || age < threshold {
+				continue
+			}
+			if generation == reported[l.m] {
+				continue // this stall has already been reported
+			}
+			reported[l.m] = generation
+			report(l.label, age)
 		}
-		if generation == reported {
-			continue // this stall has already been reported
+		for m := range reported {
+			if !live[m] {
+				delete(reported, m)
+			}
 		}
-		reported = generation
-		report(age)
 	}
 }
 
 // reportYcrdtStall is the production reporter: one error line naming the
 // symptom, followed by every goroutine's stack.
-func reportYcrdtStall(age time.Duration) {
-	jlog.Error("[ycrdt watchdog] the process-wide y-crdt lock has been held for %s by a single acquisition — every conversation is blocked on it and nothing is persisting. This is a deadlock, most likely a path that took ycrdtMu and then called a helper that takes it again instead of the ...Locked variant. Full goroutine dump follows; the holder is the goroutine NOT parked in watchedMutex.Lock.\n%s",
-		age.Round(time.Second), goroutineDump())
+func reportYcrdtStall(label string, age time.Duration) {
+	jlog.Error("[ycrdt watchdog] conversation %s's y-crdt lock has been held for %s by a single acquisition — the conversation is blocked on it and nothing of it is persisting. This is a deadlock, most likely a path that took ycrdtMu and then called a helper that takes it again instead of the ...Locked variant. Full goroutine dump follows; the holder is the goroutine NOT parked in watchedMutex.Lock.\n%s",
+		label, age.Round(time.Second), goroutineDump())
 }
 
 // goroutineDump returns the stacks of all goroutines, growing the buffer until
@@ -146,25 +176,39 @@ func goroutineDump() string {
 }
 
 // ycrdtWatchdog is the running watchdog's bookkeeping. It runs while any worker
-// does: each running worker holds it (holdYcrdtWatchdog), the first hold starts
-// it and the last release stops it, so a process that never runs a worker — a
-// CLI subcommand, another package's tests — carries no ticker and no goroutine
-// for it.
+// does: each running worker holds it with its document's lock
+// (holdYcrdtWatchdog), the first hold starts it and the last release stops it,
+// so a process that never runs a worker — a CLI subcommand, another package's
+// tests — carries no ticker and no goroutine for it.
 var ycrdtWatchdog = struct {
-	// lock is a one-slot semaphore over the two fields below: a send takes it,
-	// a receive gives it back.
+	// lock is a one-slot semaphore over the fields below: a send takes it, a
+	// receive gives it back.
 	lock    chan struct{}
 	holders int
+	// watched is each held lock, with its label and how many holds it has.
+	watched map[*watchedMutex]*watchedHold
 	// stop ends the running watchdog; nil while none runs.
 	stop chan struct{}
-}{lock: make(chan struct{}, 1)}
+}{lock: make(chan struct{}, 1), watched: map[*watchedMutex]*watchedHold{}}
 
-// holdYcrdtWatchdog keeps the watchdog running until the returned release is
-// called, starting it if nothing held it. Release is idempotent.
-func holdYcrdtWatchdog() (release func()) {
+// watchedHold is one watched lock's entry in ycrdtWatchdog.
+type watchedHold struct {
+	label string
+	holds int
+}
+
+// holdYcrdtWatchdog keeps the watchdog running and sampling m, reported as
+// label's, until the returned release is called, starting it if nothing held
+// it. Release is idempotent.
+func holdYcrdtWatchdog(m *watchedMutex, label string) (release func()) {
 	g := &ycrdtWatchdog
 	g.lock <- struct{}{}
 	g.holders++
+	if h := g.watched[m]; h != nil {
+		h.holds++
+	} else {
+		g.watched[m] = &watchedHold{label: label, holds: 1}
+	}
 	if g.holders == 1 {
 		g.stop = make(chan struct{})
 		go runYcrdtWatchdog(g.stop)
@@ -176,6 +220,11 @@ func holdYcrdtWatchdog() (release func()) {
 		once.Do(func() {
 			g.lock <- struct{}{}
 			g.holders--
+			if h := g.watched[m]; h != nil {
+				if h.holds--; h.holds == 0 {
+					delete(g.watched, m)
+				}
+			}
 			if g.holders == 0 {
 				close(g.stop)
 				g.stop = nil
@@ -185,8 +234,20 @@ func holdYcrdtWatchdog() (release func()) {
 	}
 }
 
-// runYcrdtWatchdog samples the real lock on the real clock until stop closes,
-// then stops its ticker and waits for the sampler to return.
+// ycrdtWatchedLocks returns the locks the watchdog is holding for.
+func ycrdtWatchedLocks() []watchedLock {
+	g := &ycrdtWatchdog
+	g.lock <- struct{}{}
+	defer func() { <-g.lock }()
+	locks := make([]watchedLock, 0, len(g.watched))
+	for m, h := range g.watched {
+		locks = append(locks, watchedLock{m: m, label: h.label})
+	}
+	return locks
+}
+
+// runYcrdtWatchdog samples the watched locks on the real clock until stop
+// closes, then stops its ticker and waits for the sampler to return.
 func runYcrdtWatchdog(stop <-chan struct{}) {
 	ticker := time.NewTicker(ycrdtStallCheckInterval)
 	defer ticker.Stop()
@@ -194,7 +255,7 @@ func runYcrdtWatchdog(stop <-chan struct{}) {
 	sampled := make(chan struct{})
 	go func() {
 		defer close(sampled)
-		watchYcrdtStalls(&ycrdtMu, ticks, ycrdtStallThreshold, reportYcrdtStall)
+		watchYcrdtStalls(ycrdtWatchedLocks, ticks, ycrdtStallThreshold, reportYcrdtStall)
 	}()
 	defer func() {
 		close(ticks)

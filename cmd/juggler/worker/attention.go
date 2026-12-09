@@ -28,7 +28,7 @@ const askUserQuestionTool = "AskUserQuestion"
 
 // attentionMinGap is the least time between two recomputations prompted by
 // events. Working attention out walks the whole item tree under the
-// process-wide ycrdtMu, and a streaming turn raises an event per update; the
+// conversation's ycrdtMu, and a streaming turn raises an event per update; the
 // liveness tick (livenessInterval) recomputes what a burst left stale, so an
 // entry trails the conversation by at most that.
 const attentionMinGap = 250 * time.Millisecond
@@ -40,7 +40,7 @@ func (w *ConversationWorker) attentionNow(prev attention.Entry, now time.Time) a
 	var pending, lastRoot *ycrdt.YMap
 	var running bool
 	var e attention.Entry
-	withYDoc(func() {
+	w.doc.withYDoc(func() {
 		items := w.doc.getItems()
 		walkAllItems(items, "", func(m *ycrdt.YMap, _ string) bool {
 			if yMapString(m, keyType) == ItemTypeToolAction && yMapString(m, keyState) == StatePending {

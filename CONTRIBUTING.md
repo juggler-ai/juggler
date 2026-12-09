@@ -120,8 +120,8 @@ A few conventions you'll be held to in review; full rationale is in
 [`AGENTS.md`](AGENTS.md).
 
 - **Concurrency**: goroutines and channels, not mutexes. The one sanctioned
-  `sync.Mutex` is `ycrdtMu` (the y-crdt C binding isn't goroutine-safe); any
-  other mutex will be flagged.
+  `sync.Mutex` is each conversation document's `ycrdtMu` (a y-crdt Doc isn't
+  goroutine-safe); any other mutex will be flagged.
 - **Yjs invariants**: when two pieces of CRDT state must co-vary, encode the
   relationship as a reactive observer, not in a click handler.
 - **Plugins** drive behaviour by mutating the Yjs document; they don't call

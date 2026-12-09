@@ -203,9 +203,9 @@ func TestThreadRunSettledFixture(t *testing.T) {
 			w.doc.doc.Transact(func(_ *ycrdt.Transaction) {
 				w.doc.ensureItems().Push(ycrdt.ArrayAny{conversationItemToYMap(item)})
 			}, w.doc.authorID)
-			ycrdtMu.Lock()
+			w.doc.ycrdtMu.Lock()
 			got := threadRunSettledLocked(findThreadYMap(w.doc.getItems(), item.ItemID))
-			ycrdtMu.Unlock()
+			w.doc.ycrdtMu.Unlock()
 			if got != c.Settled {
 				t.Errorf("threadRunSettledLocked = %v, want %v", got, c.Settled)
 			}
@@ -305,9 +305,9 @@ func TestSettleThreadRunStampsTheInvocationMessage(t *testing.T) {
 
 	w.settleThreadRun(threadID, false)
 
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	status, result := latestRunOutcomeLocked(findThreadYMap(w.doc.getItems(), threadID))
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 	if status != runStatusRest || result != "All done." {
 		t.Fatalf("run record = (%q, %q), want (%q, %q)", status, result, runStatusRest, "All done.")
 	}
@@ -317,9 +317,9 @@ func TestSettleThreadRunStampsTheInvocationMessage(t *testing.T) {
 		Type: ItemTypeAssistant, ItemID: generateItemID(), Content: "Something later.",
 	})
 	w.settleThreadRun(threadID, false)
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	status, result = latestRunOutcomeLocked(findThreadYMap(w.doc.getItems(), threadID))
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 	if status != runStatusRest || result != "All done." {
 		t.Errorf("settled run was re-stamped: (%q, %q)", status, result)
 	}
@@ -452,8 +452,8 @@ func TestRunResultCapFollowsTheCallersWindow(t *testing.T) {
 		})
 		w.settleThreadRun(threadID, false)
 
-		ycrdtMu.Lock()
-		defer ycrdtMu.Unlock()
+		w.doc.ycrdtMu.Lock()
+		defer w.doc.ycrdtMu.Unlock()
 		_, result := latestRunOutcomeLocked(findThreadYMap(w.doc.getItems(), threadID))
 		return result
 	}

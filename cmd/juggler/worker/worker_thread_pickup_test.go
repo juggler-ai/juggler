@@ -100,9 +100,9 @@ func TestCheckForNewThreads_IgnoresWhenBusy(t *testing.T) {
 		t.Errorf("thread claimed while the worker was busy: activity = %q", got)
 	}
 	ymap := w.doc.GetThreadYMap(threadID)
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	armed, _ := ymap.Get("needsStrategyRun").(bool)
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 	if !armed {
 		t.Error("needsStrategyRun was consumed by a pickup that never ran")
 	}

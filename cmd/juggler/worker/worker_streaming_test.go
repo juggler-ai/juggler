@@ -709,8 +709,8 @@ func TestStreamingSkipsRedundantDocWrites(t *testing.T) {
 	}
 
 	planItem := func() any {
-		ycrdtMu.Lock()
-		defer ycrdtMu.Unlock()
+		w.doc.ycrdtMu.Lock()
+		defer w.doc.ycrdtMu.Unlock()
 		return w.doc.metadata.GetMap()[keyNextSteps]
 	}
 	planWrites := 0
@@ -732,9 +732,9 @@ func TestStreamingSkipsRedundantDocWrites(t *testing.T) {
 	}
 
 	var updates atomic.Int64
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	w.doc.doc.On("update", &ycrdt.ObserverHandler{Callback: func(...any) { updates.Add(1) }})
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 	r.clearProcessingDescription()
 	r.clearProcessingDescription()
 	if n := updates.Load(); n != 0 {

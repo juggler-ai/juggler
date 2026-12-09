@@ -18,7 +18,7 @@ func insertThreadReturningID(t *testing.T, w *ConversationWorker, goal string) s
 	t.Helper()
 	w.doc.InsertThread(w.doc.GetItemsLength(), goal)
 	var id string
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	walkThreads(w.doc.getItems(), func(m *ycrdt.YMap, _ *ycrdt.YArray, _ string) bool {
 		if g, _ := m.Get("goal").(string); g == goal {
 			id, _ = m.Get("itemId").(string)
@@ -26,7 +26,7 @@ func insertThreadReturningID(t *testing.T, w *ConversationWorker, goal string) s
 		}
 		return false
 	})
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 	if id == "" {
 		t.Fatalf("could not resolve itemId for thread %q", goal)
 	}

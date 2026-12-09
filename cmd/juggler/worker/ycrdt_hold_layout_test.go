@@ -8,6 +8,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -122,11 +123,25 @@ func firstFallThroughUnlock(body *ast.BlockStmt) token.Pos {
 	return first
 }
 
+// isYcrdtMuCall reports whether call is method called on a document's ycrdtMu
+// (cd.ycrdtMu.Lock(), w.doc.ycrdtMu.Unlock()).
 func isYcrdtMuCall(call *ast.CallExpr, method string) bool {
+	_, ok := ycrdtMuOf(call, method)
+	return ok
+}
+
+// ycrdtMuOf returns the lock call calls method on, as source text
+// ("w.doc.ycrdtMu"), and whether it is a document's ycrdtMu at all.
+func ycrdtMuOf(call *ast.CallExpr, method string) (string, bool) {
 	sel, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok || sel.Sel.Name != method {
-		return false
+		return "", false
 	}
-	id, ok := sel.X.(*ast.Ident)
-	return ok && id.Name == "ycrdtMu"
+	switch lock := sel.X.(type) {
+	case *ast.Ident:
+		return lock.Name, lock.Name == "ycrdtMu"
+	case *ast.SelectorExpr:
+		return types.ExprString(lock), lock.Sel.Name == "ycrdtMu"
+	}
+	return "", false
 }

@@ -91,8 +91,8 @@ func walkAllItems(arr *ycrdt.YArray, currentThreadID string, visit func(m *ycrdt
 // GetThreadItemsLength, UpdateItemByIDInThread,
 // OperationTracker.AppendMessageToThread — each resolving where it acts.
 func (cd *ConversationDocument) GetThreadItemsArray(threadItemID string) *ycrdt.YArray {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	return findThreadItemsArray(cd.getItems(), threadItemID)
 }
 
@@ -108,16 +108,16 @@ func (cd *ConversationDocument) threadItemsArrayLocked(threadItemID string) *ycr
 
 // HasThread reports whether a thread with this itemId is in the document.
 func (cd *ConversationDocument) HasThread(threadItemID string) bool {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	return findThreadItemsArray(cd.getItems(), threadItemID) != nil
 }
 
 // GetThreadItems returns a thread's items, found by itemId in the same hold
 // that reads them; nil when no thread has the id.
 func (cd *ConversationDocument) GetThreadItems(threadItemID string) []ConversationItem {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	arr := findThreadItemsArray(cd.getItems(), threadItemID)
 	if arr == nil {
 		return nil
@@ -136,8 +136,8 @@ type itemsRead struct {
 // root's) with the revision they were read at, both in one hold; nil items when
 // no thread has the id.
 func (cd *ConversationDocument) readThreadItems(threadItemID string) itemsRead {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	read := itemsRead{revision: cd.revision}
 	if arr := cd.threadItemsArrayLocked(threadItemID); arr != nil {
 		read.items = cd.getItemsFromArrayLocked(arr)
@@ -148,8 +148,8 @@ func (cd *ConversationDocument) readThreadItems(threadItemID string) itemsRead {
 // GetThreadItemsLength returns a thread's item count, 0 when no thread has the
 // id.
 func (cd *ConversationDocument) GetThreadItemsLength(threadItemID string) int {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	arr := findThreadItemsArray(cd.getItems(), threadItemID)
 	if arr == nil {
 		return 0
@@ -161,8 +161,8 @@ func (cd *ConversationDocument) GetThreadItemsLength(threadItemID string) int {
 // threadItemID, finding both in one hold. It fails, and writes nothing, when
 // either has gone.
 func (cd *ConversationDocument) UpdateItemByIDInThread(threadItemID, itemID, field string, value any) error {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	arr := findThreadItemsArray(cd.getItems(), threadItemID)
 	if arr == nil {
 		return fmt.Errorf("thread item %s not found", threadItemID)
@@ -186,8 +186,8 @@ func findThreadItemsArray(arr *ycrdt.YArray, threadItemID string) *ycrdt.YArray 
 // GetThreadYMap finds a thread Y.Map by itemId. Searches recursively.
 // Returns the Y.Map container for the thread, or nil if not found.
 func (cd *ConversationDocument) GetThreadYMap(threadItemID string) *ycrdt.YMap {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	return findThreadYMap(cd.getItems(), threadItemID)
 }
 
@@ -198,8 +198,8 @@ func (cd *ConversationDocument) GetThreadYMap(threadItemID string) *ycrdt.YMap {
 // business logic, where the next helper it calls may take the lock again and
 // deadlock (see the ycrdt watchdog's report).
 func (cd *ConversationDocument) threadFlag(threadItemID, field string) bool {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	m := findThreadYMap(cd.getItems(), threadItemID)
 	if m == nil {
 		return false
@@ -211,8 +211,8 @@ func (cd *ConversationDocument) threadFlag(threadItemID, field string) bool {
 // threadString is threadFlag for a string field, "" when the thread or the
 // field is absent.
 func (cd *ConversationDocument) threadString(threadItemID, field string) string {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	m := findThreadYMap(cd.getItems(), threadItemID)
 	if m == nil {
 		return ""
@@ -226,8 +226,8 @@ func (cd *ConversationDocument) threadString(threadItemID, field string) string 
 // at root level). Resolve, decide and parent walk share one hold, so a viewer's
 // delete or refold between them cannot answer for a thread no longer there.
 func (cd *ConversationDocument) settledLLMChildParent(threadItemID string) (parentID string, ok bool) {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	m := findThreadYMap(cd.getItems(), threadItemID)
 	if m == nil {
 		return "", false
@@ -257,15 +257,15 @@ func findThreadYMap(arr *ycrdt.YArray, threadItemID string) *ycrdt.YMap {
 // walks the same document beside them and a walk WRITES y-crdt's position
 // cache.
 func (cd *ConversationDocument) ParentThreadID(threadItemID string) string {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	return cd.findParentThreadID(threadItemID)
 }
 
 // findParentThreadID returns the itemId of the parent thread containing threadItemID.
 // Returns "" if the thread is at root level or not found. Caller MUST hold
 // ycrdtMu: the walk is not read-only underneath — y-crdt caches the position it
-// searched from — so an unlocked call races every other walk in the process.
+// searched from — so an unlocked call races every other walk of the document.
 // Use ParentThreadID when holding nothing.
 func (cd *ConversationDocument) findParentThreadID(threadItemID string) string {
 	var result string
@@ -298,8 +298,8 @@ func (cd *ConversationDocument) parentArrayOfLocked(threadItemID string) *ycrdt.
 // so only the levels opened without one measure runaway recursion. Walks the
 // parent chain via findParentThreadID under a single lock.
 func (cd *ConversationDocument) unsteeredDepth(threadItemID string) int {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	items := cd.getItems()
 	depth := 0
 	for tid := threadItemID; tid != ""; tid = cd.findParentThreadID(tid) {
@@ -330,8 +330,8 @@ func (cd *ConversationDocument) atThreadDepthCap(threadItemID string) string {
 // children, so it self-heals as they settle — it never permanently disables
 // create_thread the way a monotonic lifetime counter would.
 func (cd *ConversationDocument) liveThreadCount() int {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	n := 0
 	walkThreads(cd.getItems(), func(m *ycrdt.YMap, _ *ycrdt.YArray, _ string) bool {
 		llmCreated := yMapBool(m, keyLLMCreated)
@@ -357,8 +357,8 @@ func (cd *ConversationDocument) liveThreadCount() int {
 // nothing when it has no open message to stamp) still reads as live here, and
 // handing the claim back to it would re-dispatch the run that just ended, forever.
 func (cd *ConversationDocument) firstLiveThreadID(excluding string) string {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	id := ""
 	walkThreads(cd.getItems(), func(m *ycrdt.YMap, _ *ycrdt.YArray, _ string) bool {
 		itemID := yMapString(m, keyItemID)
@@ -379,8 +379,8 @@ func (cd *ConversationDocument) firstLiveThreadID(excluding string) string {
 // the given toolUseId, or "" if it lives in the root array.
 // Returns ("", false) if not found anywhere.
 func (cd *ConversationDocument) FindThreadIDForToolUseID(toolUseID string) (threadID string, found bool) {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	return findThreadIDForToolUseID(cd.getItems(), toolUseID)
 }
 
@@ -400,8 +400,8 @@ func findThreadIDForToolUseID(arr *ycrdt.YArray, toolUseID string) (string, bool
 // for an item with the given toolUseId and updates its fields in one transaction.
 // Returns true if the item was found and updated.
 func (cd *ConversationDocument) UpdateToolActionFieldsRecursive(toolUseID string, fields map[string]any) bool {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	return updateToolActionFieldsInArray(cd.doc, docInternalOrigin, cd.getItems(), toolUseID, fields)
 }
 
@@ -413,8 +413,8 @@ func (cd *ConversationDocument) UpdateToolActionFieldsRecursive(toolUseID string
 // would be overwritten. match runs under the lock and must only read m.
 // Tool-actions without a toolUseId are skipped.
 func (cd *ConversationDocument) updateToolActionsWhere(match func(m *ycrdt.YMap, threadID string) bool, fields map[string]any) []string {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	var written []string
 	walkAllItems(cd.getItems(), "", func(m *ycrdt.YMap, threadID string) bool {
 		if t := yMapString(m, keyType); t != ItemTypeToolAction {
@@ -443,7 +443,7 @@ func (cd *ConversationDocument) updateToolActionsWhere(match func(m *ycrdt.YMap,
 // that started its work without naming a thread. Reports whether it wrote.
 func (cd *ConversationDocument) UpdateToolActionDisplayDataInThread(threadItemID, toolUseID, key string, value any) bool {
 	wrote := false
-	withYDoc(func() {
+	cd.withYDoc(func() {
 		arr := cd.threadItemsArrayLocked(threadItemID)
 		if arr == nil {
 			return
@@ -481,8 +481,8 @@ func (cd *ConversationDocument) setDisplayDataKeyLocked(m *ycrdt.YMap, key strin
 // UpdateToolActionDisplayDataRecursive merges one durable display-data value
 // without discarding display fields owned by another part of the tool renderer.
 func (cd *ConversationDocument) UpdateToolActionDisplayDataRecursive(toolUseID, key string, value any) bool {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	return walkAllItems(cd.getItems(), "", func(m *ycrdt.YMap, _ string) bool {
 		if id := yMapString(m, keyToolUseID); id != toolUseID {
 			return false
@@ -517,8 +517,8 @@ func updateToolActionFieldsInArray(doc *ycrdt.Doc, origin string, arr *ycrdt.YAr
 // Those are exactly the items whose per-call bookkeeping — the
 // runResultFedTurn stamp, a receipt's run selector — has to be written.
 func (cd *ConversationDocument) UpdateThreadItemFieldsRecursive(itemID string, fields map[string]any) bool {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	return walkAllItems(cd.getItems(), "", func(m *ycrdt.YMap, _ string) bool {
 		if id := yMapString(m, keyItemID); id != itemID {
 			return false
@@ -567,8 +567,8 @@ func (cd *ConversationDocument) extractModelConfigFromMap(raw any) *ModelConfig 
 // defaultStrategyID. Mirrors ResolveEffectiveModelConfig — a sub-thread inherits
 // the conversation's strategy unless it carries its own override.
 func (cd *ConversationDocument) ResolveEffectiveStrategyID(threadItemID string) string {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	return cd.resolveEffectiveStrategyID(threadItemID)
 }
 
@@ -593,8 +593,8 @@ func (cd *ConversationDocument) resolveEffectiveStrategyID(threadItemID string) 
 // threadItemID ("" = root): what ResolveEffectiveStrategyID answers for each, in
 // one walk. The walk is depth-first, so a thread's parent is resolved before it.
 func (cd *ConversationDocument) effectiveStrategyIDs() map[string]string {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	out := map[string]string{"": cd.resolveEffectiveStrategyID("")}
 	walkThreads(cd.getItems(), func(m *ycrdt.YMap, _ *ycrdt.YArray, parentID string) bool {
 		id := yMapString(m, keyItemID)
@@ -617,8 +617,8 @@ func (cd *ConversationDocument) effectiveStrategyIDs() map[string]string {
 // marker is NOT inherited: each thread activates its own effective strategy
 // exactly once.
 func (cd *ConversationDocument) GetActivatedStrategyID(threadItemID string) string {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	if threadItemID == "" {
 		s := yMapString(cd.metadata, keyActivatedStrategyID)
 		return s
@@ -644,8 +644,8 @@ func (cd *ConversationDocument) SetActivatedStrategyID(threadItemID, strategyID 
 // ResolveEffectiveModelConfig resolves the model config for a thread by walking
 // up the parent chain. Checks thread Y.Map → parent thread → ... → doc metadata.
 func (cd *ConversationDocument) ResolveEffectiveModelConfig(threadItemID string) *ModelConfig {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	return cd.resolveEffectiveModelConfig(threadItemID)
 }
 

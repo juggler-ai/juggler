@@ -24,7 +24,7 @@ func TestLoadFromStateReportsStateItCannotRead(t *testing.T) {
 	if err := doc.LoadFromState([]byte{0xff, 0xff, 0xff, 0xff, 0x01, 0x02}); err == nil {
 		t.Fatal("LoadFromState accepted bytes that are not a document state")
 	}
-	if !ycrdtMu.acquirableWithin(0) {
+	if !doc.ycrdtMu.acquirableWithin(0) {
 		t.Fatal("LoadFromState left the doc lock held after refusing the state")
 	}
 }

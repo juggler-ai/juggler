@@ -455,7 +455,7 @@ func (m *Manager) run() {
 			// approval. isActivelyRunning excludes only the latter: a turn
 			// blocked solely on approvals is interrupting nothing, so it is
 			// safe to quit/rebuild. Read from this goroutine so the per-worker
-			// reads are race-free; the reads take ycrdtMu for the C binding.
+			// reads are race-free; each read takes its own document's ycrdtMu.
 			active := false
 			for _, w := range workers {
 				if w.isActivelyRunning() {

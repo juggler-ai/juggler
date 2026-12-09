@@ -15,10 +15,7 @@ import (
 // arrayLookups is how many array positions f looked up, by the clock y-crdt
 // advances on each: a measure of the walking f did that no machine load moves.
 func arrayLookups(f func()) int {
-	read := func() (n int) {
-		withYDoc(func() { n = ycrdt.GlobalSearchMarkerTimestamp })
-		return n
-	}
+	read := func() int { return int(ycrdt.GlobalSearchMarkerTimestamp.Load()) }
 	before := read()
 	f()
 	return read() - before
@@ -26,8 +23,8 @@ func arrayLookups(f func()) int {
 
 // TestPerEventScansWalkTheDocumentOnce pins the cost of the scans that run on
 // every document update: a fixed number of walks, however many threads the
-// conversation holds. They hold the process-wide ycrdtMu, so a walk per thread
-// stalls every conversation.
+// conversation holds. They hold the conversation's ycrdtMu, so a walk per
+// thread stalls its turn and every request behind it.
 func TestPerEventScansWalkTheDocumentOnce(t *testing.T) {
 	w := NewConversationWorker("conv-walk-cost", "user:test")
 	t.Cleanup(func() { w.doc.Destroy() })
@@ -51,7 +48,7 @@ func TestPerEventScansWalkTheDocumentOnce(t *testing.T) {
 	}
 
 	walk := arrayLookups(func() {
-		withYDoc(func() {
+		w.doc.withYDoc(func() {
 			walkThreads(w.doc.getItems(), func(*ycrdt.YMap, *ycrdt.YArray, string) bool { return false })
 		})
 	})

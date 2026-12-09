@@ -13,8 +13,8 @@ import (
 // threadFlags reads the origin flags stamped on a thread's Y.Map.
 func threadFlags(t *testing.T, w *ConversationWorker, threadItemID string) (llmCreated, strategyCreated bool) {
 	t.Helper()
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	m := findThreadYMap(w.doc.getItems(), threadItemID)
 	if m == nil {
 		t.Fatalf("thread %s not found", threadItemID)

@@ -82,8 +82,8 @@ func (w *ConversationWorker) hasActiveRun() bool {
 // pause on one column has to ask, so pausing a column with nothing running
 // strands no mark.
 func (w *ConversationWorker) subtreeHasActiveRun(threadItemID string) bool {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	return w.subtreeHasActiveRunLocked(threadItemID)
 }
 
@@ -152,8 +152,8 @@ func (w *ConversationWorker) anyRunState() WorkerState {
 // Asked of the target thread only: a run streaming on a sibling is not a reason
 // to hold up a send or an injected message (a delivered task result) here.
 func (w *ConversationWorker) threadBusy(threadItemID string) bool {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	return w.threadBusyLocked(threadItemID)
 }
 

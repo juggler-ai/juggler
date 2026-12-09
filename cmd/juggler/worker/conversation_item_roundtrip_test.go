@@ -142,8 +142,8 @@ func TestNestedItemThatDoesNotParseIsKept(t *testing.T) {
 
 	paths := map[string]func(cd *ConversationDocument){
 		"conversationItemToYMap": func(cd *ConversationDocument) {
-			ycrdtMu.Lock()
-			defer ycrdtMu.Unlock()
+			cd.ycrdtMu.Lock()
+			defer cd.ycrdtMu.Unlock()
 			cd.doc.Transact(func(_ *ycrdt.Transaction) {
 				cd.ensureItems().Insert(0, ycrdt.ArrayAny{conversationItemToYMap(thread)})
 			}, cd.txOrigin())
@@ -152,8 +152,8 @@ func TestNestedItemThatDoesNotParseIsKept(t *testing.T) {
 			cd.InsertMessage(0, thread)
 		},
 		"insertItemWithNested": func(cd *ConversationDocument) {
-			ycrdtMu.Lock()
-			defer ycrdtMu.Unlock()
+			cd.ycrdtMu.Lock()
+			defer cd.ycrdtMu.Unlock()
 			cd.doc.Transact(func(_ *ycrdt.Transaction) {
 				insertItemWithNested(cd.ensureItems(), 0, thread)
 			}, cd.txOrigin())
@@ -164,8 +164,8 @@ func TestNestedItemThatDoesNotParseIsKept(t *testing.T) {
 			cd := NewConversationDocument("nested-"+name, "user:test")
 			defer cd.Destroy()
 			write(cd)
-			ycrdtMu.Lock()
-			defer ycrdtMu.Unlock()
+			cd.ycrdtMu.Lock()
+			defer cd.ycrdtMu.Unlock()
 			m, ok := cd.getItems().Get(0).(*ycrdt.YMap)
 			if !ok {
 				t.Fatal("no thread map at index 0")

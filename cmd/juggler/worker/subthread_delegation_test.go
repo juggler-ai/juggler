@@ -104,8 +104,8 @@ func TestDelegationBlockedDrivesBothConsumers(t *testing.T) {
 // countThreads returns the total number of thread items anywhere in the doc
 // (root + nested), used to prove delegation did or did not nest.
 func countThreads(w *ConversationWorker) int {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	n := 0
 	walkThreads(w.doc.getItems(), func(_ *ycrdt.YMap, _ *ycrdt.YArray, _ string) bool {
 		n++

@@ -28,8 +28,8 @@ func deliverQueuedAction(t *testing.T, w *ConversationWorker, typ wireMsgType, t
 // queuedUserID is the item id of the queued user message reading text.
 func queuedUserID(t *testing.T, w *ConversationWorker, threadItemID, text string) string {
 	t.Helper()
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	for _, it := range w.doc.getItemsFromArrayLocked(w.doc.getPendingArrayLocked(threadItemID)) {
 		if it.Type == ItemTypeUser && it.Content == text {
 			return it.ItemID

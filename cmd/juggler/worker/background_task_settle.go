@@ -46,8 +46,8 @@ func backgroundTaskRecord(m *ycrdt.YMap) map[string]any {
 // runningBackgroundTasks lists the record of every tool action in the document,
 // in any thread, whose background task last read running.
 func (cd *ConversationDocument) runningBackgroundTasks() []map[string]any {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	var running []map[string]any
 	walkAllItems(cd.getItems(), "", func(m *ycrdt.YMap, _ string) bool {
 		if yMapString(m, keyType) != ItemTypeToolAction {
@@ -67,8 +67,8 @@ func (cd *ConversationDocument) runningBackgroundTasks() []map[string]any {
 // tool action whose record of it still reads running, leaving the rest of its
 // displayData alone. Reports whether it replaced any.
 func (cd *ConversationDocument) settleBackgroundTaskRecord(taskID string, record map[string]any) bool {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	settled := false
 	walkAllItems(cd.getItems(), "", func(m *ycrdt.YMap, _ string) bool {
 		if yMapString(m, keyType) != ItemTypeToolAction {

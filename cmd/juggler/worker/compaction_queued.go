@@ -45,7 +45,7 @@ func (r *run) queueCompaction(threadItemID string, keepRecent bool) bool {
 		text, mode = "/compact all", queuedCompactAll
 	}
 	ok := false
-	withYDoc(func() {
+	r.doc.withYDoc(func() {
 		queue := r.doc.ensurePendingArrayLocked(threadItemID)
 		if queue == nil {
 			return
@@ -110,7 +110,7 @@ func (r *run) fireQueuedCompaction() {
 // inside an archived compaction thread is dropped on the way. When the queues
 // hold none at all it notes that, so later drains skip the walk. Actor only.
 func (r *run) takeQueuedCompaction() (threadItemID, mode string, found bool) {
-	withYDoc(func() {
+	r.doc.withYDoc(func() {
 		waiting := false
 		walkQueuesLocked(r.doc, func(id string, queue *ycrdt.YArray, archived bool) {
 			if found {
@@ -148,7 +148,7 @@ func (w *ConversationWorker) dropQueuedCompactions() {
 		return
 	}
 	dropped := 0
-	withYDoc(func() {
+	w.doc.withYDoc(func() {
 		walkQueuesLocked(w.doc, func(_ string, queue *ycrdt.YArray, _ bool) {
 			dropped += dropCompactionEntriesLocked(w.doc, queue)
 		})
@@ -231,7 +231,7 @@ func toolInFlightLocked(arr *ycrdt.YArray) bool {
 // in them, hold a tool call in flight (toolInFlightLocked).
 func (r *run) toolInFlightUnder(threadItemID string) bool {
 	inFlight := false
-	withYDoc(func() {
+	r.doc.withYDoc(func() {
 		if items := r.doc.threadItemsArrayLocked(threadItemID); items != nil {
 			inFlight = toolInFlightLocked(items)
 		}

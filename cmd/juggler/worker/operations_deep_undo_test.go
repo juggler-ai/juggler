@@ -20,7 +20,7 @@ func nestThreads(t *testing.T, w *ConversationWorker, depth int) (string, *ycrdt
 	for i := range ids {
 		ids[i] = generateItemID()
 	}
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	w.doc.doc.Transact(func(_ *ycrdt.Transaction) {
 		parent := w.doc.ensureItems()
 		for _, id := range ids {
@@ -31,7 +31,7 @@ func nestThreads(t *testing.T, w *ConversationWorker, depth int) (string, *ycrdt
 			parent = arr
 		}
 	}, w.doc.txOrigin())
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 	innerID := ids[len(ids)-1]
 	return innerID, w.doc.GetThreadItemsArray(innerID)
 }
@@ -126,13 +126,13 @@ func TestDeepArrayItemInsertUndoRedoRoundTrip(t *testing.T) {
 	// Tracked insert of a plain message into the depth-2 items array, bracketed as
 	// its own undo group.
 	w.tracker.StopCapturing()
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	ycrdt.Transact(w.doc.doc, func(_ *ycrdt.Transaction) {
 		arr.Insert(0, ycrdt.ArrayAny{conversationItemToYMap(ConversationItem{
 			Type: ItemTypeUser, ItemID: "deep-msg", Content: "hi",
 		})})
 	}, w.doc.authorID, true)
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 	w.tracker.StopCapturing()
 
 	if got := w.doc.GetItemsFromArray(arr); len(got) != 1 || got[0].ItemID != "deep-msg" {

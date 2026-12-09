@@ -344,16 +344,16 @@ func TestThreadResultPreservedOnUndoRedo(t *testing.T) {
 	if threadYMap == nil {
 		t.Fatal("Thread Y.Map not found")
 	}
-	ycrdtMu.Lock()
+	doc.ycrdtMu.Lock()
 	doc.doc.Transact(func(_ *ycrdt.Transaction) {
 		threadYMap.Set("result", "Task done")
 	}, doc.authorID)
-	ycrdtMu.Unlock()
+	doc.ycrdtMu.Unlock()
 
 	// Verify result is set
-	ycrdtMu.Lock()
+	doc.ycrdtMu.Lock()
 	initialResult, _ := threadYMap.Get("result").(string)
-	ycrdtMu.Unlock()
+	doc.ycrdtMu.Unlock()
 	if initialResult != "Task done" {
 		t.Fatalf("Expected initial result 'Task done', got %q", initialResult)
 	}
@@ -383,9 +383,9 @@ func TestThreadResultPreservedOnUndoRedo(t *testing.T) {
 	if restoredYMap == nil {
 		t.Fatal("Restored thread Y.Map not found")
 	}
-	ycrdtMu.Lock()
+	doc.ycrdtMu.Lock()
 	restoredResult, _ := restoredYMap.Get("result").(string)
-	ycrdtMu.Unlock()
+	doc.ycrdtMu.Unlock()
 
 	if restoredResult != "Task done" {
 		t.Errorf("restored thread 'result' key = %q, want 'Task done'", restoredResult)

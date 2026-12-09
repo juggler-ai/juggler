@@ -143,8 +143,8 @@ func (r *run) acceptHeldSend(threadItemID string, input UserMessageInput, preloa
 // the thread's pending queue (appendPendingItemsLocked). Reports false (and
 // writes nothing) when the thread is gone.
 func (w *ConversationWorker) appendStampedPending(threadItemID string, entries []ConversationItem, stamp map[string]any) bool {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	arr := w.doc.ensurePendingArrayLocked(threadItemID)
 	if arr == nil {
 		return false
@@ -341,7 +341,7 @@ func (r *run) handleReleaseQueued(payload json.RawMessage) {
 		return
 	}
 	var found, busy bool
-	withYDoc(func() {
+	r.doc.withYDoc(func() {
 		found = r.releaseQueuedLocked(msg.ThreadItemID, msg.ItemID)
 		busy = found && r.threadBusyLocked(msg.ThreadItemID)
 	})
@@ -367,7 +367,7 @@ func (r *run) handleRemoveQueued(payload json.RawMessage) {
 		return
 	}
 	found := false
-	withYDoc(func() {
+	r.doc.withYDoc(func() {
 		queue := r.doc.getPendingArrayLocked(msg.ThreadItemID)
 		if queue == nil {
 			return

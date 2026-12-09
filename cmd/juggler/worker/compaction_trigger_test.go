@@ -567,9 +567,9 @@ func TestHandleContextOverflowFoldDoesNotStealSelection(t *testing.T) {
 	if ymap == nil {
 		t.Fatal("summary thread Y.Map not found")
 	}
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	noAutoSelect, _ := ymap.Get("noAutoSelect").(bool)
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 	if !noAutoSelect {
 		t.Fatal("the summary thread must not be an auto-select candidate")
 	}

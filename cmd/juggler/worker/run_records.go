@@ -1065,7 +1065,7 @@ func (w *ConversationWorker) settleThreadRun(threadItemID string, cancelled bool
 		status, result string
 		fullChars      int
 	)
-	withYDoc(func() {
+	w.doc.withYDoc(func() {
 		threadYMap := findThreadYMap(w.doc.getItems(), threadItemID)
 		if threadYMap == nil {
 			return

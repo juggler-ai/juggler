@@ -108,8 +108,8 @@ func (r *run) scanPendingRequests() {
 // It runs on every document update, so it is one walk: each queue is read off
 // the thread's own map as the walk reaches it, never looked up by id.
 func (w *ConversationWorker) snapshotPendingEntries() []pendingEntrySnapshot {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	var out []pendingEntrySnapshot
 	collect := func(threadID string, parent *ycrdt.YMap) {
 		arr, ok := yMapArray(parent, keyPendingRequests)
@@ -214,7 +214,7 @@ func (r *run) claimAndDispatchPendingEntry(e pendingEntrySnapshot) {
 	}
 
 	claimed := false
-	withYDoc(func() {
+	r.doc.withYDoc(func() {
 		_, ymap, ok := r.pendingEntryByIDLocked(e.ownerThreadID, e.id)
 		if !ok {
 			return
@@ -311,7 +311,7 @@ func (r *run) advanceClaimedPendingEntry(e pendingEntrySnapshot) {
 			found, settled             bool
 			status, runResult, summary string
 		)
-		withYDoc(func() {
+		r.doc.withYDoc(func() {
 			threadYMap := findThreadYMap(r.doc.getItems(), e.threadItemID)
 			if threadYMap == nil {
 				return
@@ -439,8 +439,8 @@ func (r *run) cancelPendingEntry(e pendingEntrySnapshot) {
 // ancestry walk share one hold, and the caller acts on the thread returned
 // rather than reading it again.
 func (w *ConversationWorker) processingThreadWithin(ancestorID string) (threadID string, ok bool) {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	threadID = w.processingThreadItemIDLocked()
 	return threadID, w.threadWithinLocked(threadID, ancestorID)
 }
@@ -451,8 +451,8 @@ func (w *ConversationWorker) threadWithin(threadID, ancestorID string) bool {
 	if threadID == "" || ancestorID == "" {
 		return false
 	}
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	return w.threadWithinLocked(threadID, ancestorID)
 }
 
@@ -474,8 +474,8 @@ func (w *ConversationWorker) threadWithinLocked(threadID, ancestorID string) boo
 // mutate inside a single transaction. It is a no-op if the entry no longer
 // exists (already GC'd).
 func (w *ConversationWorker) updatePendingEntry(ownerThreadID, id string, mutate func(ymap *ycrdt.YMap)) {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	_, ymap, ok := w.pendingEntryByIDLocked(ownerThreadID, id)
 	if !ok {
 		return
@@ -537,8 +537,8 @@ func (w *ConversationWorker) writePendingEntryCompletedThread(ownerThreadID, id,
 // gcPendingEntry removes a terminal entry from the Y.Array. The index is
 // re-resolved by id since GC of an earlier entry may have shifted it.
 func (w *ConversationWorker) gcPendingEntry(ownerThreadID, id string) {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	idx, _, ok := w.pendingEntryByIDLocked(ownerThreadID, id)
 	if !ok {
 		return

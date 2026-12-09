@@ -18,13 +18,21 @@ package worker
 // it errored rather than left waiting for an answer that will never come.
 //
 // Every recover asks one question before it carries on: whether the doc lock is
-// still usable. ycrdtMu is process-wide, and a panic inside a hold that did not
-// defer its release would leave it held for good. Every hold in this package
+// still usable. A panic inside a hold that did not defer its release would
+// leave the conversation's ycrdtMu held for good. Every hold in this package
 // does defer it (TestEveryYcrdtHoldDefersItsRelease), so the answer should
 // always be yes; the question stays as the backstop for the day one does not,
-// because carrying on would then park this goroutine on its first doc write, and
-// every conversation behind it. Ending the process is the better of the two
-// failures, so that is what happens.
+// because carrying on would then park this goroutine on its first doc write,
+// and with it the conversation and everything that waits on it, with nothing
+// on the log to say why. Ending the process is the better of the two failures,
+// so that is what happens.
+//
+// The same goes for a panic inside a transaction's own function. y-crdt's
+// Transact does not defer its cleanup, so the document is left with that
+// transaction open for good: every later Transact joins it and none ends, so
+// no change is synced, saved or counted (ConversationDocument.revision), and a
+// /compact fold that trusts an unchanged revision would splice against a
+// document that has moved.
 
 import (
 	"fmt"
@@ -41,18 +49,31 @@ import (
 // longest (bulk compaction splices) are far below this.
 const docLockRecoveryGrace = 5 * time.Second
 
-// requireDocLockAfterPanic ends the process if the doc lock cannot be taken
-// within docLockRecoveryGrace, with the panic and its stack on the log. It
-// exits rather than re-panicking because a re-panic still runs the remaining
-// deferred calls on this goroutine, and the first of those to write the
-// document would block on the held lock instead of ending anything.
-func requireDocLockAfterPanic(where string, panicValue any, stack []byte) {
-	if ycrdtMu.acquirableWithin(docLockRecoveryGrace) {
-		return
+// requireDocLockAfterPanic ends the process if cd's lock cannot be taken
+// within docLockRecoveryGrace, or if the panic left a transaction open on it,
+// with the panic and its stack on the log. It exits rather than re-panicking
+// because a re-panic still runs the remaining deferred calls on this goroutine,
+// and the first of those to write the document would block on the held lock,
+// or write into the open transaction, instead of ending anything.
+func requireDocLockAfterPanic(cd *ConversationDocument, where string, panicValue any, stack []byte) {
+	if !cd.ycrdtMu.acquirableWithin(docLockRecoveryGrace) {
+		jlog.Error("[panic] %s panicked with the conversation's y-crdt lock held: %v. Recovery would freeze the conversation behind that lock, so the process is exiting.\n%s",
+			where, panicValue, stack)
+		os.Exit(2)
 	}
-	jlog.Error("[panic] %s panicked with the process-wide y-crdt lock held: %v. Recovery would freeze every conversation behind that lock, so the process is exiting.\n%s",
-		where, panicValue, stack)
-	os.Exit(2)
+	if cd.transactionLeftOpen() {
+		jlog.Error("[panic] %s panicked inside a y-crdt transaction: %v. The conversation's document can end no transaction after it, so nothing of it would sync or save; the process is exiting.\n%s",
+			where, panicValue, stack)
+		os.Exit(2)
+	}
+}
+
+// transactionLeftOpen reports whether cd's document has a transaction open
+// outside any hold of its lock, which only a panic inside Transact leaves.
+func (cd *ConversationDocument) transactionLeftOpen() bool {
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
+	return cd.doc.Trans != nil
 }
 
 // recoverTurnPanic is runStrategyLoopWithIntent's recover. Deferred AFTER
@@ -66,7 +87,7 @@ func (r *run) recoverTurnPanic() {
 	stack := debug.Stack()
 	threadID := r.t.thread.itemID
 	r.log.Error("[panic] turn on thread %q panicked: %v\n%s", threadID, panicValue, stack)
-	requireDocLockAfterPanic("a turn", panicValue, stack)
+	requireDocLockAfterPanic(r.doc, "a turn", panicValue, stack)
 
 	r.cancelInFlightCall(threadID)
 	report := turnPanicMessage(panicValue)
@@ -97,7 +118,7 @@ func (r *run) recoverTurnBackstop(tr *run) {
 	stack := debug.Stack()
 	threadID := r.registeredThread(tr.t)
 	tr.log.Error("[panic] turn on thread %q panicked outside its strategy loop: %v\n%s", threadID, panicValue, stack)
-	requireDocLockAfterPanic("a turn", panicValue, stack)
+	requireDocLockAfterPanic(tr.doc, "a turn", panicValue, stack)
 
 	tr.cancelInFlightCall(threadID)
 	tr.t.txnID = ""

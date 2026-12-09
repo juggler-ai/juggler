@@ -42,9 +42,9 @@ func TestTurnPanicOutsideTheStrategyLoopIsContained(t *testing.T) {
 
 // TestDocLockUsableAfterPanic pins the check every recover makes before it
 // carries on: a lock that frees within the grace is usable, and one that stays
-// held is not. A panic between a bare Lock and Unlock leaves the process-wide
+// held is not. A panic between a bare Lock and Unlock leaves the conversation's
 // doc lock held for ever, and a recovery that went on to write the document
-// would freeze every conversation behind it instead of ending the process.
+// would freeze the conversation behind it instead of ending the process.
 func TestDocLockUsableAfterPanic(t *testing.T) {
 	var free watchedMutex
 	if !free.acquirableWithin(50 * time.Millisecond) {

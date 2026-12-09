@@ -211,8 +211,8 @@ func TestRootReadsBusyUntilItsIdleFrame(t *testing.T) {
 	})
 	w.quiesce(t)
 
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	if len(gaps) > 0 {
 		t.Fatalf("the finishing root read idle before its idle frame, so an idle-path send's dispatch would be swept by the frame; frames seen: %v", gaps)
 	}

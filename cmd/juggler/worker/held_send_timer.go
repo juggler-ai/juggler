@@ -196,8 +196,8 @@ type heldSchedule struct {
 // heldSchedule walks every thread's pending queue (the root's and each thread
 // container's) under one hold of ycrdtMu.
 func (w *ConversationWorker) heldSchedule(pc promoteCtx) heldSchedule {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	var s heldSchedule
 	visit := func(threadItemID string, parent *ycrdt.YMap) {
 		queue, ok := yMapArray(parent, keyPendingItems)

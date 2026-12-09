@@ -24,8 +24,8 @@ func statusTextKey(frame map[string]any) string {
 
 // processingStateNow reads the doc's processingState blob.
 func processingStateNow(w *ConversationWorker) map[string]any {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	state, _ := fromYcrdt(w.doc.metadata.Get("processingState")).(map[string]any)
 	return state
 }

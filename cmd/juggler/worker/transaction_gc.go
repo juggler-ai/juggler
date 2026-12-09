@@ -51,11 +51,11 @@ type docRefs struct {
 // It reads each field it needs straight off the CRDT, and never converts an
 // item or serializes a thread's transcript: a conversation compacted many times
 // nests its history one thread deeper per fold, and a walk that re-parsed each
-// level's transcript would cost the depth times the size, under the lock every
-// conversation shares.
+// level's transcript would cost the depth times the size, under the lock the
+// conversation's turns and requests wait on.
 func (cd *ConversationDocument) collectRefs() docRefs {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	refs := docRefs{txns: map[string]bool{}, latestTxns: map[string]bool{}, firstTxns: map[string]bool{},
 		assets: map[string]bool{}, unsettled: map[string]bool{}}
 	refs.addDraft(refField(cd.metadata, keyDraft))

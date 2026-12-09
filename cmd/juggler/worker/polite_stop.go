@@ -139,8 +139,8 @@ func (w *ConversationWorker) dropPoliteStopsCovering(threadItemID string) {
 		return
 	}
 	w.mutatePoliteStops(func(next map[string]bool) {
-		ycrdtMu.Lock()
-		defer ycrdtMu.Unlock()
+		w.doc.ycrdtMu.Lock()
+		defer w.doc.ycrdtMu.Unlock()
 		for id := range next {
 			if w.doc.markCoversLocked(id, threadItemID) {
 				delete(next, id)
@@ -164,8 +164,8 @@ func (w *ConversationWorker) dropPoliteStopsUnder(threadItemID string) {
 		return
 	}
 	w.mutatePoliteStops(func(next map[string]bool) {
-		ycrdtMu.Lock()
-		defer ycrdtMu.Unlock()
+		w.doc.ycrdtMu.Lock()
+		defer w.doc.ycrdtMu.Unlock()
 		for id := range next {
 			if w.doc.markCoversLocked(threadItemID, id) {
 				delete(next, id)
@@ -198,8 +198,8 @@ func (w *ConversationWorker) politeStopCovers(threadItemID string) bool {
 	if marks[""] {
 		return true // the root's mark stands over the whole conversation
 	}
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	return w.doc.anyMarkCoversLocked(marks, threadItemID)
 }
 
@@ -258,8 +258,8 @@ func (w *ConversationWorker) handlePause(threadItemID string) {
 // released in between, leaving a mark on an idle thread — exactly what the
 // running check exists to refuse.
 func (w *ConversationWorker) markPoliteStopIfRunning(threadItemID string, live bool) bool {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	if !live && !w.subtreeHasActiveRunLocked(threadItemID) {
 		return false
 	}
@@ -307,8 +307,8 @@ func (w *ConversationWorker) nudgePoliteStop() {
 // processingState at all (a worker that has never run), which is also a
 // conversation no pause can stand on.
 func (w *ConversationWorker) publishPoliteStops() {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	w.publishPoliteStopsLocked()
 }
 

@@ -23,8 +23,8 @@ func pushRequestedEntry(t *testing.T, w *ConversationWorker, kind, id string, fi
 // pending_items.go, hanging the array off the submitting thread's parent map.
 func pushRequestedEntryForThread(t *testing.T, w *ConversationWorker, threadItemID, kind, id string, fillReq func(*ycrdt.YMap)) {
 	t.Helper()
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	arr := w.ensurePendingRequestsArrayLocked(threadItemID)
 	if arr == nil {
 		t.Fatalf("no parent map for thread %q", threadItemID)
@@ -58,8 +58,8 @@ func findEntryStatus(w *ConversationWorker, id string) string {
 
 func pushCancelledClaimedCreateThread(t *testing.T, w *ConversationWorker, id, threadItemID string) {
 	t.Helper()
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	arr := w.ensurePendingRequestsArrayLocked("")
 	w.doc.doc.Transact(func(_ *ycrdt.Transaction) {
 		entry := ycrdt.NewYMap(nil)
@@ -140,8 +140,8 @@ func TestPendingRequests_WriteCompletedThread(t *testing.T) {
 	if s := findEntryStatus(w, "r-done"); s != "completed" {
 		t.Fatalf("status = %q, want 'completed'", s)
 	}
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	_, ymap, ok := w.pendingEntryByIDLocked("", "r-done")
 	if !ok {
 		t.Fatal("entry vanished")
@@ -209,12 +209,12 @@ func TestPendingRequests_CancelRequestedFlag(t *testing.T) {
 	pushRequestedEntry(t, w, "createThread", "r-pre-cancel", nil)
 
 	// Flip cancelRequested before scanning.
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	_, ymap, _ := w.pendingEntryByIDLocked("", "r-pre-cancel")
 	w.doc.doc.Transact(func(_ *ycrdt.Transaction) {
 		ymap.Set("cancelRequested", true)
 	}, w.doc.authorID)
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 
 	w.currentRun().scanPendingRequests()
 	if s := findEntryStatus(w, "r-pre-cancel"); s != "cancelled" {
@@ -240,7 +240,7 @@ func TestPendingRequests_AdvanceClaimedCreateThreadCompletes(t *testing.T) {
 	threadItemID := items[0].ItemID
 
 	// Build a 'claimed' entry pointing at that thread.
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	arr := w.ensurePendingRequestsArrayLocked("")
 	w.doc.doc.Transact(func(_ *ycrdt.Transaction) {
 		entry := ycrdt.NewYMap(nil)
@@ -258,13 +258,13 @@ func TestPendingRequests_AdvanceClaimedCreateThreadCompletes(t *testing.T) {
 	// finishing the sub-thread).
 	threadYMap := findThreadYMap(w.doc.getItems(), threadItemID)
 	if threadYMap == nil {
-		ycrdtMu.Unlock()
+		w.doc.ycrdtMu.Unlock()
 		t.Fatal("could not find thread Y.Map")
 	}
 	w.doc.doc.Transact(func(_ *ycrdt.Transaction) {
 		threadYMap.Set("result", "Did the thing")
 	}, w.doc.authorID)
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 
 	w.currentRun().scanPendingRequests()
 	if s := findEntryStatus(w, "r-adv"); s != "completed" {
@@ -349,12 +349,12 @@ func TestPendingRequests_CancelClaimedAwaitingLLMCleansUpBeforeSettlement(t *tes
 	if s := findEntryStatus(w, "r-cancel-claimed"); s != "cancelled" {
 		t.Errorf("request status = %q, want cancelled", s)
 	}
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	threadYMap := findThreadYMap(w.doc.getItems(), threadItemID)
 	status, _ := latestRunOutcomeLocked(threadYMap)
 	settled := threadRunSettledLocked(threadYMap)
 	result, _ := threadYMap.Get("result").(string)
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 	if status != runStatusCancelled || !settled {
 		t.Errorf("run = (%q, settled=%v), want (%q, true)", status, settled, runStatusCancelled)
 	}
@@ -496,7 +496,7 @@ func TestProcessingThreadWithinTakesOneHold(t *testing.T) {
 		w.doc.SetMetadata("processingState", map[string]any{"activity": ActivityCallingLLM, "threadItemId": c.processing})
 		var got string
 		var owns bool
-		if holds := ycrdtHolds(func() { got, owns = w.processingThreadWithin(ownerID) }); holds != 1 {
+		if holds := ycrdtHolds(w.doc, func() { got, owns = w.processingThreadWithin(ownerID) }); holds != 1 {
 			t.Errorf("processingThreadWithin took ycrdtMu %d times, want 1", holds)
 		}
 		if owns != c.wantOwns || got != c.processing {
@@ -513,7 +513,7 @@ func TestPendingRequests_GCSweepsOldCompleted(t *testing.T) {
 	defer w.doc.Destroy()
 
 	now := time.Now().UnixMilli()
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	arr := w.ensurePendingRequestsArrayLocked("")
 	w.doc.doc.Transact(func(_ *ycrdt.Transaction) {
 		// Old completed entry — should be swept.
@@ -534,7 +534,7 @@ func TestPendingRequests_GCSweepsOldCompleted(t *testing.T) {
 		fresh.Set("cancelRequested", false)
 		arr.Insert(ycrdt.Number(int(arr.GetLength())), ycrdt.ArrayAny{fresh})
 	}, w.doc.authorID)
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 
 	w.currentRun().scanPendingRequests()
 
@@ -569,24 +569,24 @@ func TestPendingRequests_PerThreadIsolation(t *testing.T) {
 
 	// Storage isolation: each entry lives in its own thread's array, nowhere else,
 	// and NOT on conversation metadata.
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	if _, _, ok := w.pendingEntryByIDLocked(threadA, "a1"); !ok {
-		ycrdtMu.Unlock()
+		w.doc.ycrdtMu.Unlock()
 		t.Fatal("a1 must live in thread A's own pendingRequests array")
 	}
 	if _, _, ok := w.pendingEntryByIDLocked(threadA, "b1"); ok {
-		ycrdtMu.Unlock()
+		w.doc.ycrdtMu.Unlock()
 		t.Fatal("b1 must NOT appear in thread A's array (cross-thread leak)")
 	}
 	if _, _, ok := w.pendingEntryByIDLocked(threadB, "b1"); !ok {
-		ycrdtMu.Unlock()
+		w.doc.ycrdtMu.Unlock()
 		t.Fatal("b1 must live in thread B's own pendingRequests array")
 	}
 	if w.doc.metadata.Get(keyPendingRequests) != nil {
-		ycrdtMu.Unlock()
+		w.doc.ycrdtMu.Unlock()
 		t.Fatal("pendingRequests must NOT be stored on conversation metadata anymore")
 	}
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 
 	// Drive every thread's queue (worker idle by default).
 	w.currentRun().scanPendingRequests()
@@ -599,8 +599,8 @@ func TestPendingRequests_PerThreadIsolation(t *testing.T) {
 	}
 
 	// Post-drive: entries are still scoped to their own thread, no cross-drive.
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	if _, _, ok := w.pendingEntryByIDLocked(threadB, "a1"); ok {
 		t.Error("a1 leaked into thread B's array after driving")
 	}
@@ -684,8 +684,8 @@ func (w *ConversationWorker) ensurePendingRequestsArrayLocked(threadItemID strin
 // transaction, the way a run appends to the thread it is working in.
 func appendToThread(w *ConversationWorker, threadItemID string, items ...ConversationItem) {
 	arr := w.doc.GetThreadItemsArray(threadItemID)
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	w.doc.doc.Transact(func(_ *ycrdt.Transaction) {
 		for _, it := range items {
 			arr.Push(ycrdt.ArrayAny{conversationItemToYMap(it)})

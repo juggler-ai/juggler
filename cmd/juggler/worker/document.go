@@ -30,38 +30,20 @@ const SyncThrottleMs = 10
 // calls with the authorID origin to make them undoable.
 const docInternalOrigin = "doc-internal"
 
-// ycrdtMu serialises all y-crdt operations because the upstream y-crdt library
-// has a package-level mutable variable (GlobalSearchMarkerTimestamp in
-// abstract_type.go) that is read+written without synchronisation, producing a
-// real data race across separate Doc instances. Every y-crdt call in this
-// package must go through this lock.
-//
-// All ConversationDocument methods take this lock internally. Callers within
-// this package that touch y-crdt outside a ConversationDocument method (e.g.
-// OperationTracker) take the lock directly — see worker.go / strategy.go.
-//
-// Note: the lock is intentionally not exposed publicly — leaking a process-wide
-// mutex on the API would invite callers to compose locks and deadlock.
-//
-// It is a watchedMutex rather than a bare sync.Mutex so a hold that never ends
-// is reported with a goroutine dump instead of silently freezing every
-// conversation — see ycrdt_watchdog.go.
-var ycrdtMu watchedMutex
-
-// withYDoc runs fn holding ycrdtMu, and releases the lock however fn ends — by
-// returning, or by panicking. A hold a panic leaves behind freezes every
-// conversation in the process, which is why no hold in this package releases
-// the lock by hand (TestEveryYcrdtHoldDefersItsRelease): it takes the lock and
-// defers the release on the next line, or it comes through here. fn must not
-// take the lock again; it is not reentrant.
-func withYDoc(fn func()) {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+// withYDoc runs fn holding cd.ycrdtMu, and releases the lock however fn ends —
+// by returning, or by panicking. A hold a panic leaves behind freezes the
+// conversation, which is why no hold in this package releases the lock by hand
+// (TestEveryYcrdtHoldDefersItsRelease): it takes the lock and defers the
+// release on the next line, or it comes through here. fn must not take the
+// lock again; it is not reentrant.
+func (cd *ConversationDocument) withYDoc(fn func()) {
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	fn()
 }
 
 // ConversationDocument wraps a Yjs document for conversation state management.
-// Thread-safe: a mutex serialises all y-crdt access so test goroutines
+// Thread-safe: ycrdtMu serialises all y-crdt access to it, so test goroutines
 // can call methods concurrently with the worker's run() goroutine.
 //
 // Unified storage architecture:
@@ -71,6 +53,27 @@ func withYDoc(fn func()) {
 type ConversationDocument struct {
 	conversationID string
 	authorID       string
+
+	// ycrdtMu serialises every y-crdt call on this document, and every read and
+	// write of the fields below it marks as guarded. A y-crdt Doc is not safe
+	// for concurrent use; separate Docs share nothing unsynchronised (the fork's
+	// search-marker clock is atomic, docs/y-crdt-fork.md), so each document has
+	// its own lock and a long hold — a fold copying a long history — stalls only
+	// its own conversation.
+	//
+	// Never take one document's lock while holding another's. Nothing orders
+	// them, so two paths that did it in opposite orders would deadlock both
+	// conversations; work that spans documents passes encoded state from one
+	// hold to the next (snapshotParked, WithoutHeldSends).
+	//
+	// All ConversationDocument methods take it internally. Callers in this
+	// package that touch y-crdt outside one (OperationTracker, the worker) take
+	// the document's lock directly.
+	//
+	// It is a watchedMutex rather than a bare sync.Mutex so a hold that never
+	// ends is reported with a goroutine dump instead of silently freezing the
+	// conversation — see ycrdt_watchdog.go.
+	ycrdtMu watchedMutex
 
 	doc      *ycrdt.Doc
 	root     *ycrdt.YMap
@@ -181,9 +184,11 @@ func NewConversationDocument(conversationID, authorID string) *ConversationDocum
 		authors:        doc.GetMap("authors").(*ycrdt.YMap),
 		updateSignal:   make(chan struct{}, 1), // coalesced wake-up; updates buffer in pendingUpdates
 	}
-	// afterTransaction, not update: it fires whether or not anything listens
-	// for updates, and encodes nothing.
-	doc.On("afterTransaction", &ycrdt.ObserverHandler{
+	// beforeObserverCalls, not update or afterTransaction: it fires whether or
+	// not anything listens for updates, encodes nothing, and comes once the
+	// transaction's changes are final but before any observer runs, so an
+	// observer that panics cannot leave a change uncounted.
+	doc.On("beforeObserverCalls", &ycrdt.ObserverHandler{
 		Callback: func(v ...any) {
 			if len(v) > 0 {
 				trans, ok := v[0].(*ycrdt.Transaction)
@@ -211,8 +216,8 @@ func (cd *ConversationDocument) RegisterSyncCallbacks(
 	onSyncHeld func(),
 	onUndoStateChange func(canUndo, canRedo bool),
 ) {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	cd.onSyncBroadcast = onSyncBroadcast
 	cd.onSyncHeld = onSyncHeld
 	cd.onUndoStateChange = onUndoStateChange
@@ -266,8 +271,8 @@ func (cd *ConversationDocument) UpdateSignal() <-chan struct{} {
 // drain, in order. Holds ycrdtMu — the same lock the observer holds when it
 // appends — so producer and consumer never race and no delta is lost.
 func (cd *ConversationDocument) DrainUpdates() [][]byte {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	if len(cd.pendingUpdates) == 0 {
 		return nil
 	}
@@ -297,12 +302,12 @@ func (cd *ConversationDocument) DrainUpdates() [][]byte {
 //
 // Returns (remaining, runs, sink). The sink is returned rather than invoked so
 // the caller runs it outside the lock: it broadcasts to clients and must never
-// execute under the process-wide y-crdt mutex. A nil sink means there is nobody
+// execute under the document's y-crdt lock. A nil sink means there is nobody
 // to broadcast to — no callback registered yet, or the document is destroyed —
 // and the batch comes back untouched for a later flush.
 func (cd *ConversationDocument) takeBatchForBroadcast(batch []pendingUpdate) (remaining []pendingUpdate, runs []syncRun, sink func(syncRun)) {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 
 	batch = append(batch, cd.pendingUpdates...)
 	cd.pendingUpdates = nil
@@ -334,8 +339,8 @@ func (cd *ConversationDocument) takeBatchForBroadcast(batch []pendingUpdate) (re
 // Uses a doc-level "update" observer so it survives items pointer changes
 // (e.g., when state is loaded and root.items is replaced by the loaded Y.Array).
 func (cd *ConversationDocument) RegisterItemsObserver(observer func()) {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	cd.onItemsChange = observer
 
 	cd.doc.On("update", &ycrdt.ObserverHandler{
@@ -404,8 +409,8 @@ func (cd *ConversationDocument) applySyncUpdateWithOrigin(update []byte, origin 
 	if len(update) == 0 {
 		return nil
 	}
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	cd.applySyncUpdateLocked(update, origin, from)
 	return nil
 }
@@ -460,8 +465,8 @@ func (cd *ConversationDocument) heldOpsLocked() (structs, deletes []byte) {
 
 // InsertMessage inserts message(s) at a specific index as Y.Map items.
 func (cd *ConversationDocument) InsertMessage(index int, messages ...ConversationItem) {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	cd.insertMessage(index, messages...)
 }
 
@@ -546,8 +551,8 @@ func (cd *ConversationDocument) DeleteMessages(indices []int) {
 	if len(indices) == 0 {
 		return
 	}
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	cd.deleteMessages(indices)
 }
 
@@ -571,8 +576,8 @@ func (cd *ConversationDocument) FoldPrefixIntoSummaryIfUnchanged(arr *ycrdt.YArr
 	if arr == nil || count <= 0 {
 		return false
 	}
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	if _, ok := cd.foldFingerprintUnchangedLocked(arr, start, count, promptID, expectedFingerprint, nil); !ok {
 		return false
 	}
@@ -732,8 +737,8 @@ func (cd *ConversationDocument) deleteMessages(indices []int) {
 
 // UpdateMessage updates a message field at a specific index via direct Y.Map .Set().
 func (cd *ConversationDocument) UpdateMessage(index int, field string, value any) error {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	return cd.updateMessage(index, field, value)
 }
 
@@ -756,8 +761,8 @@ func (cd *ConversationDocument) updateMessage(index int, field string, value any
 // UpdateMessageFields updates multiple fields on a message in a single transaction.
 // This ensures the observer sees all changes atomically — no intermediate states.
 func (cd *ConversationDocument) UpdateMessageFields(index int, fields map[string]any) error {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	length := int(cd.ensureItems().GetLength())
 	if index < 0 || index >= length {
 		return fmt.Errorf("index %d out of bounds (length: %d)", index, length)
@@ -780,8 +785,8 @@ func (cd *ConversationDocument) MoveMessage(fromIndex, toIndex int) error {
 	if fromIndex == toIndex {
 		return nil
 	}
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	return cd.moveMessage(fromIndex, toIndex)
 }
 
@@ -807,8 +812,8 @@ func (cd *ConversationDocument) moveMessage(fromIndex, toIndex int) error {
 
 // ReplaceMessage replaces an entire message at an index with a new Y.Map.
 func (cd *ConversationDocument) ReplaceMessage(index int, message ConversationItem) error {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	return cd.replaceMessage(index, message)
 }
 
@@ -829,16 +834,16 @@ func (cd *ConversationDocument) replaceMessage(index int, message ConversationIt
 // UpdateItemID updates the itemId field of an item at the given index.
 // Used for repairing duplicate itemIds on load.
 func (cd *ConversationDocument) UpdateItemID(index int, newID string) error {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	return cd.updateMessage(index, keyItemID, newID)
 }
 
 // UpdateItemByID finds an item by itemId and updates a field via direct Y.Map .Set().
 // Used for streaming updates where we need to update content frequently.
 func (cd *ConversationDocument) UpdateItemByID(itemID, field string, value any) error {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	arr := cd.getItems()
 	if arr == nil {
 		return fmt.Errorf("item with id %s not found", itemID)
@@ -849,8 +854,8 @@ func (cd *ConversationDocument) UpdateItemByID(itemID, field string, value any) 
 // FindIndexByItemID finds an item by itemId and returns its current index.
 // Returns -1 if not found. Searches backward since recent items are typically at the end.
 func (cd *ConversationDocument) FindIndexByItemID(itemID string) int {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	return cd.findIndexByItemID(itemID)
 }
 
@@ -875,8 +880,8 @@ func (cd *ConversationDocument) findIndexByItemID(itemID string) int {
 
 // ClearAllMessages removes all messages (unified storage includes context items).
 func (cd *ConversationDocument) ClearAllMessages() {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	cd.clearAllMessages()
 }
 
@@ -893,8 +898,8 @@ func (cd *ConversationDocument) clearAllMessages() {
 // InsertThread inserts a thread item with a nested items Y.Array at a specific index.
 // Returns the nested *ycrdt.YArray for the thread's child conversation.
 func (cd *ConversationDocument) InsertThread(index int, goal string) *ycrdt.YArray {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	var nestedItems *ycrdt.YArray
 	cd.doc.Transact(func(_ *ycrdt.Transaction) {
 		_, nestedItems = cd.insertThreadCore(cd.ensureItems(), index, goal)
@@ -922,8 +927,8 @@ func (cd *ConversationDocument) insertThreadCore(arr *ycrdt.YArray, index int, g
 // InsertThreadIntoArray inserts a thread item with a nested items Y.Array into a given Y.Array.
 // Returns the nested *ycrdt.YArray for the thread's child conversation.
 func (cd *ConversationDocument) InsertThreadIntoArray(arr *ycrdt.YArray, index int, goal string) *ycrdt.YArray {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	var nestedItems *ycrdt.YArray
 	cd.doc.Transact(func(_ *ycrdt.Transaction) {
 		_, nestedItems = cd.insertThreadCore(arr, index, goal)
@@ -933,8 +938,8 @@ func (cd *ConversationDocument) InsertThreadIntoArray(arr *ycrdt.YArray, index i
 
 // GetItemsFromArray returns all items from a given Y.Array as a slice.
 func (cd *ConversationDocument) GetItemsFromArray(arr *ycrdt.YArray) []ConversationItem {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	return cd.getItemsFromArrayLocked(arr)
 }
 
@@ -964,15 +969,15 @@ func (cd *ConversationDocument) getItemsFromArrayLocked(arr *ycrdt.YArray) []Con
 
 // GetItemsLengthFromArray returns the number of items in a given Y.Array.
 func (cd *ConversationDocument) GetItemsLengthFromArray(arr *ycrdt.YArray) int {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	return int(arr.GetLength())
 }
 
 // InsertMessageIntoArray inserts message(s) at a specific index in a given Y.Array.
 func (cd *ConversationDocument) InsertMessageIntoArray(arr *ycrdt.YArray, index int, messages ...ConversationItem) {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	cd.doc.Transact(func(_ *ycrdt.Transaction) {
 		items := make(ycrdt.ArrayAny, len(messages))
 		for i, msg := range messages {
@@ -984,8 +989,8 @@ func (cd *ConversationDocument) InsertMessageIntoArray(arr *ycrdt.YArray, index 
 
 // DeleteMessageFromArray deletes one item at index from a given Y.Array.
 func (cd *ConversationDocument) DeleteMessageFromArray(arr *ycrdt.YArray, index int) {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	cd.doc.Transact(func(_ *ycrdt.Transaction) {
 		arr.Delete(ycrdt.Number(index), 1)
 	}, cd.txOrigin())
@@ -993,8 +998,8 @@ func (cd *ConversationDocument) DeleteMessageFromArray(arr *ycrdt.YArray, index 
 
 // UpdateItemByIDInArray finds an item by itemId in a given Y.Array and updates a field.
 func (cd *ConversationDocument) UpdateItemByIDInArray(arr *ycrdt.YArray, itemID, field string, value any) error {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	return cd.updateItemByIDInArray(arr, itemID, field, value)
 }
 
@@ -1016,8 +1021,8 @@ func (cd *ConversationDocument) updateItemByIDInArray(arr *ycrdt.YArray, itemID,
 
 // UpdateItemByToolUseIDInArray finds an item by toolUseId in a Y.Array and updates a field.
 func (cd *ConversationDocument) UpdateItemByToolUseIDInArray(arr *ycrdt.YArray, toolUseID, field string, value any) error {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	return cd.updateItemByToolUseIDInArray(arr, toolUseID, field, value)
 }
 
@@ -1039,8 +1044,8 @@ func (cd *ConversationDocument) updateItemByToolUseIDInArray(arr *ycrdt.YArray, 
 
 // UpdateItemByToolUseID finds an item by toolUseId in root items and updates a field.
 func (cd *ConversationDocument) UpdateItemByToolUseID(toolUseID, field string, value any) error {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	arr := cd.getItems()
 	if arr == nil {
 		return fmt.Errorf("item with toolUseId %s not found", toolUseID)
@@ -1050,8 +1055,8 @@ func (cd *ConversationDocument) UpdateItemByToolUseID(toolUseID, field string, v
 
 // AppendMessage appends message(s) to the end of the items array as Y.Map items.
 func (cd *ConversationDocument) AppendMessage(messages ...ConversationItem) {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	cd.appendMessage(messages...)
 }
 
@@ -1067,8 +1072,8 @@ func (cd *ConversationDocument) appendMessage(messages ...ConversationItem) {
 
 // GetItems returns all items as a slice, reading from Y.Map items.
 func (cd *ConversationDocument) GetItems() []ConversationItem {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	return cd.getConversationItems()
 }
 
@@ -1097,8 +1102,8 @@ func (cd *ConversationDocument) getConversationItems() []ConversationItem {
 // creation; SeedThreadIfUnseeded lazily on first turn for client-created and
 // legacy threads). So "render my own items" is correct for both cases.
 func (cd *ConversationDocument) GetContextItemIDsForThread(threadItemID string) []string {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	root := cd.getItems()
 	if root == nil {
 		return nil
@@ -1276,8 +1281,8 @@ func (cd *ConversationDocument) seedThreadFromParentInTx(parentArr, childArr *yc
 // sub-thread visibly owns the system prompt, agents files, and memory its parent
 // had. No-op when there are no seed items. Callers must NOT hold ycrdtMu.
 func (cd *ConversationDocument) SeedThreadFromParent(parentArr, childArr *ycrdt.YArray, threadYMap *ycrdt.YMap) {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	cd.seedThreadFromParentLocked(parentArr, childArr, threadYMap)
 }
 
@@ -1295,8 +1300,8 @@ func (cd *ConversationDocument) SeedThreadIfUnseeded(threadItemID string) {
 	if threadItemID == "" {
 		return
 	}
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	root := cd.getItems()
 	if root == nil {
 		return
@@ -1343,8 +1348,8 @@ func (cd *ConversationDocument) SeedThreadIfUnseeded(threadItemID string) {
 
 // GetItemsLength returns the number of items.
 func (cd *ConversationDocument) GetItemsLength() int {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	return cd.getItemsLength()
 }
 
@@ -1362,8 +1367,8 @@ func (cd *ConversationDocument) getItemsLength() int {
 
 // SetMetadata sets a metadata field.
 func (cd *ConversationDocument) SetMetadata(key string, value any) {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	cd.setMetadata(key, value)
 }
 
@@ -1378,8 +1383,8 @@ func (cd *ConversationDocument) setMetadata(key string, value any) {
 // value or not, and every item is a Yjs update broadcast to each client — so
 // an unchanged value is left alone and no transaction is opened.
 func (cd *ConversationDocument) SetMetadataIfChanged(key string, value any) {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	next := toYcrdt(value)
 	if reflect.DeepEqual(cd.metadata.Get(key), next) {
 		return
@@ -1396,8 +1401,8 @@ func (cd *ConversationDocument) SetMetadataIfChanged(key string, value any) {
 // and write. No-op if the thread isn't found. Uses txOrigin (untracked): this
 // is transient display state, not an undoable edit.
 func (cd *ConversationDocument) SetThreadField(threadItemID, key string, value any) {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	m := findThreadYMap(cd.getItems(), threadItemID)
 	if m == nil {
 		return
@@ -1410,8 +1415,8 @@ func (cd *ConversationDocument) SetThreadField(threadItemID, key string, value a
 // SetThreadFieldIfChanged is SetThreadField that opens no transaction when the
 // thread's Y.Map already holds the value (see SetMetadataIfChanged).
 func (cd *ConversationDocument) SetThreadFieldIfChanged(threadItemID, key string, value any) {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	m := findThreadYMap(cd.getItems(), threadItemID)
 	if m == nil {
 		return
@@ -1435,8 +1440,8 @@ func (cd *ConversationDocument) SetThreadFieldIfChanged(threadItemID, key string
 // transact is cd.transactTracked for a flag that is an edit (undoable) or
 // cd.transactInternal for derived state an undo must not peel off.
 func (cd *ConversationDocument) setThreadFlag(threadItemID, key string, on bool, transact func(func(*ycrdt.Transaction))) {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	m := findThreadYMap(cd.getItems(), threadItemID)
 	if m == nil {
 		return
@@ -1460,8 +1465,8 @@ func (cd *ConversationDocument) setThreadFlag(threadItemID, key string, on bool,
 // flag on a thread the decision was never about. Like setThreadFlag, a flag that
 // already reads true is not rewritten.
 func (cd *ConversationDocument) setFlagOnUnfinishedFold(threadItemID, key string, transact func(func(*ycrdt.Transaction))) bool {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	m := findThreadYMap(cd.getItems(), threadItemID)
 	if m == nil {
 		return false
@@ -1482,8 +1487,8 @@ func (cd *ConversationDocument) setFlagOnUnfinishedFold(threadItemID, key string
 
 // GetMetadata returns a metadata value.
 func (cd *ConversationDocument) GetMetadata(key string) any {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	return cd.getMetadataValue(key)
 }
 
@@ -1497,8 +1502,8 @@ func (cd *ConversationDocument) getMetadataValue(key string) any {
 
 // RegisterAuthor registers an author.
 func (cd *ConversationDocument) RegisterAuthor(author Author) {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	cd.doc.Transact(func(_ *ycrdt.Transaction) {
 		cd.authors.Set(author.ID, toYcrdt(author))
 	}, cd.txOrigin())
@@ -1510,16 +1515,16 @@ func (cd *ConversationDocument) RegisterAuthor(author Author) {
 
 // GetStateVector returns the state vector for syncing.
 func (cd *ConversationDocument) GetStateVector() []byte {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	encoder := ycrdt.NewUpdateEncoderV1()
 	return ycrdt.EncodeStateVector(cd.doc, nil, encoder)
 }
 
 // GetStateUpdate returns the state update since the given vector.
 func (cd *ConversationDocument) GetStateUpdate(sinceVector []byte) []byte {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	return ycrdt.EncodeStateAsUpdate(cd.doc, sinceVector)
 }
 
@@ -1528,8 +1533,8 @@ func (cd *ConversationDocument) ApplyUpdate(update []byte) error {
 	if len(update) == 0 {
 		return nil
 	}
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	ycrdt.ApplyUpdate(cd.doc, update, nil)
 	cd.refreshItemsCache()
 	return nil
@@ -1545,8 +1550,8 @@ func (cd *ConversationDocument) LoadFromState(state []byte) error {
 	if len(state) == 0 {
 		return nil
 	}
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	if _, err := ycrdt.ReadClientsStructRefs(ycrdt.NewUpdateDecoderV1(state), cd.doc); err != nil {
 		return fmt.Errorf("not a document state: %w", err)
 	}
@@ -1557,8 +1562,8 @@ func (cd *ConversationDocument) LoadFromState(state []byte) error {
 
 // ToState returns the full document state as binary.
 func (cd *ConversationDocument) ToState() []byte {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	return ycrdt.EncodeStateAsUpdate(cd.doc, nil)
 }
 
@@ -1568,8 +1573,8 @@ func (cd *ConversationDocument) ToState() []byte {
 
 // Destroy cleans up resources.
 func (cd *ConversationDocument) Destroy() {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	cd.onSyncBroadcast = nil
 	cd.onSyncHeld = nil
 	cd.onUndoStateChange = nil

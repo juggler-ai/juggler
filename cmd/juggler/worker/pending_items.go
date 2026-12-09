@@ -94,8 +94,8 @@ func (w *ConversationWorker) appendPendingItemsLocked(arr *ycrdt.YArray, stamp m
 // last look (requestLLMIfQueued) finds it, or the gate sees the thread idle and
 // the send takes the idle path itself.
 func (w *ConversationWorker) queueIfBusy(threadItemID string, build func() []ConversationItem) (busy, queued bool) {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	if !w.threadBusyLocked(threadItemID) {
 		return false, false
 	}
@@ -137,8 +137,8 @@ func (r *run) requestLLMIfQueued(threadItemID string, pc promoteCtx) bool {
 	if r.promotePendingItems(threadItemID, pc) == 0 {
 		return false
 	}
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	r.doc.ycrdtMu.Lock()
+	defer r.doc.ycrdtMu.Unlock()
 	return r.patchRunIfLocked(threadItemID,
 		entryNotCallingLLM,
 		func(entry runEntry, _ map[string]any) { entry.setActivity(ActivityAwaitingLLM) },
@@ -148,8 +148,8 @@ func (r *run) requestLLMIfQueued(threadItemID string, pc promoteCtx) bool {
 // hasPromotablePending reports whether a drain under pc would promote
 // anything from the thread's queue.
 func (w *ConversationWorker) hasPromotablePending(threadItemID string, pc promoteCtx) bool {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	arr := w.doc.getPendingArrayLocked(threadItemID)
 	return arr != nil && len(promotableIndicesLocked(arr, pc)) > 0
 }
@@ -207,8 +207,8 @@ func (r *run) restPolitely() {
 // clearPendingItems empties the thread's pending queue without promoting. Used
 // by /clear, the one thread-wide mutator that must remember the staging array.
 func (w *ConversationWorker) clearPendingItems(threadItemID string) {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	arr := w.doc.getPendingArrayLocked(threadItemID)
 	if arr == nil {
 		return

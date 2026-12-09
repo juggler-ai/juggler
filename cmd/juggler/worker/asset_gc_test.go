@@ -419,12 +419,12 @@ func TestLiveRefs_KeepsDiffRefsOfUndoableEdits(t *testing.T) {
 // Y.Maps — not the plain values Go writes. Reading those as plain values marshals
 // y-crdt's own structs instead, which finds nothing (so undo restores an item
 // whose assets the sweep has deleted) and, through the store's pointers, walks
-// the document under the global lock.
+// the document under its lock.
 func TestUndoableAssetIDs_ReadsClientWrittenFields(t *testing.T) {
 	f := newKeepFixture(t, 50)
 	f.tracker.StopCapturing()
 	before := f.client.GetStateVector()
-	ycrdtMu.Lock()
+	f.client.ycrdtMu.Lock()
 	m, ok := f.client.getItems().Get(0).(*ycrdt.YMap)
 	if ok {
 		f.client.doc.Transact(func(_ *ycrdt.Transaction) {
@@ -441,7 +441,7 @@ func TestUndoableAssetIDs_ReadsClientWrittenFields(t *testing.T) {
 			att.Set("id", "image-sha")
 		}, f.client.authorID)
 	}
-	ycrdtMu.Unlock()
+	f.client.ycrdtMu.Unlock()
 	if !ok {
 		t.Fatal("the client holds no tool-action to write")
 	}

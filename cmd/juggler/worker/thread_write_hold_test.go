@@ -18,13 +18,13 @@ import (
 // caller while its invocation message starts a run nobody is waiting for.
 // These pin both to one hold, and pin what they do when the target has gone.
 
-// ycrdtHolds counts the acquisitions of ycrdtMu that fn makes. No test in this
-// package runs in parallel, and a worker whose loop was never started takes
-// the lock only when called, so the count is fn's own.
-func ycrdtHolds(fn func()) uint64 {
-	before := ycrdtMu.generation.Load()
+// ycrdtHolds counts the acquisitions of doc's ycrdtMu that fn makes. No test
+// in this package runs in parallel, and a worker whose loop was never started
+// takes the lock only when called, so the count is fn's own.
+func ycrdtHolds(doc *ConversationDocument, fn func()) uint64 {
+	before := doc.ycrdtMu.generation.Load()
 	fn()
-	return ycrdtMu.generation.Load() - before
+	return doc.ycrdtMu.generation.Load() - before
 }
 
 // newHoldTestWorker returns a worker with a root items array and a run in
@@ -49,7 +49,7 @@ func TestThreadCreationAndResumeTakeOneHold(t *testing.T) {
 
 	var threadID string
 	var err error
-	holds := ycrdtHolds(func() {
+	holds := ycrdtHolds(w.doc, func() {
 		threadID, err = w.currentRun().spawnThread(threadSpec{
 			Goal: "map auth", Prompt: "find the auth flow", ResultSpec: "the files involved",
 		}, toolSpawn{
@@ -68,7 +68,7 @@ func TestThreadCreationAndResumeTakeOneHold(t *testing.T) {
 		t.Errorf("the stamped thread is %q (session %q), want %q (session auth)", last.ItemID, last.SessionName, threadID)
 	}
 
-	holds = ycrdtHolds(func() {
+	holds = ycrdtHolds(w.doc, func() {
 		err = w.currentRun().resumeSession(threadID, threadSpec{Goal: "trace callers", Prompt: "who calls it?"}, toolSpawn{
 			ToolUseID: "tu-2", ToolName: "Explore", ToolInput: json.RawMessage(`{"prompt":"who calls it?"}`),
 			SessionName: "auth", Delegated: true,
@@ -236,7 +236,7 @@ func TestThreadFieldReadsTakeOneHold(t *testing.T) {
 		{"resolveForcedToolChoice", func() any { return tr.resolveForcedToolChoice(nil) == nil }, true},
 	} {
 		var got any
-		if holds := ycrdtHolds(func() { got = c.read() }); holds != 1 {
+		if holds := ycrdtHolds(w.doc, func() { got = c.read() }); holds != 1 {
 			t.Errorf("%s took ycrdtMu %d times, want 1", c.name, holds)
 		}
 		if got != c.want {
@@ -264,7 +264,7 @@ func TestFoldFlagsDecideAndWriteInOneHold(t *testing.T) {
 	} {
 		for threadID, want := range map[string]bool{foldID: true, plainID: false, summarizedID: false} {
 			var wrote bool
-			if holds := ycrdtHolds(func() { wrote = c.write(threadID) }); holds != 1 {
+			if holds := ycrdtHolds(w.doc, func() { wrote = c.write(threadID) }); holds != 1 {
 				t.Errorf("%s took ycrdtMu %d times, want 1", c.name, holds)
 			}
 			if wrote != want || threadFlag(w, threadID, c.key) != want {

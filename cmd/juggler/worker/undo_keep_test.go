@@ -26,8 +26,8 @@ import (
 // content — the ones garbage collection has not reduced to a tombstone. Items
 // are counted by length, since adjacent deleted values merge into one struct.
 func deletedWithContent(doc *ConversationDocument) int {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	doc.ycrdtMu.Lock()
+	defer doc.ycrdtMu.Unlock()
 	n := 0
 	for _, structs := range doc.doc.Store.Clients {
 		for _, s := range *structs {
@@ -72,7 +72,7 @@ func (f *keepFixture) overwrite(t *testing.T, output string) {
 	t.Helper()
 	f.tracker.StopCapturing()
 	before := f.client.GetStateVector()
-	ycrdtMu.Lock()
+	f.client.ycrdtMu.Lock()
 	m, ok := f.client.getItems().Get(0).(*ycrdt.YMap)
 	if ok {
 		f.client.doc.Transact(func(_ *ycrdt.Transaction) {
@@ -88,7 +88,7 @@ func (f *keepFixture) overwrite(t *testing.T, output string) {
 			dd.Set("output", output)
 		}, f.client.authorID)
 	}
-	ycrdtMu.Unlock()
+	f.client.ycrdtMu.Unlock()
 	if !ok {
 		t.Fatal("the client holds no tool-action to write")
 	}

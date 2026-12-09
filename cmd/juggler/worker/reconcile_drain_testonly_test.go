@@ -85,8 +85,8 @@ func fanOutBeyondCeiling(t *testing.T, name string) (*ConversationWorker, []stri
 
 // setThreadKey writes one key on a thread's map, under the document lock.
 func setThreadKey(w *ConversationWorker, threadItemID, key string, value any) {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	m := findThreadYMap(w.doc.getItems(), threadItemID)
 	w.doc.doc.Transact(func(_ *ycrdt.Transaction) { m.Set(key, value) }, w.doc.authorID)
 }

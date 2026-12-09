@@ -322,8 +322,8 @@ func (w *ConversationWorker) promoteThreadSpawnCapable(threadItemID string) {
 	if threadItemID == "" {
 		return // root: full tool list already
 	}
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	m := findThreadYMap(w.doc.getItems(), threadItemID)
 	if m == nil {
 		return

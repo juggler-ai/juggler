@@ -73,8 +73,8 @@ func collectDelegatingTools(tools []ToolDefinition) map[string]delegatingTool {
 // this is one of its two inputs, and callers almost always want the whole
 // question rather than half of it.
 func (w *ConversationWorker) withinDelegatedThread(threadItemID string) bool {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	items := w.doc.getItems()
 	for tid := threadItemID; tid != ""; tid = w.doc.findParentThreadID(tid) {
 		if m := findThreadYMap(items, tid); m != nil {
@@ -98,8 +98,8 @@ func (w *ConversationWorker) threadIsReadOnly(threadItemID string) bool {
 	if threadItemID == "" {
 		return false // root: the user's own thread, and nobody's claim to make
 	}
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	m := findThreadYMap(w.doc.getItems(), threadItemID)
 	if m == nil {
 		return false

@@ -49,9 +49,9 @@ func TestNavRecoilDoesNotFeedItsOwnObserver(t *testing.T) {
 	w.doc.SetMetadata("processingState", map[string]any{"status": "idle"})
 
 	var updates atomic.Int64
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	w.doc.doc.On("update", &ycrdt.ObserverHandler{Callback: func(...any) { updates.Add(1) }})
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 
 	payload, _ := json.Marshal(map[string]string{"ackId": "undo-1"})
 	w.SendFromClient("viewer", "undo", payload)

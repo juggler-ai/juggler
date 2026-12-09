@@ -23,12 +23,13 @@ func setAnyLikeJS(trans *ycrdt.Transaction, m *ycrdt.YMap, key string, v any) {
 
 // yMapAfterRoundTrip writes fields into a Y.Map, sends the document to a second
 // one the way sync and persistence do, and returns the second document's copy.
-// The values that come back are the kinds a reader actually meets.
-func yMapAfterRoundTrip(t *testing.T, fields map[string]any) *ycrdt.YMap {
+// The values that come back are the kinds a reader actually meets. The map is
+// read under the second document's lock.
+func yMapAfterRoundTrip(t *testing.T, fields map[string]any) (*ycrdt.YMap, *ConversationDocument) {
 	t.Helper()
 	src := NewConversationDocument("ymap-src", "user:test")
 	defer src.Destroy()
-	ycrdtMu.Lock()
+	src.ycrdtMu.Lock()
 	src.doc.Transact(func(trans *ycrdt.Transaction) {
 		m := ycrdt.NewYMap(nil)
 		src.root.Set("probe", m)
@@ -36,7 +37,7 @@ func yMapAfterRoundTrip(t *testing.T, fields map[string]any) *ycrdt.YMap {
 			setAnyLikeJS(trans, m, k, v)
 		}
 	}, src.txOrigin())
-	ycrdtMu.Unlock()
+	src.ycrdtMu.Unlock()
 
 	dst := NewConversationDocument("ymap-dst", "user:test")
 	t.Cleanup(dst.Destroy)
@@ -47,7 +48,7 @@ func yMapAfterRoundTrip(t *testing.T, fields map[string]any) *ycrdt.YMap {
 	if !ok {
 		t.Fatalf("probe map did not survive the round trip: %T", dst.root.Get("probe"))
 	}
-	return m
+	return m, dst
 }
 
 // TestYMapInt64ReadsEveryNumericKind pins that a number reads back whatever
@@ -57,15 +58,15 @@ func yMapAfterRoundTrip(t *testing.T, fields map[string]any) *ycrdt.YMap {
 // misses the others.
 func TestYMapInt64ReadsEveryNumericKind(t *testing.T) {
 	const ms = int64(1_729_000_000_000)
-	m := yMapAfterRoundTrip(t, map[string]any{
+	m, doc := yMapAfterRoundTrip(t, map[string]any{
 		"number":  ycrdt.Number(ms),
 		"int64":   ms,
 		"float64": float64(ms),
 		"float32": float32(1 << 40),
 		"string":  "5",
 	})
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	doc.ycrdtMu.Lock()
+	defer doc.ycrdtMu.Unlock()
 	for key, want := range map[string]int64{"number": ms, "int64": ms, "float64": ms, "float32": 1 << 40} {
 		got, ok := yMapInt64(m, key)
 		if !ok || got != want {
@@ -84,11 +85,11 @@ func TestYMapInt64ReadsEveryNumericKind(t *testing.T) {
 // with the zero value, and a present value of the right kind reports ok=true
 // even when it is the zero value.
 func TestYMapAccessorsReportAbsentAndWrongTypeAlike(t *testing.T) {
-	m := yMapAfterRoundTrip(t, map[string]any{
+	m, doc := yMapAfterRoundTrip(t, map[string]any{
 		"str": "x", "emptyStr": "", "yes": true, "no": false, "num": ycrdt.Number(1),
 	})
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	doc.ycrdtMu.Lock()
+	defer doc.ycrdtMu.Unlock()
 
 	if v, ok := yMapStringOK(m, "str"); !ok || v != "x" {
 		t.Errorf(`yMapStringOK("str") = %q, %v`, v, ok)

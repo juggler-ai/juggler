@@ -60,7 +60,7 @@ func queuedCompact(t *testing.T, w *ConversationWorker, ackID string, keepRecent
 // queuedCompactions lists the content of every queued /compact in the root queue.
 func queuedCompactions(w *ConversationWorker) []string {
 	var out []string
-	withYDoc(func() {
+	w.doc.withYDoc(func() {
 		queue := w.doc.getPendingArrayLocked("")
 		if queue == nil {
 			return
@@ -226,7 +226,7 @@ func TestQueuedCompactInAnArchivedThreadIsDropped(t *testing.T) {
 	r.drainReconcile()
 
 	left := 0
-	withYDoc(func() {
+	w.doc.withYDoc(func() {
 		walkQueuesLocked(w.doc, func(_ string, queue *ycrdt.YArray, _ bool) {
 			for _, e := range readPendingEntriesLocked(queue) {
 				if e.compaction {

@@ -66,7 +66,8 @@ func newWatchdogHarness(threshold time.Duration) *watchdogHarness {
 	}
 	go func() {
 		defer close(h.done)
-		watchYcrdtStalls(&h.m, h.ticks, threshold, func(age time.Duration) {
+		watched := func() []watchedLock { return []watchedLock{{m: &h.m, label: "conv-h"}} }
+		watchYcrdtStalls(watched, h.ticks, threshold, func(_ string, age time.Duration) {
 			select {
 			case h.reports <- age:
 			default: // a watchdog reporting every tick fails the count, never wedges the test
@@ -137,6 +138,63 @@ func TestWatchYcrdtStallsReportsOncePerStall(t *testing.T) {
 		if age != time.Hour {
 			t.Errorf("reported age %s, want 1h — the time since that hold began", age)
 		}
+	}
+}
+
+// Each conversation's document has its own lock, so two can be stuck at once:
+// each stall is reported once, under its own conversation, and one already
+// reported does not hide the other.
+func TestWatchYcrdtStallsReportsEachLocksStallOnce(t *testing.T) {
+	var a, b watchedMutex
+	ticks := make(chan time.Time)
+	type report struct {
+		label string
+		age   time.Duration
+	}
+	var reports []report
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		watched := func() []watchedLock { return []watchedLock{{m: &a, label: "conv-a"}, {m: &b, label: "conv-b"}} }
+		watchYcrdtStalls(watched, ticks, time.Minute, func(label string, age time.Duration) {
+			reports = append(reports, report{label, age})
+		})
+	}()
+
+	// Each is taken on a goroutine of its own, as two conversations' are: one
+	// goroutine holding both breaks the lock order (checkYcrdtLockOrder).
+	lockElsewhere := func(m *watchedMutex) {
+		taken := make(chan struct{})
+		go func() {
+			m.Lock()
+			close(taken)
+		}()
+		<-taken
+	}
+	// One sample, handled in full before it returns (watchdogHarness.sample):
+	// without the barrier, b could be taken while the watchdog is still sampling
+	// a's tick, and be reported there, at a's stamp.
+	sample := func(at time.Time) {
+		ticks <- at
+		ticks <- time.Time{}
+	}
+	lockElsewhere(&a)
+	aHeld := time.Unix(0, a.heldSince.Load())
+	sample(aHeld.Add(time.Hour)) // a stalls: reported
+	lockElsewhere(&b)
+	bHeld := time.Unix(0, b.heldSince.Load())
+	sample(bHeld.Add(time.Hour))     // b stalls too, a's is the same stall: only b reported
+	sample(bHeld.Add(2 * time.Hour)) // both the same stalls: silent
+	close(ticks)
+	<-done
+	a.Unlock()
+	b.Unlock()
+
+	if len(reports) != 2 || reports[0].label != "conv-a" || reports[1].label != "conv-b" {
+		t.Fatalf("reports = %v, want conv-a's stall then conv-b's, once each", reports)
+	}
+	if reports[1].age != time.Hour {
+		t.Errorf("conv-b's stall reported at %s, want 1h — the time since its own hold began", reports[1].age)
 	}
 }
 

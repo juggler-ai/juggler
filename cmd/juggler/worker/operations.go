@@ -138,8 +138,8 @@ func NewOperationTracker(doc *ConversationDocument) *OperationTracker {
 // correct (loaded) items Y.Array. Also called lazily on first mutation.
 // Must be called while ycrdtMu is NOT held (it acquires the lock internally).
 func (t *OperationTracker) EnsureInitialized() {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	t.doc.ycrdtMu.Lock()
+	defer t.doc.ycrdtMu.Unlock()
 	t.ensureUndoManager()
 }
 
@@ -155,8 +155,8 @@ func (t *OperationTracker) EnsureInitialized() {
 // never set, so nothing gets tracked and canUndo stays false.
 // Must be called while ycrdtMu is NOT held (it acquires the lock internally).
 func (t *OperationTracker) RefreshScope() {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	t.doc.ycrdtMu.Lock()
+	defer t.doc.ycrdtMu.Unlock()
 	t.refreshScopeIfNeeded()
 }
 
@@ -364,8 +364,8 @@ const steeredLastChange = ycrdt.Number(math.MaxInt64 / 2)
 // InsertMessage inserts messages at index. Non-auxiliary types start a new undo
 // group via StopCapturing so they form an independent undo unit.
 func (t *OperationTracker) InsertMessage(index int, messages ...ConversationItem) {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	t.doc.ycrdtMu.Lock()
+	defer t.doc.ycrdtMu.Unlock()
 	um := t.ensureUndoManager()
 	if !allAuxiliary(messages) {
 		um.StopCapturing()
@@ -386,8 +386,8 @@ func (t *OperationTracker) InsertMessage(index int, messages ...ConversationItem
 //
 // Grouping is InsertMessage's, unchanged.
 func (t *OperationTracker) AppendMessage(messages ...ConversationItem) {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	t.doc.ycrdtMu.Lock()
+	defer t.doc.ycrdtMu.Unlock()
 	t.appendMessageLocked(messages...)
 }
 
@@ -411,8 +411,8 @@ func (t *OperationTracker) appendMessageLocked(messages ...ConversationItem) {
 //
 // The append is appendMessageIntoArrayLocked's.
 func (t *OperationTracker) AppendMessageToThread(threadItemID string, messages ...ConversationItem) bool {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	t.doc.ycrdtMu.Lock()
+	defer t.doc.ycrdtMu.Unlock()
 	arr := findThreadItemsArray(t.doc.getItems(), threadItemID)
 	if arr == nil {
 		return false
@@ -431,8 +431,8 @@ func (t *OperationTracker) AppendMessageToThread(threadItemID string, messages .
 // first turn's meter would otherwise stand alone. Reports false, writing
 // nothing, when no thread has that id.
 func (t *OperationTracker) AppendJoiningStepBelow(threadItemID string, messages ...ConversationItem) bool {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	t.doc.ycrdtMu.Lock()
+	defer t.doc.ycrdtMu.Unlock()
 	um := t.ensureUndoManager()
 	height := len(um.UndoStack)
 	if threadItemID == "" {
@@ -508,8 +508,8 @@ func (t *OperationTracker) RemoveItemsByID(threadItemID string, ids []string) in
 	if len(ids) == 0 {
 		return 0
 	}
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	t.doc.ycrdtMu.Lock()
+	defer t.doc.ycrdtMu.Unlock()
 	arr := t.doc.getItems()
 	if threadItemID != "" {
 		arr = findThreadItemsArray(arr, threadItemID)
@@ -539,8 +539,8 @@ func (t *OperationTracker) RemoveItemsByID(threadItemID string, ids []string) in
 // thread opens a run of its own, and one landing between a separate check and
 // the append would leave two open records where the run has one.
 func (t *OperationTracker) AppendRunStarterToThread(threadItemID string, starter ConversationItem) bool {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	t.doc.ycrdtMu.Lock()
+	defer t.doc.ycrdtMu.Unlock()
 	arr := findThreadItemsArray(t.doc.getItems(), threadItemID)
 	if arr == nil {
 		return false
@@ -592,8 +592,8 @@ func (t *OperationTracker) appendMessageIntoArrayLocked(arr *ycrdt.YArray, messa
 // taking entries off the queue is not, since queuing is not conversation
 // content.
 func (t *OperationTracker) PromotePending(threadItemID string, pc promoteCtx) []ConversationItem {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	t.doc.ycrdtMu.Lock()
+	defer t.doc.ycrdtMu.Unlock()
 	queue := t.doc.getPendingArrayLocked(threadItemID)
 	if queue == nil || queue.GetLength() == 0 {
 		return nil
@@ -683,8 +683,8 @@ type threadCreation struct {
 // creation — by mark, since on a full stack each of those groups prunes the
 // oldest and shifts the creation's index.
 func (t *OperationTracker) CreateThread(c threadCreation) (string, error) {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	t.doc.ycrdtMu.Lock()
+	defer t.doc.ycrdtMu.Unlock()
 	parent := t.doc.getItems()
 	if c.ParentThreadID != "" {
 		parent = findThreadItemsArray(parent, c.ParentThreadID)
@@ -746,8 +746,8 @@ type threadResume struct {
 //
 // One ycrdtMu hold, for the reason CreateThread gives.
 func (t *OperationTracker) ResumeThread(res threadResume) error {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	t.doc.ycrdtMu.Lock()
+	defer t.doc.ycrdtMu.Unlock()
 	root := t.doc.getItems()
 	threadYMap := findThreadYMap(root, res.ThreadID)
 	var nested *ycrdt.YArray
@@ -807,8 +807,8 @@ func (t *OperationTracker) DeleteMessages(indices []int) {
 	copy(sorted, indices)
 	sort.Sort(sort.Reverse(sort.IntSlice(sorted)))
 
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	t.doc.ycrdtMu.Lock()
+	defer t.doc.ycrdtMu.Unlock()
 	t.ensureUndoManager().StopCapturing()
 	ycrdt.Transact(t.doc.doc, func(_ *ycrdt.Transaction) {
 		t.doc.deleteMessages(sorted)
@@ -818,8 +818,8 @@ func (t *OperationTracker) DeleteMessages(indices []int) {
 // ReplaceMessage replaces the message at index. Non-auxiliary types start a new
 // undo group; auxiliary types (streaming tool content) merge with the current group.
 func (t *OperationTracker) ReplaceMessage(index int, message ConversationItem) error {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	t.doc.ycrdtMu.Lock()
+	defer t.doc.ycrdtMu.Unlock()
 	um := t.ensureUndoManager()
 	if !auxiliaryTypes[message.Type] {
 		um.StopCapturing()
@@ -836,8 +836,8 @@ func (t *OperationTracker) ReplaceMessage(index int, message ConversationItem) e
 // matching the browser's behaviour when a user deletes a subthread item.
 // Starts a new undo group so the deletion is independently undoable/redoable.
 func (t *OperationTracker) DeleteThreadItem(arr *ycrdt.YArray, index int) {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	t.doc.ycrdtMu.Lock()
+	defer t.doc.ycrdtMu.Unlock()
 	t.ensureUndoManager().StopCapturing()
 	ycrdt.Transact(t.doc.doc, func(_ *ycrdt.Transaction) {
 		arr.Delete(ycrdt.Number(index), 1)
@@ -849,8 +849,8 @@ func (t *OperationTracker) MoveMessage(fromIndex, toIndex int) error {
 	if fromIndex == toIndex {
 		return nil
 	}
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	t.doc.ycrdtMu.Lock()
+	defer t.doc.ycrdtMu.Unlock()
 	t.ensureUndoManager().StopCapturing()
 	var err error
 	ycrdt.Transact(t.doc.doc, func(_ *ycrdt.Transaction) {
@@ -861,8 +861,8 @@ func (t *OperationTracker) MoveMessage(fromIndex, toIndex int) error {
 
 // ClearAll removes all items from the document.
 func (t *OperationTracker) ClearAll() {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	t.doc.ycrdtMu.Lock()
+	defer t.doc.ycrdtMu.Unlock()
 	t.ensureUndoManager().StopCapturing()
 	ycrdt.Transact(t.doc.doc, func(_ *ycrdt.Transaction) {
 		t.doc.clearAllMessages()
@@ -875,8 +875,8 @@ func (t *OperationTracker) ClearAll() {
 
 // CanUndo reports whether there is an operation to undo.
 func (t *OperationTracker) CanUndo() bool {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	t.doc.ycrdtMu.Lock()
+	defer t.doc.ycrdtMu.Unlock()
 	if t.undoManager == nil {
 		return false
 	}
@@ -885,8 +885,8 @@ func (t *OperationTracker) CanUndo() bool {
 
 // CanRedo reports whether there is an operation to redo.
 func (t *OperationTracker) CanRedo() bool {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	t.doc.ycrdtMu.Lock()
+	defer t.doc.ycrdtMu.Unlock()
 	if t.undoManager == nil {
 		return false
 	}
@@ -899,15 +899,15 @@ func (t *OperationTracker) CanRedo() bool {
 // signal the footer's Undo offer (and any test waiting on a specific frame)
 // keys on.
 func (t *OperationTracker) UndoSeq() int {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	t.doc.ycrdtMu.Lock()
+	defer t.doc.ycrdtMu.Unlock()
 	return t.undoSeq
 }
 
 // Undo reverses the last recorded operation group. Returns true if anything changed.
 func (t *OperationTracker) Undo() bool {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	t.doc.ycrdtMu.Lock()
+	defer t.doc.ycrdtMu.Unlock()
 	um := t.ensureUndoManager()
 	result := um.Undo()
 	// stack-item-added event (type="redo") fires inside Undo and calls emitUndoState.
@@ -920,8 +920,8 @@ func (t *OperationTracker) Undo() bool {
 
 // Redo re-applies the last undone operation group. Returns true if anything changed.
 func (t *OperationTracker) Redo() bool {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	t.doc.ycrdtMu.Lock()
+	defer t.doc.ycrdtMu.Unlock()
 	um := t.ensureUndoManager()
 	result := um.Redo()
 	if result == nil {
@@ -935,8 +935,8 @@ func (t *OperationTracker) Redo() bool {
 // No-op if the UndoManager has not been initialized yet (avoids creating a competing
 // empty Y.Array before the first browser sync for new conversations).
 func (t *OperationTracker) StopCapturing() {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	t.doc.ycrdtMu.Lock()
+	defer t.doc.ycrdtMu.Unlock()
 	t.stopCapturingLocked()
 }
 
@@ -953,8 +953,8 @@ func (t *OperationTracker) StopCapturing() {
 // an undo — leaves the decision to the UndoManager, as it does for every other
 // writer. A frame the UndoManager does not track leaves its clock as it was.
 func (t *OperationTracker) ApplyClientEdit(origin string, update []byte, sinceEditMs *int) {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	t.doc.ycrdtMu.Lock()
+	defer t.doc.ycrdtMu.Unlock()
 	t.applyClientEditLocked(origin, update, sinceEditMs)
 }
 
@@ -965,8 +965,8 @@ func (t *OperationTracker) ApplyClientEdit(origin string, update []byte, sinceEd
 // would (steerWorkerWriteLocked); the engine's clock, which measures from its
 // own previous edit, says nothing about that. Otherwise it is any client's edit.
 func (t *OperationTracker) ApplyEngineEdit(origin string, update []byte, sinceEditMs *int) {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	t.doc.ycrdtMu.Lock()
+	defer t.doc.ycrdtMu.Unlock()
 	um := t.undoManager
 	if um == nil || um.LastChange == 0 || len(um.UndoStack) == 0 || um.UndoStack[len(um.UndoStack)-1] != t.workerGroup {
 		t.applyClientEditLocked(origin, update, sinceEditMs)
@@ -1027,8 +1027,8 @@ func (t *OperationTracker) stopCapturingLocked() {
 
 // UndoStackLen returns the current number of undo groups.
 func (t *OperationTracker) UndoStackLen() int {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	t.doc.ycrdtMu.Lock()
+	defer t.doc.ycrdtMu.Unlock()
 	return t.undoStackLenLocked()
 }
 
@@ -1044,16 +1044,16 @@ func (t *OperationTracker) undoStackLenLocked() int {
 // mark starts at that group. On an empty stack it marks the first group
 // pushed afterwards.
 func (t *OperationTracker) MarkUndoTop() undoMark {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	t.doc.ycrdtMu.Lock()
+	defer t.doc.ycrdtMu.Unlock()
 	return t.markTopLocked()
 }
 
 // MarkUndoNext marks the point above the top of the undo stack, so a merge
 // from the mark starts at the first group pushed afterwards.
 func (t *OperationTracker) MarkUndoNext() undoMark {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	t.doc.ycrdtMu.Lock()
+	defer t.doc.ycrdtMu.Unlock()
 	return t.markNextLocked()
 }
 
@@ -1109,8 +1109,8 @@ func (t *OperationTracker) markStartLocked(m undoMark) (int, undoMergeOutcome) {
 // left the stack another way, nothing is. The outcome says which, for the
 // caller to log.
 func (t *OperationTracker) MergeFromMark(m undoMark) undoMergeOutcome {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	t.doc.ycrdtMu.Lock()
+	defer t.doc.ycrdtMu.Unlock()
 	return t.mergeFromMarkLocked(m)
 }
 
@@ -1146,8 +1146,8 @@ func (t *OperationTracker) noteFoldGroupLocked(threadItemID string) {
 // did not record, or whose group has left the stack (undone and redone), marks
 // the top of the stack instead.
 func (t *OperationTracker) CompactionMergeMark(threadItemID string) undoMark {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	t.doc.ycrdtMu.Lock()
+	defer t.doc.ycrdtMu.Unlock()
 	m, ok := t.foldGroups[threadItemID]
 	delete(t.foldGroups, threadItemID)
 	if ok && t.undoManager != nil {
@@ -1188,8 +1188,8 @@ func (t *OperationTracker) mergeFromIndexLocked(startIdx int) {
 
 // ClearHistory clears the undo/redo stacks without modifying document content.
 func (t *OperationTracker) ClearHistory() {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	t.doc.ycrdtMu.Lock()
+	defer t.doc.ycrdtMu.Unlock()
 	if t.undoManager == nil {
 		return
 	}
@@ -1313,8 +1313,8 @@ func (t *OperationTracker) emitUndoState() {
 // This avoids false positives from items whose redo entry was cleared but whose
 // Keep flag was never reset (y-crdt sets RedoStack=nil without calling KeepItem(false)).
 func (t *OperationTracker) undoableTransactionIDs() []string {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	t.doc.ycrdtMu.Lock()
+	defer t.doc.ycrdtMu.Unlock()
 
 	if t.undoManager == nil {
 		return nil
@@ -1371,8 +1371,8 @@ func (t *OperationTracker) undoableTransactionIDs() []string {
 // recover the ids. Its displayData is read the same way for the diff sides an
 // edit stores as assets.
 func (t *OperationTracker) undoableAssetIDs() []string {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	t.doc.ycrdtMu.Lock()
+	defer t.doc.ycrdtMu.Unlock()
 
 	if t.undoManager == nil {
 		return nil

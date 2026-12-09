@@ -338,7 +338,7 @@ func TestDelegatedChildCannotReDelegate(t *testing.T) {
 
 	// The child's second WebFetch must have landed as an ordinary tool-action.
 	var childToolAction bool
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	walkThreads(w.doc.getItems(), func(_ *ycrdt.YMap, nested *ycrdt.YArray, _ string) bool {
 		if nested == nil {
 			return false
@@ -350,7 +350,7 @@ func TestDelegatedChildCannotReDelegate(t *testing.T) {
 		}
 		return false
 	})
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 	if !childToolAction {
 		t.Errorf("child's second WebFetch should run inline as a tool-action (tu-child), not delegate")
 	}
@@ -548,10 +548,10 @@ func TestDelegatedThreadRunsUnderSpecStrategy(t *testing.T) {
 		t.Fatalf("expected a delegated child thread; items=%+v", w.doc.GetItems())
 	}
 
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	ym := findThreadYMap(w.doc.getItems(), childID)
 	stamped, _ := ym.Get("currentStrategyId").(string)
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 	if stamped != "subagent-explore" {
 		t.Errorf("child thread currentStrategyId = %q, want subagent-explore", stamped)
 	}

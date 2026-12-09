@@ -261,13 +261,13 @@ func TestFreshContextNothingToFoldBesideItsOwnProviderState(t *testing.T) {
 // unsettledThread is a child thread whose run has not settled.
 func unsettledThread(t *testing.T, w *ConversationWorker, threadID string) {
 	t.Helper()
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	w.doc.doc.Transact(func(_ *ycrdt.Transaction) {
 		thread := conversationItemToYMap(ConversationItem{Type: ItemTypeThread, ItemID: threadID, Goal: "Explore"})
 		thread.Set("items", ycrdt.NewYArray())
 		w.doc.ensureItems().Push(ycrdt.ArrayAny{thread})
 	}, w.doc.authorID)
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 	w.doc.InsertMessageIntoArray(w.doc.GetThreadItemsArray(threadID), 0, openInvocation("child-invoc", "tu-child"))
 }
 
@@ -299,13 +299,13 @@ func TestFreshContextRefusedWhileAThreadInRangeRuns(t *testing.T) {
 func TestHandoffRefusedWhenAThreadStartsRunningBeforeTheFold(t *testing.T) {
 	w := newHandoffWorker(t)
 	w.doc.AppendMessage(ConversationItem{Type: ItemTypeUser, ItemID: "u-1", Content: "go"})
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	w.doc.doc.Transact(func(_ *ycrdt.Transaction) {
 		thread := conversationItemToYMap(ConversationItem{Type: ItemTypeThread, ItemID: "child", Goal: "Explore"})
 		thread.Set("items", ycrdt.NewYArray())
 		w.doc.ensureItems().Push(ycrdt.ArrayAny{thread})
 	}, w.doc.authorID)
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 	childArr := w.doc.GetThreadItemsArray("child")
 	w.doc.InsertMessageIntoArray(childArr, 0, invocationItemForTest("child-invoc", "tu-child", "the child's answer"))
 	w.doc.AppendMessage(ConversationItem{Type: ItemTypeAssistant, ItemID: "a-1", Content: "handing off"})
@@ -366,9 +366,9 @@ func TestSubthreadHandoffFoldsBesideALiveSibling(t *testing.T) {
 	// The run still settles and reports.
 	r.appendTargetMessage(ConversationItem{Type: ItemTypeAssistant, ItemID: "a-final", Content: "the answer"})
 	w.settleThreadRun(threadID, false)
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	status, result := latestRunOutcomeLocked(findThreadYMap(w.doc.getItems(), threadID))
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 	if status != runStatusRest || result != "the answer" {
 		t.Fatalf("run record = (%q, %q), want it settled with the answer", status, result)
 	}
@@ -488,9 +488,9 @@ func requireHandedOffAndSettled(t *testing.T, w *ConversationWorker, threadID, a
 	if len(folds) != 1 || threadResultString(folds[0]) != "CHILD NOTE: answer from here" {
 		t.Fatalf("child items %s, want one handoff fold carrying the note", itemIDs(items))
 	}
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	status, result := latestRunOutcomeLocked(findThreadYMap(w.doc.getItems(), threadID))
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 	if status != runStatusRest || result != answer {
 		t.Fatalf("child run record = (%q, %q), want it settled at rest with %q", status, result, answer)
 	}

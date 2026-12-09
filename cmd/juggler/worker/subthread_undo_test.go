@@ -122,8 +122,8 @@ func TestCreateThreadIsAtomicallyUndoable(t *testing.T) {
 // so the first undo takes back the result and leaves that reply alone.
 func TestSettledRunUndoesWithTheReplyItSummarises(t *testing.T) {
 	threadState := func(w *ConversationWorker, threadID string) (result string, items []ConversationItem) {
-		ycrdtMu.Lock()
-		defer ycrdtMu.Unlock()
+		w.doc.ycrdtMu.Lock()
+		defer w.doc.ycrdtMu.Unlock()
 		thread := findThreadYMap(w.doc.getItems(), threadID)
 		nested, _ := yMapArray(thread, keyItems)
 		return yMapString(thread, keyResult), w.doc.getItemsFromArrayLocked(nested)

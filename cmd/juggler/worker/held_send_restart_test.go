@@ -124,16 +124,16 @@ func strandedDoc(t *testing.T, id, text string) *ConversationDocument {
 	doc := NewConversationDocument(id, "user:test")
 	t.Cleanup(doc.Destroy)
 	doc.SetMetadata(keyDefaultModelConfig, map[string]any{"provider": "test", "model": "test"})
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	doc.ycrdtMu.Lock()
+	defer doc.ycrdtMu.Unlock()
 	arr := doc.ensurePendingArrayLocked("")
 	arr.Insert(0, ycrdt.ArrayAny{conversationItemToYMap(newUserItem(UserMessageInput{Text: text}))})
 	return doc
 }
 
 func docQueuedLabels(doc *ConversationDocument, threadItemID string) []string {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	doc.ycrdtMu.Lock()
+	defer doc.ycrdtMu.Unlock()
 	arr := doc.getPendingArrayLocked(threadItemID)
 	if arr == nil {
 		return nil
@@ -149,7 +149,7 @@ func TestACloneDropsHeldSends(t *testing.T) {
 	t.Cleanup(doc.Destroy)
 	held := pendingHold{NotBefore: fakeEpoch.Add(time.Hour)}.stamp("send-timed")
 	runEnd := pendingHold{RunEnd: true}.stamp("send-run-end")
-	ycrdtMu.Lock()
+	doc.ycrdtMu.Lock()
 	arr := doc.ensurePendingArrayLocked("")
 	for _, v := range []*ycrdt.YMap{
 		conversationItemToYMap(newUserItem(UserMessageInput{Text: "untimed"})),
@@ -160,7 +160,7 @@ func TestACloneDropsHeldSends(t *testing.T) {
 	} {
 		arr.Insert(arr.GetLength(), ycrdt.ArrayAny{v})
 	}
-	ycrdtMu.Unlock()
+	doc.ycrdtMu.Unlock()
 
 	stripped, changed, err := WithoutHeldSends(doc.ToState())
 	if err != nil || !changed {
@@ -179,8 +179,8 @@ func TestACloneDropsHeldSends(t *testing.T) {
 }
 
 // TestACloneWithNothingHeldIsNotDecoded: finding a copy's held sends means
-// decoding the whole document under the process-wide y-crdt lock, which every
-// conversation waits on, so a state that cannot hold one is passed through
+// decoding the whole document, which takes time that grows with it, so a
+// state that cannot hold one is passed through
 // untouched. The state here is not a document at all: decoding it would fail,
 // so passing it through is the proof it was never decoded.
 func TestACloneWithNothingHeldIsNotDecoded(t *testing.T) {
@@ -197,12 +197,12 @@ func TestACloneWithNothingHeldIsNotDecoded(t *testing.T) {
 func TestACloneDropsAQueuedCompactWithNoHold(t *testing.T) {
 	doc := NewConversationDocument("conv-clone-src", "user:test")
 	t.Cleanup(doc.Destroy)
-	ycrdtMu.Lock()
+	doc.ycrdtMu.Lock()
 	arr := doc.ensurePendingArrayLocked("")
 	m := conversationItemToYMap(newUserItem(UserMessageInput{Text: "/compact"}))
 	arr.Insert(0, ycrdt.ArrayAny{m})
 	doc.doc.Transact(func(_ *ycrdt.Transaction) { m.Set(keyQueuedCompaction, queuedCompactAll) }, doc.txOrigin())
-	ycrdtMu.Unlock()
+	doc.ycrdtMu.Unlock()
 
 	stripped, changed, err := WithoutHeldSends(doc.ToState())
 	if err != nil || !changed {

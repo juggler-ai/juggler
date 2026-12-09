@@ -118,8 +118,8 @@ func reducerItemFromRaw(v any, convert func(*ycrdt.YMap) ConversationItem) Conve
 
 // GetReducerItemsFromArray returns arr's items in the reducer's view.
 func (cd *ConversationDocument) GetReducerItemsFromArray(arr *ycrdt.YArray) []ConversationItem {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	if arr == nil {
 		return nil
 	}
@@ -134,6 +134,6 @@ func (cd *ConversationDocument) GetReducerItemsFromArray(arr *ycrdt.YArray) []Co
 // GetReducerItems returns the root items in the reducer's view.
 func (cd *ConversationDocument) GetReducerItems() []ConversationItem {
 	var root *ycrdt.YArray
-	withYDoc(func() { root = cd.getItems() })
+	cd.withYDoc(func() { root = cd.getItems() })
 	return cd.GetReducerItemsFromArray(root)
 }

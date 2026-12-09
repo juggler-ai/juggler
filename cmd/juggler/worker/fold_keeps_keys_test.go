@@ -26,7 +26,7 @@ func TestCompactionFoldKeepsEveryKeyOfWhatItFolds(t *testing.T) {
 	w := NewConversationWorker("test-fold-keys", "user:test")
 	defer w.doc.Destroy()
 
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	w.doc.doc.Transact(func(_ *ycrdt.Transaction) {
 		arr := w.doc.ensureItems()
 		arr.Insert(0, ycrdt.ArrayAny{ycrdt.NewYMap(map[string]any{
@@ -53,7 +53,7 @@ func TestCompactionFoldKeepsEveryKeyOfWhatItFolds(t *testing.T) {
 		})})
 		arr.Insert(4, ycrdt.ArrayAny{ycrdt.NewYMap(map[string]any{"type": ItemTypeUser, "itemId": "tail", "content": "recent"})})
 	}, w.doc.txOrigin())
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 
 	const promptID = "fold-prompt"
 	items := w.doc.GetItems()
@@ -80,8 +80,8 @@ func TestCompactionFoldKeepsEveryKeyOfWhatItFolds(t *testing.T) {
 		t.Fatal("the fold did not commit")
 	}
 
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	arr := w.doc.ensureItems()
 	sum, _ := arr.Get(0).(*ycrdt.YMap)
 	if sum == nil || yMapString(sum, "itemId") != "sum" {
@@ -144,7 +144,7 @@ func TestPromotePendingKeepsEveryKeyOfWhatItMoves(t *testing.T) {
 	w.tracker.EnsureInitialized()
 	w.enqueuePendingMessage("", UserMessageInput{Text: "queued"})
 
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	queue := w.doc.getPendingArrayLocked("")
 	queued, _ := queue.Get(0).(*ycrdt.YMap)
 	w.doc.doc.Transact(func(_ *ycrdt.Transaction) {
@@ -153,14 +153,14 @@ func TestPromotePendingKeepsEveryKeyOfWhatItMoves(t *testing.T) {
 		queued.Set("transactionId", "txn-earlier")
 		queued.Set("payload", ycrdt.NewYMap(map[string]any{"x": 1}))
 	}, w.doc.txOrigin())
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 
 	if moved := w.tracker.PromotePending("", restDrain(time.Now())); len(moved) != 1 || moved[0].Content != "queued" {
 		t.Fatalf("PromotePending returned %+v, want the one queued message", moved)
 	}
 
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	arr := w.doc.ensureItems()
 	last, _ := arr.Get(arr.GetLength() - 1).(*ycrdt.YMap)
 	if last == nil || yMapString(last, "content") != "queued" {

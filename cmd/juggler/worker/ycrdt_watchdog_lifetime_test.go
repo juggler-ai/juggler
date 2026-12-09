@@ -22,7 +22,8 @@ import (
 func TestYcrdtWatchdogRunsWhileAWorkerDoes(t *testing.T) {
 	before, _ := ycrdtWatchdogState()
 
-	release := holdYcrdtWatchdog()
+	var m watchedMutex
+	release := holdYcrdtWatchdog(&m, "conv-held")
 	if holders, running := ycrdtWatchdogState(); holders != before+1 || !running {
 		t.Fatalf("held: holders=%d running=%v, want %d and running", holders, running, before+1)
 	}
@@ -45,10 +46,26 @@ func TestYcrdtWatchdogRunsWhileAWorkerDoes(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
+	if !watchesLock(&w.doc.ycrdtMu, "conv-watchdog") {
+		t.Fatal("a running worker's document lock is not among those the watchdog samples")
+	}
 	w.Stop()
+	if watchesLock(&w.doc.ycrdtMu, "conv-watchdog") {
+		t.Fatal("a stopped worker's document lock is still sampled")
+	}
 	if holders, running := ycrdtWatchdogState(); holders != before || running != (before > 0) {
 		t.Fatalf("after Stop: holders=%d running=%v, want %d and running=%v", holders, running, before, before > 0)
 	}
+}
+
+// watchesLock reports whether the watchdog samples m, under label.
+func watchesLock(m *watchedMutex, label string) bool {
+	for _, l := range ycrdtWatchedLocks() {
+		if l.m == m && l.label == label {
+			return true
+		}
+	}
+	return false
 }
 
 // ycrdtWatchdogState reports how many holders the watchdog has and whether it

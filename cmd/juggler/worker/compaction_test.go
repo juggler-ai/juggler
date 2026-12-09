@@ -128,8 +128,8 @@ func sessionThreadForTest(t *testing.T, w *ConversationWorker, name string, tool
 // one still owed a result.
 func commitFoldSummaryForTest(t *testing.T, w *ConversationWorker, foldID, summary string) {
 	t.Helper()
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	m := findThreadYMap(w.doc.getItems(), foldID)
 	if m == nil {
 		t.Fatalf("fold %s not found", foldID)
@@ -611,9 +611,9 @@ func TestBoundedCompactionMissingPromptDistinctFromLegacy(t *testing.T) {
 	if m == nil {
 		t.Fatal("thread map missing")
 	}
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	m.Set("compactionPromptItemId", "does-not-exist")
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 
 	items := w.currentRun().getTargetItems()
 	id, reason := w.resolveCompactionPromptItemID(threadID, items)

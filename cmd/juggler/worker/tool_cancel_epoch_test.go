@@ -84,7 +84,7 @@ func (h *cancelEpochHarness) drainCancels() []ToolCommand {
 // ycrdtMu, for asserting post-conditions.
 func readToolActionField(w *ConversationWorker, toolUseID, field string) any {
 	var v any
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	walkAllItems(w.doc.getItems(), "", func(m *ycrdt.YMap, _ string) bool {
 		if t, _ := m.Get("type").(string); t != ItemTypeToolAction {
 			return false
@@ -95,7 +95,7 @@ func readToolActionField(w *ConversationWorker, toolUseID, field string) any {
 		v = m.Get(field)
 		return true
 	})
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 	return v
 }
 

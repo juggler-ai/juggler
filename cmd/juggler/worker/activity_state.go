@@ -158,8 +158,8 @@ func (w *ConversationWorker) patchRunIf(
 	cond func(entry runEntry) bool,
 	mutate func(entry runEntry, state map[string]any),
 ) bool {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	return w.patchRunIfLocked(threadItemID, cond, mutate)
 }
 
@@ -312,8 +312,8 @@ func (w *ConversationWorker) patchProcessingStateIf(
 	cond func(existing map[string]any) bool,
 	mutate func(updated map[string]any),
 ) bool {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	return w.patchProcessingStateIfLocked(cond, mutate)
 }
 
@@ -364,8 +364,8 @@ func (w *ConversationWorker) replaceProcessingState(
 	touchedThreadID string,
 	updateRuns func(runs runRegistry),
 ) {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	existing, _ := fromYcrdt(w.doc.metadata.Get(keyProcessingState)).(map[string]any)
 	runs := copyRuns(existing)
 	updateRuns(runs)
@@ -451,8 +451,8 @@ func (r *run) advanceElapsedAnchor(threadItemID string, waitMs int64) {
 // absent), taking ycrdtMu. Shared read preamble for the field accessors below so
 // the lock + Get + fromYcrdt + nil-guard lives in one place.
 func (w *ConversationWorker) readProcessingState() map[string]any {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	return w.readProcessingStateLocked()
 }
 
@@ -628,8 +628,8 @@ func (w *ConversationWorker) queuedThreadIDExcept(exclude string) (string, bool)
 // This is the doc-native record of which thread is the target of the
 // current operation (written by requestLLM and claimLLM).
 func (w *ConversationWorker) getProcessingThreadItemID() string {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	return w.processingThreadItemIDLocked()
 }
 

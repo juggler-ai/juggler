@@ -161,7 +161,7 @@ func (w *ConversationWorker) driveToolActionsExcept(liveThreads map[string]bool)
 	var finished []string
 	var settled []map[string]any
 
-	withYDoc(func() {
+	w.doc.withYDoc(func() {
 		walkAllItems(w.doc.getItems(), "", func(m *ycrdt.YMap, threadID string) bool {
 			if liveThreads[threadID] {
 				return false
@@ -471,8 +471,8 @@ func (w *ConversationWorker) reevaluatePendingToolsOnStrategyChangeExcept(liveTh
 // CancelInFlightToolActions' job, which aborts the execution as well as writing
 // the state.
 func (w *ConversationWorker) cascadeBatchDenialsExcept(liveThreads map[string]bool) {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 
 	// Every array that can hold a batch: the root, plus each sub-thread's items.
 	type threadArray struct {

@@ -3,6 +3,7 @@ package y_crdt
 import (
 	"errors"
 	"math"
+	"sync/atomic"
 )
 
 type TypeConstructor = func() IAbstractType
@@ -37,7 +38,14 @@ type IAbstractType interface {
 
 const maxSearchMarker = 80
 
-var GlobalSearchMarkerTimestamp = 0
+// GlobalSearchMarkerTimestamp is shared by every Doc in the process, so it is
+// atomic: documents used from different goroutines may stamp markers at once.
+var GlobalSearchMarkerTimestamp atomic.Int64
+
+// nextSearchMarkerTimestamp returns the next marker timestamp.
+func nextSearchMarkerTimestamp() Number {
+	return Number(GlobalSearchMarkerTimestamp.Add(1) - 1)
+}
 
 // A unique timestamp that identifies each marker.
 // Time is relative,.. this is more like an ever-increasing clock.
@@ -193,8 +201,7 @@ func NewArraySearchMarker(p *Item, index Number) *ArraySearchMarker {
 }
 
 func RefreshMarkerTimestamp(marker *ArraySearchMarker) {
-	marker.Timestamp = GlobalSearchMarkerTimestamp
-	GlobalSearchMarkerTimestamp++
+	marker.Timestamp = nextSearchMarkerTimestamp()
 }
 
 // This is rather complex so this function is the only thing that should overwrite a marker
@@ -205,8 +212,7 @@ func OverwriteMarker(marker *ArraySearchMarker, p *Item, index Number) {
 	marker.P = p
 
 	marker.Index = index
-	marker.Timestamp = GlobalSearchMarkerTimestamp
-	GlobalSearchMarkerTimestamp++
+	marker.Timestamp = nextSearchMarkerTimestamp()
 }
 
 func MarkPosition(searchMarker *[]*ArraySearchMarker, p *Item, index Number) *ArraySearchMarker {

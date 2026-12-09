@@ -12,8 +12,8 @@ import (
 // choice: its default, and that of every thread that chose its own. A thread
 // that inherits names nothing of its own, so it adds nothing here.
 func (cd *ConversationDocument) ModelProviders() map[string]bool {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
 	out := map[string]bool{}
 	if mc := cd.resolveEffectiveModelConfig(""); mc != nil {
 		out[mc.Provider] = true

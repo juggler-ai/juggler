@@ -339,8 +339,8 @@ func TestDeletingAThreadStopsItsLiveTurn(t *testing.T) {
 	}
 
 	func() {
-		ycrdtMu.Lock()
-		defer ycrdtMu.Unlock()
+		w.doc.ycrdtMu.Lock()
+		defer w.doc.ycrdtMu.Unlock()
 		items := w.doc.ensureItems()
 		for i := 0; i < int(items.GetLength()); i++ {
 			if m, ok := items.Get(ycrdt.Number(i)).(*ycrdt.YMap); ok && m.Get("itemId") == threadItemID {

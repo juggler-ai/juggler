@@ -497,9 +497,9 @@ func TestThreadErrorReturnsToParent(t *testing.T) {
 	//    parent resumed on them. A run that never settles is a parent parked
 	//    forever on a child that has already stopped.
 	var status, runResult string
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	status, runResult = latestRunOutcomeLocked(findThreadYMap(w.doc.getItems(), threadItemID))
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 	if status != runStatusError {
 		t.Errorf("run status = %q, want %q", status, runStatusError)
 	}

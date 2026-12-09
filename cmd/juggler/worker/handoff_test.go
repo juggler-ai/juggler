@@ -40,7 +40,7 @@ func newHandoffWorker(t *testing.T) *ConversationWorker {
 func handoffSubthread(t *testing.T, w *ConversationWorker, nested []ConversationItem) (string, *ycrdt.YArray) {
 	t.Helper()
 	threadID := generateItemID()
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	w.doc.doc.Transact(func(_ *ycrdt.Transaction) {
 		thread := conversationItemToYMap(ConversationItem{
 			Type: ItemTypeThread, ItemID: threadID, Goal: "Research", SessionName: "explore-1",
@@ -48,7 +48,7 @@ func handoffSubthread(t *testing.T, w *ConversationWorker, nested []Conversation
 		thread.Set("items", ycrdt.NewYArray())
 		w.doc.ensureItems().Push(ycrdt.ArrayAny{thread})
 	}, w.doc.authorID)
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 	arr := w.doc.GetThreadItemsArray(threadID)
 	w.doc.InsertMessageIntoArray(arr, 0, nested...)
 	w.turn.thread.itemID = threadID
@@ -234,9 +234,9 @@ func TestHandoffFoldSecondRunSubthread(t *testing.T) {
 	w.currentRun().appendTargetMessage(ConversationItem{Type: ItemTypeAssistant, ItemID: generateItemID(), Content: "the final answer"})
 	w.settleThreadRun(threadID, false)
 
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	status, result := latestRunOutcomeLocked(findThreadYMap(w.doc.getItems(), threadID))
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 	if status != runStatusRest || result != "the final answer" {
 		t.Fatalf("run record = (%q, %q), want (%q, %q)", status, result, runStatusRest, "the final answer")
 	}
@@ -333,9 +333,9 @@ func TestHandoffFoldErroredOnlySessionNotBusy(t *testing.T) {
 	w.currentRun().appendTargetMessage(ConversationItem{Type: ItemTypeError, ItemID: "err-2", Content: "it broke again"})
 	w.settleThreadRun(threadID, false)
 
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	status, _ := latestRunOutcomeLocked(findThreadYMap(w.doc.getItems(), threadID))
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 	if status != runStatusError {
 		t.Fatalf("run status = %q, want %q", status, runStatusError)
 	}

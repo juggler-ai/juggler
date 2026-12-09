@@ -39,7 +39,7 @@ func TestCollectRefsReadsEveryShape(t *testing.T) {
 	// heldAssets are Y types.
 	w.doc.AppendMessage(ConversationItem{Type: ItemTypeToolAction, ItemID: "c1", ToolUseID: "tu-client",
 		State: StatePending, TransactionID: "t-client"})
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	m := w.doc.getItems().Get(1).(*ycrdt.YMap)
 	w.doc.doc.Transact(func(_ *ycrdt.Transaction) {
 		dd := ycrdt.NewYMap(nil)
@@ -57,7 +57,7 @@ func TestCollectRefsReadsEveryShape(t *testing.T) {
 		m.Set(keyHeldAssets, held)
 		held.Push(ycrdt.ArrayAny{"a-client-held"})
 	}, w.doc.authorID)
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 
 	// Three threads deep.
 	l3 := nestedItemsJSON(t,

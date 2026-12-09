@@ -29,9 +29,9 @@ func TestPendingRequests_SubmitToTerminalRoundtrip(t *testing.T) {
 	w.doc.SetMetadata("defaultModelConfig", map[string]any{"provider": "test", "model": "test"})
 	// Ensure the root items array exists. In production the first message
 	// from the client triggers this; in unit tests we have to do it eagerly.
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	w.doc.ensureItems()
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 	// dispatchThread asserts the worker is StateIdle (the default
 	// zero value of an atomic.Int32 is 0, which equals StateIdle). The
 	// nested strategy loop transitions through StateProcessing during the
@@ -83,12 +83,12 @@ func TestPendingRequests_SubmitToTerminalRoundtrip(t *testing.T) {
 	}
 
 	// Verify the entry's result Y.Map carries what the thread produced.
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	_, ymap, _ := w.pendingEntryByIDLocked("", "rt-1")
 	r, _ := ymap.Get("result").(*ycrdt.YMap)
 	threadItemID, _ := r.Get("threadItemId").(string)
 	result, _ := r.Get("result").(string)
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 	if threadItemID == "" {
 		t.Error("result.threadItemId is empty")
 	}

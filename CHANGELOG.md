@@ -26,6 +26,7 @@ the current release). The project follows semantic versioning.
 - Fixed compaction failing with "final call returned no summary"
 - Fixed conversations growing with every compaction until they could no longer open
 - Fixed /compact timing out on long conversations
+- Compacting a long conversation no longer pauses your other conversations
 - Closing the window stops a conversation copy, and a stopped copy leaves nothing behind
 - A loaded skill's own files are readable without granting its folder
 - ⌘/Ctrl+Enter always sends a message; Alt+Enter still starts a new line

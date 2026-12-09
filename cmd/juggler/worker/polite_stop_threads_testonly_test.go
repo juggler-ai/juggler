@@ -150,9 +150,9 @@ func TestPoliteStop_PausedChildNeitherSettlesNorReDrivesItsParent(t *testing.T) 
 	}
 
 	// The child's run is still open — that is what keeps the parent parked.
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	status, _ := latestRunOutcomeLocked(findThreadYMap(w.doc.getItems(), child))
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 	if status != "" {
 		t.Errorf("the paused child's run settled as %q; a paused run is not a finished one, "+
 			"and settling it answers a caller the thread was stopped before answering", status)
@@ -276,9 +276,9 @@ func TestPoliteStop_PickupLeavesCoveredThreadsArmed(t *testing.T) {
 		t.Fatalf("the pickup started a covered thread anyway (%d scripted turns left, want 1)", left)
 	}
 	ymap := w.doc.GetThreadYMap(id)
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	armed, _ := ymap.Get("needsStrategyRun").(bool)
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 	if !armed {
 		t.Fatal("the pickup consumed needsStrategyRun on a covered thread: the trigger is one-shot, " +
 			"so the thread can now never be started, by an unpause or by anything else")

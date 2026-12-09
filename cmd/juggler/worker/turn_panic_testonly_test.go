@@ -38,9 +38,9 @@ func TestTurnPanicSettlesTheRunAsAnError(t *testing.T) {
 		t.Errorf("the thread's last item is %s %q, want an error naming the panic", last.Type, last.Content)
 	}
 
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	status, _ := latestRunOutcomeLocked(findThreadYMap(w.doc.getItems(), child))
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 	if status != runStatusError {
 		t.Errorf("the panicked run settled as %q, want %q", status, runStatusError)
 	}

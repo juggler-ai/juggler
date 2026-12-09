@@ -153,8 +153,8 @@ func (w *ConversationWorker) HasPendingItems(threadItemID string) bool {
 // hasPendingItems reports whether the thread has any queued entries at all,
 // held or not. A decision about driving the thread asks hasPromotablePending.
 func (w *ConversationWorker) hasPendingItems(threadItemID string) bool {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	arr := w.doc.getPendingArrayLocked(threadItemID)
 	return arr != nil && arr.GetLength() > 0
 }

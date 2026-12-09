@@ -67,13 +67,13 @@ func TestFoldConversationForCompactionBuildsUnsummarizedThread(t *testing.T) {
 	if ymap == nil {
 		t.Fatal("fold thread Y.Map not found")
 	}
-	ycrdtMu.Lock()
+	w.doc.ycrdtMu.Lock()
 	needsRun, _ := ymap.Get("needsStrategyRun").(bool)
 	noAutoSelect, _ := ymap.Get("noAutoSelect").(bool)
 	noContextSeed, _ := ymap.Get("noContextSeed").(bool)
 	bounded, _ := ymap.Get("boundedCompaction").(bool)
 	result, _ := ymap.Get("result").(string)
-	ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Unlock()
 	// boundedCompaction is the sole signal isBoundedCompactionThread reads, so
 	// it is asserted on the Y.Map and not just on the serialised item.
 	if !needsRun || !noAutoSelect || !noContextSeed || !bounded {
@@ -354,8 +354,8 @@ func TestFoldConversationForCompactionDeclinesSummaryOnly(t *testing.T) {
 // field read.
 func threadFlag(w *ConversationWorker, threadID, field string) bool {
 	m := w.doc.GetThreadYMap(threadID)
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	v, _ := m.Get(field).(bool)
 	return v
 }
@@ -363,8 +363,8 @@ func threadFlag(w *ConversationWorker, threadID, field string) bool {
 // threadResult reads a thread's committed summary, same locking rule.
 func threadResult(w *ConversationWorker, threadID string) string {
 	m := w.doc.GetThreadYMap(threadID)
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	v, _ := m.Get("result").(string)
 	return v
 }

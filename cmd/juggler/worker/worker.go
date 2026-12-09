@@ -853,7 +853,7 @@ func (r *run) run(ctx context.Context) {
 	defer close(r.stopped)
 	// Held for as long as this loop runs; released before stopped closes, so a
 	// Stop that has returned has let it go.
-	defer holdYcrdtWatchdog()()
+	defer holdYcrdtWatchdog(&r.doc.ycrdtMu, r.conversationID)()
 	defer r.actor.unbind()
 	defer r.onShutdown()
 	r.liveness.start()
@@ -962,7 +962,7 @@ func (r *run) recoverWorkerPanic(msgType string) {
 	}
 	stack := debug.Stack()
 	r.log.Error("Panic handling message %s: %v\n%s", msgType, panicValue, stack)
-	requireDocLockAfterPanic("handling message "+msgType, panicValue, stack)
+	requireDocLockAfterPanic(r.doc, "handling message "+msgType, panicValue, stack)
 	r.sendError(msg.New("Internal error: {detail}", "detail", fmt.Sprint(panicValue)))
 }
 
@@ -1682,7 +1682,7 @@ func (r *run) checkForNewThreads() bool {
 		noAutoSelect bool
 	}
 	var candidates []pendingThread
-	withYDoc(func() {
+	r.doc.withYDoc(func() {
 		if root := r.doc.getItems(); root != nil {
 			// A compaction fold's nested items are history it has archived, not
 			// threads of the live conversation: nothing beneath one is run. The walk

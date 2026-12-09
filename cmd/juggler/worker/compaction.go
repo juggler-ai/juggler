@@ -390,8 +390,8 @@ func (r *run) dispatchHiddenCompaction(encoded json.RawMessage) (*LLMResponse, e
 // thread's Y.Map along with the operation's durable accounting. Returns false
 // when the thread disappeared mid-reduce.
 func (w *ConversationWorker) writeBoundedCompactionResult(threadID string, result CompactionResult) bool {
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	m := findThreadYMap(w.doc.getItems(), threadID)
 	if m == nil {
 		return false
@@ -858,8 +858,8 @@ func (w *ConversationWorker) foldPrefixIntoSummaryTrackedWith(threadItemID strin
 	if count <= 0 {
 		return false
 	}
-	ycrdtMu.Lock()
-	defer ycrdtMu.Unlock()
+	w.doc.ycrdtMu.Lock()
+	defer w.doc.ycrdtMu.Unlock()
 	arr := w.doc.threadItemsArrayLocked(threadItemID)
 	if arr == nil {
 		return false

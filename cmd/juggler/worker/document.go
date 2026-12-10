@@ -56,8 +56,8 @@ type ConversationDocument struct {
 
 	// ycrdtMu serialises every y-crdt call on this document, and every read and
 	// write of the fields below it marks as guarded. A y-crdt Doc is not safe
-	// for concurrent use; separate Docs share nothing unsynchronised (the fork's
-	// search-marker clock is atomic, docs/y-crdt-fork.md), so each document has
+	// for concurrent use; separate Docs share nothing unsynchronised (y-crdt's
+	// search-marker clock is atomic), so each document has
 	// its own lock and a long hold — a fold copying a long history — stalls only
 	// its own conversation.
 	//

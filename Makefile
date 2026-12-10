@@ -837,10 +837,8 @@ models-sync:
 ## cross-vetted for windows/amd64, so a patch that breaks the Windows build is
 ## caught on every OS. ~20s; ~45s under -race.
 ## It also runs the fsnotify fork's regression test (docs/fsnotify-fork.md) the
-## same way: its own module, run on Windows, cross-vetted elsewhere; and the
-## y-crdt fork's (docs/y-crdt-fork.md), which is pure Go and runs everywhere.
+## same way: its own module, run on Windows, cross-vetted elsewhere.
 FSNOTIFY_FORK=3rdparty/fsnotify
-YCRDT_FORK=3rdparty/y-crdt
 WAILS_PATCH_PKGS=./pkg/application ./pkg/updater
 WAILS_PATCH_PKGS_WINDOWS=./pkg/w32 ./internal/webview2/pkg/edge
 ifeq ($(OS),Windows_NT)
@@ -875,11 +873,6 @@ ifneq ($(OS),Windows_NT)
 		|| { echo "✗ the fsnotify fork doesn't compile for windows/amd64"; exit 1; }
 endif
 	@echo "✓ fsnotify fork patch test passed"
-	@echo "── y-crdt fork patch test ──"
-	@bash -c 'set -o pipefail; cd $(YCRDT_FORK) && \
-		GOTOOLCHAIN=local $(GOTEST) -count=1 $(RACE) -timeout 5m $(GOTEST_RUN) . 2>&1 $(QUIET_UNMATCHED) $(if $(RUN),| tee -a $(abspath $(BUILD_DIR))/test-wails-run.log)' \
-		|| { echo "✗ the y-crdt fork patch test failed — its output is above"; exit 1; }
-	@echo "✓ y-crdt fork patch test passed"
 
 ## test-full: Run lint + all tests (pre-PR target).
 test-full: lint test

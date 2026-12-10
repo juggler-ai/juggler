@@ -19,7 +19,7 @@ require (
 	github.com/pion/logging v0.2.4
 	github.com/pion/mdns/v2 v2.2.2
 	github.com/pion/webrtc/v4 v4.2.29
-	github.com/skyterra/y-crdt v0.0.0-20261210064057-67ba1e554250
+	github.com/skyterra/y-crdt v0.0.0-20261210120336-c35eae8ebc5e
 	github.com/wailsapp/wails/v3 v3.2.0-nightly.20261205
 	golang.org/x/image v0.48.0
 	golang.org/x/net v0.63.0
@@ -101,8 +101,3 @@ replace github.com/fsnotify/fsnotify => ./3rdparty/fsnotify
 // otherwise links and which stops the linker pruning unused methods.
 // docs/genai-fork.md has the patch and when to drop it.
 replace google.golang.org/genai => ./3rdparty/genai
-
-// y-crdt with its search-marker counter made atomic, so separate Docs can be
-// used from separate goroutines without one process-wide lock.
-// docs/y-crdt-fork.md has the patch and when to drop it.
-replace github.com/skyterra/y-crdt => ./3rdparty/y-crdt

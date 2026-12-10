@@ -362,9 +362,3 @@ records; that page also says when to drop it.
 `3rdparty/genai` is a plain copy of Google's genai SDK v1.80.0 without its
 test-only replay client, likewise wired in by a `replace`. Update it only by
 `docs/genai-fork.md`'s procedure, which also says when to drop it.
-
-`3rdparty/y-crdt` is a plain copy of y-crdt with its one cross-Doc counter
-made atomic, which is what lets each conversation's document have its own lock
-(`ConversationDocument.ycrdtMu`), likewise wired in by a `replace`. Never edit
-it except to carry a fix that `docs/y-crdt-fork.md` records; that page also
-says when to drop it.

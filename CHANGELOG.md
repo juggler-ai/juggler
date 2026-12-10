@@ -17,6 +17,7 @@ the current release). The project follows semantic versioning.
 - Commands whose model is unavailable stop instead of using the conversation's model
 - Settings, accounts and MCP servers saved by newer versions survive using older ones
 - Improved the prompt suggestions system to provide more useful ideas
+- Linux: the desktop app updates itself in place, like macOS and Windows
 - macOS: windows return to their own Spaces when Juggler restarts or updates
 - macOS: the Dock icon's right-click menu has New Window
 - Settings' default-model picker lists accounts added since the panel opened

@@ -64,6 +64,10 @@ entry, so without it Juggler's windows show a generic icon. Run it again after
 moving the directory; `./install.sh --uninstall` removes both. A distribution
 package should install the same entry and icons system-wide instead.
 
+The official build updates itself in place, replacing both binaries in that
+directory, as long as you can write to it. Unpacked somewhere you can't (as
+root into `/opt`, say), it only tells you when a new version is out.
+
 ### Planned: Homebrew cask / winget
 
 A Homebrew cask (macOS) and a winget package (Windows) are planned. Both will

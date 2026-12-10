@@ -104,8 +104,8 @@ func buildAppMenu(a *appState, menu *application.Menu) {
 
 // UpdaterSnapshot is the in-app updater's current state, marshalled to the page
 // (over the loopback control endpoint and pushed via broadcastJS). Present=false
-// means this build has no in-app updater — a from-source, free, or non-macOS
-// build — in which case the page relies on the server-side version notice alone
+// means this build has no in-app updater — a from-source or free build, or
+// an install that cannot update itself — in which case the page relies on the server-side version notice alone
 // (see cmd/juggler/server/update_status.go). The overlay that fills these seams
 // keeps the struct up to date from the updater's own events.
 type UpdaterSnapshot struct {

@@ -21,9 +21,9 @@ import (
 //
 // Every build watches. A build from source is rebuilt under the running app; a
 // published one is replaced under it by whatever installs it outside the
-// in-app updater — a release unpacked over the old one (Linux, which has no
-// updater), a package manager's upgrade. The in-app updater never trips it: it
-// swaps the app only once the app has quit.
+// in-app updater — a release unpacked over the old one, a package manager's
+// upgrade. The in-app updater never trips it: it swaps the app only once the
+// app has quit.
 
 // relaunchOffer is what the page is told of a relaunch on offer: which binary
 // is another build now, and the version the app's own new one carries, when it

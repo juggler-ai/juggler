@@ -35,8 +35,7 @@ const (
 	mgrCount
 	mgrSetSyncThrottle
 	mgrSystemWake
-	mgrAnyActive
-	mgrActiveIDs
+	mgrWorkers
 	mgrTryRetire
 	mgrConversationRestored
 	mgrRecordBackgroundTaskSnapshot
@@ -112,12 +111,12 @@ type managerOp struct {
 	retireProgress func(answered, total int)
 
 	// Response channels
-	workerResult chan *ConversationWorker
-	boolResult   chan bool
-	intResult    chan int
-	idsResult    chan []string
-	seedResult   chan seedStarted
-	done         chan struct{} // for synchronous operations (e.g., shutdown)
+	workerResult  chan *ConversationWorker
+	boolResult    chan bool
+	intResult     chan int
+	workersResult chan map[string]*ConversationWorker
+	seedResult    chan seedStarted
+	done          chan struct{} // for synchronous operations (e.g., shutdown)
 }
 
 // Manager manages Go workers for conversations.
@@ -446,24 +445,14 @@ func (m *Manager) run() {
 		case mgrCount:
 			op.intResult <- len(workers)
 
-		case mgrAnyActive:
-			// "Active" = a turn is genuinely doing work on some worker:
-			// activity != none AND not merely parked on a pending approval.
-			// claimLLM/requestLLM set activity at turn start and sendStatus
-			// ("idle") clears it, so it stays non-none for the whole turn —
-			// including while async tools execute AND while parked awaiting
-			// approval. isActivelyRunning excludes only the latter: a turn
-			// blocked solely on approvals is interrupting nothing, so it is
-			// safe to quit/rebuild. Read from this goroutine so the per-worker
-			// reads are race-free; each read takes its own document's ycrdtMu.
-			active := false
-			for _, w := range workers {
-				if w.isActivelyRunning() {
-					active = true
-					break
-				}
-			}
-			op.boolResult <- active
+		case mgrWorkers:
+			// Only the map is read here. What each worker is doing is asked by
+			// the caller, because it takes that worker's document lock, and a
+			// long hold on one document must not stop this goroutine serving
+			// every other conversation.
+			snapshot := make(map[string]*ConversationWorker, len(workers))
+			maps.Copy(snapshot, workers)
+			op.workersResult <- snapshot
 
 		case mgrTryRetire:
 			// A removal still stopping its worker holds the session.
@@ -483,16 +472,6 @@ func (m *Manager) run() {
 			// Committed and closed in the same actor step: no op runs between.
 			retired = !held && err == nil
 			op.retireResult <- retirementResult{accepted: retired, err: err}
-
-		case mgrActiveIDs:
-			ids := make([]string, 0)
-			for convID, w := range workers {
-				if w.isActivelyRunning() {
-					ids = append(ids, convID)
-				}
-			}
-			sort.Strings(ids)
-			op.idsResult <- ids
 		}
 	}
 }
@@ -899,16 +878,33 @@ func (m *Manager) Count() int {
 // (see isActivelyRunning). An approval-parked turn is interrupting nothing, so
 // it is excluded.
 func (m *Manager) AnyActive() bool {
-	result := make(chan bool, 1)
-	m.ops <- managerOp{kind: mgrAnyActive, boolResult: result}
-	return <-result
+	for _, w := range m.workers() {
+		if w.isActivelyRunning() {
+			return true
+		}
+	}
+	return false
 }
 
 // ActiveConversationIDs returns conversation IDs that are actively running a
 // turn — activity != none and not merely parked on a pending tool approval
 // (see isActivelyRunning). Approval-parked conversations are excluded.
 func (m *Manager) ActiveConversationIDs() []string {
-	result := make(chan []string, 1)
-	m.ops <- managerOp{kind: mgrActiveIDs, idsResult: result}
+	ids := make([]string, 0)
+	for convID, w := range m.workers() {
+		if w.isActivelyRunning() {
+			ids = append(ids, convID)
+		}
+	}
+	sort.Strings(ids)
+	return ids
+}
+
+// workers returns the live workers by conversation id, as of the moment the
+// manager answered. Each answers for itself (isActivelyRunning takes its own
+// document lock), so callers ask them here, off the manager's goroutine.
+func (m *Manager) workers() map[string]*ConversationWorker {
+	result := make(chan map[string]*ConversationWorker, 1)
+	m.ops <- managerOp{kind: mgrWorkers, workersResult: result}
 	return <-result
 }

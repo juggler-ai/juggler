@@ -90,6 +90,40 @@ func TestManagerActiveConversationIDs(t *testing.T) {
 	}
 }
 
+// A conversation's first init holds its document's lock for the whole decode,
+// tens of seconds for a large file. The activity poll, which the machine server
+// makes every two seconds, must answer without waiting for that lock, and must
+// not hold up the manager while it does: every other conversation's messages,
+// opening one included, go through the manager.
+func TestActivityPollDoesNotWaitForALoadingConversation(t *testing.T) {
+	m := NewManager()
+	defer m.Shutdown()
+
+	loading := m.GetOrCreate("conv-loading", "user:test")
+	loading.loading.Store(true) // as handleInit sets it before the load
+	loading.doc.ycrdtMu.Lock()  // as the decode holds it
+	defer loading.doc.ycrdtMu.Unlock()
+
+	answered := make(chan []string, 1)
+	go func() { answered <- m.ActiveConversationIDs() }()
+	select {
+	case ids := <-answered:
+		if len(ids) != 0 {
+			t.Fatalf("a loading conversation is running nothing; ActiveConversationIDs() = %v", ids)
+		}
+	case <-time.After(initBudget):
+		t.Fatal("ActiveConversationIDs waited for the lock a loading conversation holds")
+	}
+
+	opened := make(chan *ConversationWorker, 1)
+	go func() { opened <- m.GetOrCreate("conv-other", "user:test") }()
+	select {
+	case <-opened:
+	case <-time.After(initBudget):
+		t.Fatal("opening another conversation waited for the one loading")
+	}
+}
+
 // TestManagerActive_ApprovalParkedExcluded: a turn parked solely on a pending
 // tool approval is NOT "active". It holds the doc-native LLM claim (activity !=
 // none) but nothing is executing — quitting/restarting leaves the approval

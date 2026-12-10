@@ -109,8 +109,11 @@ func (w *ConversationWorker) subtreeHasActiveRunLocked(threadItemID string) bool
 // safe to quit / rebuild without interrupting work" signal (see AnyActive /
 // ActiveConversationIDs); it is deliberately narrower than activity != none,
 // which stays true for the whole turn including the approval-parked pause.
+//
+// A conversation still loading is running nothing, and is answered without
+// waiting for the lock its load holds (see loading).
 func (w *ConversationWorker) isActivelyRunning() bool {
-	if !w.hasActiveRun() {
+	if w.loading.Load() || !w.hasActiveRun() {
 		return false
 	}
 	// Conversation-wide ("" is the root, so the whole tree): the caller is asking

@@ -9,8 +9,12 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	ycrdt "github.com/skyterra/y-crdt"
 )
 
 // handleInit: what a worker reconstructs, resets, and deliberately leaves alone
@@ -378,6 +382,71 @@ func TestInitDuringProcessingDoesNotCancel(t *testing.T) {
 	psMap, _ := ps.(map[string]any)
 	if psMap != nil && psMap["status"] == "idle" {
 		t.Error("processingState should not be idle during active processing")
+	}
+}
+
+// A document saved by a y-crdt that deleted a Y.Map without deleting what it
+// held: the file's delete set names the map alone, so every value it held is
+// still in the file. Every compaction left a copy of the folded history behind
+// like this, and conversations grew to hundreds of megabytes. Such a file has
+// to heal by being opened: the load deletes the orphaned values, and the save
+// the load leads to writes the document without them. Nothing else ever
+// rewrites the file.
+func TestInitHealsADocumentSavedWithADeletedMapsValues(t *testing.T) {
+	const held = 1 << 20
+
+	legacy := ycrdt.NewDoc("", true, ycrdt.DefaultGCFilter, nil, false)
+	legacy.ClientID = 7
+	root := legacy.GetMap("legacy").(*ycrdt.YMap)
+	legacy.Transact(func(_ *ycrdt.Transaction) { root.Set("folded", ycrdt.NewYMap(nil)) }, nil) // clock 0
+	legacy.Transact(func(_ *ycrdt.Transaction) {
+		root.Get("folded").(*ycrdt.YMap).Set("history", strings.Repeat("h", held)) // clock 1
+	}, nil)
+	state := ycrdt.EncodeStateAsUpdate(legacy, nil)
+	legacy.Destroy()
+	if state[len(state)-1] != 0 {
+		t.Fatal("precondition: the encoded state should end with an empty delete set")
+	}
+	// The delete set the old y-crdt wrote: one client (7), one range, clock 0
+	// length 1 — the map, and nothing it held.
+	file := slices.Concat(state[:len(state)-1], []byte{1, 7, 1, 0, 1})
+	if len(file) < held {
+		t.Fatalf("precondition: the file should hold the map's values, but is %d bytes", len(file))
+	}
+
+	tmpDir := t.TempDir()
+	convDir := filepath.Join(tmpDir, ".juggler", "test--test-conv")
+	if err := os.MkdirAll(convDir, 0o755); err != nil {
+		t.Fatalf("mkdir conv dir: %v", err)
+	}
+	docPath := filepath.Join(convDir, "doc.yjs")
+	if err := os.WriteFile(docPath, file, 0o644); err != nil {
+		t.Fatalf("seed doc.yjs: %v", err)
+	}
+
+	w := NewConversationWorker("test-conv", "user:test")
+	t.Cleanup(func() { w.doc.Destroy() })
+	w.SetPathProvider(func(string) (string, bool) { return convDir, true })
+	w.SetSaveBinary(func(_ string, data []byte) error { return os.WriteFile(docPath, data, 0o644) })
+	initPayload, _ := json.Marshal(InitMessage{
+		Type:         "init",
+		Conversation: SerializedConversation{ID: "test-conv", LoadFromDisk: true},
+		Config:       WorkerConfig{ProjectPath: tmpDir},
+	})
+	w.currentRun().handleInit(initPayload)
+
+	if !w.saver.isUnsaved() {
+		t.Fatal("opening the conversation asked for no save, so its file is never rewritten")
+	}
+	if err := w.currentRun().saveStateToDisk(); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	saved, err := os.ReadFile(docPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(saved) > held/10 {
+		t.Errorf("the saved file is %d bytes, from %d; the deleted map's values are still in it", len(saved), len(file))
 	}
 }
 

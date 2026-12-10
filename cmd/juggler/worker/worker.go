@@ -266,6 +266,13 @@ type ConversationWorker struct {
 	// Whether handleInit has been called at least once (first-init vs reconnect)
 	initialized bool
 
+	// loading is true while the first init reads the document from disk and
+	// settles what it held. The decode holds the document's lock throughout, for
+	// tens of seconds on a large file, and nothing runs in the conversation until
+	// it ends, so isActivelyRunning answers from this without waiting for the
+	// lock. Atomic: the activity poll reads it from another goroutine.
+	loading atomic.Bool
+
 	// engine is the worker's side of its relationship with the attached engine:
 	// the client round-trips, the evidence the engine is running its tool-command
 	// handlers, and what the engine is believed to hold of the document. See

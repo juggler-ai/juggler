@@ -154,8 +154,8 @@ func rejectRetired(op managerOp) {
 	if op.intResult != nil {
 		op.intResult <- 0
 	}
-	if op.idsResult != nil {
-		op.idsResult <- []string{}
+	if op.workersResult != nil {
+		op.workersResult <- nil
 	}
 	if op.seedResult != nil {
 		op.seedResult <- seedStarted{err: ErrRetired}

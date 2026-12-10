@@ -120,6 +120,11 @@ func (r *run) handleInit(payload json.RawMessage) {
 	stopAnnouncing := r.announceWorking()
 	defer stopAnnouncing()
 
+	// Until init ends, the document may hold claims a restart left behind, and
+	// the load holds its lock.
+	r.loading.Store(true)
+	defer r.loading.Store(false)
+
 	// Track whether we loaded from disk to determine what metadata to send
 	loadedFromDisk := false
 
@@ -278,8 +283,8 @@ func (r *run) handleInit(payload json.RawMessage) {
 		r.sendReadyWithDocMetadata()
 		r.log.Debug("[worker] loaded conv=%s in %v", r.conversationID, time.Since(initStart).Round(time.Millisecond))
 		// Tidy the transaction records now rather than at the first save, which
-		// a conversation that is only read never reaches. In the background, so
-		// it costs the load nothing.
+		// comes only after the save debounce. In the background, so it costs the
+		// load nothing.
 		r.requestTxnTrim(r.doc.collectRefs())
 	} else {
 		r.sendReady()

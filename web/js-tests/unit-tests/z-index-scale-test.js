@@ -12,6 +12,7 @@
  */
 
 import { assert } from '../utilities/test-helpers.js';
+import { createCodeEditor } from '../../extensions/juggler-core/lib/code-editor.js';
 
 /**
  * @typedef {object} TestResult
@@ -49,6 +50,20 @@ export async function runTests() {
     assert(values.every((v, i) => i === 0 || v > values[i - 1]), `out of order or tied: ${shown}`);
   });
 
+  // CodeMirror injects its themes when the first editor mounts, so whether this
+  // page holds them would otherwise depend on which suite this lane ran before.
+  // Its rules stack on numbers of their own, under a generated `.ͼ…` class; they
+  // are let off only because the editor is a stacking context of its own.
+  const editor = await createCodeEditor({ text: '', language: 'text', label: 'z-index scale' });
+  document.body.appendChild(editor.element);
+  const editorIsolated = getComputedStyle(editor.element).isolation === 'isolate';
+  editor.destroy();
+  editor.element.remove();
+
+  check('the code editor keeps CodeMirror\'s own stacking inside it', () => {
+    assert(editorIsolated, 'a .code-editor must be isolated, or CodeMirror\'s panels at z-index 300 stack among the host\'s chrome');
+  });
+
   check('no stylesheet stacks on a bare number at a host-chrome height', () => {
     const bare = [];
     /** @param {CSSRuleList} rules */
@@ -58,7 +73,9 @@ export async function runTests() {
         if (grouped) walk(grouped);
         const style = /** @type {CSSStyleRule} */ (rule).style;
         const z = style?.getPropertyValue('z-index').trim();
-        if (z && /^\d+$/.test(z) && Number(z) >= 100) bare.push(`${/** @type {CSSStyleRule} */ (rule).selectorText} { z-index: ${z} }`);
+        const selector = /** @type {CSSStyleRule} */ (rule).selectorText;
+        if (editorIsolated && /^\.ͼ/.test(selector || '')) continue;
+        if (z && /^\d+$/.test(z) && Number(z) >= 100) bare.push(`${selector} { z-index: ${z} }`);
       }
     };
     for (const sheet of document.styleSheets) {

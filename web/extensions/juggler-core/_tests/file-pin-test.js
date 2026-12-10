@@ -855,7 +855,9 @@ export async function runTests(ctx) {
   });
 
   await test('a viewer\'s Source toggle goes up into the toolbar', async () => {
-    const path = await writeFixture(`toggle_${unique}.md`, '# Heading\n\nSome prose.\n');
+    // In a folder of its own: a sibling lane's `*.md` glob of the fixture root
+    // would otherwise find it beside README.md.
+    const path = await writeFixture(`toggle/${unique}.md`, '# Heading\n\nSome prose.\n');
     const mounted = mount({ path });
     try {
       await waitFor(() => mounted.body.querySelector('.markdown h1'), () => 'the pin to render the prose');

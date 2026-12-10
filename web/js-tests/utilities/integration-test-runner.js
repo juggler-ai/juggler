@@ -946,7 +946,7 @@ async function runIntegrationTest(testDef, ctx) {
     // delete (the conversation may leak and surface in the run's leak check,
     // which is the correct loud signal) rather than freeze the whole lane.
     await _withDeadline(
-      deleteOwnConversationsCreatedSince(claimsBeforeTest, `runner-cleanup:${testDef.name}`),
+      deleteOwnConversationsCreatedSince(claimsBeforeTest, `runner-cleanup:${testDef.name}`, testDef.name),
       5000,
       undefined,
       `post-test conversation cleanup for ${testDef.name}`

@@ -267,7 +267,9 @@ export async function runTests() {
     tally(check(Math.abs(width() - 12) < 1e-6, `a plain or Shift-wheel should not zoom, got ${canvas?.style.width}`, errors));
     wheel({ ctrlKey: true });
     const afterCtrl = width();
-    tally(check(Math.abs(afterCtrl - 12 * Math.exp(0.5)) < 1e-6, `a Ctrl-wheel over the stage should zoom in, got ${canvas?.style.width}`, errors));
+    // Not a whole number of pixels, and Chromium reads an inline length back at
+    // six significant digits, so this one compares to what that keeps.
+    tally(check(Math.abs(afterCtrl - 12 * Math.exp(0.5)) < 1e-3, `a Ctrl-wheel over the stage should zoom in, got ${canvas?.style.width}`, errors));
     wheel({ metaKey: true, deltaY: 50 });
     tally(check(Math.abs(width() - 12) < 1e-6, `a ⌘-wheel back should zoom out again, got ${canvas?.style.width}`, errors));
     /**

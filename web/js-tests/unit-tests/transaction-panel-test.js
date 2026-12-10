@@ -360,15 +360,17 @@ export async function runTests(_ctx) {
     const previousLocale = setLocale('en-US');
     try {
       const chip = panel._buildTokenChip();
-      assert(chip.textContent === '1,234',
-        `the provider's own number, unmarked, got "${chip.textContent}"`);
+      assert(chip.textContent === '1.2k',
+        `the provider's own number, compact and unmarked, got "${chip.textContent}"`);
       assert(chip.title.includes('reported by the provider'),
         `the tooltip must say whose number it is, got "${chip.title}"`);
-      // A locale that groups differently proves the chip follows the setting
-      // rather than happening to agree with the machine.
+      assert(chip.title.includes('1,234'), `the tooltip carries the exact count, got "${chip.title}"`);
+      // A locale that punctuates differently proves the chip follows the
+      // setting rather than happening to agree with the machine.
       setLocale('de-DE');
       const german = panel._buildTokenChip();
-      assert(german.textContent === '1.234', `German grouping, got "${german.textContent}"`);
+      assert(german.textContent === '1,2k', `German decimal comma, got "${german.textContent}"`);
+      assert(german.title.includes('1.234'), `German grouping in the tooltip, got "${german.title}"`);
     } finally {
       setLocale(previousLocale);
     }

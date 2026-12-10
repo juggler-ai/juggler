@@ -1576,7 +1576,7 @@ async function runUnitSuiteWithConvCleanup(suite, ctx) {
     // rebuild that rejects (a plugin whose init throws) must not mask the
     // suite's own result.
     await __whenRegistriesSettledForTests().catch(() => {});
-    await deleteOwnConversationsCreatedSince(before, `unit-cleanup:${suite.name}`);
+    await deleteOwnConversationsCreatedSince(before, `unit-cleanup:${suite.name}`, suite.name);
     // Client-side counterpart of the delete above: that frees the server's
     // copy, this frees ours. A Session the suite left alive holds a Yjs doc
     // per conversation in the shared project, and the lane page outlives

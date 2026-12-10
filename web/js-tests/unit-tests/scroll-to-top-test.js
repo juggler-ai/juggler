@@ -222,6 +222,45 @@ export async function runTests() {
       `the reader's scroll after growth above their place must be kept, but the ` +
       `anchor hauled the view from ${scrolledTo} back to ${list.scrollTop}`);
 
+    // --- A reader's scroll in the same frame as a little growth is kept ---
+    //
+    // A late row (the footer meter's start-cost estimate, a tool body filling in)
+    // can grow the content in the frame the reader scrolls in. The scroll event
+    // then arrives with the content height changed, and growth of a few pixels
+    // must not make a scroll of thousands read as drift to be undone.
+    rootCol._scroll.recordAnchor();
+    assert(!!rootCol._scroll.anchor, 'test setup: a reader anchor should be held');
+    /** @type {HTMLElement} */ (first).style.paddingTop = '316px';
+    list.scrollTo({ top: sign * range * 0.7, behavior: 'instant' });
+    const scrolledWithGrowth = list.scrollTop;
+    list.dispatchEvent(new Event('scroll'));
+    rootCol._scroll.holdAnchor();
+    assert(Math.abs(list.scrollTop - scrolledWithGrowth) < 20,
+      `the reader's scroll in the frame the content grew 16px must be kept, but the ` +
+      `anchor hauled the view from ${scrolledWithGrowth} back to ${list.scrollTop}`);
+
+    // …and what that growth moved is still drift. Growth BELOW the reader's row
+    // carries it up the screen; the reader's own scroll in the same frame must
+    // not be taken as the new place with the drift baked into it.
+    rootCol._scroll.recordAnchor();
+    const held = rootCol._scroll.anchor;
+    assert(!!held, 'test setup: a reader anchor should be held');
+    const heldTop = held.el.getBoundingClientRect().top;
+    const heldScroll = list.scrollTop;
+    const newest = /** @type {HTMLElement[]} */ ([...list.querySelectorAll('user-message, assistant-message')]).pop();
+    assert(!!newest && newest !== held.el, 'test setup: the newest row must lie below the held one');
+    /** @type {HTMLElement} */ (newest).style.paddingBottom = '120px';
+    assert(Math.abs(held.el.getBoundingClientRect().top - heldTop) > 100,
+      'test setup: growth below the held row must move it, or there is no drift to correct');
+    list.scrollTo({ top: heldScroll - sign * 1500, behavior: 'instant' });
+    const readerScrolled = list.scrollTop - heldScroll;
+    list.dispatchEvent(new Event('scroll'));
+    rootCol._scroll.holdAnchor();
+    const off = held.el.getBoundingClientRect().top - (heldTop - readerScrolled);
+    assert(Math.abs(off) < 2,
+      `growth in the frame the reader scrolled must still be corrected around their ` +
+      `scroll, but the held row is ${off}px from where their scroll put it`);
+
     passed = 1;
   } catch (e) {
     failed = 1;

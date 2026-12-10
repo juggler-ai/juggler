@@ -20,6 +20,7 @@
 
 import { assert } from '../utilities/test-helpers.js';
 import { injectGitClientStyles } from '../../extensions/juggler-core/pins/git/styles.js';
+import { createCodeEditor } from '../../extensions/juggler-core/lib/code-editor.js';
 
 /**
  * @typedef {object} TestResult
@@ -113,9 +114,11 @@ export async function runTests() {
     catch (e) { failed++; errors.push(`${name}: ${e instanceof Error ? e.message : String(e)}`); }
   };
 
-  // The Git pin injects its sheet when it first mounts, so whether this page
-  // holds it would otherwise depend on which suite this lane ran before.
+  // The Git pin injects its sheet when it first mounts, and CodeMirror its
+  // themes when the first editor does, so whether this page holds them would
+  // otherwise depend on which suite this lane ran before.
   injectGitClientStyles();
+  (await createCodeEditor({ text: '', language: 'text', label: 'focus rings' })).destroy();
   const rules = styleRules();
 
   check('one base rule rings every control on :focus-visible', () => {
@@ -160,9 +163,10 @@ export async function runTests() {
   // base rule is at zero specificity, so it never comes back on :focus-visible.
   // That is right for a text field, which shows focus through the field look,
   // and for nothing else. CodeMirror marks its focused editor `.cm-focused`,
-  // which is a focus state as much as `.is-focused` is.
+  // which is a focus state as much as `.is-focused` is, and its `.cm-content`
+  // is the editor's text surface, which shows focus by its caret.
   check('only a text field suppresses the ring outside a focus state', () => {
-    const field = /(^|[\s>])(input|textarea)$|-(input|field|textarea)$/;
+    const field = /(^|[\s>])(input|textarea)$|-(input|field|textarea)$|\.cm-content$/;
     const offenders = rules
       .filter(rule => rule.style.getPropertyValue('outline-style') === 'none')
       .flatMap(rule => rule.selectorText.split(/,\s*/))

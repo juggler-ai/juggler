@@ -114,6 +114,7 @@ const CONTROL_EDGE_PX = 32;
  * @property {HTMLElement} el - The row the reader's place is measured from.
  * @property {number} top - Where that row sat when last recorded.
  * @property {number} contentHeight - The content height it was recorded against.
+ * @property {number} scrollTop - The list's scroll offset when it was recorded.
  */
 
 /**
@@ -836,7 +837,12 @@ export class ColumnScroll {
     }
     const el = this.topVisibleMessageElement();
     this._anchor = el
-      ? { el, top: el.getBoundingClientRect().top, contentHeight: this._content?.offsetHeight ?? 0 }
+      ? {
+        el,
+        top: el.getBoundingClientRect().top,
+        contentHeight: this._content?.offsetHeight ?? 0,
+        scrollTop: this._list?.scrollTop ?? 0,
+      }
       : null;
   }
 
@@ -892,11 +898,27 @@ export class ColumnScroll {
    * position, so the correction that follows measures a shift of zero and the
    * reader is left where the content put them. Content size is what tells the
    * two apart — the reader moving the view doesn't change it.
+   *
+   * Both can land in one frame: a late row grows the content as the reader
+   * scrolls. Growth leaves the scroll offset of this end-anchored scroller where
+   * it was, so an offset that moved further than the content grew was moved by
+   * the reader. That much is theirs: the anchor is moved by it, and what the
+   * growth did on top is still drift, for the resize observation to correct.
    * @private
    */
   _recordAnchorFromScroll() {
     const inner = this._content;
-    if (this._anchor && inner && inner.offsetHeight !== this._anchor.contentHeight) return;
+    const anchor = this._anchor;
+    const scroller = this._list;
+    if (anchor && inner && inner.offsetHeight !== anchor.contentHeight) {
+      if (!scroller) return;
+      const scrolled = scroller.scrollTop - anchor.scrollTop;
+      if (Math.abs(scrolled) <= Math.abs(inner.offsetHeight - anchor.contentHeight) + 0.5) return;
+      // Scrolling the offset up by n moves every row up the screen by n.
+      anchor.top -= scrolled;
+      anchor.scrollTop = scroller.scrollTop;
+      return;
+    }
     this.recordAnchor();
   }
 
@@ -927,6 +949,7 @@ export class ColumnScroll {
       // one _recordAnchorFromScroll compares with: left stale, the reader's next
       // scroll reads as drift and is undone.
       anchor.contentHeight = this._content?.offsetHeight ?? 0;
+      anchor.scrollTop = scroller.scrollTop;
       return;
     }
     scroller.scrollTo({ top: scroller.scrollTop + shift, behavior: 'instant' });
@@ -934,6 +957,7 @@ export class ColumnScroll {
     // at both ends of the range, and a clamped correction is the true new place.
     anchor.top = anchor.el.getBoundingClientRect().top;
     anchor.contentHeight = this._content?.offsetHeight ?? 0;
+    anchor.scrollTop = scroller.scrollTop;
   }
 
   /**

@@ -159,8 +159,10 @@ export function snapshotOwnConversationIds() {
  * make-room deletes.
  * @param {Set<string>} before - Snapshot from snapshotOwnConversationIds().
  * @param {string} reason - Attribution tag logged by the server with each delete.
+ * @param {string} createdBy - The test or suite whose conversations these are:
+ *   the name it ran under (setCurrentTestName), which tags its creates.
  */
-export async function deleteOwnConversationsCreatedSince(before, reason) {
+export async function deleteOwnConversationsCreatedSince(before, reason, createdBy) {
   /** @type {any} */ const owned = /** @type {any} */ (window).__ownConversationIds;
   if (owned) {
     const created = [...owned].filter((id) => !before.has(id));
@@ -179,21 +181,24 @@ export async function deleteOwnConversationsCreatedSince(before, reason) {
   // Reconcile against the server's ownership ledger. A create that succeeded
   // server-side but whose response never reached us (dropped or slow — the
   // Windows-runner failure mode) records an owner the local claim set above
-  // never saw, so the loop can't delete it and it leaks. Sweep anything the
-  // SERVER still attributes to THIS lane: within a lane tests run sequentially
-  // and each releases its own conversations, so any residue after our own
-  // deletes is this lane's leak, safe to remove. Best-effort — a true residue
-  // still trips the Go harness's leak check.
-  await reconcileServerOwnedConversations(reason);
+  // never saw, so the loop can't delete it and it leaks. Sweep what the SERVER
+  // still attributes to this lane AND to the test being cleaned up. Not the
+  // whole lane: the runner bounds this cleanup by a deadline and starts the
+  // lane's next test when it passes, so a slow cleanup can still be running
+  // here while the next test's conversations exist. Best-effort — a true
+  // residue still trips the Go harness's leak check.
+  await reconcileServerOwnedConversations(reason, createdBy);
 }
 
 /**
- * Delete every conversation the server still attributes to THIS lane. Closes
- * the gap where a create is recorded server-side but never registered locally
- * (lost/slow create response), which no local-claim diff can catch.
+ * Delete every conversation the server still attributes to THIS lane and to
+ * the given creator. Closes the gap where a create is recorded server-side but
+ * never registered locally (lost/slow create response), which no local-claim
+ * diff can catch.
  * @param {string} reason - Attribution tag for the reconciling deletes.
+ * @param {string} createdBy - The creating test's name, as the ledger records it.
  */
-async function reconcileServerOwnedConversations(reason) {
+async function reconcileServerOwnedConversations(reason, createdBy) {
   /** @type {any} */ const owned = /** @type {any} */ (window).__ownConversationIds;
   const mine = laneId();
   try {
@@ -202,9 +207,9 @@ async function reconcileServerOwnedConversations(reason) {
     const body = await resp.json();
     const owners = body?.owners ?? {};
     for (const [id, info] of Object.entries(owners)) {
-      // Owners are {lane, reason}; tolerate a bare-string legacy shape too.
-      const lane = typeof info === 'string' ? info : /** @type {any} */ (info)?.lane;
+      const { lane, reason: creator } = /** @type {any} */ (info) ?? {};
       if (lane !== mine) continue; // never touch another lane's live conversation
+      if (creator !== createdBy) continue; // nor a later test's, in this lane
       try {
         await apiService.deleteConversation(id, { permanent: true, reason: `reconcile:${reason}` });
       } catch {

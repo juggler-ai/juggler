@@ -24,7 +24,8 @@ import {
   initializeRegistries,
   createTestSession,
   createApprovalTestConversation,
-  assert
+  assert,
+  waitFor
 } from '../utilities/test-helpers.js';
 import { createUserMessage, createAssistantMessage } from '../../sdk/lib/message.js';
 import '../../js/components/conversation-tab.js';
@@ -109,6 +110,15 @@ export async function runTests() {
     assert(ids[ids.length - 1] !== middle.getAttribute('message-id'),
       'test setup: the middle row must not be the tail');
 
+    // The footer meter's start-cost estimate is asynchronous on a conversation
+    // with no round-trip, and grows the column when it lands. Landing after the
+    // reader has scrolled, it moves their row with nothing to put it back: a
+    // lane may never deliver the resize observation the reader anchor corrects
+    // with. So the reader scrolls only once it has landed.
+    const meter = () => col.querySelector('token-display')?.textContent?.trim() || '(empty)';
+    await waitFor(() => meter() !== '(empty)', 'the footer meter\'s start-cost estimate to land');
+    await twoFrames();
+
     const viewTop = () => list.getBoundingClientRect().top;
     /**
      * Scroll so the row's top sits `px` above the viewport top: the reader is
@@ -129,10 +139,15 @@ export async function runTests() {
     ])) {
       col.clearSelection();
       readInto(el, into);
+      // readInto aims from a forced layout, which may already hold growth the
+      // reader anchor has not been told of yet; within one frame the anchor
+      // cannot tell that growth from growth after the scroll, and corrects it.
+      // A reader's own scroll is relative, so that is right for them, but this
+      // aim is absolute: take where it landed as the place, as a scroll that
+      // settled would.
+      col._scroll.recordAnchor();
       // What moved, if the place does not hold: the scroll offset, the content
-      // under it, and the footer meter, which can land late on a conversation
-      // with no round-trip (its start-cost estimate is asynchronous).
-      const meter = () => col.querySelector('token-display')?.textContent?.trim() || '(empty)';
+      // under it, and the footer meter.
       const was = { scroll: list.scrollTop, height: list.scrollHeight, meter: meter() };
       await twoFrames();
       const before = el.getBoundingClientRect().top;

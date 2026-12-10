@@ -310,12 +310,44 @@ func webviewDescendants(servers map[uint32]bool) ([]webviewProc, error) {
 		name[entry.ProcessID] = windows.UTF16ToString(entry.ExeFile[:])
 	}
 
+	// A process's recorded parent PID outlives the parent, and Windows reuses
+	// PIDs, so a long-lived process's dead ancestor can name a process a pool
+	// server started this run: Windows Widgets' WebView2, under a wininit whose
+	// boot-time parent PID was taken by a pool renderer, read as that server's
+	// own. A recorded parent counts only if it was created before the child.
+	created := map[uint32]int64{}
+	createdAt := func(pid uint32) (int64, bool) {
+		if t, ok := created[pid]; ok {
+			return t, t != 0
+		}
+		created[pid] = 0
+		h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+		if err != nil {
+			return 0, false
+		}
+		defer func() { _ = windows.CloseHandle(h) }()
+		var c, exited, kernel, user windows.Filetime
+		if windows.GetProcessTimes(h, &c, &exited, &kernel, &user) != nil {
+			return 0, false
+		}
+		created[pid] = c.Nanoseconds()
+		return created[pid], true
+	}
+	isParent := func(child, pp uint32) bool {
+		ct, ok := createdAt(child)
+		if !ok {
+			return false
+		}
+		pt, ok := createdAt(pp)
+		return ok && pt <= ct
+	}
+
 	// rootOf walks up to a pool server; the hop limit guards against the PID
 	// reuse cycles a parent table can contain.
 	rootOf := func(pid uint32) (uint32, bool) {
 		for hops := 0; hops < 16; hops++ {
 			pp, ok := parent[pid]
-			if !ok || pp == 0 || pp == pid {
+			if !ok || pp == 0 || pp == pid || !isParent(pid, pp) {
 				return 0, false
 			}
 			if servers[pp] {

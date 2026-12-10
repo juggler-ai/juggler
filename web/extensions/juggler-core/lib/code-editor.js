@@ -29,11 +29,14 @@ const t = translator('@juggler/core');
 // Selectors carry `.cm-editor` so they outrank CodeMirror's base theme, which
 // is unlayered too and injected after these.
 injectStylesOnce('code-editor-styles', `
+/* CodeMirror stacks its own parts on bare numbers (its panels at 300); its own
+   stacking context keeps them from reaching the host's chrome. */
 .code-editor {
   display: flex;
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
+  isolation: isolate;
 }
 
 .code-editor .cm-editor {

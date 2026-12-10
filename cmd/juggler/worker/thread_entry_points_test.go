@@ -8,6 +8,8 @@ package worker
 
 import (
 	"testing"
+
+	ycrdt "github.com/skyterra/y-crdt"
 )
 
 // threadFlags reads the origin flags stamped on a thread's Y.Map.
@@ -56,6 +58,45 @@ func TestThreadEntryPointsKeepTheirOwnPolicy(t *testing.T) {
 			t.Fatalf("dispatched thread flags llmCreated=%v strategyCreated=%v, want false/true", llm, strategy)
 		}
 		w.quiesce(t)
+	})
+
+	// A dispatch a person asked for (a command they typed) may open its
+	// thread spawn-capable; a model's spawn never can, whatever its spec says.
+	t.Run("dispatch asked to spawn is spawn-capable", func(t *testing.T) {
+		var calls []autoNameCall
+		w := newDispatchWorker(t, "conv-dispatch-spawn", &calls)
+		pushRequestedEntry(t, w, "createThread", "r1", func(req *ycrdt.YMap) {
+			req.Set("goal", "Review")
+			req.Set("prompt", "work")
+			req.Set("canSpawnThreads", true)
+		})
+		snap := w.snapshotPendingEntries()
+		if len(snap) != 1 || !snap[0].canSpawnThreads {
+			t.Fatalf("the request's canSpawnThreads was not read: %+v", snap)
+		}
+
+		id, err := w.currentRun().dispatchThread(threadSpec{Goal: "child", Prompt: "work", CanSpawnThreads: true})
+		if err != nil {
+			t.Fatalf("dispatchThread: %v", err)
+		}
+		if !w.doc.threadFlag(id, keyCanSpawnThreads) {
+			t.Fatal("a dispatch asked to spawn opened a leaf thread")
+		}
+		w.quiesce(t)
+	})
+
+	t.Run("spawn is never spawn-capable", func(t *testing.T) {
+		var calls []autoNameCall
+		w := newDispatchWorker(t, "conv-spawn-leaf", &calls)
+		w.currentRun().storeState(StateProcessing)
+
+		id, err := w.currentRun().spawnThread(threadSpec{Goal: "child", Prompt: "work", CanSpawnThreads: true}, toolSpawn{})
+		if err != nil {
+			t.Fatalf("spawnThread: %v", err)
+		}
+		if w.doc.threadFlag(id, keyCanSpawnThreads) {
+			t.Fatal("a model's spawn opened a spawn-capable thread")
+		}
 	})
 
 	t.Run("dispatch refuses a busy conversation", func(t *testing.T) {

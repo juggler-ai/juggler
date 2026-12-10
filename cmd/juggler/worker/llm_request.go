@@ -214,9 +214,10 @@ func (r *run) buildLLMRequestWithIntent(ctxResult *ContextResult, tools []ToolDe
 //
 // 1. create_thread is kept only when the thread's Y.Map carries
 // canSpawnThreads=true. That flag means "a human is steering this thread": it is
-// set either at creation by the user-facing /thread command, or when a human sends
-// a genuine message into any (non-delegated) thread (promoteThreadSpawnCapable,
-// called from handleSendMessage). Threads born from an LLM create_thread, delegated
+// set at creation by the user-facing /thread command or by a dispatch a person
+// asked for that says so (runInThread's canSpawnThreads, threadSpec.CanSpawnThreads),
+// or when a human sends a genuine message into any (non-delegated) thread
+// (promoteThreadSpawnCapable, called from handleSendMessage). Threads born from an LLM create_thread, delegated
 // subthread tools, strategies, the orchestrator, or compaction/handoff never carry
 // it until a human engages them, so they are leaf workers by default. It is also
 // withheld at the depth cap (atThreadDepthCap), the same answer

@@ -69,6 +69,7 @@ type pendingEntrySnapshot struct {
 	strategyID       string           // createThread: optional strategy override for the new thread
 	modelConfigJSON  string           // createThread: optional model-config override (JSON), applied to the new thread
 	slashCommand     *SlashCommandRef // createThread: the slash command that asked for the thread, if one did
+	canSpawnThreads  bool             // createThread: a person asked for the thread, so its model may open threads of its own
 }
 
 // scanPendingRequests is invoked from handleItemsChange. Walks the
@@ -148,6 +149,7 @@ func (w *ConversationWorker) snapshotPendingEntries() []pendingEntrySnapshot {
 				snap.deliverLabel = yMapString(req, keyLabel)
 				snap.deliverConvID = yMapString(req, keyConvID)
 				snap.slashCommand = slashCommandRef(req)
+				snap.canSpawnThreads = yMapBool(req, keyCanSpawnThreads)
 			}
 			out = append(out, snap)
 		}
@@ -242,6 +244,7 @@ func (r *run) claimAndDispatchPendingEntry(e pendingEntrySnapshot) {
 			StrategyID:         e.strategyID,
 			ModelConfigJSON:    e.modelConfigJSON,
 			SlashCommand:       e.slashCommand,
+			CanSpawnThreads:    e.canSpawnThreads,
 		})
 		if err != nil {
 			r.writePendingEntryError(e.ownerThreadID, e.id, err.Error())

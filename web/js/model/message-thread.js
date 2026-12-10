@@ -1361,12 +1361,15 @@ export default class MessageThread {
    * thread's Y.Map (the worker applies them in createThread), so the child runs
    * under a different strategy (e.g. read-only) or model than this thread —
    * used by user-defined subthread commands.
+   * `canSpawnThreads` lets the child's model open threads of its own, as a
+   * /thread does; without it the child is a leaf. Only for a thread a person
+   * asked for, such as a command they typed whose task is to fan work out.
    * @plugin-api
-   * @param {{goal: string, prompt: string, isContinuation?: boolean, signal?: AbortSignal|null, strategyId?: string, modelConfig?: object|null, slashCommand?: {name: string, args?: string}|null}} options - `goal` is a short UI label; `prompt` is the complete task; `slashCommand` is the command that asked for the thread, recorded on its first message.
+   * @param {{goal: string, prompt: string, isContinuation?: boolean, signal?: AbortSignal|null, strategyId?: string, modelConfig?: object|null, slashCommand?: {name: string, args?: string}|null, canSpawnThreads?: boolean}} options - `goal` is a short UI label; `prompt` is the complete task; `slashCommand` is the command that asked for the thread, recorded on its first message.
    * @returns {Promise<{threadItemId: string, result: string}>} Thread item ID and result
    * @throws {Error} If thread creation fails or is cancelled
    */
-  async runInThread({ goal, prompt, isContinuation = false, signal = null, strategyId = '', modelConfig = null, slashCommand = null }) {
+  async runInThread({ goal, prompt, isContinuation = false, signal = null, strategyId = '', modelConfig = null, slashCommand = null, canSpawnThreads = false }) {
     return submitPendingRequest(this, 'createThread', (reqMap) => {
       reqMap.set('goal', goal);
       reqMap.set('prompt', prompt);
@@ -1380,6 +1383,7 @@ export default class MessageThread {
         reqMap.set('modelConfig', JSON.stringify(modelConfig));
       }
       if (slashCommand?.name) reqMap.set('slashCommand', { name: slashCommand.name, args: slashCommand.args ?? '' });
+      if (canSpawnThreads === true) reqMap.set('canSpawnThreads', true);
       reqMap.set('isContinuation', isContinuation === true);
     }, signal ?? undefined);
   }

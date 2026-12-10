@@ -69,6 +69,12 @@ type threadSpec struct {
 	// SlashCommand, when set, is the slash command that opened the thread (a
 	// user-defined subthread command), stamped on its invocation message.
 	SlashCommand *SlashCommandRef
+
+	// CanSpawnThreads opens the thread spawn-capable (keyCanSpawnThreads), as
+	// /thread does: a person asked for it — a command they typed whose task is
+	// to fan out — so its model may call create_thread. Honoured on a dispatch
+	// only; spawnThread clears it, so a model can never open one.
+	CanSpawnThreads bool
 }
 
 // toolSpawn is what a thread opened by a model's tool call carries beyond its
@@ -139,6 +145,7 @@ func (r *run) spawnThread(spec threadSpec, call toolSpawn) (string, error) {
 	if call.RunGoal == "" {
 		call.RunGoal = spec.Goal
 	}
+	spec.CanSpawnThreads = false
 	parent, err := r.creationParent(spec.ParentThreadItemID, r.t.thread)
 	if err != nil {
 		return "", err
@@ -261,6 +268,9 @@ func (r *run) insertThread(spec threadSpec, call toolSpawn, parent threadContext
 			}
 			if call.ReadOnly {
 				m.Set(keyReadOnly, true)
+			}
+			if spec.CanSpawnThreads {
+				m.Set(keyCanSpawnThreads, true)
 			}
 			if call.ToolUseID == "" {
 				return

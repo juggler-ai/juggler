@@ -333,8 +333,15 @@ export async function runTests(_ctx) {
       footer._scheduleTokenDisplayUpdate = () => {};
       footer.setMessageThread(thread);
       const pill = /** @type {HTMLElement} */ (footer.querySelector('token-display'));
-      /** @returns {number} The thousands the meter states, or 0 before it states any. */
-      const shown = () => Number(/~(\d+)k/.exec(pill.textContent || '')?.[1] || 0);
+      // Every compact form formatTokens writes below a million: "~850",
+      // "~8.5k", "~12k". The start cost lands either side of 10k with the
+      // tools on offer, so a parse of whole thousands alone reads a smaller
+      // one as no reading at all.
+      /** @returns {number} The tokens the meter states, or 0 before it states any. */
+      const shown = () => {
+        const m = /~([\d.]+)(k?)/.exec(pill.textContent || '');
+        return m ? Number(m[1]) * (m[2] ? 1000 : 1) : 0;
+      };
       await waitFor(() => shown() > 0, {
         timeoutMs: budgetFor(2000), description: 'the meter to state the start cost before any request',
       });
@@ -354,9 +361,9 @@ export async function runTests(_ctx) {
         data: { path: 'AGENTS.md', isDirectory: false, seeded: true, content: 'x'.repeat(40_000) },
       }, session, conversation, thread));
       footer._updateTokenDisplay();
-      await waitFor(() => shown() >= before + 9, {
+      await waitFor(() => shown() >= before + 9000, {
         timeoutMs: budgetFor(2000),
-        description: `the estimate to take in the instruction file seeded after it was first drawn (was ~${before}k)`,
+        description: `the estimate to take in the instruction file seeded after it was first drawn (was ~${before})`,
       });
 
       pill.click();

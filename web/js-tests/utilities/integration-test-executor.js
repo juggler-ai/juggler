@@ -143,6 +143,7 @@ import { runTests as runModalSupersedeTests } from '../unit-tests/modal-supersed
 import { runTests as runModalDialogTests } from '../unit-tests/modal-dialog-test.js';
 import { runTests as runHttpErrorsTests } from '../unit-tests/http-errors-test.js';
 import { runTests as runOpsApiArgumentsTests } from '../unit-tests/ops-api-arguments-test.js';
+import { runTests as runSdkCallToolTests } from '../unit-tests/sdk-call-tool-test.js';
 import { runTests as runOpsApiSignalTests } from '../unit-tests/ops-api-signal-test.js';
 import { runTests as runCancelSettleTests } from '../unit-tests/cancel-settle-test.js';
 import { runTests as runItemsArrayWaitTests } from '../unit-tests/items-array-wait-test.js';
@@ -820,6 +821,7 @@ const UNIT_TEST_SUITES = [
   { name: 'unit:modal-dialog', run: runModalDialogTests },
   { name: 'unit:http-errors', run: runHttpErrorsTests },
   { name: 'unit:ops-api-arguments', run: runOpsApiArgumentsTests },
+  { name: 'unit:sdk-call-tool', run: runSdkCallToolTests },
   { name: 'unit:ops-api-signal', run: runOpsApiSignalTests },
   { name: 'unit:cancel-settle', run: runCancelSettleTests },
   { name: 'unit:items-array-wait', run: runItemsArrayWaitTests },

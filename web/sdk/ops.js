@@ -25,6 +25,7 @@
  * server on the machine or the network Juggler is running inside.
  */
 import {
+  callTool,
   readFile,
   readFiles,
   writeFile,
@@ -53,6 +54,9 @@ export {
   OpsError,
   MAX_EXEC_TIMEOUT_MS,
   DEFAULT_EXEC_TIMEOUT_MS,
+  // Any operation of any tool the server registered, by the tool id it was
+  // registered under, through the entry tool calls of the agent use
+  callTool,
   // Filesystem
   readFile,
   // Several files in one request, held to the scope of the caller
@@ -153,6 +157,7 @@ export { runAgent } from '../js/services/agent-runs.js';
  * the identically-named export above with `allowedPaths` and `workspaceId`
  * already in it.
  * @typedef {object} BoundOps
+ * @property {(toolId: string, operation: string, params?: Record<string, unknown>, signal?: AbortSignal) => ReturnType<typeof callTool>} callTool - Call one operation of any registered tool by its id.
  * @property {(params: Parameters<typeof readFile>[0], signal?: AbortSignal) => ReturnType<typeof readFile>} readFile - Read a file.
  * @property {(params: Parameters<typeof readFiles>[0], signal?: AbortSignal) => ReturnType<typeof readFiles>} readFiles - Read several files in one request.
  * @property {(params: Parameters<typeof writeFile>[0], signal?: AbortSignal) => ReturnType<typeof writeFile>} writeFile - Create or overwrite a file.
@@ -201,6 +206,7 @@ export function createBoundOps(resolveScope) {
   const where = () => resolveScope().workspaceId || undefined;
 
   return {
+    callTool: (toolId, operation, params, signal) => callTool(toolId, operation, params, signal, paths(), where()),
     readFile: (params, signal) => readFile(params, signal, paths(), where()),
     readFiles: (params, signal) => readFiles(params, signal, paths(), where()),
     writeFile: (params, signal) => writeFile(params, signal, paths(), where()),

@@ -640,6 +640,33 @@ async function opsFetch(url, init, { failMessage, read, signal, detailOnly = fal
 }
 
 // ============================================================================
+// Any registered tool
+// ============================================================================
+
+/**
+ * Call one operation of any tool registered on the server (Go's
+ * `ops.Register`), by its id, as the agent's tool calls do: through
+ * POST /api/ops/call, so a tool registered for the user's client alone is
+ * refused, and the operation runs in the caller's workspace with the caller's
+ * grant. It is how an extension's context item reaches operations a server
+ * build registers beyond the ones this module wraps by name. A failure throws
+ * an {@link OpsError} carrying the server's message.
+ * @param {string} toolId - The tool, as it was registered.
+ * @param {string} operation - Its operation.
+ * @param {Record<string, unknown>} [params] - Its parameters, sent as JSON.
+ * @param {AbortSignal} [signal] - Abort signal; it reaches the server's work.
+ * @param {string[]} [allowedPaths] - Standing allowed-paths grant (top-level transport)
+ * @param {string} [workspaceId] - Where to run it (top-level transport; see callOp)
+ * @returns {Promise<any>} The operation's answer.
+ */
+export async function callTool(toolId, operation, params, signal, allowedPaths, workspaceId) {
+  [signal, allowedPaths, workspaceId] = rootedArgs(signal, allowedPaths, workspaceId);
+  if (typeof toolId !== 'string' || !toolId) throw new Error('callTool needs a tool id');
+  if (typeof operation !== 'string' || !operation) throw new Error('callTool needs an operation');
+  return callOp(toolId, operation, params || {}, signal, allowedPaths, workspaceId);
+}
+
+// ============================================================================
 // read-file Operations
 // ============================================================================
 

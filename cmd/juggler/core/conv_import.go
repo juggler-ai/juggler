@@ -9,8 +9,6 @@ import (
 	"os"
 	"strings"
 	"time"
-
-	"juggler/internal/projectpaths"
 )
 
 // ImportSource names the transcript an imported conversation was made from:
@@ -83,23 +81,16 @@ type ImportRecord struct {
 // choosing what to offer. Empty for a project with no state folder.
 func ProjectImportRecords(project string) []ImportRecord {
 	var out []ImportRecord
-	stateDir := projectpaths.StateDir(project)
-	for _, dir := range []string{stateDir, ConvBinDir(stateDir)} {
-		idx, err := ScanConvDirs(dir)
-		if err != nil {
+	for _, f := range ProjectConversationFolders(project) {
+		src, ok := readConvImportRecord(f.Dir)
+		if !ok {
 			continue
 		}
-		for id, folder := range idx.ByID {
-			src, ok := readConvImportRecord(folder)
-			if !ok {
-				continue
-			}
-			rec := ImportRecord{Source: src, ConvID: id}
-			if info, err := os.Stat(ConvImportRecordPath(folder)); err == nil {
-				rec.At = info.ModTime()
-			}
-			out = append(out, rec)
+		rec := ImportRecord{Source: src, ConvID: f.ID}
+		if info, err := os.Stat(ConvImportRecordPath(f.Dir)); err == nil {
+			rec.At = info.ModTime()
 		}
+		out = append(out, rec)
 	}
 	return out
 }

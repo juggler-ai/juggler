@@ -376,15 +376,18 @@
  *   put it or the draft is over a limit, and writes nothing in either case — so
  *   keep the text on screen and show what came back rather than clearing it.
  * @property {() => Promise<void>} clear - Discard every comment on that thread.
- * @property {() => Promise<void>} compose - Hand the saved draft to the user as
+ * @property {() => string} owner - What the thread the draft belongs to is
+ *   called (the conversation's title, for its root), so a surface can say where
+ *   comments are kept; '' when there is none, or it was never named.
+ * @property {() => Promise<'pasted'|'sent'>} compose - Hand the saved draft to the user as
  *   one ordinary message for them to send: into the composer for the thread it
  *   belongs to, or — from a detached board, which has no composer — to the window
- *   that board was opened from. With neither, it sends the message itself, so a
- *   board outliving its owner can still hand the feedback over. What it hands
- *   over is what `draft` reports, so save an edit first. The comments are NOT
- *   cleared: text in a box has not been said yet, and only `clear` discards
- *   them. Rejects when there is nowhere to put it and when there is nothing to
- *   say.
+ *   that board was opened from ('pasted'). With neither, it sends the message
+ *   itself, so a board outliving its owner can still hand the feedback over
+ *   ('sent'). What it hands over is what `draft` reports, so save an edit
+ *   first. The comments are NOT cleared: text in a box has not been said yet,
+ *   and only `clear` discards them. Rejects when there is nowhere to put it and
+ *   when there is nothing to say.
  */
 
 /**

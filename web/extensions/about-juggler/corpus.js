@@ -84,8 +84,10 @@ Pop out moves it into a window of its own. Built-in pins:
   nearest parent with one). Read-only; they change through their tools.
 - **Git** — for the project or the visible conversation's workspace: Changes, History
   and Refs. Review against HEAD (default), staged, a branch, the last commit or any diff
-  range; comment on lines (sent to the conversation as one message); commit and push,
-  with Auto-generate writing the message. History rewrites commits (reword, fix up, move,
+  range; comment on lines (kept with the conversation, then Add to prompt puts them in its
+  message box as one message); commit and push, with Auto-generate writing the message.
+  Clicking a stash shows its changes in Review, with Back to where you were. History
+  compares two commits (shift-click one) and rewrites commits (reword, fix up, move,
   drop, squash) each with an Undo. Conflicted files show a banner whose Resolve with an
   agent starts a conversation to fix them. It reads git, so hand edits show too.
 - **Memory** — the project facts the assistant keeps.

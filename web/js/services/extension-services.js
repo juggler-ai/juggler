@@ -88,7 +88,7 @@ import { itemGoal } from '../model/thread-alias.js';
  * @property {(conversation: any, target: {kind: string, id: string|null, thread?: string|null}) => {kind: string, id: string|null}} resolveToolTarget - A tool-call reveal as the row or thread it lands on
  * @property {(session: any, conversationId: string) => Promise<boolean>} showConversation - Bring a conversation forward, switching to it
  * @property {(thread: any, text: string) => boolean} pasteIntoThreadComposer - Insert text into a thread's composer; false when there is none
- * @property {(thread: any, text: string) => Promise<void>} composeForThread - Hand text to a thread: its composer, or sent as a message
+ * @property {(thread: any, text: string) => Promise<'pasted'|'sent'|void>} composeForThread - Hand text to a thread: its composer, or sent as a message
  * @property {(session: any, options: {providerId?: string, values?: Record<string, unknown>}) => Promise<any>} openWorkspaceCreate - Open the workspace create dialog
  * @property {(session: any, workspace: any, option: any) => Promise<any>} carryOutWorkspaceFinish - Carry out one of a workspace's endings, asking as the panel would
  */
@@ -603,6 +603,10 @@ export function createExtensionServices(host) {
         if (!thread) throw new Error(t('There is no conversation open to keep review comments in.'));
         thread.reviewDraft = null;
       },
+      owner: () => {
+        const thread = reviewThread();
+        return thread ? threadLabel(thread.conversation, thread.threadItemId ?? null) : '';
+      },
       // Into the thread's composer; else to the window a detached board came
       // from; else sent as one ordinary message. The comments are never cleared.
       compose: async () => {
@@ -611,11 +615,11 @@ export function createExtensionServices(host) {
         const draft = thread.reviewDraft;
         if (!draft.comments.length) throw new Error(t('There are no review comments to hand over.'));
         const text = formatReviewMessage(draft);
-        if (viewPort?.pasteIntoThreadComposer(thread, text)) return;
+        if (viewPort?.pasteIntoThreadComposer(thread, text)) return 'pasted';
         if (isPinboardView()
-          && satelliteLink.compose(text, thread.conversation.id, thread.threadItemId ?? null)) return;
+          && satelliteLink.compose(text, thread.conversation.id, thread.threadItemId ?? null)) return 'pasted';
         if (!viewPort) throw new Error(t('There is no conversation open to put a review in.'));
-        await viewPort.composeForThread(thread, text);
+        return (await viewPort.composeForThread(thread, text)) === 'pasted' ? 'pasted' : 'sent';
       },
     },
 

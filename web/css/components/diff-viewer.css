@@ -646,16 +646,20 @@ diff-viewer .diff-file-comment-list.stale .diff-comment {
         flex-direction: column;
     }
 
+    /* Above the diff, the rail never takes more than half the room: a fixed
+       height alone would leave a short pin's diff nothing, and push its head
+       out of the panel. */
     .review-panel__rail {
         flex: 0 0 auto;
         max-width: none;
-        max-height: 12rem;
+        max-height: min(12rem, 50%);
     }
 }
 
 /* A short list (review-panel.js's SHORT_LIST_UP_TO) goes above the diff at any
    width: beside it, it would leave a column of empty rail as tall as the diff.
-   It is short, so it is shown whole rather than scrolled. */
+   It is short, so it is shown whole where it fits in half the room, and
+   scrolled where it does not, so the diff keeps the other half. */
 .review-panel.is-short-list .review-panel__main {
     flex-direction: column;
 }
@@ -663,7 +667,7 @@ diff-viewer .diff-file-comment-list.stale .diff-comment {
 .review-panel.is-short-list .review-panel__rail {
     flex: 0 0 auto;
     max-width: none;
-    max-height: none;
+    max-height: 50%;
 }
 
 .review-panel__group + .review-panel__group {
@@ -775,9 +779,22 @@ diff-viewer .diff-file-comment-list.stale .diff-comment {
 }
 
 .review-panel__count:not(:empty) {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
     padding: 0 var(--space-6);
     border-radius: var(--radius-2xl);
     background: color-mix(in srgb, var(--text-primary) 10%, transparent);
+}
+
+/* A speech bubble before the number, so the count reads as comments rather
+   than as another line count beside +a −r. */
+.review-panel__count:not(:empty)::before {
+    width: 0.75em;
+    height: 0.75em;
+    content: "";
+    background: currentcolor;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 2h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H7l-3 3v-3H2a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 
 /* One line: the path takes what the controls leave, and gives it up from its
@@ -888,6 +905,46 @@ diff-viewer .diff-file-comment-list.stale .diff-comment {
 
 .review-panel__footer-note {
     color: var(--text-tertiary);
+}
+
+/* Where the comments are kept, after how to write one: its own line. */
+.review-panel__footer-kept {
+    flex-basis: 100%;
+}
+
+.review-panel__footer-ask {
+    flex: 1;
+    min-width: 0;
+    color: var(--text-secondary);
+}
+
+.review-panel__elsewhere {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-4);
+    min-width: 0;
+    color: var(--text-tertiary);
+}
+
+.review-panel__handed {
+    display: flex;
+    flex-basis: 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--toolbar-gap);
+    color: var(--text-secondary);
+}
+
+/* In the Review panel, commenting is what the diff is for: the + beside each
+   line stays faintly in sight, rather than only under the pointer. */
+.review-panel__diff diff-viewer .diff-comment-btn {
+    opacity: 0.3;
+}
+
+.review-panel__diff diff-viewer .diff-line:hover .diff-comment-btn,
+.review-panel__diff diff-viewer .diff-comment-btn:focus-visible {
+    opacity: 1;
 }
 
 .review-panel__footer-error {

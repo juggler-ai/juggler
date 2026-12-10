@@ -18,9 +18,10 @@
  * and every command too; otherwise it wraps to a second row of the head
  * ({@link Head.fit}). A running write spins in the button that
  * started it, which stays where it is. Refresh is the line's one spinner
- * besides: it turns for its own read, for the unasked fetch and for a running
- * write — which its tooltip describes, and a click on it then stops — so the
- * line grows nothing while work runs. The pin asks the board for
+ * besides: it turns for its own read, for the unasked fetch, for a local write
+ * the user started (a stash, a checkout), and for a running network write —
+ * which its tooltip describes, and a click on it then stops — so the line
+ * grows nothing while work runs. The pin asks the board for
  * no toolbar: this line is its header. While
  * an operation is in progress the line carries `data-operation`, its kind,
  * and is tinted.
@@ -53,6 +54,10 @@ const SPIN_TURN_MS = 1200;
  * @property {Primary} primary - The action.
  * @property {boolean} fetching - The repository is being fetched unasked.
  * @property {string} offline - Why that fetch failed; '' when it did not.
+ * @property {ReadonlySet<string>} [writing] - The kinds of the local writes the
+ *   user started (a stash, a checkout) that are still out: Refresh turns
+ *   while there are any, and a command among them spins as a network write's
+ *   does. Nothing stops one.
  */
 
 /**
@@ -315,7 +320,7 @@ export function createHead() {
       repoChoices = repos;
       drawRepo(value);
     },
-    update: ({ repoName: name, read, changed, primary: action, fetching, offline }) => {
+    update: ({ repoName: name, read, changed, primary: action, fetching, offline, writing = new Set() }) => {
       if (read?.operation) element.dataset.operation = read.operation;
       else delete element.dataset.operation;
       repoName = name;
@@ -371,7 +376,7 @@ export function createHead() {
         dirtyCount.setAttribute('aria-label', words);
       }
       const running = action.job || null;
-      working = Boolean(running) || fetching;
+      working = Boolean(running) || fetching || writing.size > 0;
       stoppable = Boolean(running);
       refreshButton.classList.toggle('git-pin__refresh--stop', stoppable);
       drawSpin();
@@ -392,7 +397,7 @@ export function createHead() {
         'branch-create': Boolean(read),
       };
       for (const [id, b] of commandButtons) {
-        const mine = running?.kind === id;
+        const mine = running?.kind === id || writing.has(id);
         b.hidden = id === offered;
         b.disabled = !usable[id] || mine;
         b.classList.toggle('git-pin__command--spin', mine);

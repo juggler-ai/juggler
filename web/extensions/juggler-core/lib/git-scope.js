@@ -35,35 +35,37 @@ const RECENT_SCOPES = 8;
 
 /**
  * The comparisons offered by name, in the order the control lists them. Labels
- * and descriptions are English source text, translated where they are drawn.
+ * and descriptions are English source text, translated where they are drawn;
+ * a description says in plain words what the comparison shows, under its name
+ * in the menu and on the control's tooltip.
  * @type {ReadonlyArray<{id: string, label: string, description: string}>}
  */
 export const SCOPE_PRESETS = Object.freeze([
   {
     id: '@uncommitted',
     label: markForTranslation('Working tree'),
-    description: markForTranslation('Working tree against HEAD, staged and unstaged together'),
+    description: markForTranslation('Everything not yet committed, staged or not'),
   },
-  { id: '@staged', label: markForTranslation('Staged'), description: markForTranslation('Staged against HEAD') },
+  { id: '@staged', label: markForTranslation('Staged'), description: markForTranslation('What the next commit will hold') },
   {
     id: '@unstaged',
     label: markForTranslation('Unstaged'),
-    description: markForTranslation('Working tree against the index'),
+    description: markForTranslation('Edits not yet staged'),
   },
   {
     id: '@branch',
     label: markForTranslation('Branch'),
-    description: markForTranslation('Working tree against the merge-base with the default branch'),
+    description: markForTranslation('Everything this branch adds to the default branch, working tree included'),
   },
   {
     id: '@last',
     label: markForTranslation('Last commit'),
-    description: markForTranslation('Last commit against its parent'),
+    description: markForTranslation('What the last commit changed'),
   },
   {
     id: TURN_SCOPE,
     label: markForTranslation("This turn's changes"),
-    description: markForTranslation('Working tree against the start of this turn'),
+    description: markForTranslation('What changed since this turn of the conversation began'),
   },
 ]);
 

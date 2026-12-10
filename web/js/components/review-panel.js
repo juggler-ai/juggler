@@ -185,10 +185,22 @@ class ReviewPanel {
    *   its blame gutter; it is asked for the file shown while the reader has the
    *   gutter on, and for each file shown after, until they turn it off. The
    *   signal is aborted when the reader moves on.
+   * @param {(scopeKey: string, label: string) => void} [options.showScope] - Show
+   *   the comparison some comments were written in, by its `scopeKey` and the
+   *   words they were written under. Given, the footer's count of comments in
+   *   other comparisons names each one as a link there.
    */
-  constructor({ scopeLabel, loadPatch, review, loadBlame }) {
+  constructor({ scopeLabel, loadPatch, review, loadBlame, showScope }) {
     /** @type {string} @private */
     this._scopeLabel = scopeLabel || '';
+    /** @type {((scopeKey: string, label: string) => void)|null} @private */
+    this._showScope = typeof showScope === 'function' ? showScope : null;
+    /**
+     * Where the footer is: asking whether to discard everything, or saying
+     * where the last hand-over went ('pasted', 'sent', '' for nowhere yet).
+     * @type {{confirming: boolean, handed: string}} @private
+     */
+    this._footerState = { confirming: false, handed: '' };
     /** @type {(file: ReviewFile, options: {signal: AbortSignal, contextLines?: number}) => Promise<any>} @private */
     this._loadPatch = loadPatch;
     /** @type {any} @private */
@@ -264,6 +276,14 @@ class ReviewPanel {
     this._contextLines = null;
     /** @type {any} @private */
     this._editor = null;
+    /**
+     * The file a quiet re-read kept on screen, and the patch it was showing,
+     * until its new patch is asked for.
+     * @type {string|null} @private
+     */
+    this._quietKey = null;
+    /** @type {any} @private */
+    this._quietPatch = null;
     /** @type {string} @private */
     this._footerError = '';
 
@@ -322,15 +342,25 @@ class ReviewPanel {
   /**
    * Show this manifest. The loaded patches go with the old one: they are answers
    * about a tree that has moved, and one kept here would be handed back as
-   * though it were current. The file being read is kept if it is still there.
+   * though it were current. The file being read is kept if it is still there,
+   * and so is a comment being written on it.
+   *
+   * `quiet` is for the same comparison read again, as the tree moves under it:
+   * the diff on screen stays until its file's new patch is in, and is drawn
+   * again only if that differs, so a re-read that changed nothing here moves
+   * nothing — not the diff's scroll, not the editor.
    * @param {ReviewManifest} manifest - What is under review now.
+   * @param {{quiet?: boolean}} [options] - How it arrives.
    */
-  setManifest(manifest) {
+  setManifest(manifest, options = {}) {
     this._manifest = manifest;
     this._indexFiles();
     this._commentCache = null;
+    this._quietKey = options.quiet ? this._activeKey : null;
+    this._quietPatch = options.quiet && this._activeKey !== null ? this._patches.get(this._activeKey) ?? null : null;
     this._patches.clear();
-    this._closeEditor();
+    const editing = this._editor ? fileKey(this._editor.anchor.group, this._editor.anchor.path) : null;
+    if (editing === null || !this._index.byKey.has(editing)) this._closeEditor();
     this._renderScope();
     this._renderWarnings();
 
@@ -339,9 +369,18 @@ class ReviewPanel {
     const wanted = this._activeKey !== null && this._index.byKey.has(this._activeKey)
       ? this._activeKey
       : (files[0] ? fileKey(files[0].repo, files[0].path) : null);
-    this._activeKey = null;
-    this._renderRail();
-    this._select(wanted, false);
+    // The same file, re-read quietly, keeps its row and its diff: only the
+    // patch is asked for again.
+    if (this._quietKey !== null && wanted === this._quietKey) {
+      this._renderRail();
+      this._loadActive();
+    } else {
+      this._quietKey = null;
+      this._quietPatch = null;
+      this._activeKey = null;
+      this._renderRail();
+      this._select(wanted, false);
+    }
     this._renderFooter();
   }
 
@@ -471,8 +510,10 @@ class ReviewPanel {
     const files = this._files();
     const added = files.reduce((total, file) => total + (file.added || 0), 0);
     const removed = files.reduce((total, file) => total + (file.removed || 0), 0);
+    // A manifest's own words, '' among them — its host's control may already
+    // say what is compared — else the panel's.
     /** @type {string[]} */
-    const parts = [this._manifest?.scope || this._scopeLabel];
+    const parts = [this._manifest && typeof this._manifest.scope === 'string' ? this._manifest.scope : this._scopeLabel];
     if (this._manifest) {
       // "so far" is the whole difference between a count and a claim. A review
       // that could not reach everything knows a floor, not a total.
@@ -515,9 +556,10 @@ class ReviewPanel {
     this._rows.clear();
     const windowed = this._files().length > WINDOWED_ABOVE;
     // Measured in place before the rail is emptied, and kept across the swap:
-    // an empty rail would clamp the scroll to the top.
+    // an empty rail would clamp the scroll to the top, and the tree moving
+    // under a review re-reads it while the reader is part way down.
     this._rowHeight = 0;
-    const top = windowed ? rail.scrollTop : 0;
+    const top = rail.scrollTop;
     if (windowed) this._rowPx();
     rail.replaceChildren();
     for (const group of this._manifest?.groups || []) {
@@ -558,8 +600,8 @@ class ReviewPanel {
       }
       rail.append(block);
     }
-    if (!windowed) return;
     rail.scrollTop = top;
+    if (!windowed) return;
     for (const list of this._lists) list?.render();
   }
 
@@ -704,8 +746,11 @@ class ReviewPanel {
       repo: file.repo || '',
       count,
     }));
-    const badge = button.querySelector('.review-panel__count');
-    if (badge) badge.textContent = count > 0 ? formatNumber(count) : '';
+    const badge = /** @type {HTMLElement|null} */ (button.querySelector('.review-panel__count'));
+    if (badge) {
+      badge.textContent = count > 0 ? formatNumber(count) : '';
+      badge.title = count > 0 ? t('{count, plural, one {# comment on this file} other {# comments on this file}}', { count }) : '';
+    }
   }
 
   /**
@@ -796,12 +841,21 @@ class ReviewPanel {
       return;
     }
 
-    viewer.setLoading();
+    // A quiet re-read leaves the diff on screen until the new one is in, and
+    // leaves it alone if it is the same.
+    const quiet = this._quietKey === key ? this._quietPatch : null;
+    this._quietKey = null;
+    this._quietPatch = null;
+    if (!quiet) viewer.setLoading();
     const request = new AbortController();
     this._request = request;
     void Promise.resolve(this._loadPatch(file, { signal: request.signal, contextLines })).then((patch) => {
       if (generation !== this._generation) return;
       this._patches.set(key, patch);
+      if (quiet && JSON.stringify(quiet) === JSON.stringify(patch)) {
+        this._renderAnnotations();
+        return;
+      }
       this._showPatch(file, patch);
     }).catch((error) => {
       if (generation !== this._generation || request.signal.aborted) return;
@@ -1210,7 +1264,7 @@ class ReviewPanel {
     if (!editor) return;
     const body = editor.textarea.value.trim();
     if (!body) {
-      this._showEditorError(t('A comment with nothing in it says nothing.'));
+      this._showEditorError(t('Write something first.'));
       return;
     }
 
@@ -1278,43 +1332,132 @@ class ReviewPanel {
   /** @private */
   _onDraftChange() {
     this._commentCache = null;
+    // What the footer said of the last hand-over, or was asking, was about
+    // the draft as it was.
+    this._footerState = { confirming: false, handed: '' };
     this._updateCounts();
     this._renderAnnotations();
     this._renderFooter();
   }
 
-  /** @private */
+  /**
+   * @param {string} className - Its class.
+   * @param {string} text - What it says.
+   * @param {() => void} onClick - What it does.
+   * @returns {HTMLButtonElement} A footer button.
+   * @private
+   */
+  _footerButton(className, text, onClick) {
+    const button = /** @type {HTMLButtonElement} */ (el('button', `${className} btn btn-xs`, text));
+    button.type = 'button';
+    button.addEventListener('click', onClick);
+    return button;
+  }
+
+  /**
+   * The comments not written in the comparison on screen, by the comparison
+   * they were, in the order first written.
+   * @param {any[]} comments - The draft's comments.
+   * @returns {{key: string, label: string, count: number}[]} Each comparison, its words, and how many.
+   * @private
+   */
+  _elsewhere(comments) {
+    /** @type {Map<string, {key: string, label: string, count: number}>} */
+    const groups = new Map();
+    for (const comment of comments) {
+      if (this._inScope(comment)) continue;
+      const key = comment.scope || '';
+      const group = groups.get(key);
+      if (group) group.count++;
+      else groups.set(key, { key, label: comment.scopeLabel || (key ? key : this._scopeLabel) || key, count: 1 });
+    }
+    return [...groups.values()];
+  }
+
+  /**
+   * The draft's footer, always there while there is somewhere to keep a
+   * comment: with none yet, how to write one and where it will be kept; with
+   * some, how many, which other comparisons hold some of them — each a link to
+   * it, where the host can show it — Discard, which asks first, and the button
+   * that hands them over, which then says where they went.
+   * @private
+   */
   _renderFooter() {
     this._footerEl.replaceChildren();
+    this._show(this._footerEl, true, null);
 
     if (!this._canComment()) {
-      this._show(this._footerEl, true, null);
       this._footerEl.append(el('span', 'review-panel__footer-note',
         t('No conversation open, so there is nowhere to put a comment.')));
       return;
     }
 
+    const owner = typeof this._review?.owner === 'function' ? String(this._review.owner() || '') : '';
+    const kept = owner ? t('Comments are kept with “{name}” until you discard them.', { name: owner }) : '';
     const comments = this._comments();
     if (comments.length === 0) {
-      this._show(this._footerEl, false, null);
       this._footerError = '';
+      const note = el('span', 'review-panel__footer-note',
+        t('No comments yet. Hover a line and click + to comment on it, or use Comment on this file.'));
+      this._footerEl.append(note);
+      if (kept) this._footerEl.append(el('span', 'review-panel__footer-note review-panel__footer-kept', kept));
       return;
     }
 
-    this._show(this._footerEl, true, null);
+    const elsewhere = this._elsewhere(comments);
+    const { confirming, handed } = this._footerState;
+    if (confirming) {
+      const others = elsewhere.reduce((total, group) => total + group.count, 0);
+      this._footerEl.append(el('span', 'review-panel__footer-ask',
+        t('Discard {count, plural, one {the comment} other {all # comments}}{others, plural, =0 {} one {, # of them written in another comparison} other {, # of them written in other comparisons}}? This can’t be undone.',
+          { count: comments.length, others })),
+      this._footerButton('review-panel__discard-confirm btn-danger', t('Discard'), () => { void this._discard(); }),
+      this._footerButton('review-panel__discard-cancel btn-neutral', t('Keep the comments'), () => {
+        this._footerState = { ...this._footerState, confirming: false };
+        this._renderFooter();
+      }));
+      return;
+    }
+
     // Every comment goes out together, so the count is all of them; the ones
-    // written in another scope are named, since they are not on screen here.
-    const elsewhere = comments.filter((comment) => !this._inScope(comment)).length;
-    this._footerEl.append(el('span', 'review-panel__draft-count',
-      t('{count, plural, one {{count} draft comment} other {{count} draft comments}}'
-        + '{elsewhere, plural, =0 {} other { ({elsewhere} in another scope)}}', { count: comments.length, elsewhere })));
-    const discard = el('button', 'review-panel__discard btn btn-xs btn-danger-quiet', t('Discard'));
-    /** @type {HTMLButtonElement} */ (discard).type = 'button';
-    discard.addEventListener('click', () => { void this._discard(); });
-    const compose = el('button', 'review-panel__compose btn btn-xs btn-primary', t('Paste feedback into prompt'));
-    /** @type {HTMLButtonElement} */ (compose).type = 'button';
-    compose.addEventListener('click', () => { void this._compose(); });
+    // written in another comparison are listed by it, since they are not on
+    // screen here.
+    const count = el('span', 'review-panel__draft-count',
+      t('{count, plural, one {{count} draft comment} other {{count} draft comments}}', { count: comments.length }));
+    if (kept) count.title = kept;
+    this._footerEl.append(count);
+    if (elsewhere.length) {
+      const list = el('span', 'review-panel__elsewhere');
+      list.append(el('span', 'review-panel__elsewhere-lead', t('Also in:')));
+      for (const group of elsewhere) {
+        const words = t('{label} ({count})', { label: group.label, count: formatNumber(group.count) });
+        if (this._showScope) {
+          const show = this._showScope;
+          const link = this._footerButton('review-panel__elsewhere-link btn-ghost', words, () => show(group.key, group.label));
+          link.title = t('Show the comments written in {label}', { label: group.label });
+          list.append(link);
+        } else {
+          list.append(el('span', 'review-panel__elsewhere-item', words));
+        }
+      }
+      this._footerEl.append(list);
+    }
+    const discard = this._footerButton('review-panel__discard btn-danger-quiet', t('Discard…'), () => {
+      this._footerState = { ...this._footerState, confirming: true };
+      this._renderFooter();
+    });
+    discard.title = t('Discard every draft comment, in every comparison');
+    const compose = this._footerButton('review-panel__compose btn-primary', t('Add to prompt'), () => { void this._compose(); });
+    compose.title = t('Put every draft comment into the conversation’s message box, as one message for you to send');
     this._footerEl.append(discard, compose);
+    if (handed) {
+      const done = el('div', 'review-panel__handed');
+      done.append(el('span', '', handed === 'sent'
+        ? t('Sent to the conversation, as no message box was open. The comments are kept until you clear them.')
+        : t('Added to the message box. The comments are kept until you clear them.')),
+      this._footerButton('review-panel__clear btn-neutral', t('Clear comments'), () => { void this._discard(); }));
+      this._footerEl.append(done);
+    }
     if (this._footerError) {
       this._footerEl.append(el('div', 'review-panel__footer-error', this._footerError));
     }
@@ -1330,19 +1473,22 @@ class ReviewPanel {
       await this._review.clear();
     } catch (error) {
       this._footerError = t("Couldn't discard. {error}", { error: reason(error) });
+      this._footerState = { confirming: false, handed: this._footerState.handed };
       this._renderFooter();
     }
   }
 
   /**
-   * @returns {Promise<void>} Resolved once the review is in the prompt, or the
-   *   refusal shown.
+   * @returns {Promise<void>} Resolved once the review is handed over and the
+   *   footer says where, or the refusal shown.
    * @private
    */
   async _compose() {
     try {
       this._footerError = '';
-      await this._review.compose();
+      const route = await this._review.compose();
+      this._footerState = { confirming: false, handed: route === 'sent' ? 'sent' : 'pasted' };
+      this._renderFooter();
     } catch (error) {
       // The comments are still here either way — handing them over does not
       // spend them — so this reports what went wrong and changes nothing else.
@@ -1361,6 +1507,8 @@ class ReviewPanel {
  * @param {any} options.review - Where the comments live, as `services.review`.
  * @param {(file: ReviewFile, options: {signal: AbortSignal}) => Promise<any>} [options.loadBlame] - One file's
  *   blame, on demand; given, the diff offers a blame gutter.
+ * @param {(scopeKey: string, label: string) => void} [options.showScope] - Show the
+ *   comparison some comments were written in; given, the footer links to each.
  * @returns {ReviewPanel} The panel. Append its `element`, feed it `setManifest`,
  *   and call `destroy` when the host goes away.
  */

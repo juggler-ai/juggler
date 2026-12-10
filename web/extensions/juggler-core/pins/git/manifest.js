@@ -59,11 +59,14 @@ function reviewLetter(file) {
  * @param {string} root - The tree's root.
  * @param {string} repoPath - Its repository, relative to the root.
  * @param {import('../../lib/git-client.js').GitFile} file - The file.
+ * @param {{past?: boolean}} [options] - `past`: the diff ends at a commit, so
+ *   the file shown is that commit's, and Open, Reveal and Pin — which reach the
+ *   one on disk today — are not offered beside it.
  * @returns {any} The panel's file.
  */
-export function reviewFile(root, repoPath, file) {
+export function reviewFile(root, repoPath, file, options = {}) {
   const absolute = absoluteFilePath(root, repoPath, file.path);
-  const onDisk = stillOnDisk(file);
+  const onDisk = stillOnDisk(file) && !options.past;
   return {
     repo: repoPath || '',
     path: file.path,
@@ -75,6 +78,37 @@ export function reviewFile(root, repoPath, file) {
     removed: file.removed,
     filePath: onDisk ? absolute : undefined,
     actions: onDisk ? () => createFileActions(absolute, { pin: absolute }) : undefined,
+  };
+}
+
+/**
+ * What changed between two commits, as a review: one unnamed group, the
+ * repository's, in the range's own scope — the scope the Review place files a
+ * range's comments under too. Named by the two commits, older first; the words
+ * a comment stores stay English.
+ * @param {import('../../lib/git-client.js').GitReview} review - The range, as the server reviewed it.
+ * @param {string} range - `older..newer`, full ids.
+ * @param {string} repo - The repository the range is of.
+ * @param {string} root - The tree's root.
+ * @returns {any} The manifest.
+ */
+export function rangeManifest(review, range, repo, root) {
+  const [older = '', newer = ''] = range.split('..');
+  const ends = { older: older.slice(0, 7), newer: newer.slice(0, 7) };
+  const found = (review.repos || []).find((r) => (r.path || '') === (repo || ''));
+  return {
+    scope: t('Changes from {older} to {newer}', ends),
+    commentScope: markUntranslated(`Changes from ${ends.older} to ${ends.newer}`),
+    scopeKey: range,
+    complete: review.complete === true,
+    warnings: review.warnings || [],
+    warningMessages: review.warningMessages,
+    groups: [{
+      key: repo || '',
+      name: '',
+      note: found?.error || '',
+      files: (found?.files || []).map((file) => reviewFile(root, repo, file, { past: true })),
+    }],
   };
 }
 
@@ -100,7 +134,7 @@ export function commitManifest(commit, root) {
       key: commit.repo || '',
       name: '',
       note: more ? t('{count, plural, one {# more file is not listed.} other {# more files are not listed.}}', { count: more }) : '',
-      files: commit.files.map((file) => reviewFile(root, commit.repo, file)),
+      files: commit.files.map((file) => reviewFile(root, commit.repo, file, { past: true })),
     }],
   };
 }

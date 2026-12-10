@@ -15,7 +15,7 @@
 import GitPin from '../pins/git-pin.js';
 import { gitClient } from '../lib/git-client.js';
 import { servicesFor } from '../../../js/services/extension-services.js';
-import { assert, nextTask } from '../../../js-tests/utilities/test-helpers.js';
+import { assert, nextTask, waitFor } from '../../../js-tests/utilities/test-helpers.js';
 import { underPseudoLocale } from '../../../js-tests/utilities/pseudo-locale.js';
 import { isPseudoLocalized } from '../../../sdk/lib/i18n.js';
 import { DEFAULT_SCOPE, SCOPE_PRESETS, SCOPE_SYNTAX, normalizeGitPinParameters } from '../lib/git-scope.js';
@@ -182,7 +182,7 @@ export async function runTests(_ctx) {
     m.teardown();
   });
 
-  await test('Discard throws the batch away', async () => {
+  await test('Discard asks first, then throws the batch away; Keep leaves it', async () => {
     const m = await mounted({
       manifest: manifestOf([{ path: 'a.js', index: 'M', worktree: '.' }]),
       draft: {
@@ -196,8 +196,16 @@ export async function runTests(_ctx) {
     });
     m.body.querySelector('.review-panel__discard').click();
     await nextTask();
+    assert(m.clears() === 0, 'one click only asks');
+    assert(m.text().includes('Discard the comment? This can’t be undone.'), `it asks, saying how many:\n${m.text()}`);
+    m.body.querySelector('.review-panel__discard-cancel').click();
+    await nextTask();
+    assert(m.clears() === 0 && m.body.querySelector('.review-panel__discard'), 'Keep leaves the batch, and the footer as it was');
+    m.body.querySelector('.review-panel__discard').click();
+    m.body.querySelector('.review-panel__discard-confirm').click();
+    await nextTask();
     assert(m.clears() === 1, `expected one clear, got ${m.clears()}`);
-    assert(!m.body.querySelector('.review-panel__footer'), 'and nothing left to act on');
+    assert(!m.body.querySelector('.review-panel__compose'), 'and nothing left to hand over');
     m.teardown();
   });
 
@@ -205,7 +213,8 @@ export async function runTests(_ctx) {
     const m = await mounted({
       manifest: manifestOf([{ path: 'a.js', index: 'M', worktree: '.' }]),
     });
-    assert(!m.body.querySelector('.review-panel__footer'), 'nothing written yet');
+    assert(!m.body.querySelector('.review-panel__compose')
+      && m.text().includes('No comments yet. Hover a line and click + to comment on it'), `nothing written yet, and it says how to: ${m.text()}`);
     m.setDraft({
       version: 1,
       base: 'head',
@@ -239,6 +248,32 @@ export async function runTests(_ctx) {
       `with the code it was written about, which is all that is left of it:\n${stale.textContent}`);
     assert(!m.viewer().querySelector('.diff-comments .diff-comment[data-id="c_1"]'),
       'and never attached to whatever now occupies line 85');
+    m.teardown();
+  });
+
+  await test('Review follows the tree on screen, keeps a comment being written, and only notes a change off screen', async () => {
+    const m = await mounted({ manifest: manifestOf([{ path: 'a.js', index: 'M', worktree: '.' }]) });
+    const before = m.reviews();
+    m.viewer().querySelectorAll('.diff-comment-btn')[0].click();
+    /** @type {HTMLTextAreaElement} */ (m.editor().querySelector('textarea')).value = 'Half a thought';
+    m.emitChange([{ path: '', kinds: ['worktree'] }]);
+    await waitFor(() => m.reviews() > before, 'a change read again');
+    await nextTask();
+    await nextTask();
+    const text = /** @type {HTMLTextAreaElement|null} */ (m.editor()?.querySelector('textarea'));
+    assert(text?.value === 'Half a thought', `a re-read of the same comparison keeps the comment being written: ${text?.value}`);
+
+    /** @type {HTMLElement} */ (m.body.querySelector('.git-pin__place-btn[data-place="history"]')).click();
+    const away = m.reviews();
+    m.emitChange([{ path: '', kinds: ['worktree'] }]);
+    m.emitChange([{ path: '', kinds: ['index'] }]);
+    await nextTask();
+    await nextTask();
+    assert(m.reviews() === away, `nothing read while Review is not shown: ${m.reviews() - away}`);
+    /** @type {HTMLElement} */ (m.body.querySelector('.git-pin__place-btn[data-place="review"]')).click();
+    await waitFor(() => m.reviews() > away, 'read on coming back');
+    await nextTask();
+    assert(m.reviews() === away + 1, `once: ${m.reviews() - away}`);
     m.teardown();
   });
 
@@ -509,8 +544,12 @@ export async function runTests(_ctx) {
       }),
     });
     const scope = m.body.querySelector('.review-panel__scope')?.textContent || '';
-    assert(scope.includes('main...HEAD') && scope.includes('aaaaaaa..bbbbbbb'),
+    assert(scope.includes('main...HEAD') && scope.includes('aaaaaaa to bbbbbbb'),
       `the scope and its commits should both be named:\n${scope}`);
+    // It ends at a commit: the file shown is that commit's, not the one on disk.
+    await waitFor(() => m.body.querySelector('.review-panel__diff-head'), 'the diff head');
+    assert(!m.body.querySelector('.review-panel__diff-head .properties-panel-filepath-actions'),
+      'Open, Reveal and Pin would reach today\'s file, so a past one does not offer them');
     m.teardown();
   });
 
@@ -538,8 +577,20 @@ export async function runTests(_ctx) {
     assert(drawnBodies.length === 1 && drawnBodies[0]?.includes('Body staged'),
       `only this scope's comment is drawn on the diff: ${JSON.stringify(drawnBodies)}`);
     const footer = m.body.querySelector('.review-panel__footer')?.textContent || '';
-    assert(footer.includes('2 draft comments') && footer.includes('1 in another scope'),
+    assert(footer.includes('2 draft comments') && footer.includes('Working tree against HEAD (1)'),
       `every comment still goes out together, and the footer says where they are: ${footer}`);
+    // Each other comparison is a link there — a visit, which leaves the pin's own alone.
+    const link = /** @type {HTMLElement|null} */ (m.body.querySelector('.review-panel__elsewhere-link'));
+    assert(link !== null, 'the other comparison is a link');
+    const writes = m.configs().length;
+    link?.click();
+    await waitFor(() => m.reviewOptions().at(-1)?.scope === '@uncommitted', 'the working tree read');
+    assert(m.configs().length === writes, `a visit writes nothing to the pin: ${JSON.stringify(m.configs().slice(writes))}`);
+    const back = /** @type {HTMLElement|null} */ (m.body.querySelector('.git-pin__scope-back'));
+    assert(back !== null && !back.hidden, 'a visit offers the way back');
+    back?.click();
+    await waitFor(() => m.reviewOptions().at(-1)?.scope === '@staged', 'back to the pin\'s own comparison');
+    await waitFor(() => m.body.querySelector('.diff-comment-btn[data-side="new"][data-line="85"]'), 'its diff drawn again');
 
     const button = /** @type {HTMLElement|null} */ (m.body.querySelector('.diff-comment-btn[data-side="new"][data-line="85"]'));
     assert(button !== null, 'expected a comment button on the added line');
@@ -575,17 +626,18 @@ export async function runTests(_ctx) {
     m.teardown();
   });
 
-  await test('each preset is described once, in one vocabulary, beside its name', async () => {
+  await test('each preset is named once, by the control, and the line beside it says only what that leaves out', async () => {
     const base = 'abcdef0000000000000000000000000000000000';
     const target = 'bbbbbbb000000000000000000000000000000000';
     const cases = [
-      { scope: '@uncommitted', label: 'Working tree against HEAD', repo: {}, want: 'Working tree against HEAD' },
-      { scope: '@staged', label: 'Staged against HEAD', repo: { base }, want: 'Staged against HEAD (abcdef0)' },
-      { scope: '@unstaged', label: 'Working tree against the index', repo: {}, want: 'Working tree against the index' },
+      // The control names the preset; the line says only what that leaves out.
+      { scope: '@uncommitted', label: 'Working tree against HEAD', repo: {}, want: '' },
+      { scope: '@staged', label: 'Staged against HEAD', repo: { base }, want: 'against abcdef0' },
+      { scope: '@unstaged', label: 'Working tree against the index', repo: {}, want: '' },
       { scope: '@branch', label: 'Working tree against the merge-base with the default branch',
-        repo: { base, baseName: 'main' }, want: 'Working tree against the merge-base with main (abcdef0)' },
+        repo: { base, baseName: 'main' }, want: 'measured from main · against abcdef0' },
       { scope: '@last', label: 'Last commit against its parent', repo: { base, target },
-        want: 'Last commit against its parent · abcdef0..bbbbbbb' },
+        want: 'abcdef0 to bbbbbbb' },
     ];
     for (const c of cases) {
       const m = await mounted({
@@ -596,14 +648,17 @@ export async function runTests(_ctx) {
         }),
       });
       const text = m.body.querySelector('.review-panel__scope-text')?.textContent || '';
-      assert(text.startsWith(`${c.want} · `), `${c.scope}: expected ${JSON.stringify(c.want)}, got ${JSON.stringify(text)}`);
+      assert(text.startsWith(c.want ? `${c.want} · 1 file` : '1 file'), `${c.scope}: expected ${JSON.stringify(c.want)}, got ${JSON.stringify(text)}`);
+      const select = /** @type {HTMLElement} */ (m.body.querySelector('.git-pin__scope-select'));
+      assert(Boolean(select.title) && select.title !== 'Compare', `${c.scope}: the control's tooltip says what it means: ${select.title}`);
       assert(!/^(Staged|Unstaged|Branch|Last commit|Working tree|Uncommitted): /.test(text),
         `${c.scope}: the dropdown beside it already names the preset: ${JSON.stringify(text)}`);
       m.teardown();
     }
     const m = await mounted({ manifest: manifestOf([{ path: 'a.js', index: 'M', worktree: '.' }]) });
     const options = pickerChoices(m.body.querySelector('.git-pin__scope-select')).map((c) => c.label);
-    assert(options[0] === 'Working tree' && !options.some((o) => /uncommitted/i.test(o || '')),
+    // Each row is the preset's name, then what it means.
+    assert(Boolean(options[0]?.startsWith('Working tree')) && !options.some((o) => /uncommitted/i.test(o || '')),
       `the presets say "working tree", never "uncommitted": ${JSON.stringify(options)}`);
     assert(pin.describe(/** @type {any} */ ({ scope: '@uncommitted' })).subtitle === 'Review changes',
       'the default keeps its tab words');
@@ -672,6 +727,13 @@ export async function runTests(_ctx) {
      */
     const scopeText = (m) => (m.body.querySelector('.review-panel__scope-text')?.textContent || '')
       .replace(/ · \d+ files?( so far)?( · \+\d+ −\d+)?$/, '');
+    /**
+     * The row's phrases, each judged on its own: a range as the server gave it
+     * (git's notation, digits here) is data, and so is nothing at all.
+     * @param {string} line - The row.
+     * @returns {string[]} Its worded phrases.
+     */
+    const phrases = (line) => line.split(' · ').filter((part) => part && !/^[\d.]+$/.test(part));
     const file = { path: '1.js', index: 'M', worktree: '.' };
     /**
      * Mount a review in one scope and return what its scope row says.
@@ -732,27 +794,27 @@ export async function runTests(_ctx) {
       // The scope line: the default, a preset the server named in its words, the
       // branch's merge-base, an expression; with and without a workspace, and
       // with one commit, two, or none resolved.
-      shown.push(await scopeLine(DEFAULT_SCOPE));
-      shown.push(await scopeLine(DEFAULT_SCOPE, { workspace: '4' }));
-      shown.push(await scopeLine('@staged', { scope: { input: '@staged', kind: 'index', label: 'Staged against HEAD', labelMessage: { key: 'Staged against {revision}', params: { revision: '5' } } } }));
-      shown.push(await scopeLine('@staged',
-        { scope: { input: '@staged', kind: 'index', label: 'Staged against HEAD', labelMessage: { key: 'Staged against {revision}', params: { revision: '5' } } }, workspace: '4' }, { base }));
-      shown.push(await scopeLine('@branch',
+      shown.push(...phrases(await scopeLine(DEFAULT_SCOPE)));
+      shown.push(...phrases(await scopeLine(DEFAULT_SCOPE, { workspace: '4' })));
+      shown.push(...phrases(await scopeLine('@staged', { scope: { input: '@staged', kind: 'index', label: 'Staged against HEAD', labelMessage: { key: 'Staged against {revision}', params: { revision: '5' } } } })));
+      shown.push(...phrases(await scopeLine('@staged',
+        { scope: { input: '@staged', kind: 'index', label: 'Staged against HEAD', labelMessage: { key: 'Staged against {revision}', params: { revision: '5' } } }, workspace: '4' }, { base })));
+      shown.push(...phrases(await scopeLine('@branch',
         { scope: { input: '@branch', kind: 'worktree', label: 'Working tree against the merge-base with the default branch', labelMessage: { key: 'Working tree against the merge-base with the default branch' } } },
-        { base, baseName: '9' }));
-      shown.push(await scopeLine('@last',
+        { base, baseName: '9' })));
+      shown.push(...phrases(await scopeLine('@last',
         { scope: { input: '@last', kind: 'commits', label: 'Last commit against its parent', labelMessage: { key: 'Last commit against its parent' } }, workspace: '4' },
-        { base, target }));
+        { base, target })));
       // An expression's label is the server's own words for it — here a range,
       // which is data: only the words around it are the pin's.
       const range = await scopeLine('1..2', { scope: { input: '1..2', kind: 'commits', label: '1..2' } }, { base, target });
-      shown.push(range);
-      assert(range.includes('1..2') && range.includes('1234567..7654321'), `the range and its commits are named: ${range}`);
+      shown.push(...phrases(range));
+      assert(range.includes('1..2') && range.includes('1234567') && range.includes('7654321'), `the range and its commits are named: ${range}`);
       // An expression the server put into words sends them as a message too.
-      shown.push(await scopeLine('--merge-base 1', { scope: {
+      shown.push(...phrases(await scopeLine('--merge-base 1', { scope: {
         input: '--merge-base 1', kind: 'worktree', label: 'Working tree against the merge-base with 1',
         labelMessage: { key: 'Working tree against the merge-base with {revision}', params: { revision: '1' } },
-      } }, { base }));
+      } }, { base })));
 
       // A warning the server sent with its message.
       const warned = await mounted({ manifest: manifestOf([file], {
@@ -766,8 +828,8 @@ export async function runTests(_ctx) {
       shown.push(warned.body.querySelector('.review-panel__warning-list li')?.textContent || '');
       warned.teardown();
 
-      // A repository's details: an upstream it is level with, stashes, a
-      // repository with no commits, a detached head, no branch, and a branch
+      // A repository's details: an upstream it is level with (stashes are
+      // the Refs list's to show, not the review's), a repository with no commits, a detached head, no branch, and a branch
       // ahead, behind, and both. The branch, upstream and HEAD are data.
       const detailed = await mounted({ manifest: manifestOf([file], { repos: [
         repo({ path: '5', branch: '6', upstream: '7', stashes: 2, files: [file], total: 1 }),
@@ -842,17 +904,18 @@ export async function runTests(_ctx) {
       scoped.teardown();
     }, { '@juggler/core': [
       ...SCOPE_PRESETS.flatMap((p) => [p.label, p.description]), SCOPE_SYNTAX,
-      'Compare', 'Custom…', 'Git diff expression', 'Show', 'Checking…', 'Refresh', 'Review changes', 'No project',
+      'Compare', 'Custom…', 'Git diff expression', 'Apply', 'Recent', 'Other', 'Checking…', 'Refresh', 'Review changes', 'No project',
       "Couldn't read the working tree. {error}", "Couldn't compare {scope}. {error}", "Couldn't refresh. {error}", 'Retry',
       'No git repository.', 'No git repository in {workspace}.',
       'Working tree against HEAD', 'Working tree of {workspace} against HEAD',
       'Working tree against the merge-base with {base}', '{label} in {workspace}',
       '{label} · {base}..{target}', '{label} ({base})',
-      'Up to date', 'No commits yet', '{count, plural, one {{count} stash} other {{count} stashes}}', 'Conflicted',
+      'against {base}', '{base} to {target}', 'measured from {base}', 'in {workspace}',
+      'Up to date', 'No commits yet', 'Conflicted',
       ...GIT_STATUS_TEXT,
     ] });
 
-    assert(shown.length === 55, `expected every state drawn, got ${shown.length}: ${JSON.stringify(shown)}`);
+    assert(shown.length === 63, `expected every state drawn, got ${shown.length}: ${JSON.stringify(shown)}`);
     const raw = shown.filter((s) => !isPseudoLocalized(s));
     assert(raw.length === 0, `plain English under en-XA: ${JSON.stringify(raw)}`);
     assert(commentLabel === 'Staged against HEAD (1234567)',

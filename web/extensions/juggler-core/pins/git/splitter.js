@@ -5,15 +5,17 @@
 
 /**
  * The Git pin's movable splits: where each place's list ends and its detail
- * begins, and how wide a full pin's Refs sidebar is. Each is a handle on the
- * line between the two, dragged, or moved with the arrow keys once focused; a
- * double-click puts it back.
+ * begins, and how wide the Refs sidebar is. Each is a handle on the line
+ * between the two, dragged, or moved with the arrow keys once focused; a
+ * double-click puts it back. A list beside its detail and a list above it (a
+ * column pin, pins/git/layout) are split apart, as the room each wants is not
+ * the same share; the stylesheet shows the handle for the layout in force.
  *
  * A split is a custom property on the pin's root (`--git-split-<name>`) that
- * the stylesheet sizes the columns by, clamped there so that neither side ever
- * goes below what it needs whatever the pin's width. A list's split is a share
- * of its place's width, so it holds its proportion as the window changes; the
- * sidebar's is a width in rem. They are kept in the pin's config, as `splits`,
+ * the stylesheet sizes the columns or rows by, clamped there so that neither
+ * side ever goes below what it needs whatever the pin's size. A list's split
+ * is a share of its place's width or height, so it holds its proportion as the
+ * window changes; the sidebar's is a width in rem. They are kept in the pin's config, as `splits`,
  * holding only those moved from where they start.
  * @module pins/git/splitter
  */
@@ -22,21 +24,26 @@ import { attachSplitDrag, createElement, remPx } from 'juggler/ui';
 
 /**
  * @typedef {object} SplitSpec
- * @property {'share'|'rem'} unit - A share of the place's width, or a width in rem.
+ * @property {'share'|'rem'} unit - A share of the place's width or height, or a width in rem.
+ * @property {'x'|'y'} axis - Which way its line moves: 'x' between panes side by side, 'y' between a list and the detail under it.
  * @property {number} fallback - Where it starts.
  * @property {number} min - The least it is stored as.
  * @property {number} max - The most.
  * @property {number} step - How far an arrow key moves it.
  */
 
-/** @typedef {'changes'|'history'|'refs'|'sidebar'} SplitName */
+/** @typedef {'changes'|'history'|'refs'|'sidebar'|'changes-rows'|'history-rows'} SplitName */
 
 /** @type {Readonly<Record<SplitName, SplitSpec>>} */
 const SPLITS = Object.freeze({
-  changes: { unit: 'share', fallback: 0.42, min: 0.15, max: 0.85, step: 0.02 },
-  history: { unit: 'share', fallback: 0.55, min: 0.15, max: 0.85, step: 0.02 },
-  refs: { unit: 'share', fallback: 0.42, min: 0.15, max: 0.85, step: 0.02 },
-  sidebar: { unit: 'rem', fallback: 14, min: 10, max: 32, step: 1 },
+  changes: { unit: 'share', axis: 'x', fallback: 0.42, min: 0.15, max: 0.85, step: 0.02 },
+  history: { unit: 'share', axis: 'x', fallback: 0.55, min: 0.15, max: 0.85, step: 0.02 },
+  refs: { unit: 'share', axis: 'x', fallback: 0.42, min: 0.15, max: 0.85, step: 0.02 },
+  sidebar: { unit: 'rem', axis: 'x', fallback: 14, min: 10, max: 32, step: 1 },
+  // Above the detail, a list leaves it most of the height: a commit's message,
+  // facts and files, or a file's diff, is what is read there.
+  'changes-rows': { unit: 'share', axis: 'y', fallback: 0.3, min: 0.15, max: 0.85, step: 0.02 },
+  'history-rows': { unit: 'share', axis: 'y', fallback: 0.35, min: 0.15, max: 0.85, step: 0.02 },
 });
 
 /** @typedef {Partial<Record<SplitName, number>>} Splits */
@@ -97,11 +104,11 @@ export function applySplits(root, splits) {
  */
 export function createSplitHandle({ name, label, root, box, splits, onChange }) {
   const spec = SPLITS[name];
-  const handle = createElement('div', `git-split git-split--${name}`);
+  const handle = createElement('div', `git-split git-split--${name}${spec.axis === 'y' ? ' git-split--rows' : ''}`);
   handle.dataset.split = name;
   handle.tabIndex = 0;
   handle.setAttribute('role', 'separator');
-  handle.setAttribute('aria-orientation', 'vertical');
+  handle.setAttribute('aria-orientation', spec.axis === 'y' ? 'horizontal' : 'vertical');
   handle.setAttribute('aria-label', label);
 
   const current = () => splits()[name] ?? spec.fallback;
@@ -120,6 +127,7 @@ export function createSplitHandle({ name, label, root, box, splits, onChange }) 
   let last = null;
   attachSplitDrag(handle, {
     box,
+    axis: spec.axis,
     draggingClass: 'git-split--dragging',
     onStart: () => {
       last = null;

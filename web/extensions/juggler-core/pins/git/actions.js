@@ -40,6 +40,8 @@ const t = translator('@juggler/core');
  * @property {() => number} dirty - The viewed tree's changed files.
  * @property {() => TreeView[]} trees - The worktrees, as last read.
  * @property {(tree: TreeView) => void} viewTree - Show that tree.
+ * @property {(kind: string, work: Promise<unknown>) => void} [working] - A write
+ *   of this kind has started, and is out until `work` settles.
  */
 
 /**
@@ -138,7 +140,9 @@ export function createActions(host) {
     // Another write: what the toast said about the last one has had its say.
     host.toast.userActed();
     try {
-      return await host.git().run(/** @type {GitOp} */ ({ repo: host.repo(), ...op }), host.workspaceOption());
+      const work = host.git().run(/** @type {GitOp} */ ({ repo: host.repo(), ...op }), host.workspaceOption());
+      host.working?.(String(op.kind), work);
+      return await work;
     } catch (e) {
       if (host.live() && !onError?.(e)) explain(e);
       return null;

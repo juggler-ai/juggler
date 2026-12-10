@@ -138,8 +138,11 @@ export async function runTests(_ctx) {
       manifest: manifestOf([{ path: 'a.js', index: 'M', worktree: '.', added: 3, removed: 1 }]),
     });
     const scope = m.body.querySelector('.review-panel__scope');
-    assert(scope?.textContent?.includes('Working tree against HEAD'),
-      `the one comparison this ships with has to be named:\n${scope?.textContent}`);
+    const control = /** @type {HTMLElement|null} */ (m.body.querySelector('.git-pin__scope-select'));
+    const named = Boolean(scope?.textContent?.includes('Compare') && control?.textContent?.includes('Working tree'))
+      && control?.title === 'Everything not yet committed, staged or not';
+    assert(named,
+      `the one comparison this ships with has to be named, and what it means said:\n${scope?.textContent} / ${control?.title}`);
     assert(scope?.textContent?.includes('1 file'), `the file count is missing:\n${scope?.textContent}`);
     assert(!scope?.textContent?.includes('so far'),
       `a complete review states a total, not a floor:\n${scope?.textContent}`);
@@ -152,7 +155,7 @@ export async function runTests(_ctx) {
     const files = [{ path: 'a.js', index: 'M', worktree: '.', added: 1, removed: 0 }];
     const tree = await mounted({ manifest: manifestOf(files, { workspace: 'feat/tunnels' }) });
     const treeScope = tree.body.querySelector('.review-panel__scope')?.textContent || '';
-    assert(treeScope.includes('Working tree of feat/tunnels against HEAD'),
+    assert(treeScope.includes('Working tree') && treeScope.includes('in feat/tunnels'),
       `a worktree's review must say whose tree it is:\n${treeScope}`);
     tree.teardown();
 
@@ -162,7 +165,7 @@ export async function runTests(_ctx) {
 
     const project = await mounted({ manifest: manifestOf(files) });
     const projectScope = project.body.querySelector('.review-panel__scope')?.textContent || '';
-    assert(projectScope.includes('Working tree against HEAD') && !projectScope.includes(' of '),
+    assert(projectScope.includes('Working tree') && !projectScope.includes(' in '),
       `the project's review names no workspace:\n${projectScope}`);
     project.teardown();
   });

@@ -161,16 +161,17 @@ function composerForThread(thread) {
  * and a pin never has to know which window it is in.
  * @param {any} thread - The thread the text belongs to.
  * @param {string} text - The message.
- * @returns {Promise<void>} Resolves once it is in the box, or away.
+ * @returns {Promise<'pasted'|'sent'>} Resolves once it is in the box, or away: which of the two.
  */
 export async function composeForThread(thread, text) {
-  if (pasteIntoComposer(composerForThread(thread), text)) return;
+  if (pasteIntoComposer(composerForThread(thread), text)) return 'pasted';
   const reason = await thread.conversation.sendMessage(
     text, thread.threadItemId ?? null, thread,
     { consumeComposer: false, interpretCommands: false }
   );
   // Read by the review panel, which shows it; no tool reaches this path.
   if (reason) throw new Error(t("Couldn't send the review: {reason}", { reason }));
+  return 'sent';
 }
 
 /**

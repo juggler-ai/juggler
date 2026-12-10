@@ -1965,7 +1965,7 @@ class DiffViewer extends JugglerElement {
     }
     if (stale.length > 0) {
       html += '<div class="diff-file-comment-list stale">'
-        + `<h4 class="diff-comment-heading">${escapeHtml(t('Outdated comments'))}</h4>`
+        + `<h4 class="diff-comment-heading">${escapeHtml(t('Outdated comments: the lines they were written on have changed since'))}</h4>`
         + stale.map((annotation) => this.renderComment(annotation, true)).join('')
         + '</div>';
     }

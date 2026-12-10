@@ -36,8 +36,9 @@
  * it is not a commit, so it is never selected.
  *
  * **Comparing.** Shift-click, or `x` on the selected row, marks a second
- * commit; the detail then offers to review the two in the Review place, older
- * (lower in the list) first. The run from the mark to the selection is drawn
+ * commit; the detail then offers to compare the two, older (lower in the list)
+ * first, in its own files panel — what changed between them, in place of the
+ * shown commit's changes, until the pair changes or the button is pressed again. The run from the mark to the selection is drawn
  * as one selection, every row of it alike (`runRows`). A plain click, or
  * Escape, lets the mark go.
  *
@@ -92,7 +93,7 @@ import { createMenuSelect } from './menu-select.js';
 import { chipIndex, detailActions, menuFor, scopeGroups, scopeQuery } from './history-model.js';
 import { icon } from './icons.js';
 import { measureMode } from './layout.js';
-import { commitManifest } from './manifest.js';
+import { commitManifest, rangeManifest } from './manifest.js';
 import { askText, closePopover, confirmAction } from './popover.js';
 import { createReader } from './reader.js';
 import { currentBranch, refsState, viewedTree } from './refs-model.js';
@@ -161,12 +162,15 @@ const FILTER_FIELDS = /** @type {const} */ ([
  * @property {() => number|null} dirtyCount - The viewed tree's changed files, null before they are read.
  * @property {() => boolean} following - Whether the pin follows the conversation's workspace.
  * @property {() => boolean} logOpen - Whether the command log is open.
- * @property {(scope: string) => void} showScope - Review this scope.
+ * @property {(scope: string, words?: {label?: string, comment?: string}) => void} showScope - Review
+ *   this scope, called by these words on screen and (in English) in the comments written in it.
  * @property {(tree: import('./refs-model.js').TreeView) => void} viewTree - Show that tree.
  * @property {() => void} showChanges - Bring Changes forward.
  * @property {() => void} levelChanged - The place's `data-level` changed.
  * @property {(e: any) => boolean} treeGone - A read failed: true when it was the
  *   pinned tree going away, which the pin has handled.
+ * @property {(kind: string, work: Promise<unknown>) => void} working - A write
+ *   from here has started, and is out until `work` settles.
  */
 
 /**
@@ -327,19 +331,33 @@ export function createHistoryPlace(host) {
   // The detail's sign of work, beside the commit's id: the commit being read.
   const detailBusy = createBusy(detail);
   detail.append(crumb, meta);
+  /**
+   * The marked commit and the shown one, compared in the files panel in place
+   * of the shown commit's own changes: the range, and its review once read.
+   * @type {{range: string, review: import('../../lib/git-client.js').GitReview|null, error: string}|null}
+   */
+  let comparing = null;
+  /** @type {AbortController|null} The compared range's read, aborted when the comparison ends. */
+  let compareAbort = null;
   /** @type {ReturnType<typeof createReviewPanel>|null} The commit's files, made when the first commit is shown. */
   let panel = null;
+  /** @returns {string} The scope the files panel shows: the range compared, else the commit's. */
+  const panelScope = () => (comparing ? comparing.range : paneled?.scope || '');
+  /** @returns {string} The commit the files panel's newer side is: the range's newer end, else the commit. */
+  const panelRev = () => (comparing ? comparing.range.split('..')[1] || '' : paneled?.sha || '');
   /** @returns {ReturnType<typeof createReviewPanel>} The files panel. */
   const filesPanel = () => {
     if (!panel) {
       panel = createReviewPanel({
         scopeLabel: '',
-        loadPatch: (file, options) => git().diff(file.repo, file.path, { ...options, scope: paneled?.scope || '', ...ws() }),
+        loadPatch: (file, options) => git().diff(file.repo, file.path, { ...options, scope: panelScope(), ...ws() }),
         review: host.review,
         // The file as the commit left it: never '' for the rev, which is the working tree.
-        loadBlame: (file, options) => (paneled
-          ? git().read('blame', { repo: file.repo, ...ws(), blame: { path: file.path, rev: paneled.sha }, signal: options?.signal })
+        loadBlame: (file, options) => (panelRev()
+          ? git().read('blame', { repo: file.repo, ...ws(), blame: { path: file.path, rev: panelRev() }, signal: options?.signal })
           : Promise.reject(new Error('no commit'))),
+        // Comments written in another comparison are shown where they were written.
+        showScope: (key, label) => host.showScope(key, { label, comment: label }),
       });
       panel.element.classList.add('git-history__files');
       detail.append(panel.element);
@@ -688,6 +706,7 @@ export function createHistoryPlace(host) {
     dirty: () => state().dirty,
     trees: () => state().trees,
     viewTree: (view) => host.viewTree(view),
+    working: (kind, work) => host.working(kind, work),
   });
 
   /**
@@ -1039,6 +1058,42 @@ export function createHistoryPlace(host) {
   };
 
   /**
+   * Compare the marked commit and the shown one in the files panel, in place
+   * of the shown commit's changes: what changed between them, read as a
+   * review of the range.
+   * @param {string} range - `older..newer`.
+   */
+  const startCompare = (range) => {
+    endCompare();
+    const mine = new AbortController();
+    compareAbort = mine;
+    comparing = { range, review: null, error: '' };
+    renderDetail();
+    void detailBusy.track(git().review({ scope: range, ...ws(), signal: mine.signal })).then((review) => {
+      if (!live || compareAbort !== mine || !comparing) return;
+      comparing.review = review;
+      filesPanel().setManifest(rangeManifest(review, range, host.repo(), host.root()));
+      detailSig = '';
+      renderDetail();
+    }, (e) => {
+      if (!live || compareAbort !== mine || !comparing || mine.signal.aborted) return;
+      comparing.error = errorText(e);
+      detailSig = '';
+      renderDetail();
+    });
+  };
+
+  /** Back to the shown commit's own changes. */
+  const endCompare = () => {
+    compareAbort?.abort();
+    compareAbort = null;
+    if (!comparing) return;
+    comparing = null;
+    // The commit's own manifest goes back in on the next draw.
+    paneled = null;
+  };
+
+  /**
    * The commits HEAD reaches, as far as the list holds them.
    * @param {string} head - The checked-out commit.
    * @returns {Set<string>} Their ids.
@@ -1116,6 +1171,8 @@ export function createHistoryPlace(host) {
 
   const renderDetail = () => {
     back.title = t('Back (esc)');
+    // A comparison lasts while the same pair is marked and shown.
+    if (comparing && comparing.range !== compareRange()) endCompare();
     if (!wanted) {
       crumb.replaceChildren(back);
       meta.replaceChildren(createElement('div', 'git-history__placeholder', t('Select a commit.')));
@@ -1127,7 +1184,8 @@ export function createHistoryPlace(host) {
     const selected = list.selected().row;
     const row = selected?.sha === wanted ? selected : list.rowAt(list.indexOf(wanted));
     const items = menuFor('commit', wanted, state());
-    const sig = JSON.stringify([wanted, outside, scope, marked, commit?.sha ?? null, commitError, row?.subject ?? null, chips.get(wanted) || [], items]);
+    const sig = JSON.stringify([wanted, outside, scope, marked, commit?.sha ?? null, commitError, row?.subject ?? null, chips.get(wanted) || [], items,
+      comparing ? [comparing.range, Boolean(comparing.review), comparing.error] : null, paneled?.sha ?? null]);
     if (sig === detailSig) return;
     detailSig = sig;
     crumb.replaceChildren(back, createElement('span', 'git-history__crumb-title git-history__mono text-truncate', wanted.slice(0, 10)));
@@ -1184,11 +1242,15 @@ export function createHistoryPlace(host) {
     if (range) {
       const across = createElement('div', 'git-history__acts');
       const [older = '', newer = ''] = range.split('..');
+      const shown = comparing?.range === range;
       const compare = /** @type {HTMLButtonElement} */ (createElement('button', 'git-history__compare btn btn-xs btn-neutral',
-        t('Compare {range}', { range: `${older.slice(0, 7)}..${newer.slice(0, 7)}` })));
+        shown ? t('Show this commit’s changes')
+          : t('Compare {older} to {newer}', { older: older.slice(0, 7), newer: newer.slice(0, 7) })));
       compare.type = 'button';
       compare.dataset.range = range;
-      compare.title = t('Review what changed between the marked commit and this one');
+      compare.setAttribute('aria-pressed', String(shown));
+      compare.title = shown ? t('Show the files this commit changed')
+        : t('Show the files that changed between the marked commit and this one, below');
       across.append(compare);
       const pair = squashRun();
       if (pair) {
@@ -1234,12 +1296,17 @@ export function createHistoryPlace(host) {
         if (live && wanted) commitReader.replace();
       }));
     }
+    if (comparing?.error) {
+      parts.push(inlineError('git-history__error', t("Couldn't compare the two commits. {error}", { error: comparing.error }), () => {
+        if (comparing) startCompare(comparing.range);
+      }));
+    }
     meta.replaceChildren(...parts);
-    if (commit !== paneled) {
+    if (!comparing && commit !== paneled) {
       paneled = commit;
       if (commit) filesPanel().setManifest(commitManifest(commit, host.root()));
     }
-    if (panel) panel.element.hidden = !commit;
+    if (panel) panel.element.hidden = comparing ? !comparing.review : !commit;
   };
 
   /** @param {'list'|'detail'} next - The pane stack mode shows. */
@@ -1285,7 +1352,13 @@ export function createHistoryPlace(host) {
     }
     const compare = target.closest('.git-history__compare');
     if (compare instanceof HTMLElement && compare.dataset.range) {
-      host.showScope(compare.dataset.range);
+      if (comparing?.range === compare.dataset.range) {
+        endCompare();
+        detailSig = '';
+        renderDetail();
+      } else {
+        startCompare(compare.dataset.range);
+      }
       return;
     }
     if (target.closest('.git-history__widen')) {
@@ -1462,6 +1535,7 @@ export function createHistoryPlace(host) {
       commitReader.cancel();
       filterAbort?.abort();
       rewordAbort?.abort();
+      compareAbort?.abort();
       host.rootElement.removeEventListener('keyup', letGo);
       host.rootElement.removeEventListener('focusout', letGo);
       window.removeEventListener('blur', letGo);

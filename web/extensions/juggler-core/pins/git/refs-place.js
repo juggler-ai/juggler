@@ -40,9 +40,9 @@
  * moved is read again.
  *
  * **Layout** is the Changes place's: list and detail side by side from 34rem,
- * one at a time below it, the place's `data-level` saying which. A full-width
- * pin never shows this place: it shows the list alone beside Changes and
- * History, as a sidebar, where a row's click goes to what it names rather than
+ * one at a time below it, the place's `data-level` saying which. A full or
+ * column pin never shows this place: it shows the list alone beside Changes, History
+ * and Review, as a sidebar, where a row's click goes to what it names rather than
  * to its detail: a worktree is viewed, a branch, remote branch or tag shown in
  * History, a stash's changes reviewed, and a submodule opened as the
  * repository. Double-clicking a branch, in either, checks it out.
@@ -53,7 +53,7 @@
  * @module pins/git/refs-place
  */
 
-import { formatList, translator } from 'juggler/i18n';
+import { formatList, markUntranslated, translator } from 'juggler/i18n';
 import { contextMenuFor, createElement, errorText, openMenuAt } from 'juggler/ui';
 import { createActions, menuRows, updateSubmodule } from './actions.js';
 import { createBusy, waiting } from './busy.js';
@@ -68,6 +68,22 @@ import { openWorktreeSwitcher } from './worktree-switcher.js';
 import { createVirtualList, remHeight, WINDOWED_ABOVE } from 'juggler/utils/virtual-list';
 
 const t = translator('@juggler/core');
+
+/**
+ * Make `parent`'s children exactly `nodes`, in order: those not among them
+ * are removed, then those out of place moved or added. A child already where
+ * it belongs is not touched.
+ * @param {Element} parent - The parent.
+ * @param {Node[]} nodes - Its children, as they should be.
+ */
+function syncChildren(parent, nodes) {
+  const wanted = new Set(nodes);
+  for (const child of [...parent.childNodes]) if (!wanted.has(child)) child.remove();
+  nodes.forEach((node, at) => {
+    const now = parent.childNodes[at];
+    if (now !== node) parent.insertBefore(node, now ?? null);
+  });
+}
 
 /**
  * @typedef {import('./refs-model.js').RefsState} RefsState
@@ -101,21 +117,24 @@ const t = translator('@juggler/core');
  *   repositories, with their status as last read.
  * @property {() => string} root - The tree's root, which names its root repository.
  * @property {(tree: TreeView) => void} viewTree - Show that tree.
- * @property {(scope: string) => void} showScope - Review this scope.
+ * @property {(scope: string, words?: {label?: string, comment?: string}) => void} showScope - Review
+ *   this scope, called by these words on screen and (in English) in the comments written in it.
  * @property {(target: {sha: string, stash?: string}) => void} showHistory - Select a
  *   commit in History; a stash (named by its message) as a history of its own.
  * @property {() => void} showChanges - Bring Changes forward.
- * @property {() => void} showRefs - Bring this place forward; in a full pin,
- *   the place the list is a sidebar beside.
+ * @property {() => void} showRefs - Bring this place forward; in a full or
+ *   column pin, the place the list is a sidebar beside.
  * @property {() => void} levelChanged - The place's `data-level` changed.
  * @property {(e: any) => boolean} treeGone - A read failed: true when it was the
  *   pinned tree going away, which the pin has handled.
- * @property {() => boolean} sidebar - Whether the list is on screen as the full
- *   pin's sidebar rather than as this place.
+ * @property {() => boolean} sidebar - Whether the list is on screen as a full
+ *   or column pin's sidebar rather than as this place.
  * @property {() => boolean} visible - Whether the list is on screen at all: as
  *   this place, or as the sidebar.
  * @property {(repo: string) => void} showRepo - Show another repository of the
  *   tree, by its path in the tree: a submodule opened as one.
+ * @property {(kind: string, work: Promise<unknown>) => void} working - A write
+ *   from here has started, and is out until `work` settles.
  */
 
 /**
@@ -162,6 +181,8 @@ export function createRefsPlace(host) {
   let reveal = null;
   /** What the detail pane was last drawn from, so an unchanged read leaves it (and what hangs off it) alone. */
   let detailSig = '';
+  /** @type {Map<string, HTMLElement>} The headers and rows the last render drew in normal flow, by what each was drawn from. */
+  let flowDrawn = new Map();
 
   const git = () => host.git();
   const ws = () => host.workspaceOption();
@@ -181,8 +202,8 @@ export function createRefsPlace(host) {
     onChange: () => render(),
   });
   // The list's sign of work, beside the first section's count — the
-  // repositories': any of its reads out, once there is a list to re-read —
-  // the first read's placeholder spins for itself.
+  // repositories': any write from here out, and any of its reads once there
+  // is a list to re-read — the first read's placeholder spins for itself.
   const listBusy = createBusy(listPane);
   listPane.append(filter.element, scroll);
   /** Over WINDOWED_ABOVE rows the list is drawn a window at a time. */
@@ -199,6 +220,9 @@ export function createRefsPlace(host) {
     build: (item) => item.build(),
     decorate: (el, item) => { if (item.row) el.setAttribute('aria-selected', String(item.row === selected)); },
   }));
+  /** The repositories, above the rest. */
+  const reposGroup = createElement('div', 'git-refs__repos');
+  reposGroup.setAttribute('role', 'group');
   const detail = createElement('section', 'git-refs__detail');
   body.append(listPane, detail);
   element.append(body);
@@ -295,6 +319,10 @@ export function createRefsPlace(host) {
     dirty: () => state().dirty,
     trees: () => state().trees,
     viewTree: (view) => host.viewTree(view),
+    working: (kind, work) => {
+      listBusy.track(work);
+      host.working(kind, work);
+    },
   });
 
   /**
@@ -631,7 +659,15 @@ export function createRefsPlace(host) {
           },
         });
         break;
-      case 'view-stash': host.showScope(`${a.stash}^1..${a.stash}`); break;
+      case 'view-stash': {
+        // Named by its message, as the list names it, not by git's notation.
+        const message = (refs?.stashes || []).find((st) => st.sha === a.stash)?.message || a.stash.slice(0, 7);
+        host.showScope(`${a.stash}^1..${a.stash}`, {
+          label: t('Stash “{message}”', { message }),
+          comment: markUntranslated(`Stash “${message}”`),
+        });
+        break;
+      }
       case 'show-repo': host.showRepo(a.path); break;
       case 'submodule-update': void updateSubmodule((op) => run(op), host.toast, host.repo(), a.path); break;
       case 'open-repo': {
@@ -978,8 +1014,38 @@ export function createRefsPlace(host) {
       shown.push({ section, rows });
       shownCount += rows.length;
     }
-    /** Whether a header drawn by this render holds the list's spinner yet: the first one built does. */
-    let busyHomed = false;
+    /** @type {Map<string, HTMLElement>} The elements this render draws in normal flow, by what they are drawn from. */
+    const drawnNow = new Map();
+    /**
+     * The element drawn from `sig`: the one the last render drew from it, else
+     * built. Nothing unchanged is built again, and the scroller keeps its
+     * place: WebKit puts a scroller back at the top when its content is
+     * replaced by new elements, even within one task.
+     * @param {string} sig - What the element is drawn from.
+     * @param {() => HTMLElement} build - Build it.
+     * @returns {HTMLElement} The element.
+     */
+    const keep = (sig, build) => {
+      const el = flowDrawn.get(sig) || build();
+      drawnNow.set(sig, el);
+      return el;
+    };
+    /**
+     * @param {import('./refs-model.js').RefSection} section - The section.
+     * @returns {string} What its header is drawn from.
+     */
+    const sectSig = (section) => `sect:${JSON.stringify([section.id, section.title, section.rows.length,
+      menuFor('section', section.id, s).map((item) => [item.label, Boolean(item.disabled)]), folded.has(section.id)])}`;
+    /**
+     * @param {import('./refs-model.js').RefRow} row - A row.
+     * @returns {HTMLElement} Its element, marked selected or not.
+     */
+    const flowRow = (row) => {
+      const extra = row.ctx === 'repository' ? `\u0000${repoFolded(row.entity)}` : '';
+      const el = keep(`${row.key}\u0000${rowSig(row, s)}${extra}`, () => buildRow(row, s));
+      el.setAttribute('aria-selected', String(row.key === selected));
+      return el;
+    };
     /**
      * @param {import('./refs-model.js').RefSection} section - The section.
      * @returns {HTMLElement} Its header.
@@ -993,10 +1059,6 @@ export function createRefsPlace(host) {
       fold.title = folded.has(section.id) ? t('Show {section}', { section: section.title }) : t('Hide {section}', { section: section.title });
       fold.append(icon('chev'), span('git-refs__title caps-label text-truncate', section.title), span('git-refs__count', String(section.rows.length)));
       head.append(fold);
-      if (!busyHomed) {
-        busyHomed = true;
-        head.append(listBusy.element);
-      }
       head.toggleAttribute('data-empty', section.rows.length === 0);
       const acts = createElement('span', 'git-refs__sect-acts');
       const items = menuFor('section', section.id, s);
@@ -1027,13 +1089,16 @@ export function createRefsPlace(host) {
     const lead = [];
     const reposAt = shown.findIndex(({ section }) => section.id === 'repos');
     const repos = reposAt >= 0 ? shown.splice(reposAt, 1)[0] : undefined;
+    /** @type {HTMLElement|null} The header the list's spinner sits in: the first one in the list. */
+    let firstHead = null;
     if (repos) {
       const { section, rows } = repos;
       shownCount -= rows.length;
-      const group = createElement('div', 'git-refs__repos');
-      group.setAttribute('role', 'group');
+      const group = reposGroup;
       group.setAttribute('aria-label', section.title);
-      group.append(buildSect(section));
+      firstHead = keep(sectSig(section), () => buildSect(section));
+      /** @type {HTMLElement[]} */
+      const groupKids = [firstHead];
       // A folded repository hides those inside it, all the way down — unless
       // the filter is looking for something.
       /** @type {Set<string>} */
@@ -1049,8 +1114,9 @@ export function createRefsPlace(host) {
           continue;
         }
         keys.push(row.key);
-        group.append(buildRow(row, s));
+        groupKids.push(flowRow(row));
       }
+      syncChildren(group, groupKids);
       lead.push(group);
     }
     /** @type {HTMLElement[]} */
@@ -1060,10 +1126,9 @@ export function createRefsPlace(host) {
       const items = [];
       itemIndex = new Map();
       for (const { section, rows } of shown) {
-        const acts = menuFor('section', section.id, s).map((item) => [item.label, Boolean(item.disabled)]);
         itemIndex.set(`sect:${section.id}`, items.length);
         items.push({
-          key: `sect:${JSON.stringify([section.id, section.title, section.rows.length, acts, folded.has(section.id)])}`,
+          key: sectSig(section),
           header: true,
           build: () => buildSect(section),
         });
@@ -1079,10 +1144,12 @@ export function createRefsPlace(host) {
       itemIndex = new Map();
       windowed.clear();
       for (const { section, rows } of shown) {
-        children.push(buildSect(section));
+        const head = keep(sectSig(section), () => buildSect(section));
+        firstHead ||= head;
+        children.push(head);
         for (const row of rows) {
           keys.push(row.key);
-          children.push(buildRow(row, s));
+          children.push(flowRow(row));
         }
       }
     }
@@ -1096,16 +1163,15 @@ export function createRefsPlace(host) {
       if (readError) children.push(inlineError('git-refs__error', t("Couldn't refresh. {error}", { error: readError }), () => readAll()));
     }
     order = keys;
-    if (itemIndex.size && windowed.spacer.parentNode === scroll) {
-      // The spacer stays put, so nothing drawn in it loses focus or hover.
-      while (windowed.spacer.previousSibling) windowed.spacer.previousSibling.remove();
-      while (windowed.spacer.nextSibling) windowed.spacer.nextSibling.remove();
-      windowed.spacer.before(...lead);
-      scroll.append(...children.slice(1));
-    } else {
-      scroll.replaceChildren(...lead, ...children);
-    }
+    flowDrawn = drawnNow;
+    // Only what changed is moved, added or taken out: the spacer, and every
+    // element kept, stay put, so nothing loses focus, hover or the scroll.
+    syncChildren(scroll, [...lead, ...children]);
     if (itemIndex.size) windowed.render();
+    // A windowed list's first header is drawn only while near the view.
+    const head = firstHead || (itemIndex.size ? windowed.elementAt(0) : null);
+    const fold = head?.querySelector('.git-refs__fold');
+    if (fold && fold.nextSibling !== listBusy.element) fold.after(listBusy.element);
     drawReading();
   };
 
@@ -1329,7 +1395,7 @@ export function createRefsPlace(host) {
   /**
    * A sidebar row was clicked: go to what it names. A stash's changes are
    * reviewed, and a repository shown and a submodule opened as one, so nothing in the
-   * sidebar leads to the Refs place, which a full pin never shows.
+   * sidebar leads to the Refs place, which a pin with the sidebar never shows.
    * @param {string} key - The row.
    * @param {Element} anchor - The row's element.
    */

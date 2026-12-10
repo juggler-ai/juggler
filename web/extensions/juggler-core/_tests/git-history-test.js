@@ -783,7 +783,8 @@ export async function runTests(_ctx) {
     // Rows 2 and 3 are the side branch row 0 merges: row 1's parent is row 4.
     assert(JSON.stringify(inRun(m)) === '[1,4]', `the run is highlighted, the side branch drawn between left out: ${JSON.stringify(inRun(m))}`);
     const compare = /** @type {HTMLElement} */ (await waitFor(() => detail(m).querySelector('.git-history__compare'), 'a Compare button'));
-    assert((compare.textContent || '').includes(`${shaOf(4).slice(0, 7)}..${shaOf(1).slice(0, 7)}`), `older..newer: ${compare.textContent}`);
+    assert(compare.dataset.range === `${shaOf(4)}..${shaOf(1)}` && (compare.textContent || '').startsWith('Compare '),
+      `older..newer: ${compare.dataset.range}, ${compare.textContent}`);
 
     /** @type {HTMLElement} */ (rowAt(m, 2)).click();
     assert(!m.body.querySelector('.git-history__row--marked'), 'a plain click clears the mark');
@@ -795,10 +796,15 @@ export async function runTests(_ctx) {
     assert(JSON.stringify(inRun(m)) === '[0,1,2]', `the run follows the selection: ${JSON.stringify(inRun(m))}`);
     const again = /** @type {HTMLElement} */ (await waitFor(() => detail(m).querySelector('.git-history__compare'), 'Compare again'));
     again.click();
-    assert(root.dataset.place === 'review', `Review comes forward: ${root.dataset.place}`);
+    // The two are compared here, in the detail's files, in place of the commit's own.
+    assert(root.dataset.place === 'history', `History keeps its place: ${root.dataset.place}`);
     await waitFor(() => m.reviewOptions().some((/** @type {any} */ o) => o.scope === `${shaOf(2)}..${shaOf(0)}`), 'the range reviewed');
+    await waitFor(() => (detail(m).querySelector('.review-panel__scope-text')?.textContent || '').startsWith('Changes from '), 'the range in the files panel');
+    const back = /** @type {HTMLElement} */ (detail(m).querySelector('.git-history__compare'));
+    assert(back.textContent === 'Show this commit’s changes' && back.getAttribute('aria-pressed') === 'true', `the button goes back: ${back.textContent}`);
+    back.click();
+    await waitFor(() => (detail(m).querySelector('.review-panel__scope-text')?.textContent || '').startsWith('Changes in '), 'the commit\u2019s own files again');
 
-    root.querySelector(`.git-pin__place-btn[data-place="history"]`)?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     press(root, 'Escape');
     assert(!m.body.querySelector('.git-history__row--marked'), 'Escape clears the mark');
     assert(inRun(m).length === 0, `and the run: ${JSON.stringify(inRun(m))}`);
@@ -892,8 +898,10 @@ export async function runTests(_ctx) {
     'The filter matches commit messages, and a commit id', 'What the filter searches',
     'Filter the history', 'Filter by message or commit id (/)',
     'Uncommitted changes', 'Show in Changes', '{count, plural, one {# file} other {# files}}',
-    'Committer', 'Parents', '{author} · {date}', 'Select {sha}', 'Changes in {sha}', 'Compare {range}',
-    'Review what changed between the marked commit and this one',
+    'Committer', 'Parents', '{author} · {date}', 'Select {sha}', 'Changes in {sha}', 'Compare {older} to {newer}',
+    'Show the files that changed between the marked commit and this one, below',
+    'Stage and commit your changes', 'Browse the commits', 'Comment on a diff and send the comments to the agent',
+    'Worktrees, branches, tags and stashes',
     'Checkout (detached)', 'Branch here…', 'Tag here…', 'New worktree from here…', 'Cherry-pick onto {branch}', 'Revert',
     'Reset {branch} here — keep changes staged', 'Reset {branch} here — keep changes', 'Reset {branch} here — discard changes…',
     'Copy SHA', 'Reflog', 'Edit commit message…', 'Fix up with staged changes', 'Drop commit', 'Squash {count} commits',

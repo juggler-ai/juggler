@@ -138,6 +138,13 @@ export async function runTests() {
         idle.destroy();
         idle.element.remove();
 
+        // A conversation open, no comments yet: how to write one, and where it is kept.
+        const empty = createReviewPanel({ scopeLabel: '1', loadPatch, review: { ...fakeReview(), owner: () => '5' } });
+        container.appendChild(empty.element);
+        shown.push(textOf(empty, '.review-panel__footer-note'), textOf(empty, '.review-panel__footer-kept'));
+        empty.destroy();
+        empty.element.remove();
+
         // A partial review, with warnings, every shape of row, and comments
         // 0, 1 and 2 to a row, plus one written in another scope.
         const comment = (/** @type {string} */ id, /** @type {string} */ repo, /** @type {string} */ path,
@@ -179,11 +186,17 @@ export async function runTests() {
           shown.push(row.getAttribute('aria-label') || '');
         }
         shown.push(textOf(panel, '.review-panel__draft-count'));
+        shown.push(textOf(panel, '.review-panel__elsewhere-lead'), textOf(panel, '.review-panel__elsewhere-item'));
         shown.push(textOf(panel, '.review-panel__discard'), textOf(panel, '.review-panel__compose'));
+
+        // Discard asks first.
+        /** @type {HTMLElement} */ (panel.element.querySelector('.review-panel__discard')).click();
+        shown.push(textOf(panel, '.review-panel__footer-ask'), textOf(panel, '.review-panel__discard-confirm'),
+          textOf(panel, '.review-panel__discard-cancel'));
 
         // The footer's refusals.
         review.state.fail = new Error('7');
-        /** @type {HTMLElement} */ (panel.element.querySelector('.review-panel__discard')).click();
+        /** @type {HTMLElement} */ (panel.element.querySelector('.review-panel__discard-confirm')).click();
         await flush();
         shown.push(textOf(panel, '.review-panel__footer-error'));
         /** @type {HTMLElement} */ (panel.element.querySelector('.review-panel__compose')).click();
@@ -194,6 +207,11 @@ export async function runTests() {
         await flush();
         shown.push(textOf(panel, '.review-panel__footer-error'));
         review.state.fail = null;
+
+        // A hand-over that went through says where, and offers to clear.
+        /** @type {HTMLElement} */ (panel.element.querySelector('.review-panel__compose')).click();
+        await flush();
+        shown.push(textOf(panel, '.review-panel__handed > span'), textOf(panel, '.review-panel__clear'));
 
         // The editor, for the whole file: its label, its buttons, and both refusals.
         const whole = /** @type {HTMLElement|null} */ (panel.element.querySelector('.review-panel__file-comment'));
@@ -241,7 +259,7 @@ export async function runTests() {
         panel.element.remove();
       });
 
-      assert(shown.length === 31, `expected every state drawn, got ${shown.length}: ${JSON.stringify(shown)}`);
+      assert(shown.length === 40, `expected every state drawn, got ${shown.length}: ${JSON.stringify(shown)}`);
       const raw = shown.filter((s) => !isPseudoLocalized(s));
       assert(raw.length === 0, `plain English under en-XA: ${JSON.stringify(raw)}`);
       assert(commentScope === 'Staged against HEAD',

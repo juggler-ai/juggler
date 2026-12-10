@@ -9,9 +9,12 @@
  * command log and the anchored popovers. Layout follows the pin, never the
  * viewport: by width, container queries on the pin (`git-pin`) — below 34rem
  * it is a stack showing one pane at a time (the root's `data-level` says
- * which), from 34rem a split, past 60rem full (the Refs list a sidebar beside
- * Changes and History); by height, what pins/git/layout writes on the root —
- * under 5.5rem tall it is a chip, the head line alone (`data-mode`).
+ * which), from 34rem a split. The rest is the mode pins/git/layout writes on
+ * the root (`data-mode`), as it needs the pin's height, which no container
+ * query here reads: under 5.5rem tall a chip, the head line alone; a column,
+ * the Refs list a sidebar beside Changes, History or Review with each list
+ * above its detail; and full, the sidebar beside the split, once the room
+ * beside the sidebar holds both panes.
  * @module pins/git/styles
  */
 
@@ -174,6 +177,20 @@ export function injectGitClientStyles() {
 
 .git-select-menu {
   max-height: min(70vh, 30rem);
+}
+
+/* A choice with a second line: its name, then what it means, quieter. */
+.git-select-menu__words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 22rem;
+}
+
+.git-select-menu__detail {
+  font-size: var(--font-size-meta);
+  color: var(--text-tertiary);
+  white-space: normal;
 }
 
 .git-select-menu__pending {
@@ -837,8 +854,8 @@ export function injectGitClientStyles() {
 }
 
 @container git-pin (width >= 34rem) {
-  .git-changes__body > .git-split,
-  .git-history__body > .git-split,
+  .git-changes__body > .git-split:not(.git-split--rows),
+  .git-history__body > .git-split:not(.git-split--rows),
   .git-refs__body > .git-split {
     display: block;
   }
@@ -849,49 +866,85 @@ export function injectGitClientStyles() {
   min-width: 0;
 }
 
-/* Beside Changes and History the Refs place is left unhidden, for a full pin
-   to show as a sidebar; at any other size it is not shown there. */
-.git-pin[data-place="changes"] .git-refs,
-.git-pin[data-place="history"] .git-refs {
+/* Beside Changes, History and Review the Refs place is left unhidden, for a
+   full or column pin to show as a sidebar; in any other mode it is not shown
+   there. */
+.git-pin:is([data-place="changes"], [data-place="history"], [data-place="review"]) .git-refs {
   display: none;
 }
 
-/* Full: beside Changes and History, the Refs list as a sidebar — its detail is
-   what the place it is beside shows. Refs is never a place of its own there
-   (git-pin's placeFor), so it has no tab beside any place. */
-@container git-pin (width > 60rem) {
-  .git-pin__place-btn[data-place="refs"] {
-    display: none;
-  }
+/* Full and column: beside Changes, History and Review, the Refs list as a
+   sidebar — its detail is what the place it is beside shows. Refs is never a
+   place of its own there (git-pin's placeFor), so it has no tab beside any
+   place. */
+.git-pin:is([data-mode="full"], [data-mode="column"]) .git-pin__place-btn[data-place="refs"] {
+  display: none;
+}
 
-  .git-pin[data-place="changes"] .git-refs,
-  .git-pin[data-place="history"] .git-refs {
-    position: relative;
-    display: flex;
-    order: -1;
-    flex: 0 0 clamp(10rem, var(--git-split-sidebar, 14rem), 40%);
-    border-right: 1px solid var(--border-divider);
-    background: var(--bg-primary);
-  }
+.git-pin:is([data-mode="full"], [data-mode="column"]):is([data-place="changes"], [data-place="history"], [data-place="review"]) .git-refs {
+  position: relative;
+  display: flex;
+  order: -1;
+  flex: 0 0 clamp(10rem, var(--git-split-sidebar, 14rem), 40%);
+  border-right: 1px solid var(--border-divider);
+  background: var(--bg-primary);
+}
 
-  .git-pin[data-place="changes"] .git-refs__body,
-  .git-pin[data-place="history"] .git-refs__body {
-    grid-template-columns: 1fr;
-  }
+.git-pin:is([data-mode="full"], [data-mode="column"]):is([data-place="changes"], [data-place="history"], [data-place="review"]) .git-refs__body {
+  grid-template-columns: 1fr;
+}
 
-  .git-pin[data-place="changes"] .git-refs > .git-split--sidebar,
-  .git-pin[data-place="history"] .git-refs > .git-split--sidebar {
-    display: block;
-  }
+/* These two need no place: in these modes Refs is only ever the sidebar. */
+.git-pin:is([data-mode="full"], [data-mode="column"]) .git-refs > .git-split--sidebar {
+  display: block;
+}
 
-  .git-pin[data-place="changes"] .git-refs__body > .git-split,
-  .git-pin[data-place="history"] .git-refs__body > .git-split,
-  .git-pin[data-place="changes"] .git-refs__detail,
-  .git-pin[data-place="history"] .git-refs__detail,
-  .git-pin[data-place="changes"] .git-refs__chip--conv,
-  .git-pin[data-place="history"] .git-refs__chip--conv {
-    display: none;
-  }
+.git-pin:is([data-mode="full"], [data-mode="column"]) :is(
+  .git-refs__body > .git-split,
+  .git-refs__detail,
+  .git-refs__chip--conv
+) {
+  display: none;
+}
+
+/* Column: beside the sidebar, each list above its detail, split by a share of
+   the height (pins/git/splitter's rows splits), clamped so the list keeps a few
+   rows and the detail more. */
+.git-pin[data-mode="column"] :is(.git-changes__body, .git-history__body) {
+  grid-template-columns: 1fr;
+  grid-template-rows: var(--git-split-at) 1fr;
+}
+
+.git-pin[data-mode="column"] .git-changes__body {
+  --git-split-at: clamp(5rem, var(--git-split-changes-rows, 30%), calc(100% - 10rem));
+}
+
+.git-pin[data-mode="column"] .git-history__body {
+  --git-split-at: clamp(6rem, var(--git-split-history-rows, 35%), calc(100% - 12rem));
+}
+
+.git-pin[data-mode="column"] :is(.git-changes__detail, .git-history__detail) {
+  border-top: 1px solid var(--border-divider);
+  border-left: 0;
+}
+
+.git-pin[data-mode="column"] :is(.git-changes__body, .git-history__body) > .git-split {
+  display: none;
+}
+
+.git-pin[data-mode="column"] :is(.git-changes__body, .git-history__body) > .git-split--rows {
+  display: block;
+  inset: var(--git-split-at) 0 auto;
+  width: auto;
+  height: 0.5rem;
+  margin: calc(-1 * var(--space-4)) 0 0;
+  cursor: var(--cursor-row-resize);
+}
+
+.git-pin[data-mode="column"] .git-split--rows::after {
+  inset: 0.1875rem 0 auto;
+  width: auto;
+  height: 0.125rem;
 }
 
 /* Squeezed: the head drops the repository's name when there is no other to

@@ -477,8 +477,10 @@ let mounts = 0;
  * @param {string} [options.place] - The place the pin opens in, put in its
  *   config unless the config names one: 'review' unless a case asks otherwise,
  *   since the suites that came before the Changes place are about the review.
- * @param {string} [options.width] - The body's width (default 60rem: split mode).
- * @param {string} [options.height] - The body's height (default 40rem).
+ * @param {string} [options.width] - The body's width (default 48rem: with the
+ *   default height, split mode).
+ * @param {string} [options.height] - The body's height (default 35rem: under a
+ *   column's 36rem).
  * @param {any} [options.status] - What `git.status()` answers with.
  * @param {any} [options.refs] - What `git.read('refs')` answers with, or a
  *   function of its options returning it (an Error rejects).
@@ -513,8 +515,8 @@ let mounts = 0;
  */
 export function mountPin(pin, options = {}) {
   const body = document.createElement('div');
-  body.style.width = options.width || '60rem';
-  body.style.height = options.height || '40rem';
+  body.style.width = options.width || '48rem';
+  body.style.height = options.height || '35rem';
   body.style.position = 'absolute';
   body.style.left = '-9999px';
   document.body.appendChild(body);

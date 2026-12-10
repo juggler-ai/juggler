@@ -923,10 +923,13 @@ abandon. A half-written question already in the box survives it, along with its
 attachments, and one undo takes the review back out.
 From a detached board, which has no composer of its own, it goes to the window the
 board was opened from; with neither a composer nor that window, it is sent as a
-message rather than dropped. **The comments are never cleared** — text sitting in
+message rather than dropped. It resolves with which of those happened —
+`'pasted'` (into a composer, here or in that window) or `'sent'` — so you can
+say where the review went. **The comments are never cleared** — text sitting in
 a box has not been said, so only `clear()` discards them, and a rejection (nowhere
 to put it, nothing to say) leaves them untouched too. Show what came back and
-leave the review alone.
+leave the review alone. `review.owner()` names the thread the draft belongs to
+(the conversation's title, for its root), for saying where comments are kept.
 
 **The board and your pin share a keyboard, and position decides who gets a key.**
 While focus is on the board itself — the region a reader lands on when the board

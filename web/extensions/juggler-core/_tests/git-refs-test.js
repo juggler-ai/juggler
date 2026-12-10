@@ -653,6 +653,26 @@ export async function runTests(_ctx) {
     m.teardown();
   });
 
+  await test('a stash spins the head’s Stash and Refresh until it ends', async () => {
+    const m = await mounted({ changes: changesOf([{ path: 'b.js', index: '.', worktree: 'M', unstaged: { added: 3, removed: 0 } }]) });
+    try {
+      m.holdRuns(true);
+      const stash = /** @type {HTMLButtonElement} */ (m.body.querySelector('.git-pin__command[data-command="stash-save"]'));
+      const refresh = /** @type {HTMLElement} */ (m.body.querySelector('.git-pin__refresh'));
+      await waitFor(() => !stash.disabled, 'Stash offered');
+      stash.click();
+      inPop('.git-pop__ok').click();
+      await waitFor(() => m.runs()[0], 'the stash run');
+      assert(m.runs()[0].op.kind === 'stash-save', `op ${JSON.stringify(m.runs()[0].op)}`);
+      await waitFor(() => stash.classList.contains('git-pin__command--spin'), 'Stash to spin');
+      assert(refresh.getAttribute('aria-busy') === 'true', 'Refresh says work is out');
+      m.finishRun(0);
+      await waitFor(() => !stash.classList.contains('git-pin__command--spin') && !refresh.hasAttribute('aria-busy'), 'the spin to end');
+    } finally {
+      m.teardown();
+    }
+  });
+
   await test('a right-click on a row selects it and opens its menu', async () => {
     const m = await mounted();
     const row = /** @type {HTMLElement} */ (m.body.querySelector('.git-refs__row[data-key="br:old"]'));
@@ -674,6 +694,36 @@ export async function runTests(_ctx) {
     m.emitChange([{ path: '', kinds: ['refs'] }]);
     await waitFor(() => m.reads().filter((/** @type {any} */ r) => r.kind === 'refs').length > before, 'the refs to be read again');
     m.teardown();
+  });
+
+  await test('the list keeps its scroll through a fold and a re-read, as a place and as the sidebar', async () => {
+    const many = refsOf({
+      ...refs,
+      branches: Array.from({ length: 80 }, (_, i) => ({ name: `b${i}`, sha: SHA, subject: 'S', date: 0, ahead: 0, behind: 0 })),
+    });
+    for (const [place, width] of [['refs', '48rem'], ['changes', '70rem']]) {
+      const m = mountPin(pin, { place, width, height: '20rem', refs: many, worktrees: { repo: '', trees: [main, other] } });
+      try {
+        await waitFor(() => m.body.querySelector('.git-refs__row[data-key="st:ccccccc"]'), 'the list drawn');
+        const scroll = /** @type {HTMLElement} */ (m.body.querySelector('.git-refs__scroll'));
+        assert(scroll.scrollHeight > scroll.clientHeight + 600, `${place}: the list overflows: ${scroll.scrollHeight}/${scroll.clientHeight}`);
+        scroll.scrollTop = 600;
+        const kept = m.body.querySelector('.git-refs__row[data-key="br:b0"]');
+        /** @type {HTMLElement} */ (m.body.querySelector('[data-section="tags"] .git-refs__fold')).click();
+        await nextTask();
+        await nextTask();
+        assert(scroll.scrollTop === 600, `${place}: a fold keeps the scroll: ${scroll.scrollTop}`);
+        const before = m.reads().filter((/** @type {any} */ r) => r.kind === 'refs').length;
+        m.emitChange([{ path: '', kinds: ['refs'] }]);
+        await waitFor(() => m.reads().filter((/** @type {any} */ r) => r.kind === 'refs').length > before, 'the refs read again');
+        await nextTask();
+        await nextTask();
+        assert(scroll.scrollTop === 600, `${place}: a re-read keeps the scroll: ${scroll.scrollTop}`);
+        assert(kept !== null && m.body.querySelector('.git-refs__row[data-key="br:b0"]') === kept, `${place}: an unchanged row is not drawn again`);
+      } finally {
+        m.teardown();
+      }
+    }
   });
 
   await test('Refs off screen reads nothing on a change, and reads once when shown again', async () => {

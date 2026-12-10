@@ -33,7 +33,8 @@ the current release). The project follows semantic versioning.
 - ⌘/Ctrl+Enter always sends a message; Alt+Enter still starts a new line
 - Fixed Enter sending the message while confirming Japanese, Chinese or Korean input
 - Fixed the agent pinning a second copy of something you'd already pinned
-- The Git pin shows more spinners when it is waiting
+- Git Review is clearer, stays up to date, and History compares commits in place
+- The Git pin keeps its Refs sidebar at more sizes, with fewer layout glitches
 - Markdown and HTML file pins have a Source button in their toolbar
 - SVG previews scale to fit the view, and zoom by pinch, Ctrl/⌘-scroll or buttons
 - Fixed agents refusing to open threads inside threads you nested yourself

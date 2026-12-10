@@ -24,6 +24,7 @@ import { icon } from './icons.js';
  * @property {string} value - What it is.
  * @property {string} label - What it says.
  * @property {string} [title] - A tooltip, saying more.
+ * @property {string} [detail] - A quieter second line under the label in the menu.
  * @property {string} [group] - The header it falls under; choices of one group are consecutive.
  * @property {string} [buttonLabel] - What the button says while it is chosen, when not `label`.
  */
@@ -114,7 +115,13 @@ export function createMenuSelect({ className, label, onChoose, expand, bare = fa
       row.setAttribute('aria-checked', String(choice.value === chosen));
       row.dataset.value = choice.value;
       row.tabIndex = -1;
-      row.append(createElement('span', 'text-truncate', choice.label));
+      if (choice.detail) {
+        const words = createElement('span', 'git-select-menu__words');
+        words.append(createElement('span', 'text-truncate', choice.label), createElement('span', 'git-select-menu__detail', choice.detail));
+        row.append(words);
+      } else {
+        row.append(createElement('span', 'text-truncate', choice.label));
+      }
       if (choice.title) row.title = choice.title;
       row.addEventListener('click', () => {
         close();

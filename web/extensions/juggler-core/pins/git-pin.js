@@ -37,7 +37,7 @@ import { createHead } from './git/head.js';
 import { createHistoryPlace } from './git/history-place.js';
 import { inlineError } from './git/inline-error.js';
 import { createMenuSelect } from './git/menu-select.js';
-import { markHeight, measureMode } from './git/layout.js';
+import { hasSidebar, markHeight, measureMode } from './git/layout.js';
 import { reviewFile } from './git/manifest.js';
 import { branchOf, createOperationBanner } from './git/operation-banner.js';
 import { askText, chooseAction, closePopover, confirmAction } from './git/popover.js';
@@ -97,6 +97,33 @@ injectStylesOnce('git-pin-styles', `
   font-family: var(--font-mono);
 }
 
+.git-pin__scope-label {
+  color: var(--text-secondary);
+}
+
+/* The scope control's row while there is no review panel to stand in: laid
+   out as the panel's own scope row, so the control does not move. */
+.git-pin__scope-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--stack-gap-tight) var(--space-12);
+  margin-bottom: var(--stack-gap);
+  color: var(--text-secondary);
+  font-size: var(--font-size-meta);
+}
+
+/* What an expression may be, on a line of its own under the field. */
+.git-pin__scope-hint {
+  flex: 1 0 100%;
+  color: var(--text-tertiary);
+}
+
+.git-pin__scope-hint[hidden],
+.git-pin__scope-back[hidden] {
+  display: none;
+}
+
 `);
 
 /** What a pin with the default scope compares, said once, at the top, in words (English source text). */
@@ -119,18 +146,18 @@ function english(source, params) {
   return markUntranslated(source.replace(/\{(\w+)\}/g, (_, name) => String(params?.[name] ?? '')));
 }
 
-/** The places, in the switcher's order, with their names (English source text). */
+/** The places, in the switcher's order, with their names and what each is for (English source text). */
 const PLACES = /** @type {const} */ ([
-  { id: 'changes', label: markForTranslation('Changes') },
-  { id: 'history', label: markForTranslation('History') },
-  { id: 'review', label: markForTranslation('Review') },
-  { id: 'refs', label: markForTranslation('Refs') },
+  { id: 'changes', label: markForTranslation('Changes'), hint: markForTranslation('Stage and commit your changes') },
+  { id: 'history', label: markForTranslation('History'), hint: markForTranslation('Browse the commits') },
+  { id: 'review', label: markForTranslation('Review'), hint: markForTranslation('Comment on a diff and send the comments to the agent') },
+  { id: 'refs', label: markForTranslation('Refs'), hint: markForTranslation('Worktrees, branches, tags and stashes') },
 ]);
 
 /** @typedef {'changes'|'history'|'review'|'refs'} PlaceId */
 
-/** @type {ReadonlySet<string>} The places a full-width pin shows the Refs list beside, as a sidebar. */
-const BESIDE_SIDEBAR = new Set(['changes', 'history']);
+/** @type {ReadonlySet<string>} The places a full or column pin shows the Refs list beside, as a sidebar. */
+const BESIDE_SIDEBAR = new Set(['changes', 'history', 'review']);
 
 /**
  * The narrowest gap in the head line, in rem, that the toast sits in: room for
@@ -199,6 +226,9 @@ function sectionChoices(config) {
 /** The select's value for "type an expression". */
 const CUSTOM = 'custom';
 
+/** The select's value for a comparison opened from elsewhere, which no expression can be. */
+const VISIT = '\u0000visit';
+
 /**
  * A short object id, as a person reads one.
  * @param {string|undefined} id - The id.
@@ -225,7 +255,9 @@ function uniformResolution(review) {
 }
 
 /**
- * The scope line for one review. A workspace's tree is named in it: the pin
+ * The scope line for one review, whole: what a comment written in it stores,
+ * and what the model reads (on screen, {@link scopeDetail} says only what the
+ * control beside it does not). A workspace's tree is named in it: the pin
  * follows the visible conversation, so the same pin shows the project one moment
  * and a worktree the next, and without the name the two read identically. Any
  * scope but the default is named as it was asked for, with the commits it came
@@ -262,13 +294,58 @@ function scopeLabel(review, scope, say) {
 }
 
 /**
- * A repository's second line: where its HEAD is and how far that has drifted
- * from what it tracks. The rail has one row per file under it, so this is the
- * only place the repository itself gets to say anything.
+ * The commits a comparison came to, in words: two for a range, one for a
+ * comparison against a commit.
+ * @param {{base?: string, target?: string}} resolved - What the server resolved it to.
+ * @returns {string} e.g. 'abc1234 to def5678', 'against abc1234'.
+ */
+function resolvedPhrase(resolved) {
+  return resolved.target
+    ? t('{base} to {target}', { base: shortId(resolved.base), target: shortId(resolved.target) })
+    : t('against {base}', { base: shortId(resolved.base) });
+}
+
+/**
+ * What the scope row says beside the control, on screen. The control already
+ * names a preset — its full meaning is the control's tooltip — so this says
+ * only what that name leaves out: the tree, for a workspace's; the branch a
+ * branch is measured from; the commits anything but the working tree came to,
+ * since `main` today is not `main` yesterday. An expression is shown as typed.
+ * A comparison opened from elsewhere (a stash) is named by the control, which
+ * offers it by the words it came with, so this says nothing of it but the tree.
+ * The comment's own words are {@link scopeLabel}'s.
+ * @param {import('../lib/git-client.js').GitReview} review - What the server reported.
+ * @param {string} scope - The scope the review was asked for.
+ * @param {string} [named] - The words of a comparison opened from elsewhere.
+ * @returns {string} The phrase, '' when the control says it all.
+ */
+function scopeDetail(review, scope, named) {
+  const resolved = uniformResolution(review);
+  /** @type {string[]} */
+  const parts = [];
+  if (!named) {
+    // An expression in the server's words where it has them (a range is git's
+    // notation, shown as given).
+    if (!scopePreset(scope)) parts.push(serverText(review.scope?.labelMessage, review.scope?.label || scope));
+    else if (scope === '@branch' && resolved?.baseName) parts.push(t('measured from {base}', { base: resolved.baseName }));
+  }
+  if (review.workspace) parts.push(t('in {workspace}', { workspace: review.workspace }));
+  if (resolved && scope !== DEFAULT_SCOPE && !named) parts.push(resolvedPhrase(resolved));
+  return parts.join(' · ');
+}
+
+/**
+ * A repository's second line. Reviewing the working tree, it is where HEAD is
+ * and how far that has drifted from what it tracks. Reviewing anything else,
+ * it is what the comparison came to here — said once, on the scope row, when
+ * every repository came to the same.
  * @param {import('../lib/git-client.js').GitReviewRepo} repo - The repository.
+ * @param {string} scope - The scope the review was asked for.
+ * @param {boolean} uniform - Whether every repository resolved it alike.
  * @returns {string} The phrase, e.g. 'develop · 2 ahead · abcdef1'.
  */
-function repoDetail(repo) {
+function repoDetail(repo, scope, uniform) {
+  if (scope !== DEFAULT_SCOPE) return !uniform && repo.base ? resolvedPhrase(repo) : '';
   /** @type {string[]} */
   const parts = [branchPhrase(repo)];
   if (repo.upstream) parts.push(`→ ${repo.upstream}`);
@@ -277,9 +354,6 @@ function repoDetail(repo) {
   else if (repo.upstream) parts.push(t('Up to date'));
   if (repo.initial) parts.push(t('No commits yet'));
   else if (repo.head) parts.push(repo.head.slice(0, 7));
-  if (repo.stashes > 0) {
-    parts.push(t('{count, plural, one {{count} stash} other {{count} stashes}}', { count: repo.stashes }));
-  }
   return parts.filter(Boolean).join(' · ');
 }
 
@@ -299,16 +373,19 @@ function repoNote(repo) {
  * The panel knows nothing about git, so everything git-shaped is said here.
  * @param {import('../lib/git-client.js').GitReview} review - What the server reported.
  * @param {string} scope - The scope it was asked for.
+ * @param {{label: string, comment: string}|null} [named] - The words of a
+ *   comparison opened from elsewhere: on screen, and as a comment stores them.
  * @returns {any} The manifest.
  */
-function toManifest(review, scope) {
+function toManifest(review, scope, named = null) {
   const repos = review.repos || [];
   // Only a lone repo at the project root goes unnamed; anything else is one of
   // several, and an unlabelled block would not say which.
   const showNames = !(repos.length === 1 && !repos[0]?.path);
+  const uniform = uniformResolution(review) !== null;
   return {
-    scope: scopeLabel(review, scope, t),
-    commentScope: scopeLabel(review, scope, english),
+    scope: scopeDetail(review, scope, named?.label),
+    commentScope: named ? named.comment : scopeLabel(review, scope, english),
     scopeKey: scope === DEFAULT_SCOPE ? '' : scope,
     complete: review.complete === true,
     warnings: review.warnings || [],
@@ -316,9 +393,11 @@ function toManifest(review, scope) {
     groups: repos.map((repo) => ({
       key: repo.path || '',
       name: showNames ? repoLabel(review.root, repo.path) : '',
-      detail: repoDetail(repo),
+      detail: repoDetail(repo, scope, uniform),
       note: repoNote(repo),
-      files: (repo.files || []).map((file) => reviewFile(review.root, repo.path, file)),
+      // A comparison ending at a commit shows that commit's files, not the
+      // ones on disk today, which Open and Reveal would reach.
+      files: (repo.files || []).map((file) => reviewFile(review.root, repo.path, file, { past: Boolean(repo.target) })),
     })),
   };
 }
@@ -512,6 +591,17 @@ class GitPin extends PinboardItemType {
     let review = null;
     /** The scope `review` was read in, which every patch of it is read in too. */
     let reviewScope = DEFAULT_SCOPE;
+    /**
+     * A comparison shown at another place's asking (a stash) or a comment's (one
+     * written in another comparison), without becoming the pin's own: its scope,
+     * its words on screen and in a comment, and the place to go Back to.
+     * @type {{scope: string, label: string, comment: string, from: PlaceId}|null}
+     */
+    let visit = null;
+    /** @type {{label: string, comment: string}|null} The words of the visit `review` was read for, null for the pin's own comparison. */
+    let reviewVisit = null;
+    /** Where the scope control stands, drawn as the panel's scope row is, while there is no panel to stand in. */
+    const barRow = createElement('div', 'git-pin__scope-row');
     /** @type {any} */
     let drawn = null;
     let error = '';
@@ -572,16 +662,36 @@ class GitPin extends PinboardItemType {
       clear: () => context.services.review.clear(),
       compose: () => context.services.review.compose(),
     };
+    /**
+     * The repository of the review on screen a file is in.
+     * @param {string} repo - The file's repository, as the panel names it.
+     * @returns {import('../lib/git-client.js').GitReviewRepo|undefined} It.
+     */
+    const reviewRepo = (repo) => (review?.repos || []).find((r) => (r.path || '') === repo);
     const panel = createReviewPanel({
       scopeLabel: t(SCOPE_LABEL),
       loadPatch: (file, options) => gitOf().diff(file.repo, file.path,
         { ...options, scope: reviewScope, ...(reviewConv ? { conv: reviewConv } : {}), ...workspaceOption() }),
       review: reviewService,
+      // The file as the comparison's newer side has it: the commit it ends at,
+      // or the working tree ('') for one that ends there.
+      loadBlame: (file, options) => gitOf().read('blame', {
+        repo: file.repo, ...workspaceOption(), blame: { path: file.path, rev: reviewRepo(file.repo)?.target || '' }, signal: options?.signal,
+      }),
+      showScope: (key, label) => openScope(key, label),
     });
 
-    // The scope control: the presets by name, and Custom… for an expression,
-    // which is typed into a field that remembers what this pin was asked before.
+    // The scope control: "Compare", the presets by name with what each means,
+    // the expressions this pin was asked before, and Custom… for a new one,
+    // which is typed into a field with its syntax said under it. While a
+    // comparison opened from elsewhere is shown, it is the control's choice,
+    // and Back beside it returns to where it was opened from.
     const bar = createElement('div', 'git-pin__scope-bar');
+    const compareLabel = createElement('span', 'git-pin__scope-label', t('Compare'));
+    const back = /** @type {HTMLButtonElement} */ (createElement('button', 'git-pin__scope-back btn btn-xs btn-neutral'));
+    back.type = 'button';
+    back.hidden = true;
+    back.addEventListener('click', () => leaveVisit());
     const select = createMenuSelect({
       className: 'git-pin__scope-select',
       label: t('Compare'),
@@ -589,7 +699,8 @@ class GitPin extends PinboardItemType {
         if (value === CUSTOM) {
           input.hidden = false;
           apply.hidden = false;
-          input.value = scopePreset(scope) ? '' : scope;
+          hint.hidden = false;
+          input.value = scopePreset(scope) || visit ? '' : scope;
           input.focus();
           return;
         }
@@ -607,9 +718,10 @@ class GitPin extends PinboardItemType {
     input.title = t(SCOPE_SYNTAX);
     input.setAttribute('aria-label', t('Git diff expression'));
     input.setAttribute('list', listId);
-    const apply = /** @type {HTMLButtonElement} */ (createElement('button', 'git-pin__scope-apply btn btn-xs btn-neutral', t('Show')));
+    const apply = /** @type {HTMLButtonElement} */ (createElement('button', 'git-pin__scope-apply btn btn-xs btn-neutral', t('Apply')));
     apply.type = 'button';
-    bar.append(select.element, input, apply, reviewBusy.element, recentList);
+    const hint = createElement('div', 'git-pin__scope-hint', t(SCOPE_SYNTAX));
+    bar.append(back, compareLabel, select.element, input, apply, reviewBusy.element, recentList, hint);
 
     /** @returns {string[]} The expressions this pin remembers. */
     const recent = () => normalizeRecent(config.recent);
@@ -618,15 +730,27 @@ class GitPin extends PinboardItemType {
       // @turn compares a conversation's turn, so it is offered only when there is
       // one, and kept while the pin shows it so the control still names it.
       const offerTurn = Boolean(turnConv()) || scope === TURN_SCOPE;
-      const custom = !scopePreset(scope);
-      select.set([
-        ...SCOPE_PRESETS.filter((preset) => offerTurn || preset.id !== TURN_SCOPE)
-          .map((preset) => ({ value: preset.id, label: t(preset.label), title: t(preset.description) })),
-        { value: CUSTOM, label: t('Custom…') },
-      ], custom ? CUSTOM : scope);
+      const custom = !visit && !scopePreset(scope);
+      /** @type {import('./git/menu-select.js').MenuChoice[]} */
+      const choices = SCOPE_PRESETS.filter((preset) => offerTurn || preset.id !== TURN_SCOPE)
+        .map((preset) => ({ value: preset.id, label: t(preset.label), detail: t(preset.description), title: t(preset.description) }));
+      // The expression in force is Custom…, with its field; the others asked
+      // before are a pick away, under their own header.
+      for (const entry of recent()) {
+        if (entry !== scope || visit) choices.push({ value: entry, label: entry, group: t('Recent') });
+      }
+      choices.push({ value: CUSTOM, label: t('Custom…'), group: t('Other') });
+      if (visit) choices.push({ value: VISIT, label: visit.label, group: t('Other') });
+      select.set(choices, visit ? VISIT : custom ? CUSTOM : scope);
       input.hidden = !custom;
       apply.hidden = !custom;
+      hint.hidden = !custom;
       if (custom) input.value = scope;
+      back.hidden = !visit;
+      if (visit) {
+        back.textContent = t('{place, select, refs {‹ Back to Refs} history {‹ Back to History} changes {‹ Back to Changes} other {‹ Back to {scope}}}',
+          { place: visit.from, scope: scopeName(scope) });
+      }
       recentList.replaceChildren(...recent().map((entry) => {
         const option = /** @type {HTMLOptionElement} */ (createElement('option'));
         option.value = entry;
@@ -639,16 +763,23 @@ class GitPin extends PinboardItemType {
       // have caused — a scope the server refused has to be correctable from where
       // it is reported. It stays out of the way of a first read still under way.
       // With a review on screen the control sits in the panel's scope row,
-      // beside the words describing what it chose; without one there is no row,
-      // and it sits above the message it may have caused.
+      // beside the words describing what it chose; without one there is no
+      // panel, and it sits above the message it may have caused in a row of
+      // its own, drawn as the panel's is, so it stays where it was.
       const inPanel = Boolean(review && !review.gitMissing && (review.repos || []).length > 0);
-      bar.classList.toggle('git-pin__scope-bar--in-panel', inPanel);
+      // In either row, the row spaces it.
+      bar.classList.toggle('git-pin__scope-bar--in-panel', inPanel || Boolean(error || visit));
       if (inPanel) {
         body.replaceChildren(content);
         panel.setScopeControl(bar);
       } else {
         panel.setScopeControl(null);
-        body.replaceChildren(...(error ? [bar, content] : [content]));
+        if (error || visit) {
+          barRow.replaceChildren(bar);
+          body.replaceChildren(barRow, content);
+        } else {
+          body.replaceChildren(content);
+        }
       }
 
       if (!review) {
@@ -684,8 +815,12 @@ class GitPin extends PinboardItemType {
 
       if (panel.element.parentNode !== content) content.replaceChildren(panel.element);
       if (drawn !== review) {
+        // A re-read of what is already on screen keeps the diff being read,
+        // and the comment being written, where they are: anything else that
+        // changes what is shown sets `drawn` back to null first.
+        const again = drawn !== null;
         drawn = review;
-        panel.setManifest(toManifest(review, reviewScope));
+        panel.setManifest(toManifest(review, reviewScope, reviewVisit), again ? { quiet: true } : undefined);
       }
       // A failed refresh keeps the last good review on screen and says so
       // underneath: blanking the panel loses more than the staleness costs.
@@ -694,7 +829,8 @@ class GitPin extends PinboardItemType {
 
     const refresh = async () => {
       const mine = ++generation;
-      const asked = scope;
+      const asked = visit ? visit.scope : scope;
+      const named = visit ? { label: visit.label, comment: visit.comment } : null;
       const conv = asked === TURN_SCOPE ? turnConv() : '';
       askedConv = conv;
       try {
@@ -704,6 +840,7 @@ class GitPin extends PinboardItemType {
         if (!live || mine !== generation) return;
         review = next;
         reviewScope = asked;
+        reviewVisit = named;
         reviewConv = conv;
         error = '';
       } catch (e) {
@@ -713,19 +850,56 @@ class GitPin extends PinboardItemType {
       render();
     };
 
+    // Review follows the tree as Changes does: a change re-reads it while it
+    // is on screen — one read out at a time, and one more after it for
+    // whatever changed meanwhile — and is only noted while it is not, to be
+    // read once when it is shown again.
+    let following = false;
+    let followAgain = false;
+    let reviewStale = false;
+    const followTree = () => {
+      if (!live || !reviewRead || review === null) return;
+      if (place !== 'review') {
+        reviewStale = true;
+        return;
+      }
+      if (following) {
+        followAgain = true;
+        return;
+      }
+      following = true;
+      void refresh().finally(() => {
+        following = false;
+        if (followAgain) {
+          followAgain = false;
+          followTree();
+        }
+      });
+    };
+
+    /** Drop the review on screen, which no longer answers what is asked, and read the one that does. */
+    const rereview = () => {
+      review = null;
+      drawn = null;
+      error = '';
+      reviewStale = false;
+      syncControls();
+      render();
+      void refresh();
+    };
+
     /**
      * Review something else. A different scope is a different review, so what
      * was on screen goes rather than sitting under a control that no longer
-     * describes it; the pin's config is what remembers the choice.
+     * describes it; the pin's config is what remembers the choice. A
+     * comparison opened from elsewhere is left for it.
      * @param {string} raw - The scope as chosen or typed.
      */
     const choose = (raw) => {
       const next = normalizeScope(raw);
+      visit = null;
       if (next !== scope) {
         scope = next;
-        review = null;
-        drawn = null;
-        error = '';
         const saved = { ...config };
         delete saved.scope;
         // A turn chosen here is the visible conversation's, whichever that is.
@@ -734,9 +908,58 @@ class GitPin extends PinboardItemType {
         if (!scopePreset(next)) saved.recent = normalizeRecent([next, ...recent()]);
         writeInPlace(saved, 'scope');
       }
+      rereview();
+    };
+
+    /**
+     * Show a comparison another place, or a comment, asked for: a stash, a
+     * commit's changes. It is a visit, not a choice — the pin's own comparison
+     * and the place it opens on stay as they were, so nothing about the pin
+     * changes until the user chooses in the control — and it is named by the
+     * words it came with, not by git's notation for it.
+     * @param {string} key - The scope; '' for the working tree.
+     * @param {{label?: string, comment?: string}} [words] - What to call it on
+     *   screen, and in the comments written in it (English). Absent: its name.
+     */
+    const showScope = (key, words = {}) => {
+      const target = normalizeScope(key || DEFAULT_SCOPE);
+      const from = visit ? visit.from : place;
+      visit = target === scope ? null : {
+        scope: target,
+        label: words.label || scopeName(target),
+        comment: words.comment || words.label || target,
+        from,
+      };
+      reviewRead = true;
+      rereview();
+      showPlace('review');
+    };
+
+    /**
+     * A comment's comparison, picked from the draft's footer: shown as a visit,
+     * named as the comments there name it, or the pin's own when it is that.
+     * @param {string} key - The comments' scope, '' for the working tree.
+     * @param {string} label - Their words for it.
+     */
+    const openScope = (key, label) => {
+      showScope(key, { label, comment: label });
+    };
+
+    /** Back: leave the comparison opened from elsewhere for the place it was opened from, which reads the pin's own afresh when shown. */
+    const leaveVisit = () => {
+      const from = visit?.from || 'review';
+      visit = null;
+      review = null;
+      drawn = null;
+      error = '';
       syncControls();
       render();
-      void refresh();
+      if (from === 'review') {
+        void refresh();
+        return;
+      }
+      reviewRead = false;
+      showPlace(from);
     };
 
     input.addEventListener('keydown', (event) => {
@@ -815,6 +1038,24 @@ class GitPin extends PinboardItemType {
     let promptSurface = null;
     /** @type {Set<string>} Jobs whose question was declined here: their failure needs no toast. */
     const declinedHere = new Set();
+    /** @type {Map<string, number>} The local writes Refs and History started that are still out, counted by kind. */
+    const localWrites = new Map();
+
+    /**
+     * A write from Refs or History started: the head spins until it settles.
+     * @param {string} kind - Its kind.
+     * @param {Promise<unknown>} work - It, until it settles.
+     */
+    const working = (kind, work) => {
+      localWrites.set(kind, (localWrites.get(kind) || 0) + 1);
+      renderHead();
+      void work.catch(() => {}).finally(() => {
+        const left = (localWrites.get(kind) || 1) - 1;
+        if (left) localWrites.set(kind, left);
+        else localWrites.delete(kind);
+        if (live) renderHead();
+      });
+    };
 
     /**
      * @param {string} repo - A repository of the tree in view.
@@ -842,7 +1083,7 @@ class GitPin extends PinboardItemType {
       const first = firstFetches.get(fetchKey(repo));
       const fetching = Boolean(first?.fetching) || [...netJobs.values()].some((j) => j.auto && (j.repo || '') === repo);
       current = primaryOf({ read, changed, staged, conflicts, committing, job: runningJobOf(repo), fetching });
-      head.update({ repoName, read, changed, primary: current, fetching, offline: first?.offline || '' });
+      head.update({ repoName, read, changed, primary: current, fetching, offline: first?.offline || '', writing: new Set(localWrites.keys()) });
       fitHead();
       banner.update({ stopped: stoppedOf(read), conflicts, head: read?.head?.sha || '', busy: operationBusy });
       const prompt = current.kind === 'answer' ? current.job?.prompt : null;
@@ -1362,17 +1603,6 @@ class GitPin extends PinboardItemType {
       setWorkspace(view.viewId, view.viewRepo);
     };
 
-    /**
-     * Bring Review forward on a scope another place chose: a stash, a range of
-     * commits.
-     * @param {string} next - The scope.
-     */
-    const showScope = (next) => {
-      reviewRead = true;
-      choose(next);
-      showPlace('review', true);
-    };
-
     const refs = createRefsPlace({
       git: events.git,
       workspaces: () => context.services.workspaces,
@@ -1420,6 +1650,7 @@ class GitPin extends PinboardItemType {
       sidebar: () => sidebarShown(),
       visible: () => place === 'refs' || sidebarShown(),
       showRepo: (repo) => changes.showRepo(repo),
+      working,
     });
     refs.element.classList.add('git-pin__place', 'git-pin__place--refs');
 
@@ -1440,6 +1671,7 @@ class GitPin extends PinboardItemType {
       showChanges: () => showPlace('changes', true),
       levelChanged: () => syncLevel(),
       treeGone: (e) => treeGone(e),
+      working,
     });
     history.element.classList.add('git-pin__place', 'git-pin__place--history');
     head.handlers.branch = (anchor) => refs.openSwitcher(anchor);
@@ -1489,7 +1721,9 @@ class GitPin extends PinboardItemType {
       if (live && !isPinned(config)) followedRepos();
     });
     const watchResync = () => events.git().watch?.((event) => {
-      if (live && event.type === 'git-resync') void readRepos();
+      if (!live) return;
+      if (event.type === 'git-resync') void readRepos();
+      if (event.type === 'git-resync' || event.type === 'git-change') followTree();
     }, workspaceOption());
     let unwatchResync = watchResync();
     /** The workspace the watches were taken out for. */
@@ -1515,6 +1749,8 @@ class GitPin extends PinboardItemType {
       history.setTree();
       void readRepos();
       if (rereview) {
+        visit = null;
+        syncControls();
         review = null;
         drawn = null;
         error = '';
@@ -1536,6 +1772,7 @@ class GitPin extends PinboardItemType {
     for (const p of PLACES) {
       const tab = /** @type {HTMLButtonElement} */ (createElement('button', 'git-pin__place-btn'));
       tab.append(createElement('span', 'git-pin__place-label', t(p.label)));
+      tab.title = t(p.hint);
       tab.type = 'button';
       tab.dataset.place = p.id;
       tab.setAttribute('role', 'tab');
@@ -1566,8 +1803,9 @@ class GitPin extends PinboardItemType {
       review: {
         element: body,
         shown: () => {
-          if (reviewRead) return;
+          if (reviewRead && !reviewStale) return;
           reviewRead = true;
+          reviewStale = false;
           void refresh();
         },
         refresh: () => { void refresh(); },
@@ -1578,18 +1816,23 @@ class GitPin extends PinboardItemType {
       },
       refs,
     };
-    // The places sit in a row, so a full-width pin can show the Refs list as
-    // a sidebar beside Changes or History.
+    // The places sit in a row, so a full or column pin can show the Refs list
+    // as a sidebar beside Changes, History or Review.
     const main = createElement('div', 'git-pin__main');
     main.append(changes.element, history.element, body, refs.element);
 
     // The splits between each place's list and detail, and the sidebar's
     // width, as the user last left them.
     applySplits(root, normalizeSplits(config.splits));
+    /** Put the pin in the mode its size puts it in; set below, with the modes. */
+    let relayout = () => {};
     /** @param {import('./git/splitter.js').Splits} next - The splits. */
     const saveSplits = (next) => {
       const { splits: _old, ...rest } = config;
       writeInPlace(Object.keys(next).length ? { ...rest, splits: next } : rest, 'pane sizes');
+      // The sidebar's width decides whether the pin is full (pins/git/layout),
+      // and moving it resizes nothing the pin is watching.
+      relayout();
     };
     /**
      * @param {HTMLElement|null} on - What the handle is placed in.
@@ -1602,8 +1845,12 @@ class GitPin extends PinboardItemType {
         name, label, root, box: () => on.getBoundingClientRect(), splits: () => normalizeSplits(config.splits), onChange: saveSplits,
       }));
     };
+    // A list beside its detail and a list above it each have a split of their
+    // own; the stylesheet shows the one for the mode in force.
     splitHandle(changes.element.querySelector('.git-changes__body'), 'changes', t('Resize the file list'));
+    splitHandle(changes.element.querySelector('.git-changes__body'), 'changes-rows', t('Resize the file list'));
     splitHandle(history.element.querySelector('.git-history__body'), 'history', t('Resize the commit list'));
+    splitHandle(history.element.querySelector('.git-history__body'), 'history-rows', t('Resize the commit list'));
     splitHandle(refs.element.querySelector('.git-refs__body'), 'refs', t('Resize the refs list'));
     splitHandle(refs.element, 'sidebar', t('Resize the sidebar'));
     // The log is the tree's, under every place: History, Refs and the head run
@@ -1618,27 +1865,28 @@ class GitPin extends PinboardItemType {
      */
     /** Whether the Refs list was on screen as the sidebar when last measured. */
     let sidebarWasShown = false;
-    /** @returns {boolean} Whether the Refs list is on screen as the sidebar: a full pin, beside Changes or History. */
-    const sidebarShown = () => measureMode(root) === 'full' && BESIDE_SIDEBAR.has(place);
+    /** @returns {boolean} Whether the Refs list is on screen as the sidebar: a full or column pin, beside Changes, History or Review. */
+    const sidebarShown = () => hasSidebar(measureMode(root)) && BESIDE_SIDEBAR.has(place);
     /**
-     * The place shown for the one chosen. A full pin shows Refs only as the
-     * sidebar, so Refs chosen there is the place beside it — the one shown, if
-     * it has the sidebar, else History — while the config keeps Refs, which a
-     * narrower pin shows again.
+     * The place shown for the one chosen. A full or column pin shows Refs only
+     * as the sidebar, so Refs chosen there is the place beside it — the one
+     * shown, if it has the sidebar, else History — while the config keeps Refs,
+     * which a pin of another mode shows again.
      * @param {PlaceId} chosen - The place asked for.
      * @returns {PlaceId} The place to show.
      */
     const placeFor = (chosen) => {
-      if (chosen !== 'refs' || measureMode(root) !== 'full') return chosen;
+      if (chosen !== 'refs' || !hasSidebar(measureMode(root))) return chosen;
       return BESIDE_SIDEBAR.has(place) ? place : 'history';
     };
     const syncMode = () => {
       const mode = measureMode(root);
       if (root.dataset.mode !== mode) root.dataset.mode = mode;
       markHeight(root);
-      // The switcher stands in the head line when a split or full pin's line
-      // holds it with every command; otherwise it has the head's second row.
-      const inLine = head.fit(switcher, mode === 'split' || mode === 'full');
+      // The switcher stands in the head line when a split, column or full
+      // pin's line holds it with every command; otherwise it has the head's
+      // second row.
+      const inLine = head.fit(switcher, mode === 'split' || hasSidebar(mode));
       // The toast's home is always the empty end of a row of controls, so it
       // covers no button anyone wants next: the switcher's row when it has one,
       // over the head line in a chip, and the line's gap between the switcher
@@ -1650,20 +1898,21 @@ class GitPin extends PinboardItemType {
       if (toast.element.parentElement !== toastHome) toastHome.append(toast.element);
       // The sidebar is read as the place is, the first time it comes on
       // screen; after that the place's watch keeps it current.
-      const sidebar = mode === 'full' && BESIDE_SIDEBAR.has(place);
+      const sidebar = hasSidebar(mode) && BESIDE_SIDEBAR.has(place);
       if (sidebar && !sidebarWasShown) refs.shown();
       sidebarWasShown = sidebar;
     };
     fitHead = syncMode;
-    const resizes = new ResizeObserver(() => {
+    relayout = () => {
       if (!live) return;
-      // Refs, chosen, becomes the sidebar's neighbour as the pin widens to
-      // full, and Refs again as it narrows.
+      // Refs, chosen, becomes the sidebar's neighbour as the pin grows to a
+      // column or full, and Refs again as it shrinks.
       const chosen = placeOf(config);
       const shown = chosen === 'refs' ? placeFor('refs') : place;
       if (shown !== place) showPlace(shown);
       else syncMode();
-    });
+    };
+    const resizes = new ResizeObserver(() => relayout());
     resizes.observe(root);
 
     // Back in sight after STALE_AFTER_MS or more, every place reads again, as
@@ -1676,8 +1925,8 @@ class GitPin extends PinboardItemType {
     if (sight) absence.set('host', !sight.isVisible());
 
     /**
-     * @param {PlaceId} chosen - The place to show; a full pin shows another for
-     *   Refs (placeFor).
+     * @param {PlaceId} chosen - The place to show; a full or column pin shows
+     *   another for Refs (placeFor).
      * @param {boolean} [save] - Whether the user chose it, so it is remembered.
      */
     const showPlace = (chosen, save = false) => {
@@ -1685,8 +1934,8 @@ class GitPin extends PinboardItemType {
       place = next;
       root.dataset.place = next;
       const table = /** @type {Record<PlaceId, PinPlace>} */ (places);
-      // Refs is left unhidden beside Changes and History: the stylesheet shows
-      // it there as a sidebar when the pin is full, and not at any other size.
+      // Refs is left unhidden beside Changes, History and Review: the stylesheet shows
+      // it there as a sidebar when the pin is full or a column, and not otherwise.
       for (const [id, p] of Object.entries(table)) {
         p.element.hidden = id !== next && !(id === 'refs' && BESIDE_SIDEBAR.has(next));
       }
@@ -1744,6 +1993,9 @@ class GitPin extends PinboardItemType {
         const turnMoved = !rescoped && scope === TURN_SCOPE && turnConv() !== askedConv;
         if (rescoped || movedTree || turnMoved) {
           scope = configured;
+          // The pin is asked for another comparison, or another tree: what was
+          // opened from elsewhere is about the one it was showing.
+          visit = null;
           review = null;
           drawn = null;
           error = '';

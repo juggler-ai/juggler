@@ -39,6 +39,9 @@ DEADCODE_VERSION := v0.53.0
 #   - core.ProjectImportRecords: which transcripts a project has imported,
 #     read from disk without opening a session, for an importer outside this
 #     module.
+#   - core.ProjectConversationFolders: every conversation folder of a project,
+#     read from disk without opening a session, for a reader outside this
+#     module (ProjectImportRecords is its only caller here).
 DEADCODE_SEAMS := \
 	cmd/juggler/tunnel/tunnel.go:RegisterMode \
 	cmd/juggler/tunnel/lan_announcer.go:RegisterLANAnnouncer \
@@ -47,4 +50,5 @@ DEADCODE_SEAMS := \
 	cmd/juggler/providers/claudecode/transcripts.go:ConfigDirs \
 	cmd/juggler/providers/claudecode/transcripts.go:JugglerSessionUUIDs \
 	cmd/juggler/providers/openaicodex/transcripts.go:CodexHomes \
-	cmd/juggler/core/conv_import.go:ProjectImportRecords
+	cmd/juggler/core/conv_import.go:ProjectImportRecords \
+	cmd/juggler/core/project_conversations.go:ProjectConversationFolders

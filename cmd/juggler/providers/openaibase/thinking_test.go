@@ -76,6 +76,11 @@ func TestOpenAIThinkingSpec(t *testing.T) {
 			model:      "gpt-6.2-sol",
 			wantLevels: []string{"low", "medium", "high", "xhigh", "max"},
 		},
+		{
+			// GPT-6.3 Astra: GPT-6.2 Astra's set, likewise without a default.
+			model:      "gpt-6.3-astra",
+			wantLevels: []string{"low", "medium", "high", "xhigh", "max"},
+		},
 		{model: "gpt-4o", noControl: true},
 		{model: "gpt-3.5-turbo", noControl: true},
 		{model: "o1-mini", noControl: true}, // no reasoning_effort

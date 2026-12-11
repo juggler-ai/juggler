@@ -70,14 +70,14 @@ func EffortSpec(defaultLevel string, levels ...string) ThinkingSpec {
 func OpenAIThinkingSpec(modelID string) ThinkingSpec {
 	m := strings.ToLower(modelID)
 
-	// GPT-6.2 Astra and Sol: low to max, and both reject "none" (OpenAI's
-	// deployment checklist and both model pages). No default is documented,
-	// so none is labelled; the model's own default applies when no level is
-	// sent. "max" is accepted on the Responses API, which every GPT-5.6+
-	// model is sent through (IsResponsesAPIModel); Chat Completions answers
-	// it with a 400 naming low…xhigh, so a path that forced Chat Completions
-	// for these models would need its own set.
-	if strings.HasPrefix(m, "gpt-6.2-astra") || strings.HasPrefix(m, "gpt-6.2-sol") {
+	// GPT-6.3 Astra, GPT-6.2 Astra and Sol: low to max, and all reject "none"
+	// (OpenAI's deployment checklist and the model pages). No default is
+	// documented, so none is labelled; the model's own default applies when no
+	// level is sent. "max" is accepted on the Responses API, which every
+	// GPT-5.6+ model is sent through (IsResponsesAPIModel); Chat Completions
+	// answers it with a 400 naming low…xhigh, so a path that forced Chat
+	// Completions for these models would need its own set.
+	if strings.HasPrefix(m, "gpt-6.3-astra") || strings.HasPrefix(m, "gpt-6.2-astra") || strings.HasPrefix(m, "gpt-6.2-sol") {
 		return EffortSpec("", "low", "medium", "high", "xhigh", "max")
 	}
 

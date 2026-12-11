@@ -30,6 +30,7 @@ the current release). The project follows semantic versioning.
 - Settings' Defaults tab is split into Models, Conversations and Sub-agents tabs
 - `$` skills and `/` commands match anywhere in names, then descriptions
 - Z.AI conversations start on GLM-5.4 by default, not GLM-4.5
+- GPT-6.3 Astra supported, with its full context window and reasoning levels
 - Fixed compaction failing with "final call returned no summary"
 - Fixed conversations growing with every compaction until they could no longer open
 - Fixed /compact timing out on long conversations

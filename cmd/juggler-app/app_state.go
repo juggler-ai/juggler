@@ -359,6 +359,10 @@ type appState struct {
 	// window shows (window_holds.go).
 	holdKick chan struct{}
 	holdSync chan chan struct{}
+	// retargets counts the retargets under way (retarget), each of which
+	// reaches the registry after its caller has returned, so whatever ends the
+	// registry can wait them out first.
+	retargets sync.WaitGroup
 	// serverBuild is the build of server the app uses (machineserver.BuildOf
 	// its bundled server); "" is its own version.
 	serverBuild string

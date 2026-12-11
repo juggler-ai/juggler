@@ -793,7 +793,9 @@ func showing(v windowView) func(windowView) bool {
 // window onto it would, and shows what was planned: spec's page, or the
 // stand-in for it when it still cannot be shown.
 func (a *appState) retarget(e *winEntry, from func(windowView) bool, spec windowSpec, opts windowOpts) {
+	a.retargets.Add(1)
 	go func() {
+		defer a.retargets.Done()
 		p := a.planWindow(spec, opts)
 		if a.showView(e, from, p.view, p.opts) == "" {
 			retargeted(e, nil)

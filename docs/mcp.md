@@ -88,6 +88,31 @@ An HTTP endpoint, with any headers it needs:
 one for `"http"`, so a server block copied from another agent works as-is.
 Juggler stores it under `transport` next time it writes the file.
 
+#### Example: Floo
+
+[Floo](https://getfloo.com/docs/guides/mcp) lets you build and run production
+web apps with your agent: hosting, Postgres, auth, scheduled jobs and storage,
+managed through MCP. Its remote server speaks Streamable HTTP and takes your
+Floo API key as a bearer token, so it connects with the static-header config
+above and no proxy. Set the key as the value of `FLOO_KEY` in your Floo
+settings, then paste it into the header:
+
+```json
+{
+  "mcpServers": {
+    "floo": {
+      "transport": "http",
+      "url": "https://api.getfloo.com/mcp",
+      "headers": { "Authorization": "Bearer <your FLOO_KEY>" }
+    }
+  }
+}
+```
+
+Floo exposes 40 tools for creating and deploying apps and managing their
+databases, sign-in, scheduled jobs, storage, secrets and logs. Once connected
+they appear as `mcp__floo__…` alongside Juggler's own tools.
+
 ### Every key
 
 | Key | Applies to | What it does |

@@ -6,6 +6,7 @@ the current release). The project follows semantic versioning.
 
 ## [Unreleased]
 
+- Docs: Floo added as a worked remote MCP server example
 - Clicking the token meter shows where tokens go: MCP servers, tools, instructions, provider
 - Files pinned on the pinboard can be edited and saved in place
 - New conversations show their starting token cost when tools make it large

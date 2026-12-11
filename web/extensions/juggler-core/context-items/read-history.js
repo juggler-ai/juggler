@@ -517,7 +517,10 @@ export function checkFileFreshness(conversation, session, path, currentHash, too
   if (!state.seen && !(written && written.size > 0)) {
     return {
       ok: false,
-      error: markUntranslated(`Refusing to edit '${path}': it has not been read this session. Read the file first, then retry using its exact current text.`)
+      // Most refusals follow a look at the file through bash (cat, sed -n,
+      // grep), which the transcript cannot credit, so the text says so and
+      // names what does count, or the model retries the same way.
+      error: markUntranslated(`Refusing to edit '${path}': it has not been read this session. Output seen through bash (cat, sed, grep, head) does not count as a read. Read it with the read or batch_read tool (or fs.readFile in query_code / run_code), then retry using its exact current text.`)
     };
   }
   if (state.pinned || state.unverified || !currentHash) return { ok: true };

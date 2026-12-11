@@ -402,7 +402,7 @@ function rootedArgs(signal, allowedPaths, workspaceId) {
  * @typedef {object} GrepSearchParams
  * @property {string} pattern - Search pattern (regex supported)
  * @property {string} [path] - Directory path to search (default: project root)
- * @property {number} [maxResults] - Max results to return (default 100, max 1000)
+ * @property {number} [maxResults] - Max results to return (default 100; more than 1000 gets 1000)
  * @property {string} [filePattern] - File pattern filter (e.g., "*.js")
  * @property {boolean} [ignoreCase] - Case-insensitive search (default true)
  * @property {boolean} [noIgnore] - Include files ignored by .gitignore (default false)
@@ -1121,6 +1121,12 @@ export async function compareTrees(params, signal, allowedPaths, workspaceId) {
 // ============================================================================
 
 /**
+ * The most matches one grep returns (the op's hard cap, search_ops.go).
+ * @type {number}
+ */
+const GREP_MAX_RESULTS = 1000;
+
+/**
  * Search for pattern in files
  * @param {GrepSearchParams} params
  * @param {AbortSignal} [signal] - Abort signal for cancellation
@@ -1131,11 +1137,14 @@ export async function compareTrees(params, signal, allowedPaths, workspaceId) {
 export async function grep(params, signal, allowedPaths, workspaceId) {
   [signal, allowedPaths, workspaceId] = rootedArgs(signal, allowedPaths, workspaceId);
   requireParam(params, 'pattern');
-  // Validate maxResults if provided
+  // A number over the cap asks for "as many as you will give", so it gets the
+  // cap, as the op itself would (search_ops.go); the result's `truncated` says
+  // when that cut anything off. Anything else is a caller's mistake.
   if (params.maxResults !== undefined) {
-    if (typeof params.maxResults !== 'number' || params.maxResults < 1 || params.maxResults > 1000) {
-      throw new TypeError('maxResults must be a number between 1 and 1000');
+    if (typeof params.maxResults !== 'number' || Number.isNaN(params.maxResults) || params.maxResults < 1) {
+      throw new TypeError(`maxResults must be a number from 1 to ${GREP_MAX_RESULTS}`);
     }
+    if (params.maxResults > GREP_MAX_RESULTS) params = { ...params, maxResults: GREP_MAX_RESULTS };
   }
   return callOp('grep', 'grep', params, signal, allowedPaths, workspaceId);
 }

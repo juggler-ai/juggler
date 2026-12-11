@@ -8,7 +8,6 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
-	"syscall"
 	"time"
 )
 
@@ -165,10 +164,10 @@ const (
 	// leaves a cancel to whoever cancelled: a background task is stopped by the
 	// registry's kill op, which takes the group after killEscalationGrace.
 	killTreeOnDeadline
-	// termThenKillTree sends the leader SIGTERM, so a command can clean up, and
-	// takes the tree after the kill grace unless it has been reaped by then. On
-	// Unix the context's cancel has already sent the whole group SIGTERM
-	// (takeGroupOnCancel), and takes what outlives a reaped leader.
+	// termThenKillTree sends the whole tree SIGTERM (terminateTree), so a
+	// command can clean up, and takes the tree after the kill grace: on Unix
+	// whatever is left in its group even once the leader is reaped, and
+	// everywhere the tree itself while the leader is not.
 	termThenKillTree
 )
 
@@ -182,7 +181,7 @@ func (p killPolicy) apply(ctx context.Context, task stoppingTask, grace time.Dur
 		}
 	case termThenKillTree:
 		if task.cmd.Process != nil {
-			_ = task.cmd.Process.Signal(syscall.SIGTERM)
+			terminateTree(task, grace)
 			time.AfterFunc(grace, task.forceKillGroup)
 		}
 	}

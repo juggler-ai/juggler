@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -152,4 +153,61 @@ func TestCancelledStreamingCommandSignalsItsChildren(t *testing.T) {
 	<-drained
 
 	awaitFile(t, root, "caught", "a child of the cancelled command was never sent a SIGTERM it could answer")
+}
+
+// startUncancellableTree starts catcher and ignorer under a shell that waits on
+// them, in a process group of its own, with no context: os/exec's cancel never
+// runs, so nothing signals the group unless the stop under test does. That is
+// the race the stops lose on a loaded machine made certain — the polite SIGTERM
+// to the shell ends it, its spawner reaps it, and only then would the context's
+// group SIGTERM have run, which a reaped leader turns away. Returns the task as a
+// stop holds it, the channel closed once it is reaped, and the ignorer's pid.
+func startUncancellableTree(t *testing.T, root string) (stoppingTask, chan struct{}, int) {
+	t.Helper()
+	cmd := exec.Command("sh", "-c", catcherScript+" "+ignorerScript+" wait")
+	cmd.Dir = root
+	setProcGroup(cmd)
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	reaped := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		close(reaped)
+	}()
+	t.Cleanup(func() {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		<-reaped
+	})
+	readPid(t, root, "catcher.pid")
+	return stoppingTask{cmd: cmd, reaped: reaped}, reaped, readPid(t, root, "ignorer.pid")
+}
+
+// TestStopReachesTheGroupWhenTheShellIsReapedFirst is a user's Stop on a
+// background task (the registry's signalShellStop) when the context's cancel
+// never reaches the group. The stop itself has to: the children get a SIGTERM
+// they can answer, and what ignores it is taken once the grace is up.
+func TestStopReachesTheGroupWhenTheShellIsReapedFirst(t *testing.T) {
+	root := t.TempDir()
+	task, reaped, ignorer := startUncancellableTree(t, root)
+	shell := &BackgroundShell{ID: "bg-uncancellable", cmd: task.cmd, reaped: reaped, cancel: func() {}}
+
+	if signalShellStop(shell) == nil {
+		t.Fatalf("signalShellStop returned no task for a running command")
+	}
+
+	awaitFile(t, root, "caught", "a child of the stopped task was never sent a SIGTERM it could answer")
+	awaitGone(t, ignorer, "a child of the stopped task that ignores SIGTERM outlived the stop")
+}
+
+// TestStreamingStopReachesTheGroupWhenTheShellIsReapedFirst is the same for a
+// streaming command's cancel (termThenKillTree).
+func TestStreamingStopReachesTheGroupWhenTheShellIsReapedFirst(t *testing.T) {
+	root := t.TempDir()
+	task, _, ignorer := startUncancellableTree(t, root)
+
+	termThenKillTree.apply(context.Background(), task, 200*time.Millisecond)
+
+	awaitFile(t, root, "caught", "a child of the cancelled command was never sent a SIGTERM it could answer")
+	awaitGone(t, ignorer, "a child of the cancelled command that ignores SIGTERM outlived the cancel")
 }

@@ -592,6 +592,20 @@ func resumeProcess(pid int) {
 	}
 }
 
+// terminateTree is a stop's polite signal. Windows has no SIGTERM to deliver,
+// so the signal is only asked for; what takes the tree is the escalation the
+// stop arms beside it (forceKillGroup), which terminates the command's job and
+// so reaches every member however its parent has fared. grace is that
+// escalation's, not this one's.
+func terminateTree(task stoppingTask, _ time.Duration) {
+	select {
+	case <-task.reaped:
+		return
+	default:
+	}
+	_ = task.cmd.Process.Signal(syscall.SIGTERM)
+}
+
 // killProcessGroup kills the process tree on Windows.
 //
 // A contained command is taken by terminating its job: one call, every member,

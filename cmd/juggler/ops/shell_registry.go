@@ -11,7 +11,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"juggler/internal/jlog"
@@ -425,23 +424,27 @@ func (task stoppingTask) forceKillGroup() {
 	}
 }
 
-// signalShellStop cancels a running shell's context and asks its process to
-// stop, returning the task so the caller can escalate to the process group.
-// Only call from the registry goroutine.
+// signalShellStop asks a running shell's whole tree to stop (terminateTree) and
+// cancels its context, returning the task so the caller can escalate to the
+// process group. Only call from the registry goroutine.
+//
+// The tree is signalled before the context is cancelled, while the command is
+// still unreaped, so the stop itself reaches the children: the cancel's own
+// SIGTERM to the group runs on os/exec's goroutine and can come too late.
 //
 // It must NOT call cmd.Wait(): the startBackground goroutine is the sole owner
 // of Wait (and reaps the process there), so a second Wait on the same *exec.Cmd
 // would be a data race. Signalling is safe from here; reaping is not.
 func signalShellStop(shell *BackgroundShell) *stoppingTask {
+	var task *stoppingTask
+	if shell.cmd != nil && shell.cmd.Process != nil {
+		task = &stoppingTask{cmd: shell.cmd, reaped: shell.reaped}
+		terminateTree(*task, killEscalationGrace)
+	}
 	if shell.cancel != nil {
 		shell.cancel()
 	}
-	if shell.cmd == nil || shell.cmd.Process == nil {
-		return nil
-	}
-	cmd := shell.cmd
-	_ = cmd.Process.Signal(syscall.SIGTERM)
-	return &stoppingTask{cmd: cmd, reaped: shell.reaped}
+	return task
 }
 
 // getBackgroundShell retrieves a background shell by ID

@@ -186,6 +186,39 @@ func TestToolDefsToMCPList_AdvertisesUnprefixedNames(t *testing.T) {
 	}
 }
 
+// TestToolDefsToMCPList_DeclaresResultSizeLimit pins who decides how much of a
+// tool result the model sees. Juggler already cuts every result to its own
+// per-model budget, at most 200,000 characters (MAX_TRUNCATION_BUDGET,
+// web/js/model/conversation.js). Unless a tool declares otherwise the CLI moves
+// any text result over 50,000 characters into a file under ~/.claude/projects,
+// outside the project, which a sub-agent may not read — so a result the budget
+// meant the model to have came back as a path it could not open. Every tool
+// therefore declares a limit no smaller than that budget.
+func TestToolDefsToMCPList_DeclaresResultSizeLimit(t *testing.T) {
+	raws, err := toolDefsToMCPList([]provider.ToolDefinition{
+		{Name: "bash", Description: "shell", InputSchema: json.RawMessage(`{"type":"object","properties":{}}`)},
+		{Name: "WebFetch", Description: "fetch", InputSchema: json.RawMessage(`{"type":"object","properties":{}}`)},
+	})
+	if err != nil {
+		t.Fatalf("toolDefsToMCPList: %v", err)
+	}
+	const largestJugglerBudget = 200000
+	for _, raw := range raws {
+		var def struct {
+			Name string         `json:"name"`
+			Meta map[string]any `json:"_meta"`
+		}
+		if err := json.Unmarshal(raw, &def); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		limit, ok := def.Meta["anthropic/maxResultSizeChars"].(float64)
+		if !ok || limit < largestJugglerBudget {
+			t.Errorf("tool %q declares maxResultSizeChars %v; want a number of at least %d, or the CLI spills what Juggler's budget kept: %s",
+				def.Name, def.Meta["anthropic/maxResultSizeChars"], largestJugglerBudget, raw)
+		}
+	}
+}
+
 // TestToolDefsToMCPList_WithholdsMalformedSchemas pins the blast radius of a
 // bad schema. The consumer of tools/list refuses a malformed payload as a
 // whole, so advertising one unusable schema costs the model every tool it has

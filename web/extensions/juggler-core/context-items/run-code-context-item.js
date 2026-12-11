@@ -207,7 +207,7 @@ class RunCodeContextItem extends QueryCodeContextItem {
           code: {
             type: 'string',
             description: markUntranslated('JavaScript (async/await OK; return a value). Browser realm, not Node. In scope: ')
-              + '`fs` (read-only fs.promises subset), `path` (POSIX), `grep(pattern, {cwd?, glob?, maxResults?, ignoreCase?})`, '
+              + '`fs` (read-only fs.promises subset), `path` (POSIX), `grep(pattern, {cwd?, glob?, maxResults?≤1000, ignoreCase?})`, '
               + '`glob(pattern, {cwd?})`, `projectRoot`, `tools`, `describeTool`, `image(handleOrPath)`; `import()` modules under projectRoot. '
               + 'A call that produced images returns `{text, images}`; `await image(images[0])` attaches one to your result.'
           },
@@ -285,7 +285,9 @@ class RunCodeContextItem extends QueryCodeContextItem {
     };
     Object.assign(fs, { writeFile: refuseWrite, mkdir: refuseWrite });
     pointImageReadsAtImage(fs);
-    const { grep, glob } = this._createSearchHelpers();
+    /** @type {string[]} */
+    const consoleLines = [];
+    const { grep, glob } = this._createSearchHelpers((line) => { consoleLines.push(line); });
 
     // The program stops on a cancel (this item's signal), a refused call, a
     // replay that diverges, or its time running out. One controller covers
@@ -388,8 +390,6 @@ class RunCodeContextItem extends QueryCodeContextItem {
     run.images = images;
 
     const endReads = beginProgramReads(this.conversation, this.toolUseId || this.id, fs.filesRead);
-    /** @type {string[]} */
-    const consoleLines = [];
     let value;
     /** @type {unknown} */
     let failure = null;

@@ -28,14 +28,33 @@ import (
 const mcpServerName = "juggler"
 
 // mcpToolDef is the slim ToolDefinition shape the CLI expects from
-// tools/list — name, description, inputSchema. Wider provider.Tool fields
+// tools/list — name, description, inputSchema, and the `_meta` annotations
+// the CLI reads (maxResultSizeCharsKey). Wider provider.Tool fields
 // are flattened down here. Defined as raw JSON to side-step pulling the
 // full provider.Tool shape into the protocol layer.
 type mcpToolDef struct {
 	Name        string          `json:"name"`
 	Description string          `json:"description,omitempty"`
 	InputSchema json.RawMessage `json:"inputSchema,omitempty"`
+	Meta        map[string]any  `json:"_meta,omitempty"`
 }
+
+// maxResultSizeCharsKey is the tools/list annotation by which a tool tells the
+// CLI how many characters of its text result to keep in the conversation.
+// Without it the CLI keeps at most 50,000 and writes anything longer to a file
+// under ~/.claude/projects/<slug>/<session>/tool-results/, handing the model
+// only that path: a folder outside the project, which a sub-agent may not read
+// and the main agent must ask to.
+const maxResultSizeCharsKey = "anthropic/maxResultSizeChars"
+
+// cliMaxResultSizeChars is the limit every Juggler tool declares: the most the
+// CLI accepts. Juggler already cuts each result to its own per-model budget
+// (Conversation#truncationBudget, at most 200,000 characters) and names a
+// saved copy when it does, so the CLI keeping whatever arrives leaves that
+// budget, as with every other provider, as the one limit on what the model
+// sees. Error results and images are outside it: the CLI cuts a long error to
+// its head and tail, and bounds image data by MAX_MCP_OUTPUT_TOKENS.
+const cliMaxResultSizeChars = 500000
 
 // toolDefsToMCPList converts the provider's tool definitions into the
 // MCP-spec tools/list payload. Field names map 1:1 except inputSchema
@@ -64,6 +83,7 @@ func toolDefsToMCPList(tools []provider.ToolDefinition) ([]json.RawMessage, erro
 			Name:        t.Name,
 			Description: t.Description,
 			InputSchema: t.InputSchema,
+			Meta:        map[string]any{maxResultSizeCharsKey: cliMaxResultSizeChars},
 		}
 		raw, err := json.Marshal(def)
 		if err != nil {

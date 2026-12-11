@@ -92,6 +92,34 @@ func takeGroupOnCancel(cmd *exec.Cmd) {
 	}
 }
 
+// terminateTree is a stop's polite signal: SIGTERM to the command's whole
+// process group, and SIGKILL after grace to whatever is still in it, whether or
+// not the leader has been reaped by then. A command already reaped is left
+// alone: its pid, and so its group's id, may be someone else's.
+//
+// The stop cannot leave the group to the context's cancel (takeGroupOnCancel).
+// That runs on os/exec's own goroutine, at no set time, and stands down once
+// the leader is reaped — and a SIGTERM to the leader alone ends a shell that is
+// only waiting on its children, whose spawner then reaps it. Whichever runs
+// first decides, so on a loaded machine the children were never signalled at
+// all and kept running behind a task reported as stopped.
+func terminateTree(task stoppingTask, grace time.Duration) {
+	select {
+	case <-task.reaped:
+		return
+	default:
+	}
+	cmd := task.cmd
+	if cmd.SysProcAttr == nil || !cmd.SysProcAttr.Setpgid {
+		// No group of its own to name, so the leader is all there is.
+		_ = cmd.Process.Signal(syscall.SIGTERM)
+		return
+	}
+	pgid := cmd.Process.Pid
+	_ = syscall.Kill(-pgid, syscall.SIGTERM)
+	go killGroupAfterGrace(pgid, grace)
+}
+
 // killGroupAfterGrace SIGKILLs process group pgid once grace has passed, unless
 // a probe finds it empty first. A group found empty is never signalled again:
 // from then on its id may be handed to a stranger.

@@ -205,6 +205,20 @@ export async function runTests(_ctx) {
     assert(sends[0]?.lastType === 'user', `the parked message must be in place before the skills load; last item was ${sends[0]?.lastType}`);
   });
 
+  // The worker stamps every item it writes, but never writes this one: the
+  // engine parks it, and Continue only gives it a transaction. Undated, it
+  // reads as 01-01 00:00 in a digest and as no activity in the recency scan.
+  await test('with autostart off, the parked message carries the time it was written', async () => {
+    const src = await sourceConversation();
+    const dest = await newConversation();
+    const before = Date.now();
+    await runTool(src, dest, { message: 'dated', autostart: false });
+    const parked = dest.rootMessageThread.items.find((/** @type {any} */ it) => it.get?.('type') === 'user');
+    const stamp = String(parked?.get?.('timestamp') ?? '');
+    const ms = new Date(stamp).getTime();
+    assert(!isNaN(ms) && ms >= before - 1000 && ms <= Date.now() + 1000, `the parked message's timestamp: ${JSON.stringify(stamp)}`);
+  });
+
   await test('with the setting off, the tool copies nothing and loads no skills', async () => {
     const src = await sourceConversation();
     const dest = await newConversation();

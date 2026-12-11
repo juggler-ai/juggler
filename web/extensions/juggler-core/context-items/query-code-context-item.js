@@ -15,6 +15,12 @@ import { createProgramImages, imagePathLoader, attachedImagesNote, pointImageRea
 
 const t = translator('@juggler/core');
 
+/** The matches a script's grep() returns when it asks for no number (the op's default). */
+const GREP_DEFAULT_RESULTS = 100;
+
+/** The most matches one grep() returns: a larger maxResults gets this many (the op's cap). */
+const GREP_MAX_RESULTS = 1000;
+
 /**
  * QueryCodeContextItem - Run JavaScript against a read-only filesystem SDK
  *
@@ -71,7 +77,7 @@ class QueryCodeContextItem extends ContextItem {
         properties: {
           code: {
             type: 'string',
-            description: markUntranslated('JavaScript to execute (async/await OK; must return a value). Browser realm, NOT Node: no `process`/`require`/`Buffer`. In-scope bindings:\n- `fs` — read-only fs.promises subset\n- `path` — POSIX path (forward-slash, even on Windows)\n- `grep(pattern, {cwd?, glob?, maxResults?, ignoreCase?})` → [{file, line, content}]\n- `glob(pattern, {cwd?})` → string[]\n- `projectRoot` — absolute root of the tree you are working in (forward-slashed). `import()` any JavaScript/JSON module under it by absolute path (e.g. `${projectRoot}/src/foo.js`) to call its real exports.\n- `await image(path)` — attach a PNG/JPEG/GIF/WebP file to your result, so you see it')
+            description: markUntranslated('JavaScript to execute (async/await OK; must return a value). Browser realm, NOT Node: no `process`/`require`/`Buffer`. In-scope bindings:\n- `fs` — read-only fs.promises subset\n- `path` — POSIX path (forward-slash, even on Windows)\n- `grep(pattern, {cwd?, glob?, maxResults?, ignoreCase?})` → [{file, line, content}]. Go RE2 regex, case-insensitive unless `ignoreCase: false`. maxResults defaults to 100 and is capped at 1000; a search cut short says so in the console output\n- `glob(pattern, {cwd?})` → string[]\n- `projectRoot` — absolute root of the tree you are working in (forward-slashed). `import()` any JavaScript/JSON module under it by absolute path (e.g. `${projectRoot}/src/foo.js`) to call its real exports.\n- `await image(path)` — attach a PNG/JPEG/GIF/WebP file to your result, so you see it')
           },
           description: {
             type: 'string',
@@ -145,15 +151,15 @@ class QueryCodeContextItem extends ContextItem {
         + 'created, was closed, or its directory has gone.');
     }
 
+    /** @type {string[]} */
+    const consoleLines = [];
     const fs = pointImageReadsAtImage(this.ops.readOnlyFileSystem());
-    const { grep, glob } = this._createSearchHelpers();
+    const { grep, glob } = this._createSearchHelpers((line) => { consoleLines.push(line); });
     const images = this._programImages();
 
     // The signal is what makes Escape mean anything here. Without it the script
     // is only bounded by its own timeout — up to ten minutes — and a cancel
     // leaves the tool sitting at `running` until that budget runs out.
-    /** @type {string[]} */
-    const consoleLines = [];
     let result;
     try {
       result = await runInSandbox(code, {
@@ -257,10 +263,12 @@ class QueryCodeContextItem extends ContextItem {
 
   /**
    * Create grep and glob helper functions for the sandboxed script.
+   * @param {(line: string) => void} [onNote] - Takes a line for the script's
+   *   console output, which the model reads: said when a grep was cut short
    * @returns {{grep: function(string, object=): Promise<Array<{file: string, line: number, content: string}>>, glob: function(string, object=): Promise<string[]>}} Search helpers
    * @protected
    */
-  _createSearchHelpers() {
+  _createSearchHelpers(onNote) {
     // Capture the action's abort signal in the closure: these helpers are
     // destructured off the returned object, so `this` is not the plugin when
     // they run. Forwarding the signal makes the sandbox's grep/glob calls
@@ -287,7 +295,17 @@ class QueryCodeContextItem extends ContextItem {
         if (options?.ignoreCase !== undefined) params.ignoreCase = options.ignoreCase;
         if (noIgnore) params.noIgnore = true;
         const result = await ops.grep(/** @type {any} */ (params), signal);
-        return result.matches || [];
+        const matches = result.matches || [];
+        // The script gets a bare array, so a search cut short would pass for a
+        // complete one: the console, which the model reads, says otherwise.
+        if (result.truncated && onNote) {
+          const asked = typeof options?.maxResults === 'number' ? options.maxResults : GREP_DEFAULT_RESULTS;
+          const limit = Math.min(asked, GREP_MAX_RESULTS);
+          onNote(`grep(${JSON.stringify(pattern)}) stopped at ${matches.length} matches`
+            + (asked > GREP_MAX_RESULTS ? ` (maxResults ${asked} is capped at ${GREP_MAX_RESULTS})` : ` (maxResults ${limit})`)
+            + ': there are more. Narrow it with cwd, glob or a tighter pattern.');
+        }
+        return matches;
       },
       /**
        * Find files matching a glob pattern (Node.js fs.glob-style).

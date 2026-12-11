@@ -528,15 +528,24 @@ export function isThreadMessage(msg) {
 }
 
 /**
- * Creates a user message
+ * Creates a user message, dated now.
+ *
+ * The worker dates every item it writes, but a user item the engine inserts
+ * itself — a parked first message, a promoted handoff summary — is never
+ * written by the worker, so it is dated here or not at all. The format is the
+ * worker's: RFC 3339 to the second, in UTC.
  * @param {string} content - User's message content
  * @returns {UserMessage} The created user message
  */
 export function createUserMessage(content) {
-  return /** @type {UserMessage} */ ({
+  /** @type {Omit<UserMessage, keyof YMapItem> & {timestamp: string}} */
+  const msg = {
     type: MESSAGE_TYPES.USER,
-    content
-  });
+    content,
+    timestamp: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z')
+  };
+  // A plain object stands in for the Y.Map until it is inserted.
+  return /** @type {UserMessage} */ (/** @type {unknown} */ (msg));
 }
 
 /**

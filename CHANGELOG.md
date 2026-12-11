@@ -39,6 +39,8 @@ the current release). The project follows semantic versioning.
 - SVG previews scale to fit the view, and zoom by pinch, Ctrl/⌘-scroll or buttons
 - Fixed agents refusing to open threads inside threads you nested yourself
 - Fixed Claude Code turns stalling when an MCP server starts mid-turn
+- Fixed Claude Code moving large tool results to files sub-agents can't read
+- Fixed stopping a background task leaving the processes it started running
 
 ## [0.8.5] - 2026-12-04
 

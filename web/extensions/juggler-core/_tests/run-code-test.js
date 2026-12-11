@@ -584,5 +584,27 @@ export async function runTests(_ctx) {
     assert(attachedImagesNote([]) === '', 'no images, no note');
   });
 
+  // grep() hands a script a bare array, so a search the op cut short looks
+  // exactly like a complete one. The note goes to the script's console, which
+  // the model reads with the result; nothing else would tell it.
+  await test('grep() says in the console when a search was cut short', async () => {
+    /** @type {string[]} */
+    const notes = [];
+    let truncated = true;
+    const probe = Object.create(item);
+    Object.defineProperty(probe, 'ops', {
+      value: { grep: async () => ({ matches: [{ file: 'a', line: 1, content: 'x' }], truncated }) }
+    });
+    const { grep } = probe._createSearchHelpers((/** @type {string} */ line) => notes.push(line));
+    const matches = await grep('needle', { maxResults: 5000 });
+    assert(Array.isArray(matches) && matches.length === 1, `the matches still come back as an array: ${JSON.stringify(matches)}`);
+    assert(notes.length === 1, `one note for a cut-off search: ${JSON.stringify(notes)}`);
+    const note = notes[0] ?? '';
+    assert(note.includes('needle') && note.includes('1000'), `it names the search and the cap: ${note}`);
+    truncated = false;
+    await grep('other', { maxResults: 5000 });
+    assert(notes.length === 1, `a complete search adds no note: ${JSON.stringify(notes)}`);
+  });
+
   return { passed, failed, errors };
 }

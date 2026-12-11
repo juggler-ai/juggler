@@ -103,7 +103,7 @@ class ReplaceTextContextItem extends EditBase {
       required: ['file_path', 'old_string', 'new_string']
     };
 
-    const description = markUntranslated('Performs exact string replacements in files. Read the file first — the edit is refused if this conversation has not read it, or if it changed on disk since. It also fails if old_string is not unique in the file: include more surrounding context, or use replace_all.');
+    const description = markUntranslated('Performs exact string replacements in files. Read the file first with read or batch_read (output seen through bash does not count) — the edit is refused if this conversation has not read it, or if it changed on disk since. It also fails if old_string is not unique in the file: include more surrounding context, or use replace_all.');
 
     return [
       {

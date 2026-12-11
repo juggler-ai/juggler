@@ -164,6 +164,13 @@ type winEntry struct {
 	// window's size alone. Immutable.
 	sizeDefaulted bool
 
+	// unplaced is whether this window still stands at a frame nobody kept for
+	// it: it was built as a local window's stand-in (builtUnplaced), whose
+	// session holds its frame and was not there to give it. The first session
+	// it comes to show places it at the frame saved there (placeFromSession),
+	// and clears this. Owned by the registry goroutine.
+	unplaced bool
+
 	// role is what this window is for — roleMain for the app, or this board's own
 	// rolePinboardFor slot. It keys the geometry this window reads and writes,
 	// and it is what keeps a board out of the restored workspace file (a board is
@@ -1408,6 +1415,7 @@ func (a *appState) buildWindow(view windowView, saved core.WindowState, hasSaved
 		openedBy:      opts.openedBy,
 		fileDrop:      takesFolderDrops(view), // matches EnableFileDrop in the options above
 		sizeDefaulted: frame.Width <= 0 || frame.Height <= 0,
+		unplaced:      builtUnplaced(view),
 		geom:          windowgeom.NewTracker(windowgeom.Seed(place), a.app.Screen.GetAll),
 		saves:         windowgeom.NewDebouncer(),
 		stopSave:      make(chan struct{}),

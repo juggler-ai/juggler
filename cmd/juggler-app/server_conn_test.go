@@ -27,6 +27,7 @@ import (
 
 	"juggler/cmd/juggler/core"
 	"juggler/cmd/juggler/machineserver"
+	"juggler/internal/apipaths"
 	"juggler/internal/userpaths/userpathstest"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -86,6 +87,9 @@ type stubMachineServer struct {
 	tunnel     atomic.Pointer[string]
 	// refusals counts the conditional shutdowns it refused (409).
 	refusals atomic.Int32
+	// frame, set, is the window frame every session it serves has saved, as
+	// its sessions' window-state answers it; unset, none has one.
+	frame atomic.Pointer[core.WindowState]
 	// relaunching, set as it goes, ends each attachment it holds saying so,
 	// as a server that stops to be relaunched does (relaunchStub).
 	relaunching atomic.Bool
@@ -277,6 +281,16 @@ func (s *stubMachineServer) status() map[string]any {
 func (s *stubMachineServer) serve(w http.ResponseWriter, r *http.Request) {
 	// Read the body to its end first, so the server notices a caller going.
 	body, _ := io.ReadAll(r.Body)
+	// A session's own API, as a session served at its link answers it, which
+	// the server's control token has no part in.
+	if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, apipaths.SessionWindowState) {
+		ws := s.frame.Load()
+		if ws == nil {
+			ws = &core.WindowState{}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"windowState": ws, "hasState": s.frame.Load() != nil})
+		return
+	}
 	if r.Header.Get(machineserver.TokenHeader) != s.controlToken() {
 		w.WriteHeader(http.StatusUnauthorized)
 		return

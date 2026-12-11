@@ -225,6 +225,14 @@ func frameHomeOf(v windowView) int {
 	}
 }
 
+// builtUnplaced reports whether a window built showing v is built at a frame
+// nobody kept for it: v is a local window's stand-in, planned before its
+// session could be asked for its frame (planWindow), and keeping none
+// (frameHomeOf). A stand-in for a server by URL opens at the frame kept here.
+func builtUnplaced(v windowView) bool {
+	return v.standIn != nil && !v.spec.isURL() && v.spec != (windowSpec{})
+}
+
 // storeFrame records a window's frame where it is kept (frameHomeOf), giving
 // up on a session write when ctx does.
 func (a *appState) storeFrame(ctx context.Context, e *winEntry, ws core.WindowState) {

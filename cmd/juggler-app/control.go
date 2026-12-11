@@ -26,6 +26,7 @@ import (
 	"juggler/cmd/juggler/core"
 	"juggler/cmd/juggler/machineserver"
 	"juggler/cmd/juggler/msg"
+	"juggler/internal/windowgeom"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -794,9 +795,58 @@ func showing(v windowView) func(windowView) bool {
 func (a *appState) retarget(e *winEntry, from func(windowView) bool, spec windowSpec, opts windowOpts) {
 	go func() {
 		p := a.planWindow(spec, opts)
-		a.showView(e, from, p.view, p.opts)
+		if a.showView(e, from, p.view, p.opts) == "" {
+			retargeted(e, nil)
+			return
+		}
+		retargeted(e, a.placeFromSession(e, p))
 	}()
 }
+
+// placeFromSession places e, which has just come to show p's view, at the frame
+// p read from its session, provided e still stands where it was built as a
+// local window's stand-in (winEntry.unplaced). That frame is the window's own:
+// the one it would have opened at, had its session been there to give it.
+// Reports the frame placed at, or nil when it left the window where it is.
+//
+// A session with nothing saved leaves the window where it is, and that frame
+// its own from now on. Another stand-in leaves it unplaced still.
+func (a *appState) placeFromSession(e *winEntry, p windowPlan) *core.WindowState {
+	if p.view.standIn != nil || frameHomeOf(p.view) != frameKeptInSession {
+		return nil
+	}
+	place := false
+	a.reg(func(*regState) { place, e.unplaced = e.unplaced, false })
+	if !place || !p.hasSaved {
+		return nil
+	}
+	saved := p.saved
+	logf("window %s: placing it at its session's frame %s", e.id, describeFrame(saved))
+	if win := e.win; win != nil {
+		application.InvokeAsync(func() {
+			place := windowgeom.PlaceVisible(saved, a.app.Screen.GetAll())
+			win.SetSize(place.Width, place.Height)
+			if place.Position == application.WindowXY {
+				win.SetPosition(place.X, place.Y)
+			} else {
+				win.Center()
+			}
+			switch place.State {
+			case application.WindowStateMaximised:
+				win.Maximise()
+			case application.WindowStateFullscreen:
+				win.Fullscreen()
+			}
+			e.geom.Reseed(windowgeom.Seed(place))
+		})
+	}
+	return &saved
+}
+
+// retargeted is told each retarget that has finished, and the frame it placed
+// the window at, if it placed it. A variable so a test can see a window placed
+// without a native one.
+var retargeted = func(*winEntry, *core.WindowState) {}
 
 // controlOpenURL hands a URL to the system browser. WebKit only auto-routes
 // target="_blank" links to the default browser for external https URLs; a

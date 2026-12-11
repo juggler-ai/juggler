@@ -478,3 +478,53 @@ func TestAStandInsFrameIsKeptForTheWindowItStandsFor(t *testing.T) {
 		t.Fatal("a local window's stand-in wrote its frame to a server")
 	}
 }
+
+// TestAWindowBuiltAsItsStandInTakesItsSessionsFrame: a local window that came
+// up as its stand-in (at launch, behind a server of another version) was built
+// at the default frame, its session not there to give it its own. When its
+// answer brings the session, the window takes the frame saved there; left at
+// the default, it would write that over the saved one. A window that had its
+// session before it lost it keeps the frame it has.
+func TestAWindowBuiltAsItsStandInTakesItsSessionsFrame(t *testing.T) {
+	userpathstest.Isolate(t)
+	a := newTestAppState(t)
+	type placement struct {
+		id    string
+		frame *core.WindowState
+	}
+	done := make(chan placement, 4)
+	orig := retargeted
+	retargeted = func(e *winEntry, ws *core.WindowState) { done <- placement{e.id, ws} }
+	t.Cleanup(func() { retargeted = orig })
+	srv := newStubMachineServer(t, a, core.Version)
+	saved := core.WindowState{X: 40, Y: 60, Width: 1400, Height: 900, HasPos: true}
+	srv.frame.Store(&saved)
+	project, err := filepath.Abs("/p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := windowSpec{project: project}
+
+	lost := registerStandIn(a, "w1", spec, lostServerStandIn())
+	if rec := controlRequest(a, http.MethodPost, "/win/w1/retry-server"); rec.Code != http.StatusNoContent {
+		t.Fatalf("Try again: status = %d, want 204", rec.Code)
+	}
+	if p := <-done; p.id != "w1" || p.frame != nil {
+		t.Fatalf("a window that lost its session was placed at %+v; want it left where it is", p.frame)
+	}
+	if v := a.viewOf(lost); v.standIn != nil {
+		t.Fatalf("after Try again w1 shows %+v; want its session", v)
+	}
+
+	built := registerStandIn(a, "w2", spec, mismatchStandIn(&versionMismatchError{server: "v0.0.1"}))
+	a.reg(func(*regState) { built.unplaced = builtUnplaced(built.view) })
+	if rec := controlRequest(a, http.MethodPost, "/win/w2/retry-server"); rec.Code != http.StatusNoContent {
+		t.Fatalf("Try again: status = %d, want 204", rec.Code)
+	}
+	sameFrame := func(a, b core.WindowState) bool {
+		return a.X == b.X && a.Y == b.Y && a.Width == b.Width && a.Height == b.Height && a.HasPos == b.HasPos
+	}
+	if p := <-done; p.id != "w2" || p.frame == nil || !sameFrame(*p.frame, saved) {
+		t.Fatalf("a window built as its stand-in was placed at %+v once it showed its session; want the session's %+v", p.frame, saved)
+	}
+}

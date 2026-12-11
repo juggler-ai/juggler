@@ -55,7 +55,9 @@ import (
 // frame and its place in the workspace set throughout, filed under the spec
 // it stands in for. Its frame is kept where that window's would be
 // (frameHomeOf): on this machine for a server by URL, and nowhere for a local
-// window, whose session is not there to keep it.
+// window, whose session is not there to keep it. A local window built as its
+// stand-in opens at the default frame for that reason, and takes the one its
+// session saved once it comes to show that session (placeFromSession).
 
 // The kinds of stand-in.
 const (

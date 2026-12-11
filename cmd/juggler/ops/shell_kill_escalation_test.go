@@ -23,9 +23,12 @@ import (
 // escalations here runs on a timer, seconds after the polite stop, so each must
 // establish that its target is still un-reaped before taking its group.
 //
-// These tests count escalations rather than their effect: an escalation aimed at
-// a reaped pid is indistinguishable from a correct one once it has landed, and
-// its victim is whatever inherited the number.
+// The "must not escalate" tests count escalations rather than their effect: an
+// escalation aimed at a reaped pid is indistinguishable from a correct one once
+// it has landed, and its victim is whatever inherited the number. The "still
+// force-kills" tests assert the effect instead — the survivor is gone — since a
+// stop takes its group by more than one path and which lands first is the
+// machine's.
 //
 // What is asserted throughout is the ORDER of the two events, never how far
 // apart the machine put them. An escalation is only wrong once the reap has
@@ -77,21 +80,6 @@ func reapedChan(t *testing.T, taskID string) <-chan struct{} {
 		t.Fatalf("task %s is not in the registry", taskID)
 	}
 	return shell.reaped
-}
-
-// waitForEscalation blocks until a force-kill escalation has been counted, or
-// fails with why one was owed. Escalations run on timers, so how soon one lands
-// after it falls due is a property of the machine.
-func waitForEscalation(t *testing.T, escalations func() int, owed string) {
-	t.Helper()
-	deadline := time.After(stopBudget)
-	for escalations() < 1 {
-		select {
-		case <-deadline:
-			t.Fatalf("%s (0 escalations in %v)", owed, stopBudget)
-		case <-time.After(10 * time.Millisecond):
-		}
-	}
 }
 
 // TestStreamingCancelDoesNotForceKillAReapedPid covers ExecuteStreaming's
@@ -150,14 +138,21 @@ func TestStreamingCancelDoesNotForceKillAReapedPid(t *testing.T) {
 // child that stays in the leader's group holds the output pipe open, so cmd.Wait
 // has not returned when the grace expires and the group still has to be taken.
 // Without this, "never escalate" would pass the test above by doing nothing.
+//
+// What is asserted is that the child goes — ExecuteStreaming returns through
+// cmd.Wait, which needs the child holding the pipe dead — not which of the
+// cancel's two force-kills took it: terminateTree's own group kill and the
+// escalation beside it fall due after the same grace, and whichever lands first
+// leaves the other nothing to do.
 func TestStreamingCancelStillForceKillsWhatOutlivesTheGrace(t *testing.T) {
 	requireGracefulStop(t)
 
 	root := t.TempDir()
 	shellOps := NewShellOperations(NewPathScope(root, nil))
 	shellOps.killGrace = 100 * time.Millisecond
-	shellOps.reapGrace = 300 * time.Millisecond
-	escalations := countEscalations(t, root)
+	// The reap grace is the cap that gives up on cmd.Wait; at stopBudget, a
+	// return sooner than that after the cancel is the reap.
+	shellOps.reapGrace = stopBudget
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -168,6 +163,7 @@ func TestStreamingCancelStillForceKillsWhatOutlivesTheGrace(t *testing.T) {
 	out := make(chan ShellStreamChunk, 64)
 	drained := make(chan struct{})
 	var sawReady atomic.Bool
+	var cancelledAt time.Time // written before drained closes, read after
 	go func() {
 		defer close(drained)
 		var seen strings.Builder
@@ -175,6 +171,7 @@ func TestStreamingCancelStillForceKillsWhatOutlivesTheGrace(t *testing.T) {
 			seen.WriteString(chunk.Data)
 			if !sawReady.Load() && strings.Contains(seen.String(), "ready") {
 				sawReady.Store(true)
+				cancelledAt = time.Now()
 				cancel()
 			}
 		}
@@ -183,14 +180,17 @@ func TestStreamingCancelStillForceKillsWhatOutlivesTheGrace(t *testing.T) {
 	// The backgrounded child inherits the leader's process group and the pipe's
 	// write end, and ignores the SIGTERM the cancel sends the group, so it
 	// outlives the leader and leaves cmd.Wait blocked. It says "ready" itself,
-	// once the trap is set: said by the leader, a cancel could beat the trap.
-	shellOps.ExecuteStreaming(ctx, "shell-cancel-child", "", "(trap '' TERM; echo ready; exec sleep 5) & wait", "", 10000, out)
+	// once the trap is set: said by the leader, a cancel could beat the trap. It
+	// sleeps well past stopBudget, so only a force-kill ends it in time.
+	shellOps.ExecuteStreaming(ctx, "shell-cancel-child", "", "(trap '' TERM; echo ready; exec sleep 60) & wait", "", 10000, out)
 	<-drained
 	if !sawReady.Load() {
 		t.Fatalf("the command never said its child was up, so it was never cancelled")
 	}
 
-	waitForEscalation(t, escalations, "a process group still holding the pipe past the kill grace was never force-killed")
+	if took := time.Since(cancelledAt); took >= stopBudget {
+		t.Fatalf("a process group still holding the pipe past the kill grace was never force-killed (un-reaped %v after the cancel)", took)
+	}
 }
 
 // startLoneProcessTask spawns a background task whose whole tree is a single
@@ -251,15 +251,22 @@ func TestKilledBackgroundTaskIsNotForceKilledAfterItIsReaped(t *testing.T) {
 // TestKilledBackgroundTaskStillForceKillsSurvivors is the other half: a child
 // left in the task's process group outlives the leader and holds the output pipe
 // open, so the task is not reaped and its group still has to be taken.
+//
+// What is asserted is that the survivor goes — the task is reaped, which needs
+// the child holding the pipe dead — not which of the stop's two force-kills took
+// it. The polite stop's own group kill (terminateTree) and the registry's
+// escalation fall due after the same grace; whichever lands first leaves the
+// other nothing to do, and the order is the machine's.
 func TestKilledBackgroundTaskStillForceKillsSurvivors(t *testing.T) {
 	requireGracefulStop(t)
 
 	// The child says "ready" once it ignores SIGTERM, so the polite stop always
-	// leaves it behind.
+	// leaves it behind. It sleeps well past stopBudget, so only a force-kill
+	// ends it in time.
 	root := t.TempDir()
 	shellOps := NewShellOperations(NewPathScope(root, nil))
 	res, err := shellOps.startBackground(map[string]any{
-		"command": "(trap '' TERM; echo ready; exec sleep 30) & wait",
+		"command": "(trap '' TERM; echo ready; exec sleep 60) & wait",
 		"convId":  "conv-survivor",
 	})
 	if err != nil {
@@ -271,13 +278,17 @@ func TestKilledBackgroundTaskStillForceKillsSurvivors(t *testing.T) {
 	}
 	t.Cleanup(func() { KillTask(id) })
 	waitForOutput(t, id, "ready", stopBudget)
-	escalations := countEscalations(t, root)
+	reaped := reapedChan(t, id)
 
 	if !KillTask(id) {
 		t.Fatalf("KillTask did not stop a running task")
 	}
 
-	waitForEscalation(t, escalations, "a task whose child survived the polite stop was never force-killed")
+	select {
+	case <-reaped:
+	case <-time.After(stopBudget):
+		t.Fatalf("a task whose child survived the polite stop was still un-reaped %v after the kill: nothing force-killed the child", stopBudget)
+	}
 }
 
 // TestKillBeforeTheRegistryHoldsTheCommandTakesItsGroup covers a stop landing

@@ -104,10 +104,15 @@ type SkillFile struct {
 // on-disk skills directory. Roots are enumerated in precedence order (see
 // SkillRoots), so the first occurrence of a name wins and later ones are
 // shadowed.
+//
+// Contain, when set, is the folder a linked skill must resolve inside to be
+// usable (the project, for project roots); user roots leave it empty, since a
+// link there is the user's own.
 type SkillRoot struct {
-	Scope  string
-	Source string
-	Dir    string
+	Scope   string
+	Source  string
+	Dir     string
+	Contain string
 }
 
 // Label is the "<scope>-<source>" identifier surfaced to the frontend (badge,
@@ -123,8 +128,8 @@ func SkillRoots(projectPath string) []SkillRoot {
 	var roots []SkillRoot
 	if projectPath != "" {
 		roots = append(roots,
-			SkillRoot{Scope: "project", Source: "juggler", Dir: filepath.Join(projectPath, ".juggler", "skills")},
-			SkillRoot{Scope: "project", Source: "agents", Dir: filepath.Join(projectPath, ".agents", "skills")},
+			SkillRoot{Scope: "project", Source: "juggler", Dir: filepath.Join(projectPath, ".juggler", "skills"), Contain: projectPath},
+			SkillRoot{Scope: "project", Source: "agents", Dir: filepath.Join(projectPath, ".agents", "skills"), Contain: projectPath},
 		)
 	}
 	return append(roots, userSkillRoots()...)
@@ -157,12 +162,26 @@ func userSkillRoots() []SkillRoot {
 // scopes are absent from SkillRoots for an empty projectPath). Returns
 // ok=false for an unknown or unavailable pair.
 func SkillRootDir(projectPath, scope, source string) (string, bool) {
+	root, ok := SkillRootFor(projectPath, scope, source)
+	return root.Dir, ok
+}
+
+// SkillRootFor is SkillRootDir returning the whole root, for a caller that must
+// also honour its Contain rule (see Admits).
+func SkillRootFor(projectPath, scope, source string) (SkillRoot, bool) {
 	for _, root := range SkillRoots(projectPath) {
 		if root.Scope == scope && root.Source == source {
-			return root.Dir, true
+			return root, true
 		}
 	}
-	return "", false
+	return SkillRoot{}, false
+}
+
+// Admits reports whether the skill folder dir in this root may be read: always
+// for a user root, and for a project root only when the folder, with its links
+// resolved, stays inside the project.
+func (r SkillRoot) Admits(dir string) bool {
+	return r.Contain == "" || linkStaysWithin(dir, r.Contain)
 }
 
 // SkillDir is the directory of skill name inside rootDir. ok is false when name
@@ -235,11 +254,11 @@ func discoverSkills(root SkillRoot) []Skill {
 	}
 	var out []Skill
 	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
 		name := entry.Name()
 		dir := filepath.Join(root.Dir, name)
+		if !entryIsDir(root.Dir, entry) {
+			continue
+		}
 		if _, err := os.Stat(filepath.Join(dir, skillFileName)); err != nil {
 			continue // a plain directory, not a skill — silently ignored
 		}
@@ -250,6 +269,12 @@ func discoverSkills(root SkillRoot) []Skill {
 			Path:          dir,
 			HasScripts:    dirExists(filepath.Join(dir, "scripts")),
 			HasReferences: dirExists(filepath.Join(dir, "references")),
+		}
+		if !root.Admits(dir) {
+			skill.Error = "skill folder is a link that leads outside the project"
+			skill.HasScripts, skill.HasReferences = false, false
+			out = append(out, skill)
+			continue
 		}
 		if !ValidSkillName(name) {
 			skill.Error = "invalid skill name (lowercase letters, digits, and single hyphens; max 64 chars)"
@@ -329,8 +354,15 @@ func frontmatterTrue(value string) bool {
 // cap, so a pathological directory isn't traversed in full — WalkDir's lexical
 // order keeps the retained subset deterministic). Errors mid-walk are tolerated
 // (best-effort listing); the model reads real files via the read tool.
+//
+// A skill folder that is a link is walked at its target (WalkDir does not
+// follow a link it is started on); paths stay relative to the skill. Links
+// inside the skill are listed as entries, not followed.
 func listSkillFiles(dir string) []SkillFile {
 	files := []SkillFile{}
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real
+	}
 	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if len(files) >= MaxSkillFileListing {
 			return fs.SkipAll
@@ -369,6 +401,36 @@ func pathWithin(root, child string) bool {
 		return false
 	}
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// entryIsDir reports whether entry, read from dir, is a directory or a link to
+// one. os.ReadDir does not follow links, so a skill folder that is a symlink
+// (or, on Windows, a junction, which reads as irregular) reports IsDir false
+// and is followed here.
+func entryIsDir(dir string, entry fs.DirEntry) bool {
+	if entry.IsDir() {
+		return true
+	}
+	if entry.Type()&(fs.ModeSymlink|fs.ModeIrregular) == 0 {
+		return false
+	}
+	return dirExists(filepath.Join(dir, entry.Name()))
+}
+
+// linkStaysWithin reports whether dir, with every link in it resolved, lies
+// inside root (resolved the same way). A project's skills folder may hold a
+// link from a cloned repository; following one out of the project would list
+// and load files nobody chose to share.
+func linkStaysWithin(dir, root string) bool {
+	realDir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return false
+	}
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return false
+	}
+	return pathWithin(realRoot, realDir)
 }
 
 // dirExists reports whether path exists and is a directory.

@@ -30,6 +30,7 @@ the current release). The project follows semantic versioning.
 - A long conversation compacting or opening no longer pauses your other conversations
 - Closing the window stops a conversation copy, and a stopped copy leaves nothing behind
 - A loaded skill's own files are readable without granting its folder
+- Fixed skills installed as symlinked folders not being found
 - ⌘/Ctrl+Enter always sends a message; Alt+Enter still starts a new line
 - Fixed Enter sending the message while confirming Japanese, Chinese or Korean input
 - Fixed the agent pinning a second copy of something you'd already pinned

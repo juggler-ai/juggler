@@ -150,9 +150,47 @@ func (s PathScope) Resolve(requestedPath string) (*PathValidationResult, error) 
 			if root := canonicalizeRoot(dir); root != "" && pathWithinRootFold(target, root) {
 				return &PathValidationResult{AbsPath: abs, RelPath: requestedPath, IsValid: true}, nil
 			}
+			if linkedSkillAdmits(dir, abs, target) {
+				return &PathValidationResult{AbsPath: abs, RelPath: requestedPath, IsValid: true}, nil
+			}
 		}
 	}
 	return ValidateFilePathWithRoots(s.root, s.allowedRoots, requestedPath)
+}
+
+// linkedSkillAdmits reports whether abs, named through a skill folder in the
+// user's skills folder dir that is a link to a folder elsewhere, resolves
+// (target) inside that linked folder. The link is the user's own, but only a
+// real skill is followed — its target must hold a SKILL.md — and never one
+// that would take in a global instruction folder, which holds credentials. As
+// everywhere else, a link inside the skill is judged by where it leads.
+func linkedSkillAdmits(dir, abs, target string) bool {
+	dir = filepath.Clean(dir)
+	if !pathWithinRootFold(abs, dir) {
+		return false
+	}
+	rel, err := filepath.Rel(dir, abs)
+	if err != nil || rel == "." {
+		return false
+	}
+	entry := filepath.Join(dir, strings.SplitN(rel, string(filepath.Separator), 2)[0])
+	info, err := os.Lstat(entry)
+	if err != nil || info.Mode()&(os.ModeSymlink|os.ModeIrregular) == 0 {
+		return false
+	}
+	real, err := filepath.EvalSymlinks(entry)
+	if err != nil {
+		return false
+	}
+	if skill, err := os.Stat(filepath.Join(real, "SKILL.md")); err != nil || skill.IsDir() {
+		return false
+	}
+	for _, global := range instructionfiles.Dirs() {
+		if g := canonicalizeRoot(global); g != "" && pathWithinRootFold(g, real) {
+			return false
+		}
+	}
+	return pathWithinRootFold(target, real)
 }
 
 // outsideStateRoot is the project's state folder, canonicalised, when it

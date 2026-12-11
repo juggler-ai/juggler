@@ -5,6 +5,7 @@
 package handlers
 
 import (
+	"io/fs"
 	"net/http"
 	"strconv"
 
@@ -54,7 +55,8 @@ func (api *SkillsAPI) HandleList(w http.ResponseWriter, r *http.Request) {
 // {scope}/{source}/{name}. The name must match the spec pattern (which excludes
 // path separators and dots), and the resolved directory must stay inside its
 // root — so directory traversal is impossible by construction and re-checked
-// defensively.
+// defensively. A project skill folder that links out of the project is not
+// found (SkillRoot.Admits).
 func (api *SkillsAPI) HandleGet(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	scope, source, name := vars["scope"], vars["source"], vars["name"]
@@ -63,17 +65,20 @@ func (api *SkillsAPI) HandleGet(w http.ResponseWriter, r *http.Request) {
 		WriteMessageError(w, r, http.StatusBadRequest, msg.New("invalid skill name"))
 		return
 	}
-	rootDir, ok := api.resolveRootDir(scope, source)
+	root, ok := core.SkillRootFor(api.projectPathProvider(), scope, source)
 	if !ok {
 		WriteMessageError(w, r, http.StatusBadRequest, msg.New("unknown or unavailable source {scope}/{source}", "scope", strconv.Quote(scope), "source", strconv.Quote(source)))
 		return
 	}
-	dir, ok := core.SkillDir(rootDir, name)
+	dir, ok := core.SkillDir(root.Dir, name)
 	if !ok {
 		WriteMessageError(w, r, http.StatusBadRequest, msg.New("invalid skill path"))
 		return
 	}
-	body, files, err := core.ReadSkill(dir)
+	body, files, err := "", []core.SkillFile(nil), error(fs.ErrNotExist)
+	if root.Admits(dir) { // a project link leading out of the project reads as absent
+		body, files, err = core.ReadSkill(dir)
+	}
 	if err != nil {
 		WriteMessageError(w, r, http.StatusNotFound, msg.New("skill {skill} not found in {scope}/{source}", "skill", strconv.Quote(name), "scope", scope, "source", source))
 		return

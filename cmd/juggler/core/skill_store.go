@@ -227,7 +227,7 @@ func CollidingSkillDir(rootDir, name string) (string, bool) {
 	}
 	lower := strings.ToLower(name)
 	for _, e := range entries {
-		if e.IsDir() && strings.ToLower(e.Name()) == lower {
+		if strings.ToLower(e.Name()) == lower && entryIsDir(rootDir, e) {
 			return e.Name(), true
 		}
 	}
@@ -236,7 +236,8 @@ func CollidingSkillDir(rootDir, name string) (string, bool) {
 
 // UninstallSkill removes the skill directory dir (as SkillDir resolves it) and
 // drops its provenance record. It works on any skill in a managed root, not
-// only marketplace installs.
+// only marketplace installs. A skill folder that is a link loses the link
+// only; the folder it leads to is left alone.
 func UninstallSkill(dir string) error {
 	if err := os.RemoveAll(dir); err != nil {
 		return fmt.Errorf("could not remove skill: %w", err)

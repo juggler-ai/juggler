@@ -119,3 +119,70 @@ func TestResolveAdmitsUserSkillFolders(t *testing.T) {
 		t.Errorf("an unapproved write to %s was authorised; skills folders are admitted for reading only", skillFile)
 	}
 }
+
+// TestResolveAdmitsLinkedUserSkills pins the read scope for a user skill
+// folder that is a link to a folder elsewhere: a loaded skill names its files
+// through the link, and the scope judges every path by where it leads, so
+// without this the skill's references are refused. Only a real skill is
+// followed (its target holds a SKILL.md), never one that takes in a global
+// instruction folder — those hold credentials — and a link inside the linked
+// skill is still judged by where it leads.
+func TestResolveAdmitsLinkedUserSkills(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("JUGGLER_SKILLS_USER_DIR", filepath.Join(base, "user"))
+	juggler := filepath.Join(base, "user", "juggler")
+	skills := filepath.Join(base, "user", "agents", "skills")
+	managed := filepath.Join(base, "managed", "report")
+	plain := filepath.Join(base, "plain")
+	for _, dir := range []string{filepath.Join(juggler, "skills"), skills, filepath.Join(managed, "references"), plain} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(path string) string {
+		t.Helper()
+		if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	link := func(target, at string) {
+		t.Helper()
+		if err := os.Symlink(target, at); err != nil {
+			t.Skipf("cannot create symlinks here: %v", err)
+		}
+	}
+	write(filepath.Join(managed, "SKILL.md"))
+	write(filepath.Join(managed, "references", "notes.md"))
+	write(filepath.Join(plain, "notes.md"))
+	write(filepath.Join(juggler, "SKILL.md")) // a planted SKILL.md does not open up the config folder
+	creds := write(filepath.Join(juggler, "credentials.json"))
+	link(creds, filepath.Join(managed, "creds.json"))
+	link(managed, filepath.Join(skills, "report"))
+	link(plain, filepath.Join(skills, "plain"))
+	link(juggler, filepath.Join(skills, "config"))
+
+	admitted := []string{
+		filepath.Join(skills, "report", "SKILL.md"),
+		filepath.Join(skills, "report", "references", "notes.md"),
+		filepath.Join(skills, "report", "references", "not-yet-written.md"),
+	}
+	refused := []string{
+		filepath.Join(skills, "report", "creds.json"),
+		filepath.Join(skills, "plain", "notes.md"),
+		filepath.Join(skills, "config", "credentials.json"),
+		filepath.Join(managed, "SKILL.md"), // the target named directly is not a skills folder
+	}
+
+	scope := NewPathScope(t.TempDir(), nil)
+	for _, path := range admitted {
+		if _, err := scope.Resolve(path); err != nil {
+			t.Errorf("Resolve(%s) refused a file of a linked user skill: %v", path, err)
+		}
+	}
+	for _, path := range refused {
+		if _, err := scope.Resolve(path); err == nil {
+			t.Errorf("Resolve(%s) admitted a path outside the project and the skills folders", path)
+		}
+	}
+}

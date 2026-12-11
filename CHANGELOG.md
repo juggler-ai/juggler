@@ -13,13 +13,13 @@ the current release). The project follows semantic versioning.
 - Files pinned on the pinboard can be edited and saved in place
 - New conversations show their starting token cost when tools make it large
 - Plan approvals let you add a note for the agent when you approve
-- Optional "Fresh Context" capability lets agents decide when to replace their context with a note to themselves (enable this in settings/extensions)
-- Added an option for enter to start a new line instead of sending (Settings › Keyboard shortcuts)
+- Optional Fresh Context lets agents swap their context for a note (Settings › Extensions)
+- Enter can start a new line instead of sending; ⌘/Ctrl+Enter always sends
 - Agents can run threads and new conversations on your cheap, standard or advanced model
 - Commands can name a model tier, such as `model: cheap`
 - Commands whose model is unavailable stop instead of using the conversation's model
 - Settings, accounts and MCP servers saved by newer versions survive using older ones
-- Improved the prompt suggestions system to provide more useful ideas
+- Starter prompts suit the project's git state; long conversations suggest a hand-over
 - Linux: the desktop app updates itself in place, like macOS and Windows
 - macOS: windows return to their own Spaces when Juggler restarts or updates
 - macOS: the Dock icon's right-click menu has New Window
@@ -35,7 +35,6 @@ the current release). The project follows semantic versioning.
 - Closing the window stops a conversation copy, and a stopped copy leaves nothing behind
 - A loaded skill's own files are readable without granting its folder
 - Fixed skills installed as symlinked folders not being found
-- ⌘/Ctrl+Enter always sends a message; Alt+Enter still starts a new line
 - Fixed Enter sending the message while confirming Japanese, Chinese or Korean input
 - Fixed the agent pinning a second copy of something you'd already pinned
 - Git Review is clearer, stays up to date, and History compares commits in place

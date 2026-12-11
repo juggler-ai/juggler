@@ -445,10 +445,9 @@ export async function runTests(_ctx) {
   });
 
   // --- a half-filled form survives the panel closing -------------------------
-  // Closing Settings (×, the backdrop, Escape) used to drop an open add/edit
-  // form and blank its text fields, without a word. The form is kept instead,
-  // as the Slash commands tab keeps its draft, and only a deep link to another
-  // server — which would replace it — asks first.
+  // Closing Settings (×, the backdrop, Escape) keeps an open add/edit form and
+  // its text fields, as the Slash commands tab keeps its draft; only a deep
+  // link to another server — which would replace it — asks first.
 
   await run('draft: an open add form and its fields survive closing the panel', async () => {
     const originalFetch = window.fetch;

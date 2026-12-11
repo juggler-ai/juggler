@@ -31,7 +31,7 @@
  * The date below is when the whole corpus was last checked against the source
  * by the REGEN-CORPUS.md procedure. Set it on every full check, even one that
  * changes nothing else; an edit to a single section leaves it alone.
- * Checked against source: 2026-12-06 19:33 UTC
+ * Checked against source: 2026-12-11 14:35 UTC
  * @module about-juggler/corpus
  */
 
@@ -93,12 +93,15 @@ Pop out moves it into a window of its own. Built-in pins:
 - **Memory** — the project facts the assistant keeps.
 - **Running tasks** — every command the project's conversations are running, with Stop
   and a link to the action that started it.
-- **File** — a live file or directory. **Project files** — the project's files as a tree.
+- **File** — a live file or directory. Edit opens a text file in place (Save, Done);
+  unsaved edits are kept, and closing asks before losing them. **Project files** — the
+  project's files as a tree.
 - **Environment** — the variables commands get, and approval of the project's env.json.
 
 An HTML file is shown as its rendered page wherever a file is displayed, in a sandboxed
 frame with a Source button — so the agent can show a report or mock-up by writing an
-HTML file and pinning it.
+HTML file and pinning it. Markdown and HTML pins switch to the source with a toolbar
+button; SVG previews fit the view and zoom by pinch, Ctrl/⌘-scroll or buttons.
 
 ## Tools the agent can use
 
@@ -123,13 +126,15 @@ Juggler Core provides:
 - **create_thread** — a self-contained sub-task in a thread the user can open and steer.
 - **new_conversation** — an independent peer conversation in its own tab, inheriting
   strategy, model, prompt, permissions and skills unless turned off in Settings → Sub-agents.
-- **todo** (checklist), **plan** (approval-gated plan, then tracked), **memory** (durable
+- **todo** (checklist), **plan** (approval-gated plan, then tracked; the user may add a
+  note when approving), **memory** (durable
   project facts), **skill** (load an Agent Skill), **pin_to_pinboard**.
 - **AskUserQuestion** — multiple-choice questions; the user may add a note.
 - **define_command** — save a prompt as a custom /name command (user-approved).
 - **fresh_context** (Fresh Context, off by default; Settings → Extensions) — the agent
   replaces its context with a note to itself and carries on in the same conversation;
   before each call it is told its context size against the window. Undo reverses it.
+  Sub-agents never get it.
 - **restore_dropped_file** — bring back a dropped file that has left context.
 
 Other built-in extensions add **AboutJuggler** (this manual), **ReadJugglerSource** (the
@@ -260,7 +265,8 @@ costs more than a model you chose); or **Any model**. Commands you write are not
 
 Per-user state in ~/.juggler (all durable and worth copying to a new machine, except cache/):
 settings.json; accounts.json (accounts and custom endpoints, no secrets); credentials.json
-(API keys, owner-only); default-model.json; mcp.json; env.json; env-approvals.json;
+(API keys, owner-only); default-model.json; mcp.json; mcp-trust.json (project MCP servers
+you trusted); mcp-oauth.json (MCP sign-ins, owner-only); env.json; env-approvals.json;
 workspace.json (desktop windows and theme); extensions/, commands/, hooks/, skills/; and
 cache/ (regenerable, safe to delete). JUGGLER_CONFIG_DIR moves it, JUGGLER_LOG_DIR the
 logs. Newer versions open what older ones saved; an older one keeps what it doesn't
@@ -286,11 +292,19 @@ names to values, later winning:
   writes it owner-only and adds it to .git/info/exclude (not one you create by hand).
 
 Values are not expanded; edits apply to the next command. MCP servers and providers with
-their own shell (such as the Claude Code CLI) do not get them.
+their own shell (such as the Claude Code CLI) do not get them whole.
 
 **MCP servers** live in mcp.json (global or project; Settings → MCP servers writes either).
-A local server gets Juggler's startup environment plus its entry's "env". An edited entry
-restarts that server at the next MCP call; one from a project's file must be trusted again.
+A local server gets Juggler's startup environment plus its entry's "env". An entry's url,
+headers, args and env values may name a variable as \${NAME} (or \${NAME:-fallback}), read at
+each start from Juggler's environment plus the files above, so a project's token belongs in
+env.local.json; an unset one stops the server with an error naming it. A remote (http)
+server that asks for a sign-in waits, marked sign-in required, until you press Sign in on
+its row: the browser opens the provider's page and the sign-in is kept per server address
+(Sign out forgets it). From another device, paste the address the page ended on into the
+sign-in dialog. A server from a project's mcp.json, local or remote, does nothing until
+trusted there, and asks again when its command, address or headers change (not a token's
+value). An edited entry restarts that server at the next MCP call.
 
 ## Extensions
 
@@ -400,6 +414,10 @@ docs/network.md covers TLS-intercepting and credential-injecting proxies.
 - **Logs** — not in ~/.juggler; on this platform they are written to
   {{LOG_LOCATION}}. docs/logging.md covers reading them and reporting issues.
 - **Reset the cache** — deleting ~/.juggler/cache/ is safe.
+- **Where the tokens go** — click the context meter in the conversation footer: it splits
+  the request by source (tools, MCP servers, instructions, what the provider adds, the
+  conversation), and an MCP server's row opens its settings. Before the first request it
+  shows an estimated start cost.
 - **A tool seems missing** — check Settings → Extensions and the strategy.
 - **A variable is missing in commands** — open the Environment pin: the project's
   env.json may await approval, or a file may not be valid JSON.

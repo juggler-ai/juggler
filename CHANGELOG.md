@@ -6,6 +6,8 @@ the current release). The project follows semantic versioning.
 
 ## [Unreleased]
 
+## [0.8.6] - 2026-12-11
+
 - Remote MCP servers can sign in through your browser (OAuth)
 - MCP server configs can read secrets from variables, written `${NAME}`
 - Remote MCP servers from a project's mcp.json wait until you trust them

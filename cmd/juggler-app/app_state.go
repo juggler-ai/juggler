@@ -1442,6 +1442,8 @@ func (a *appState) buildWindow(view windowView, saved core.WindowState, hasSaved
 		ev.Cancel()
 		if a.claimSettle(e) {
 			go a.settleThenClose(e)
+		} else {
+			logf("window %s: close ignored: its close gate is still running", e.id)
 		}
 	})
 	win.OnWindowEvent(events.Common.WindowClosing, func(_ *application.WindowEvent) {
@@ -1747,6 +1749,7 @@ func (a *appState) releaseFlushWait(e *winEntry, token string, report flushRepor
 	a.reg(func(st *regState) {
 		w := st.windows[e.id]
 		if w == nil || w.flush == nil || token != strconv.Itoa(w.flushSeq) {
+			logf("window %s: ignored a draft-flush reply (token %q) that answers no pending close", e.id, token)
 			return
 		}
 		report.unsaved = max(report.unsaved, 0)

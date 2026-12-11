@@ -126,14 +126,26 @@ func (a *appState) settleThenClose(e *winEntry) {
 // saved, the user is asked first (confirmUnsaved); kept working, the
 // window stays and gives up its claim, as in confirmCloseEndingTheApp.
 func (a *appState) settleClose(e *winEntry) bool {
+	// Every step is logged: a gate that never finishes leaves its window
+	// unclosable with nothing on screen, and these lines say where it stopped.
+	logf("window %s: close gate started", e.id)
 	if !a.confirmCloseEndingTheApp(e) {
+		logf("window %s: close gate: kept working rather than quit", e.id)
 		return false
 	}
 	// The page is live here, which is the whole reason the gate exists. A window
 	// with nothing to rescue answers in a few milliseconds; the deadline is for
 	// one that cannot answer at all.
-	report := a.awaitFlush(e.id, a.notifyWindowCloseRequested(e), time.Now().Add(closeFlushTimeout))
+	started := time.Now()
+	fw := a.notifyWindowCloseRequested(e)
+	logf("window %s: close gate: announced the close to its page (awaiting a reply: %t)", e.id, fw != nil)
+	report := a.awaitFlush(e.id, fw, started.Add(closeFlushTimeout))
+	logf("window %s: close gate: page settled in %s (unsaved=%d, edits=%d)", e.id, time.Since(started).Round(time.Millisecond), report.unsaved, len(report.edits))
+	if report.unsaved > 0 || len(report.edits) > 0 {
+		logf("window %s: close gate: asking about unsaved work", e.id)
+	}
 	if !a.confirmUnsaved(dialogParent(e), closeWindowTitle, closeWindowConfirm, report) {
+		logf("window %s: close gate: kept working rather than lose unsaved work", e.id)
 		a.reg(func(st *regState) {
 			if w := st.windows[e.id]; w != nil {
 				w.settling = false
@@ -141,6 +153,7 @@ func (a *appState) settleClose(e *winEntry) bool {
 		})
 		return false
 	}
+	logf("window %s: close gate: settled; closing", e.id)
 	a.reg(func(st *regState) {
 		if w := st.windows[e.id]; w != nil {
 			w.settled = true

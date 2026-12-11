@@ -251,5 +251,8 @@ func (a *appState) confirmDiscard(parent application.Window, title, message, con
 	dialog.SetDefaultButton(stay)
 	dialog.SetCancelButton(stay)
 	dialog.Show()
-	return <-result
+	logf("question shown (attached to a window: %t); waiting for an answer", parent != nil)
+	answer := <-result
+	logf("question answered: go ahead=%t", answer)
+	return answer
 }

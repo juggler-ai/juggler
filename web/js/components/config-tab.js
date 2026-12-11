@@ -264,6 +264,8 @@ export class ConfigTabController {
     this.config = { global: {}, project: {}, hasProject: false };
     /** @type {any} null = list view; an object = the add/edit form's working state. */
     this.editing = null;
+    /** @type {string} The open form's {@link _formSignature} as seeded, to tell an edited form from an untouched one. */
+    this.seededSignature = '';
     /** @type {boolean} True while a refresh fetch is in flight (overlap guard). */
     this.busy = false;
     /** @type {string} Inline error from the most recent action. */
@@ -294,8 +296,12 @@ export class ConfigTabController {
    * deliberately not awaited — so without this wait `openForm` would read an
    * empty `this.config` and present an Edit form with every field blank, which
    * looks exactly like a config that failed to load.
+   *
+   * A form already open on that entry is left as it is; one open on anything
+   * else is replaced, after asking if it holds unsaved changes.
    * @param {string} name - Entry name to edit
-   * @returns {Promise<boolean>} True if the entry existed and its form was opened
+   * @returns {Promise<boolean>} True if the entry's form is open; false if the
+   *   entry is unknown or the user kept the form they were filling in
    */
   async revealEntry(name) {
     if (!name) return false;
@@ -303,8 +309,46 @@ export class ConfigTabController {
     const known = this.items.some((i) => i.name === name)
       || !!this.config.global[name] || !!this.config.project[name];
     if (!known) return false;
+    if (this.editing?.mode === 'edit' && this.editing.name === name) return true;
+    if (this.isDirty()) {
+      const draft = this.editing.name;
+      const discard = await showConfirm(
+        draft ? t('Discard your unsaved changes to {name}?', { name: draft }) : t('Discard changes?'),
+        t('Unsaved changes'),
+        { confirmText: t('Discard'), danger: true });
+      if (!discard) return false;
+    }
     this.openForm('edit', { name });
     return true;
+  }
+
+  /**
+   * Whether the open add/edit form differs from what it was opened with.
+   * @returns {boolean} False when no form is open or it is untouched
+   */
+  isDirty() {
+    if (!this.editing) return false;
+    this._syncFormState();
+    return this._formSignature(this.editing) !== this.seededSignature;
+  }
+
+  /**
+   * Everything the form would save, as one comparable string.
+   * @param {any} f - The form working state
+   * @returns {string} Its signature
+   * @private
+   */
+  _formSignature(f) {
+    /** @type {any} */
+    let extra = null;
+    if (this.spec.formToConfigExtra) {
+      // Unparseable input can only have been typed: it never matches the seed.
+      try { extra = this.spec.formToConfigExtra(f); } catch { extra = { invalid: true }; }
+    }
+    return JSON.stringify([
+      f.mode === 'edit' ? '' : f.name, f.scope, f.transport, f.url, f.command,
+      f.args, f.envPairs, f.headerPairs, f.enabled !== false, extra,
+    ]);
   }
 
   /** Stop the background poll (tab hidden / panel closing). */
@@ -314,12 +358,12 @@ export class ConfigTabController {
   }
 
   /**
-   * Reset to a clean list view: stop polling and drop any in-progress add/edit
-   * form and open log/error, so a reopen starts fresh.
+   * Panel closing: stop polling and drop the open log and error. An add/edit
+   * form stays open, fields and all, so reopening settings returns to it — its
+   * inputs are `.mcp-input`, which the panel's close leaves unblanked.
    */
   close() {
     this.stopPolling();
-    this.editing = null;
     this.logFor = '';
     this.logText = null;
     this.error = '';
@@ -747,6 +791,7 @@ export class ConfigTabController {
         ...(this.spec.seedFormExtra ? this.spec.seedFormExtra({}) : {}),
       };
     }
+    this.seededSignature = this._formSignature(this.editing);
     this.render();
   }
 

@@ -704,7 +704,7 @@ export class McpTab {
     return this.controller.revealEntry(name);
   }
 
-  /** Panel closed: reset the controller to a clean list view. */
+  /** Panel closed: stop polling; an open add/edit form is kept. */
   close() {
     this._visible = false;
     this.controller.close();
@@ -741,7 +741,7 @@ export class AcpTab {
     this.controller.stopPolling();
   }
 
-  /** Panel closed: reset the controller to a clean list view. */
+  /** Panel closed: stop polling; an open add/edit form is kept. */
   close() {
     this.controller.close();
   }

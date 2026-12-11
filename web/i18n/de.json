@@ -568,6 +568,7 @@
   "Discard every draft comment, in every comparison": "Alle Kommentarentwürfe in allen Vergleichen verwerfen",
   "Discard hunk": "Hunk verwerfen",
   "Discard update": "Update verwerfen",
+  "Discard your unsaved changes to {name}?": "Nicht gespeicherte Änderungen an {name} verwerfen?",
   "Discard {count, plural, one {# line} other {# lines}}": "{count, plural, one {# Zeile} other {# Zeilen}} verwerfen",
   "Discard {count, plural, one {the comment} other {all # comments}}{others, plural, =0 {} one {, # of them written in another comparison} other {, # of them written in other comparisons}}? This can’t be undone.": "{count, plural, one {Den Kommentar} other {Alle # Kommentare}}{others, plural, =0 {} one {, davon # in einem anderen Vergleich geschrieben,} other {, davon # in anderen Vergleichen geschrieben,}} verwerfen? Das kann nicht rückgängig gemacht werden.",
   "Discard…": "Verwerfen…",

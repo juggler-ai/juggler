@@ -568,6 +568,7 @@
   "Discard every draft comment, in every comparison": "Descartar todos los comentarios en borrador, en todas las comparaciones",
   "Discard hunk": "Descartar bloque",
   "Discard update": "Descartar actualización",
+  "Discard your unsaved changes to {name}?": "¿Descartar los cambios sin guardar en {name}?",
   "Discard {count, plural, one {# line} other {# lines}}": "Descartar {count, plural, one {# línea} other {# líneas}}",
   "Discard {count, plural, one {the comment} other {all # comments}}{others, plural, =0 {} one {, # of them written in another comparison} other {, # of them written in other comparisons}}? This can’t be undone.": "¿Descartar {count, plural, one {el comentario} other {los # comentarios}}{others, plural, =0 {} one {, # de ellos escrito en otra comparación} other {, # de ellos escritos en otras comparaciones}}? No se puede deshacer.",
   "Discard…": "Descartar…",

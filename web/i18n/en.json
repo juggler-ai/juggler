@@ -568,6 +568,7 @@
   "Discard every draft comment, in every comparison": "Discard every draft comment, in every comparison",
   "Discard hunk": "Discard hunk",
   "Discard update": "Discard update",
+  "Discard your unsaved changes to {name}?": "Discard your unsaved changes to {name}?",
   "Discard {count, plural, one {# line} other {# lines}}": "Discard {count, plural, one {# line} other {# lines}}",
   "Discard {count, plural, one {the comment} other {all # comments}}{others, plural, =0 {} one {, # of them written in another comparison} other {, # of them written in other comparisons}}? This can’t be undone.": "Discard {count, plural, one {the comment} other {all # comments}}{others, plural, =0 {} one {, # of them written in another comparison} other {, # of them written in other comparisons}}? This can’t be undone.",
   "Discard…": "Discard…",

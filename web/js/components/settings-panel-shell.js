@@ -64,7 +64,7 @@ const MACHINE_TABS = ['language', 'appearance', 'connectivity', 'project-files',
  * @property {(data: LoadedSettings, renderFields: boolean) => void} [onConfigLoaded] - Receive the shared loadConfig() payload.
  * @property {() => void} [show] - Tab became visible: fetch own data / arm pollers.
  * @property {() => void} [hide] - Tab hidden: stop pollers.
- * @property {() => void} [close] - Panel closed: stop pollers, drop transient form state.
+ * @property {() => void} [close] - Panel closed: stop pollers, drop transient state (a draft the user is writing stays).
  * @property {() => void} [connect] - Element connected: take global/ws listeners. Idempotent, since a
  *   tab may take them at construction or render.
  * @property {() => void} dispose - Element disconnected: release everything held outside the
@@ -706,10 +706,7 @@ class SettingsPanel extends JugglerElement {
       this._releasePopupOpen = null;
     }
 
-    // Stop each tab's poll and drop any in-progress add/edit form and open
-    // log/error so a reopen starts fresh — the generic text-input clear below
-    // would otherwise blank a config form's fields while leaving its working
-    // state set.
+    // Stop each tab's poll and drop its open log/error, so a reopen starts fresh.
     for (const tab of Object.values(this._tabs)) {
       if (tab.close) tab.close();
     }
@@ -719,9 +716,10 @@ class SettingsPanel extends JugglerElement {
     // custom headers, Ollama host, Claude Code path, stream idle timeout): those
     // must stay visible across a panel close/reopen, since open() only re-fetches
     // and re-renders on first load — blanking them here would leave them empty
-    // forever and make a saved value look lost. The command editor's fields are
-    // a draft the Slash commands tab keeps across a close, so they stay too.
-    const inputs = this.querySelectorAll('input[type="text"]:not(.settings-value-input, .command-editor-input)');
+    // forever and make a saved value look lost. The command editor's fields and
+    // the MCP/ACP add/edit form's (.mcp-input) are drafts their tabs keep across
+    // a close, so they stay too.
+    const inputs = this.querySelectorAll('input[type="text"]:not(.settings-value-input, .command-editor-input, .mcp-input)');
     inputs.forEach(input => {
       /** @type {HTMLInputElement} */ (input).value = '';
     });

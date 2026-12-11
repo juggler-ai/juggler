@@ -24,6 +24,7 @@ the current release). The project follows semantic versioning.
 - macOS: windows return to their own Spaces when Juggler restarts or updates
 - macOS: the Dock icon's right-click menu has New Window
 - Settings' default-model picker lists accounts added since the panel opened
+- A half-filled MCP server or ACP agent form survives closing Settings
 - Settings' Defaults tab is split into Models, Conversations and Sub-agents tabs
 - `$` skills and `/` commands match anywhere in names, then descriptions
 - Z.AI conversations start on GLM-5.4 by default, not GLM-4.5

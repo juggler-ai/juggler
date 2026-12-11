@@ -568,6 +568,7 @@
   "Discard every draft comment, in every comparison": "すべての比較の下書きコメントをすべて破棄",
   "Discard hunk": "ハンクを破棄",
   "Discard update": "アップデートを破棄",
+  "Discard your unsaved changes to {name}?": "{name} の未保存の変更を破棄しますか？",
   "Discard {count, plural, one {# line} other {# lines}}": "{count, plural, other {# 行}}を破棄",
   "Discard {count, plural, one {the comment} other {all # comments}}{others, plural, =0 {} one {, # of them written in another comparison} other {, # of them written in other comparisons}}? This can’t be undone.": "{count, plural, other {# 件のコメント}}{others, plural, =0 {} other {（うち # 件は別の比較で書いたもの）}}を破棄しますか？ 元に戻せません。",
   "Discard…": "破棄…",

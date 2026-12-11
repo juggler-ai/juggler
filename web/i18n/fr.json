@@ -568,6 +568,7 @@
   "Discard every draft comment, in every comparison": "Abandonner tous les commentaires brouillons, dans toutes les comparaisons",
   "Discard hunk": "Abandonner le bloc",
   "Discard update": "Supprimer la mise à jour",
+  "Discard your unsaved changes to {name}?": "Abandonner les modifications non enregistrées de {name} ?",
   "Discard {count, plural, one {# line} other {# lines}}": "Abandonner {count, plural, one {# ligne} many {# de lignes} other {# lignes}}",
   "Discard {count, plural, one {the comment} other {all # comments}}{others, plural, =0 {} one {, # of them written in another comparison} other {, # of them written in other comparisons}}? This can’t be undone.": "Abandonner {count, plural, one {le commentaire} many {les # commentaires} other {les # commentaires}}{others, plural, =0 {} one {, dont # écrit dans une autre comparaison} many {, dont # écrits dans d’autres comparaisons} other {, dont # écrits dans d’autres comparaisons}} ? Cette action est irréversible.",
   "Discard…": "Abandonner…",

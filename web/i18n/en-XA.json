@@ -568,6 +568,7 @@
   "Discard every draft comment, in every comparison": "[Ðîšçåŕð éṽéŕý ðŕåƒţ çöɱɱéñţ, îñ éṽéŕý çöɱþåŕîšöñ ··············]",
   "Discard hunk": "[Ðîšçåŕð ĥûñķ ····]",
   "Discard update": "[Ðîšçåŕð ûþðåţé ·····]",
+  "Discard your unsaved changes to {name}?": "[Ðîšçåŕð ýöûŕ ûñšåṽéð çĥåñĝéš ţö {name}? ·········]",
   "Discard {count, plural, one {# line} other {# lines}}": "[Ðîšçåŕð {count, plural, one {# ļîñé} other {# ļîñéš}} ····]",
   "Discard {count, plural, one {the comment} other {all # comments}}{others, plural, =0 {} one {, # of them written in another comparison} other {, # of them written in other comparisons}}? This can’t be undone.": "[Ðîšçåŕð {count, plural, one {ţĥé çöɱɱéñţ} other {åļļ # çöɱɱéñţš}}{others, plural, =0 {} one {, # öƒ ţĥéɱ ŵŕîţţéñ îñ åñöţĥéŕ çöɱþåŕîšöñ} other {, # öƒ ţĥéɱ ŵŕîţţéñ îñ öţĥéŕ çöɱþåŕîšöñš}}? Ţĥîš çåñ’ţ ƀé ûñðöñé. ·······················]",
   "Discard…": "[Ðîšçåŕð… ··]",

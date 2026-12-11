@@ -568,6 +568,7 @@
   "Discard every draft comment, in every comparison": "모든 비교의 의견 초안을 모두 폐기",
   "Discard hunk": "헝크 폐기",
   "Discard update": "업데이트 삭제",
+  "Discard your unsaved changes to {name}?": "{name}의 저장하지 않은 변경 사항을 버리시겠습니까?",
   "Discard {count, plural, one {# line} other {# lines}}": "{count, plural, other {#줄}} 폐기",
   "Discard {count, plural, one {the comment} other {all # comments}}{others, plural, =0 {} one {, # of them written in another comparison} other {, # of them written in other comparisons}}? This can’t be undone.": "{count, plural, other {의견 #개}}{others, plural, =0 {} other {(이 중 #개는 다른 비교에서 작성)}}를 모두 폐기할까요? 되돌릴 수 없습니다.",
   "Discard…": "폐기…",

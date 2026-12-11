@@ -34,6 +34,7 @@ import { mcpToolMissReason, MCP_DISABLED_NOTICE } from '../../js/services/mcp-av
 import { McpTab } from '../../js/components/settings/subprocess-tabs.js';
 import { resetExtensionsCache } from '../../js/services/extensions.js';
 import { isPseudoLocalized } from '../../sdk/lib/i18n.js';
+import '../../js/components/settings-panel.js';
 import { underPseudoLocale, assertPseudoLocalized } from '../utilities/pseudo-locale.js';
 
 /**
@@ -440,6 +441,60 @@ export async function runTests(_ctx) {
       assert(!ctrl.editing, 'no form should open');
     } finally {
       ctrl.stopPolling();
+    }
+  });
+
+  // --- a half-filled form survives the panel closing -------------------------
+  // Closing Settings (×, the backdrop, Escape) used to drop an open add/edit
+  // form and blank its text fields, without a word. The form is kept instead,
+  // as the Slash commands tab keeps its draft, and only a deep link to another
+  // server — which would replace it — asks first.
+
+  await run('draft: an open add form and its fields survive closing the panel', async () => {
+    const originalFetch = window.fetch;
+    const originalModal = /** @type {any} */ (window).showModal;
+    window.fetch = /** @type {any} */ (async () => ({ ok: false, status: 404, statusText: 'Not Found', text: async () => '', json: async () => ({}) }));
+    /** @type {any[]} */
+    const asked = [];
+    let answer = false;
+    /** @type {any} */ (window).showModal = async (/** @type {any} */ options) => { asked.push(options); return answer; };
+    const el = /** @type {any} */ (document.createElement('settings-panel'));
+    document.body.appendChild(el);
+    try {
+      const ctrl = el._tabs.mcp.controller;
+      ctrl.config = { global: { linear: { transport: 'http', url: 'https://mcp.linear.app/mcp' } }, project: {}, hasProject: false };
+      ctrl.items = [{ name: 'linear', status: 'running' }];
+      ctrl.ready = Promise.resolve();
+      ctrl.openForm('add');
+      const input = (/** @type {string} */ cls) => /** @type {HTMLInputElement} */ (el.querySelector(`.mcp-${cls}`));
+      input('name-input').value = 'draft';
+      input('command-input').value = 'npx';
+
+      el.close();
+      assert(ctrl.editing?.mode === 'add', 'closing the panel dropped the add form');
+      assert(input('name-input')?.value === 'draft', `name field after close: ${JSON.stringify(input('name-input')?.value)}`);
+      assert(input('command-input')?.value === 'npx', `command field after close: ${JSON.stringify(input('command-input')?.value)}`);
+      assert(asked.length === 0, 'closing the panel must not ask anything');
+
+      // A deep link to another server would replace the draft: it asks, and
+      // keeping the draft keeps it.
+      assert(await ctrl.revealEntry('linear') === false, 'a refused deep link should report that it did not open');
+      assert(asked.length === 1, `expected one question, got ${asked.length}`);
+      assert(ctrl.editing?.mode === 'add' && input('name-input')?.value === 'draft', 'keeping the draft lost it');
+      answer = true;
+      assert(await ctrl.revealEntry('linear') === true, 'an accepted deep link should open the server');
+      assert(ctrl.editing?.name === 'linear', `editing ${JSON.stringify(ctrl.editing?.name)}`);
+
+      // An untouched form is replaced without asking.
+      const before = asked.length;
+      ctrl.openForm('add');
+      assert(await ctrl.revealEntry('linear') === true, 'deep link over a clean form');
+      assert(asked.length === before, 'a clean form should be replaced without asking');
+    } finally {
+      el.close();
+      el.remove();
+      window.fetch = originalFetch;
+      /** @type {any} */ (window).showModal = originalModal;
     }
   });
 

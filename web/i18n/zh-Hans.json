@@ -568,6 +568,7 @@
   "Discard every draft comment, in every comparison": "放弃所有比较中的全部草稿评论",
   "Discard hunk": "放弃此块",
   "Discard update": "丢弃更新",
+  "Discard your unsaved changes to {name}?": "要放弃对 {name} 的未保存更改吗？",
   "Discard {count, plural, one {# line} other {# lines}}": "放弃 {count, plural, other {# 行}}",
   "Discard {count, plural, one {the comment} other {all # comments}}{others, plural, =0 {} one {, # of them written in another comparison} other {, # of them written in other comparisons}}? This can’t be undone.": "放弃全部 {count, plural, other {# 条评论}}{others, plural, =0 {} other {（其中 # 条写于其他比较）}}？此操作无法撤销。",
   "Discard…": "放弃……",

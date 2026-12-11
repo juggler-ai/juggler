@@ -64,6 +64,10 @@ export async function runTests() {
   const counts = { stop: 0, pause: 0, resume: 0, cont: 0, dup: 0, select: 0 };
   const footer = /** @type {any} */ (document.createElement('conversation-footer'));
   footer._tapGuard.now = () => clock;
+  // The clock is stepped by hand, so the real milliseconds a loaded machine
+  // spends between making a synthetic press and handling it must not reach it:
+  // FRESH_TAP_MS + 1 leaves a press 1ms to spare.
+  footer._tapGuard.pressLag = () => 0;
   footer._stopOwnColumn = () => { counts.stop++; };
   footer._pauseOwnColumn = () => { counts.pause++; };
   footer._resumeOwnColumn = () => { counts.resume++; };

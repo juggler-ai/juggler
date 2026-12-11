@@ -46,6 +46,20 @@ export class TapGuard {
    */
   now = () => performance.now();
 
+  /**
+   * How long ago a press landed, by its event's own timestamp: a touch a busy
+   * phone delivers late is judged by when the finger came down, not when the
+   * page got round to it. The lag is behind performance.now() — engines that
+   * still report epoch milliseconds come out at no lag. Replaceable alongside
+   * `now`: a test stepping `now` by hand must not have real time passing in
+   * the dispatch carried onto its clock.
+   * @type {(e: Event) => number}
+   */
+  pressLag = (e) => {
+    const lag = Math.max(0, performance.now() - e.timeStamp);
+    return lag < 60_000 ? lag : 0;
+  };
+
   /** @type {WeakMap<Element, number>} */
   _shownAt = new WeakMap();
 
@@ -142,12 +156,7 @@ export class TapGuard {
    */
   _onDown(e) {
     this._downType = e.pointerType || '';
-    // `timeStamp` dates the press when it happened, not when a busy page got
-    // round to it. It is read as a lag behind performance.now() — engines that
-    // still report epoch milliseconds come out at no lag — and that lag is
-    // carried onto `now`'s clock.
-    const lag = Math.max(0, performance.now() - e.timeStamp);
-    this._downAt = this.now() - (lag < 60_000 ? lag : 0);
+    this._downAt = this.now() - this.pressLag(e);
   }
 
   /**

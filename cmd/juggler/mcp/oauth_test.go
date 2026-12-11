@@ -14,7 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gofrs/flock"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"golang.org/x/oauth2"
 )
 
 // fakeOAuth is an MCP server behind OAuth, as the spec describes it: the MCP
@@ -267,6 +269,85 @@ func TestOAuthSignInLifecycle(t *testing.T) {
 	}
 	if s := waitStatus(t, m3, "remote", statusUnauthorized); s.SignedIn {
 		t.Fatalf("still signed in after sign-out: %+v", s)
+	}
+}
+
+// Two processes sharing a sign-in never both refresh it: refresh tokens are
+// often single-use, so the second to refresh, from the token the first has just
+// spent, would lose the sign-in. The test plays the other process, holding the
+// sign-ins' lock across a refresh it has not saved yet.
+func TestOAuthRefreshWaitsForAnotherProcess(t *testing.T) {
+	f := newFakeOAuth(t)
+	t.Setenv("JUGGLER_CONFIG_DIR", t.TempDir())
+	f.lock()
+	f.refresh["refresh-0"] = true
+	f.unlock()
+	rec := oauthRecord{
+		ClientID: "juggler-test-client",
+		AuthURL:  f.as.URL + "/authorize",
+		TokenURL: f.as.URL + "/token",
+		Token:    &oauth2.Token{AccessToken: "access-0", RefreshToken: "refresh-0", Expiry: time.Now().Add(-time.Hour)},
+	}
+	if err := saveOAuth(f.rs.URL, &rec); err != nil {
+		t.Fatalf("seeding the sign-in: %v", err)
+	}
+	ours := newPersistingTokenSource(f.rs.URL, rec)
+
+	// The other process takes the lock and spends refresh-0.
+	other := flock.New(oauthLockPath())
+	if err := other.Lock(); err != nil {
+		t.Fatalf("taking the lock as the other process: %v", err)
+	}
+	spent, err := rec.config().TokenSource(t.Context(), rec.Token).Token()
+	if err != nil {
+		t.Fatalf("the other process's refresh: %v", err)
+	}
+
+	type result struct {
+		tok *oauth2.Token
+		err error
+	}
+	waiting := make(chan struct{}, 1)
+	testHookAwaitingOAuthLock = func() {
+		select {
+		case waiting <- struct{}{}:
+		default:
+		}
+	}
+	t.Cleanup(func() { testHookAwaitingOAuthLock = nil })
+	got := make(chan result, 1)
+	go func() {
+		tok, err := ours.Token()
+		got <- result{tok, err}
+	}()
+	select {
+	case <-waiting:
+	case r := <-got:
+		t.Fatalf("refreshed while another process held the sign-ins' lock: token %+v, err %v", r.tok, r.err)
+	}
+
+	// The other process saves what it got and lets go.
+	otherRec := rec
+	otherRec.Token = spent
+	if err := saveOAuthLocked(f.rs.URL, &otherRec); err != nil {
+		t.Fatalf("saving as the other process: %v", err)
+	}
+	if err := other.Unlock(); err != nil {
+		t.Fatalf("releasing the lock as the other process: %v", err)
+	}
+
+	r := <-got
+	if r.err != nil {
+		t.Fatalf("refreshing after the other process: %v", r.err)
+	}
+	f.lock()
+	valid := f.access[r.tok.AccessToken]
+	f.unlock()
+	if !valid {
+		t.Fatalf("handed out %q, which the server does not accept", r.tok.AccessToken)
+	}
+	if saved := loadOAuth(f.rs.URL); saved == nil || saved.Token.AccessToken != r.tok.AccessToken {
+		t.Fatalf("the token handed out was not the one saved: %+v", saved)
 	}
 }
 

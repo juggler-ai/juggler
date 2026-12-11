@@ -24,6 +24,7 @@ import (
 	"juggler/internal/jlog"
 	"juggler/internal/userpaths"
 
+	"github.com/gofrs/flock"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 	"golang.org/x/oauth2"
@@ -42,7 +43,9 @@ import (
 //     browser landed on can be pasted back instead (Manager.CompleteSignIn).
 //   - Keeping it: the client and token are saved per server URL in
 //     <ConfigDir>/mcp-oauth.json, owner-only, and every refreshed token is saved
-//     again, so the next start — in this process or another — reuses it.
+//     again, so the next start — in this process or another — reuses it. A
+//     refresh and its save hold one lock across processes (withOAuthLock), so
+//     two processes sharing a sign-in never both spend its refresh token.
 
 // oauthFileName is the saved sign-ins' filename under the config dir.
 const oauthFileName = "mcp-oauth.json"
@@ -50,6 +53,14 @@ const oauthFileName = "mcp-oauth.json"
 // signInTimeout bounds how long a sign-in waits for the user to finish in the
 // browser before it gives up and frees its loopback port.
 const signInTimeout = 10 * time.Minute
+
+// oauthRefreshTimeout bounds one token refresh, which holds the saved
+// sign-ins' lock against every other Juggler process while it runs.
+const oauthRefreshTimeout = 30 * time.Second
+
+// oauthLockTimeout bounds the wait for the saved sign-ins' lock: well past
+// what a holder can take (a refresh under oauthRefreshTimeout, then a save).
+const oauthLockTimeout = 2 * time.Minute
 
 var (
 	errSignInRequired  = errors.New("sign-in required: sign in to this server in Settings → MCP")
@@ -103,7 +114,7 @@ type oauthStore struct {
 	Servers map[string]*oauthRecord `json:"servers"`
 }
 
-// oauthSlot serialises read-modify-write of the store within this process.
+// oauthSlot is withOAuthLock's in-process half.
 var oauthSlot = make(chan struct{}, 1)
 
 func oauthPath() string {
@@ -130,10 +141,55 @@ func loadOAuth(serverURL string) *oauthRecord {
 	return readOAuthStore().Servers[serverURL]
 }
 
-// saveOAuth records (rec non-nil) or forgets (rec nil) the sign-in for a URL.
-func saveOAuth(serverURL string, rec *oauthRecord) error {
+// oauthLockPath is the cross-process lock over the saved sign-ins.
+func oauthLockPath() string {
+	return filepath.Join(userpaths.ConfigDir(), "mcp-oauth.lock")
+}
+
+// testHookAwaitingOAuthLock, when set, runs just before the sign-ins' lock is
+// taken.
+var testHookAwaitingOAuthLock func()
+
+// withOAuthLock runs fn holding the sign-ins' lock: oauthSlot against this
+// process's goroutines, and a file lock against other Juggler processes. Reads
+// need no lock (a save lands by rename); a read-modify-write, and a refresh
+// with the save that follows it, do.
+func withOAuthLock(fn func() error) error {
 	oauthSlot <- struct{}{}
 	defer func() { <-oauthSlot }()
+	if err := os.MkdirAll(userpaths.ConfigDir(), 0o700); err != nil {
+		return err
+	}
+	if testHookAwaitingOAuthLock != nil {
+		testHookAwaitingOAuthLock()
+	}
+	l := flock.New(oauthLockPath())
+	// The holder's work is bounded (a save, or a refresh under
+	// oauthRefreshTimeout), so this only expires on a holder that has stopped.
+	ctx, cancel := context.WithTimeout(context.Background(), oauthLockTimeout)
+	defer cancel()
+	locked, err := l.TryLockContext(ctx, 20*time.Millisecond)
+	if err != nil {
+		return fmt.Errorf("locking the saved sign-ins: %w", err)
+	}
+	if !locked {
+		return errors.New("timed out waiting for the saved sign-ins' lock")
+	}
+	defer func() {
+		if err := l.Unlock(); err != nil {
+			jlog.Error("[mcp] releasing the saved sign-ins' lock: %v", err)
+		}
+	}()
+	return fn()
+}
+
+// saveOAuth records (rec non-nil) or forgets (rec nil) the sign-in for a URL.
+func saveOAuth(serverURL string, rec *oauthRecord) error {
+	return withOAuthLock(func() error { return saveOAuthLocked(serverURL, rec) })
+}
+
+// saveOAuthLocked is saveOAuth for a caller holding the sign-ins' lock.
+func saveOAuthLocked(serverURL string, rec *oauthRecord) error {
 	store := readOAuthStore()
 	if rec == nil {
 		if _, ok := store.Servers[serverURL]; !ok {
@@ -155,15 +211,18 @@ func saveOAuth(serverURL string, rec *oauthRecord) error {
 type persistingTokenSource struct {
 	key string
 	ctx context.Context
-	// slot serialises Token: one refresh at a time, holder owns rec.
+	// slot serialises Token: one refresh at a time, holder owns rec and unsaved.
 	slot chan struct{}
 	rec  oauthRecord
+	// unsaved is set while rec holds a refreshed token whose save failed, so
+	// the saved one is older than rec's and must not replace it.
+	unsaved bool
 }
 
 func newPersistingTokenSource(key string, rec oauthRecord) *persistingTokenSource {
 	return &persistingTokenSource{
 		key:  key,
-		ctx:  context.WithValue(context.Background(), oauth2.HTTPClient, httpx.Client(0)),
+		ctx:  context.WithValue(context.Background(), oauth2.HTTPClient, httpx.Client(oauthRefreshTimeout)),
 		slot: make(chan struct{}, 1),
 		rec:  rec,
 	}
@@ -175,29 +234,43 @@ func (p *persistingTokenSource) Token() (*oauth2.Token, error) {
 	if p.rec.Token.Valid() {
 		return p.rec.Token, nil
 	}
-	// Another Juggler process sharing this sign-in may have refreshed it first.
-	// Refresh tokens are often single-use, so refreshing again from the old one
-	// would fail where the saved one succeeds.
-	if saved := loadOAuth(p.key); saved != nil && saved.Token != nil && saved.Token.AccessToken != p.rec.Token.AccessToken {
-		p.rec.Token = saved.Token
-		if p.rec.Token.Valid() {
-			return p.rec.Token, nil
+	var tok *oauth2.Token
+	err := withOAuthLock(func() error {
+		// Every refresh, in any process, saves before it lets go of the lock,
+		// so under it the saved sign-in is the newest. Refresh tokens are often
+		// single-use: refreshing from an older copy would spend one another
+		// process already spent, and lose the sign-in.
+		saved := loadOAuth(p.key)
+		if saved == nil || saved.Token == nil {
+			// Signed out, here or in another process. Refreshing would save the
+			// sign-in back; the stale token's 401 asks for a new one instead.
+			tok = p.rec.Token
+			return nil
 		}
-	}
-	if p.rec.Token.RefreshToken == "" {
-		// Nothing to refresh with: send the stale token, so the server's 401
-		// is what asks for a new sign-in (as go-sdk's own handler does).
-		return p.rec.Token, nil
-	}
-	tok, err := p.rec.config().TokenSource(p.ctx, p.rec.Token).Token()
-	if err != nil {
-		return nil, err
-	}
-	p.rec.Token = tok
-	if err := saveOAuth(p.key, &p.rec); err != nil {
-		jlog.Error("[mcp] saving refreshed sign-in for %s: %v", p.key, err)
-	}
-	return tok, nil
+		if !p.unsaved {
+			p.rec = *saved
+		}
+		if p.rec.Token.Valid() || p.rec.Token.RefreshToken == "" {
+			// Fresh from another process, or nothing to refresh with: in the
+			// latter case the stale token's 401 is what asks for a new sign-in
+			// (as go-sdk's own handler does).
+			tok = p.rec.Token
+			return nil
+		}
+		fresh, err := p.rec.config().TokenSource(p.ctx, p.rec.Token).Token()
+		if err != nil {
+			return err
+		}
+		p.rec.Token = fresh
+		tok = fresh
+		p.unsaved = false
+		if err := saveOAuthLocked(p.key, &p.rec); err != nil {
+			p.unsaved = true
+			jlog.Error("[mcp] saving refreshed sign-in for %s: %v", p.key, err)
+		}
+		return nil
+	})
+	return tok, err
 }
 
 // storedAuth is the OAuthHandler for an ordinary connect: it sends the saved

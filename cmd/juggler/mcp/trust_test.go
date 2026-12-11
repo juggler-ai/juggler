@@ -6,9 +6,14 @@ package mcp
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -80,8 +85,8 @@ func TestProjectStdioServerDoesNotRunUntilTrusted(t *testing.T) {
 }
 
 // Trust is for one command line. A repository that changes the command after
-// it was trusted gets asked about again; the user's own global entries, and
-// remote entries that run nothing here, are never gated.
+// it was trusted gets asked about again; the user's own global entries are
+// never gated, and a project's remote entries are (TestProjectRemoteServer…).
 func TestTrustIsPerCommand(t *testing.T) {
 	writeGlobalConfig(t, map[string]ServerConfig{"mine": {Command: "my-tool"}})
 	project := t.TempDir()
@@ -96,7 +101,7 @@ func TestTrustIsPerCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, want := range map[string]bool{"mine": false, "tool": false, "remote": false} {
+	for name, want := range map[string]bool{"mine": false, "tool": false, "remote": true} {
 		if merged[name].untrusted != want {
 			t.Errorf("%s untrusted = %v, want %v", name, merged[name].untrusted, want)
 		}
@@ -143,6 +148,85 @@ func TestTrustIsPerCommand(t *testing.T) {
 	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Errorf("trust store mode %o, want 600", info.Mode().Perm())
 	}
+}
+
+// A remote entry from a cloned repository decides which server's tool
+// descriptions reach the model and where its calls go, so it is not contacted
+// until trusted. Trust covers where it connects and which headers it sends,
+// not their values: a rotated token keeps it, a changed URL loses it.
+func TestProjectRemoteServerDoesNotConnectUntilTrusted(t *testing.T) {
+	var hits atomic.Int32
+	inner := newHTTPFakeServer(t, "")
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		httputil.NewSingleHostReverseProxy(mustParseURL(t, inner.URL)).ServeHTTP(w, r)
+	}))
+	t.Cleanup(ts.Close)
+
+	writeGlobalConfig(t, map[string]ServerConfig{})
+	project := t.TempDir()
+	entry := ServerConfig{Transport: "http", URL: ts.URL, Headers: map[string]string{"Authorization": "Bearer one"}}
+	writeProjectConfig(t, project, map[string]ServerConfig{"repo": entry})
+
+	m := NewManager()
+	m.Start()
+	m.Reconcile(project)
+	if got := statusOf(m, "repo").Status; got != statusUntrusted {
+		t.Fatalf("status %q, want untrusted", got)
+	}
+	if _, err := m.CallTool(t.Context(), "repo", "echo", nil); err == nil {
+		t.Fatal("a call to an untrusted remote server succeeded")
+	}
+	if n := hits.Load(); n != 0 {
+		t.Fatalf("the untrusted remote server was contacted %d time(s)", n)
+	}
+
+	if err := trustProjectServer(project, "repo"); err != nil {
+		t.Fatal(err)
+	}
+	m.Reconcile(project)
+	if !waitFor(t, 15*time.Second, func() bool { return statusOf(m, "repo").Status == statusRunning }) {
+		t.Fatalf("trusted remote server never connected: %+v", statusOf(m, "repo"))
+	}
+	stopAndWait(t, m, "repo")
+
+	entry.Headers = map[string]string{"Authorization": "Bearer two"}
+	writeProjectConfig(t, project, map[string]ServerConfig{"repo": entry})
+	merged, err := loadMergedConfig(project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if merged["repo"].untrusted {
+		t.Error("a new header value lost the trust given to the entry")
+	}
+	// Which variables a header reads is part of what was trusted: otherwise a
+	// trusted entry could quietly start sending a different secret.
+	entry.Headers = map[string]string{"Authorization": "Bearer ${SOME_OTHER_SECRET}"}
+	writeProjectConfig(t, project, map[string]ServerConfig{"repo": entry})
+	if merged, err = loadMergedConfig(project); err != nil {
+		t.Fatal(err)
+	}
+	if !merged["repo"].untrusted {
+		t.Error("a header that reads a different variable kept the trust")
+	}
+	entry.Headers = map[string]string{"Authorization": "Bearer two"}
+	entry.URL = "https://elsewhere.example/mcp"
+	writeProjectConfig(t, project, map[string]ServerConfig{"repo": entry})
+	if merged, err = loadMergedConfig(project); err != nil {
+		t.Fatal(err)
+	}
+	if !merged["repo"].untrusted {
+		t.Error("a changed URL kept the trust given to the old one")
+	}
+}
+
+func mustParseURL(t *testing.T, s string) *url.URL {
+	t.Helper()
+	u, err := url.Parse(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u
 }
 
 // An edit to a trusted project server's env is a command the user has not

@@ -575,20 +575,28 @@ func stopAndWait(t *testing.T, m *Manager, name string) {
 func TestManagerHTTPHeaders(t *testing.T) {
 	ts := newHTTPFakeServer(t, "Bearer sekret")
 
-	// Without the header the connection is rejected.
+	// Without the header the connection is rejected, and the rejection is
+	// reported as missing credentials at once: a 401 is not a crash, so it is
+	// never retried (handleCrashed schedules no restart for it).
 	writeGlobalConfig(t, map[string]ServerConfig{"noauth": {Transport: "http", URL: ts.URL}})
 	m := NewManager()
 	m.Start()
 	m.Reconcile("")
 	if !waitFor(t, 15*time.Second, func() bool {
 		for _, s := range m.ListServers() {
-			if s.Name == "noauth" && s.Status == statusFailed {
+			if s.Name == "noauth" && s.Status != statusStarting && s.Status != statusStopped {
 				return true
 			}
 		}
 		return false
 	}) {
-		t.Fatalf("unauthenticated http server should have failed: %+v", m.ListServers())
+		t.Fatalf("unauthenticated http server never settled: %+v", m.ListServers())
+	}
+	for _, s := range m.ListServers() {
+		// The fake's 401 names no authorization server, so no sign-in is offered.
+		if s.Name == "noauth" && (s.Status != statusUnauthorized || !strings.Contains(s.Error, "401") || s.CanSignIn) {
+			t.Fatalf("unauthenticated http server: want status %q with a 401 error, got %+v", statusUnauthorized, s)
+		}
 	}
 
 	// With the header it connects and discovers tools.

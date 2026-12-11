@@ -1884,9 +1884,12 @@ export async function projectRelocate(params, signal) {
  * Status of one configured MCP server.
  * @typedef {object} McpServerStatus
  * @property {string} name - Configured server name
- * @property {'stopped'|'starting'|'running'|'failed'} status - Live lifecycle status
- * @property {string} [error] - Last error, when failed or restarting
- * @property {string} transport - Transport kind (stdio)
+ * @property {'stopped'|'starting'|'running'|'failed'|'untrusted'|'unauthorized'} status - Live lifecycle status
+ * @property {string} [error] - Last error, when failed, restarting, untrusted or unauthorized
+ * @property {string} transport - Transport kind (stdio, http or sse)
+ * @property {boolean} [signedIn] - A sign-in is saved for this server
+ * @property {boolean} [signingIn] - A sign-in is waiting for the user in the browser
+ * @property {boolean} [canSignIn] - The server offers a sign-in, or has one saved
  * @property {boolean} enabled - Whether the server is enabled in config
  * @property {number} toolCount - Number of discovered tools
  * @property {number} schemaTokens - Estimated token cost of its tools' definitions, every request
@@ -1977,6 +1980,54 @@ export async function mcpServerControl(params, signal) {
 export async function mcpTrustServer(params, signal) {
   requireParam(params, 'server');
   return callOp('mcp', 'trustServer', params, signal);
+}
+
+/**
+ * Start signing in to a remote (http) server. Answers with the address the
+ * user must open to finish it; an empty `authUrl` means the server connected
+ * without one. The browser returns to a listener on the server's machine; from
+ * another device, pass the address it ended on to `mcpCompleteSignIn`.
+ * @param {{server: string}} params
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<{authUrl: string, servers: McpServerStatus[]}>} The address to open, and the server list
+ */
+export async function mcpSignIn(params, signal) {
+  requireParam(params, 'server');
+  return callOp('mcp', 'signIn', params, signal);
+}
+
+/**
+ * Finish a waiting sign-in with the address the browser ended on.
+ * @param {{server: string, url: string}} params
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<{servers: McpServerStatus[]}>} Updated server list, once the server has settled
+ */
+export async function mcpCompleteSignIn(params, signal) {
+  requireParam(params, 'server');
+  requireParam(params, 'url');
+  return callOp('mcp', 'completeSignIn', params, signal);
+}
+
+/**
+ * Abandon a waiting sign-in.
+ * @param {{server: string}} params
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<{servers: McpServerStatus[]}>} Updated server list
+ */
+export async function mcpCancelSignIn(params, signal) {
+  requireParam(params, 'server');
+  return callOp('mcp', 'cancelSignIn', params, signal);
+}
+
+/**
+ * Forget a server's saved sign-in and reconnect without it.
+ * @param {{server: string}} params
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<{servers: McpServerStatus[]}>} Updated server list
+ */
+export async function mcpSignOut(params, signal) {
+  requireParam(params, 'server');
+  return callOp('mcp', 'signOut', params, signal);
 }
 
 /**

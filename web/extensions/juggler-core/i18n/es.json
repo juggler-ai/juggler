@@ -1155,6 +1155,7 @@
   "completed": "completado",
   "couldn't read its changes": "no se pudieron leer sus cambios",
   "created conversation": "conversación creada",
+  "credentials refused": "credenciales rechazadas",
   "current match": "coincidencia actual",
   "custom": "personalizado",
   "default": "predeterminado",

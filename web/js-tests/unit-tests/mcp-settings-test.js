@@ -295,6 +295,14 @@ export async function runTests(_ctx) {
     assert(out.defaultArguments && out.defaultArguments.bank_id === 'general', 'seeded default args were dropped');
   });
 
+  await run('extra: an edit keeps the pre-registered sign-in client', () => {
+    // The form has no fields for it; saving must not drop it from mcp.json.
+    const oauth = { clientId: 'abc', scopes: ['read'] };
+    const out = mcpFormToConfigExtra(mcpSeedFormExtra({ oauth }));
+    assert(out.oauth && out.oauth.clientId === 'abc' && out.oauth.scopes[0] === 'read', 'oauth block was dropped');
+    assert(!('oauth' in mcpFormToConfigExtra(mcpSeedFormExtra({}))), 'no oauth block invented');
+  });
+
   await run('extra: parses fixed-arguments JSON object', () => {
     const out = mcpFormToConfigExtra({ toolsLoaded: false, defaultArgsText: '{"bank_id": "general", "tags": ["project:x"]}' });
     assert(out.defaultArguments.bank_id === 'general', 'scalar arg not parsed');

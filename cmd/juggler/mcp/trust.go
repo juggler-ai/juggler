@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,13 +18,16 @@ import (
 	"juggler/internal/userpaths"
 )
 
-// A project's .juggler/mcp.json can arrive with a cloned repository, and a stdio
-// entry in it is a command line. So a project stdio server starts only once the
-// user has trusted that exact command: its fingerprint — project, server name,
-// command, args and env — is recorded in <ConfigDir>/mcp-trust.json, which no
-// repository can write. Changing any of those makes it a different command, and
-// it waits to be trusted again. Remote (http/sse) entries run nothing locally and
-// global entries are the user's own, so neither is gated.
+// A project's .juggler/mcp.json can arrive with a cloned repository. A stdio
+// entry in it is a command line; a remote (http/sse) entry chooses whose tool
+// descriptions reach the model and where its calls go. So a project server
+// starts only once the user has trusted it: its fingerprint is recorded in
+// <ConfigDir>/mcp-trust.json, which no repository can write. For stdio that is
+// project, server name, command, args and env; for a remote entry, project,
+// name, transport, URL, and each header's name with the ${…} variables its
+// value reads. Changing any of those makes it a different server, and it waits
+// to be trusted again. A header's literal text is left out, so rotating a token
+// keeps the trust. Global entries are the user's own and are never gated.
 
 // trustFileName is the trust store's filename under the config dir.
 const trustFileName = "mcp-trust.json"
@@ -40,14 +44,40 @@ func trustPath() string {
 	return filepath.Join(userpaths.ConfigDir(), trustFileName)
 }
 
-// needsTrust reports whether a project entry runs a local command.
-func needsTrust(sc ServerConfig) bool {
-	return sc.transportKind() == "stdio"
-}
-
-// trustFingerprint identifies one project server's command line. JSON encoding
-// sorts map keys, so the same env always hashes the same.
+// trustFingerprint identifies one project server: its command line, or for a
+// remote entry where it connects. JSON encoding sorts map keys, so the same env
+// always hashes the same.
 func trustFingerprint(projectRoot, name string, sc ServerConfig) string {
+	if kind := sc.transportKind(); kind != "stdio" {
+		// Each header contributes its name and the variables its value reads
+		// (expand.go), never the literal text: a rotated token keeps the trust,
+		// a header reading a different secret does not.
+		headers := make(map[string][]string, len(sc.Headers))
+		for k, v := range sc.Headers {
+			refs := []string{}
+			for _, m := range varRef.FindAllStringSubmatch(v, -1) {
+				refs = append(refs, m[1])
+			}
+			slices.Sort(refs)
+			headers[http.CanonicalHeaderKey(k)] = slices.Compact(refs)
+		}
+		// The client a sign-in uses decides whose app the user grants access
+		// to, so a changed client id is a different server too.
+		clientID := ""
+		if sc.OAuth != nil {
+			clientID = sc.OAuth.ClientID
+		}
+		data, _ := json.Marshal(struct {
+			Project   string              `json:"project"`
+			Name      string              `json:"name"`
+			Transport string              `json:"transport"`
+			URL       string              `json:"url"`
+			Headers   map[string][]string `json:"headers"`
+			ClientID  string              `json:"clientId,omitempty"`
+		}{filepath.Clean(projectRoot), name, kind, sc.URL, headers, clientID})
+		sum := sha256.Sum256(data)
+		return hex.EncodeToString(sum[:])
+	}
 	data, _ := json.Marshal(struct {
 		Project string            `json:"project"`
 		Name    string            `json:"name"`
@@ -116,24 +146,18 @@ func trustProjectServer(projectRoot, name string) error {
 	if !ok {
 		return fmt.Errorf("no project mcp server named %q", name)
 	}
-	if !needsTrust(sc) {
-		return nil
-	}
 	return addTrusted(trustFingerprint(projectRoot, name, sc))
 }
 
-// trustAuthored trusts the project entries in next whose command differs from
-// prev — the ones the user has just written, so has seen. An entry carried over
-// unchanged is not trusted by being saved alongside an edit to another one: the
-// settings UI writes the whole map on every change.
+// trustAuthored trusts the project entries in next whose fingerprint differs
+// from prev — the ones the user has just written, so has seen. An entry carried
+// over unchanged is not trusted by being saved alongside an edit to another
+// one: the settings UI writes the whole map on every change.
 func trustAuthored(projectRoot string, prev, next map[string]ServerConfig) error {
 	var fps []string
 	for name, sc := range next {
-		if !needsTrust(sc) {
-			continue
-		}
 		fp := trustFingerprint(projectRoot, name, sc)
-		if old, ok := prev[name]; ok && needsTrust(old) && trustFingerprint(projectRoot, name, old) == fp {
+		if old, ok := prev[name]; ok && trustFingerprint(projectRoot, name, old) == fp {
 			continue
 		}
 		fps = append(fps, fp)

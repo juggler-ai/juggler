@@ -1155,6 +1155,7 @@
   "completed": "完了",
   "couldn't read its changes": "変更を読み取れませんでした",
   "created conversation": "会話を作成しました",
+  "credentials refused": "認証情報が拒否されました",
   "current match": "現在の一致",
   "custom": "custom",
   "default": "デフォルト",

@@ -1155,6 +1155,7 @@
   "completed": "완료됨",
   "couldn't read its changes": "변경 사항을 읽을 수 없음",
   "created conversation": "대화 만듦",
+  "credentials refused": "자격 증명 거부됨",
   "current match": "현재 일치 항목",
   "custom": "사용자 지정",
   "default": "기본값",

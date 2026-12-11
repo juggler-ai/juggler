@@ -1460,7 +1460,8 @@ settings-panel .mcp-status-dot.status-failed {
     background: var(--danger);
 }
 
-settings-panel .mcp-status-dot.status-untrusted {
+settings-panel .mcp-status-dot.status-untrusted,
+settings-panel .mcp-status-dot.status-unauthorized {
     background: var(--accent-orange);
 }
 

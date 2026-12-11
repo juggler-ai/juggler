@@ -19,6 +19,8 @@ const STATUS_LABELS = {
   starting: markForTranslation('starting'),
   stopped: markForTranslation('stopped'),
   failed: markForTranslation('failed'),
+  untrusted: markForTranslation('not trusted'),
+  unauthorized: markForTranslation('credentials refused'),
   disabled: markForTranslation('disabled'),
 };
 

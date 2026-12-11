@@ -1155,6 +1155,7 @@
   "completed": "abgeschlossen",
   "couldn't read its changes": "Änderungen nicht lesbar",
   "created conversation": "Unterhaltung erstellt",
+  "credentials refused": "Anmeldedaten abgelehnt",
   "current match": "aktueller Treffer",
   "custom": "benutzerdefiniert",
   "default": "Standard",

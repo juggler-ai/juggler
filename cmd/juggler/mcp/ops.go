@@ -138,6 +138,42 @@ func (o *operations) Execute(ctx context.Context, operation string, params map[s
 		manager.Reconcile(project)
 		return map[string]any{"servers": manager.ListServers()}, nil
 
+	case "signIn":
+		// Starts a sign-in and answers with the address for the user to open —
+		// the viewer opens it, since it may be on another device than this
+		// server. An empty address means the server connected without one.
+		manager.Reconcile(project)
+		server, _ := params["server"].(string)
+		authURL, err := manager.SignIn(ctx, server)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"authUrl": authURL, "servers": manager.ListServers()}, nil
+
+	case "completeSignIn":
+		server, _ := params["server"].(string)
+		landed, _ := params["url"].(string)
+		if err := manager.CompleteSignIn(server, landed); err != nil {
+			return nil, err
+		}
+		manager.AwaitSettled(ctx, server)
+		return map[string]any{"servers": manager.ListServers()}, nil
+
+	case "cancelSignIn":
+		server, _ := params["server"].(string)
+		if err := manager.CancelSignIn(server); err != nil {
+			return nil, err
+		}
+		return map[string]any{"servers": manager.ListServers()}, nil
+
+	case "signOut":
+		manager.Reconcile(project)
+		server, _ := params["server"].(string)
+		if err := manager.SignOut(server); err != nil {
+			return nil, err
+		}
+		return map[string]any{"servers": manager.ListServers()}, nil
+
 	default:
 		return nil, fmt.Errorf("unknown mcp operation: %s", operation)
 	}

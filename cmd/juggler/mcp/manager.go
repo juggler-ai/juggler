@@ -7,6 +7,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -14,11 +15,13 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"juggler/internal/httpx"
 	"juggler/internal/jlog"
 
+	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -31,10 +34,17 @@ const (
 	// statusUntrusted is a project stdio server whose command the user has not
 	// trusted (trust.go). It is never started until they do.
 	statusUntrusted = "untrusted"
+	// statusUnauthorized is a remote server that refused Juggler's credentials
+	// (HTTP 401 or 403). Retrying cannot fix it, so it waits for the user.
+	statusUnauthorized = "unauthorized"
 )
 
-// untrustedMessage is the error an untrusted server reports.
-const untrustedMessage = "not started: this command comes from the project's .juggler/mcp.json — trust it in Settings → MCP to run it"
+// untrustedMessage and untrustedRemoteMessage are the errors an untrusted
+// local or remote server reports.
+const (
+	untrustedMessage       = "not started: this command comes from the project's .juggler/mcp.json — trust it in Settings → MCP to run it"
+	untrustedRemoteMessage = "not connected: this server comes from the project's .juggler/mcp.json — trust it in Settings → MCP to connect to it"
+)
 
 const (
 	// maxRestartAttempts bounds crash-restart before a server is marked failed,
@@ -86,6 +96,13 @@ type ServerStatus struct {
 	SchemaTokens int    `json:"schemaTokens"`
 	ServerName   string `json:"serverName,omitempty"`
 	ServerVer    string `json:"serverVersion,omitempty"`
+	// SignedIn reports a saved sign-in for this server (oauth.go); SigningIn,
+	// a sign-in waiting for the user to finish it in the browser.
+	SignedIn  bool `json:"signedIn,omitempty"`
+	SigningIn bool `json:"signingIn,omitempty"`
+	// CanSignIn reports a server whose last refusal offered a sign-in, or
+	// one already signed in to.
+	CanSignIn bool `json:"canSignIn,omitempty"`
 }
 
 // serverState is owned exclusively by the manager goroutine. The session pointer
@@ -112,6 +129,14 @@ type serverState struct {
 	// waiters are callTool callers parked until this server reaches a terminal
 	// start outcome (running or failed).
 	waiters []chan ensureResult
+	// signIn is the interactive sign-in the current connect belongs to, if any.
+	signIn *signInFlow
+	// oauthKey is the expanded URL a sign-in is saved under, set at each start;
+	// signedIn whether one is saved.
+	oauthKey string
+	signedIn bool
+	// offersSignIn records that the server's last 401 offered a sign-in.
+	offersSignIn bool
 }
 
 // ensureResult is delivered to a parked callTool caller. defaultArgs and allows
@@ -140,6 +165,9 @@ const (
 	reqSetHook
 	reqClose
 	reqSync
+	reqSignIn
+	reqSignInFlow
+	reqSignOut
 	// internal events posted by connect/monitor goroutines
 	evStarting
 	evConnected
@@ -165,6 +193,7 @@ type mcpReq struct {
 	logData    string
 	err        error
 	hookFn     func()
+	flow       *signInFlow
 	// response
 	resp chan mcpResp
 }
@@ -175,6 +204,7 @@ type mcpResp struct {
 	complete bool
 	ensure   ensureResult
 	log      string
+	flow     *signInFlow
 	err      error
 }
 
@@ -340,6 +370,19 @@ func (m *Manager) run() {
 		case reqSync:
 			req.resp <- mcpResp{}
 
+		case reqSignIn:
+			req.resp <- mcpResp{err: m.handleSignIn(servers, req.server, req.flow)}
+
+		case reqSignInFlow:
+			var flow *signInFlow
+			if s := servers[req.server]; s != nil {
+				flow = s.signIn
+			}
+			req.resp <- mcpResp{flow: flow}
+
+		case reqSignOut:
+			req.resp <- mcpResp{err: m.handleSignOut(servers, req.server)}
+
 		case reqGetLog:
 			log := ""
 			if s := servers[req.server]; s != nil && s.stderr != nil {
@@ -440,9 +483,9 @@ func (m *Manager) releaseSettleWaiters(servers map[string]*serverState) {
 // never be the one that gets latched.
 func discoveryComplete(servers map[string]*serverState) bool {
 	for _, s := range servers {
-		// An untrusted server changes only when the user acts, and that reconcile
-		// fires the change hook, so it holds nothing back.
-		if s.cfg.IsEnabled() && s.status != statusRunning && s.status != statusUntrusted {
+		// An untrusted or unauthorized server changes only when the user acts,
+		// and that reconcile fires the change hook, so it holds nothing back.
+		if s.cfg.IsEnabled() && s.status != statusRunning && s.status != statusUntrusted && s.status != statusUnauthorized {
 			return false
 		}
 	}
@@ -523,16 +566,20 @@ func (m *Manager) failStart(s *serverState, msg string) {
 // goroutine. Must run on the manager goroutine.
 func (m *Manager) startServer(s *serverState) {
 	// Every start — reconcile, a tool call, Start/Restart, a crash restart —
-	// comes through here, so this is the one gate on running a command a
-	// repository supplied.
+	// comes through here, so this is the one gate on running a command, or
+	// contacting a server, that a repository supplied.
 	if m.closed {
 		m.failStart(s, "MCP has shut down")
 		return
 	}
 	if s.cfg.untrusted {
+		msg := untrustedMessage
+		if s.cfg.transportKind() != "stdio" {
+			msg = untrustedRemoteMessage
+		}
 		s.status = statusUntrusted
-		s.lastErr = untrustedMessage
-		m.drainWaiters(s, ensureResult{err: fmt.Errorf("mcp server %q %s", s.name, untrustedMessage)})
+		s.lastErr = msg
+		m.drainWaiters(s, ensureResult{err: fmt.Errorf("mcp server %q %s", s.name, msg)})
 		return
 	}
 	switch s.cfg.transportKind() {
@@ -558,17 +605,33 @@ func (m *Manager) startServer(s *serverState) {
 		m.failStart(s, fmt.Sprintf("unsupported transport %q", s.cfg.transportKind()))
 		return
 	}
+	// Expanded here, at every start, so a restart picks up an edited env file;
+	// s.cfg keeps the text as written, which reconcile compares against.
+	cfg, err := expandConfig(s.cfg, s.cfg.projectRoot)
+	if err != nil {
+		m.failStart(s, err.Error())
+		return
+	}
+	key := ""
+	if cfg.transportKind() == "http" {
+		key = cfg.URL
+	}
+	if key != s.oauthKey {
+		s.offersSignIn = false
+	}
+	s.oauthKey = key
+	s.signedIn = loadOAuth(s.oauthKey) != nil
 	s.generation++
 	s.status = statusStarting
 	s.lastErr = ""
 	gen := s.generation
 	name := s.name
-	cfg := s.cfg
+	si := s.signIn
 	jlog.Info("[mcp] starting server %q (%s)", name, cfg.transportKind())
 	m.connects.Add(1)
 	go func() {
 		defer m.connects.Done()
-		m.connect(name, gen, cfg)
+		m.connect(name, gen, cfg, si)
 	}()
 }
 
@@ -584,20 +647,46 @@ func (m *Manager) stopServer(s *serverState) {
 	s.status = statusStopped
 	s.tools = nil
 	s.rawTools = nil
+	if s.signIn != nil {
+		s.signIn.cancel()
+		s.signIn = nil
+	}
 	// Fail any parked callers.
 	m.drainWaiters(s, ensureResult{err: fmt.Errorf("mcp server %q stopped", s.name)})
 }
 
 // connect runs the blocking handshake off the manager goroutine and posts the
 // outcome back as an event.
-func (m *Manager) connect(name string, gen int, cfg ServerConfig) {
+//
+// si is the interactive sign-in this connect belongs to, or nil. Its context
+// replaces the connect timeout, since it waits on the user in the browser, and
+// it is told the outcome.
+func (m *Manager) connect(name string, gen int, cfg ServerConfig, si *signInFlow) {
 	m.reqCh <- mcpReq{kind: evStarting, server: name, generation: gen}
 
-	ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
+	var ctx context.Context
+	var cancel context.CancelFunc
+	if si != nil {
+		ctx, cancel = context.WithCancel(si.ctx)
+	} else {
+		ctx, cancel = context.WithTimeout(context.Background(), connectTimeout)
+	}
 	defer cancel()
+	var outcome error
+	if si != nil {
+		defer func() { si.finish(outcome) }()
+	}
 
-	transport, err := m.buildTransport(name, cfg)
+	rec := &authRecorder{}
+	oauth, err := oauthHandlerFor(cfg, si)
 	if err != nil {
+		outcome = fmt.Errorf("sign-in: %w", err)
+		m.reqCh <- mcpReq{kind: evCrashed, server: name, generation: gen, err: outcome}
+		return
+	}
+	transport, err := m.buildTransport(name, cfg, rec, oauth)
+	if err != nil {
+		outcome = err
 		m.reqCh <- mcpReq{kind: evCrashed, server: name, generation: gen, err: err}
 		return
 	}
@@ -610,14 +699,21 @@ func (m *Manager) connect(name string, gen int, cfg ServerConfig) {
 
 	session, err := client.Connect(ctx, transport, nil)
 	if err != nil {
-		m.reqCh <- mcpReq{kind: evCrashed, server: name, generation: gen, err: fmt.Errorf("connect: %w", err)}
+		if why := si.abandoned(); why != nil {
+			// The SDK surfaces a cancelled sign-in as whichever call noticed
+			// first; the flow knows why it ended.
+			err = why
+		}
+		outcome = rec.classify(fmt.Errorf("connect: %w", err))
+		m.reqCh <- mcpReq{kind: evCrashed, server: name, generation: gen, err: outcome}
 		return
 	}
 
 	tools, err := listTools(ctx, name, session)
 	if err != nil {
 		_ = session.Close()
-		m.reqCh <- mcpReq{kind: evCrashed, server: name, generation: gen, err: fmt.Errorf("tools/list: %w", err)}
+		outcome = rec.classify(fmt.Errorf("tools/list: %w", err))
+		m.reqCh <- mcpReq{kind: evCrashed, server: name, generation: gen, err: outcome}
 		return
 	}
 
@@ -635,7 +731,7 @@ func (m *Manager) connect(name string, gen int, cfg ServerConfig) {
 	// restart or mark it failed.
 	go func() {
 		werr := session.Wait()
-		m.reqCh <- mcpReq{kind: evCrashed, server: name, generation: gen, err: waitErr(werr)}
+		m.reqCh <- mcpReq{kind: evCrashed, server: name, generation: gen, err: rec.classify(waitErr(werr))}
 	}()
 }
 
@@ -645,7 +741,7 @@ func (m *Manager) connect(name string, gen int, cfg ServerConfig) {
 // server's log ring; http and sse connect to a remote URL, with any configured
 // headers injected on every request. startServer has already validated that the
 // required Command/URL is present for the kind.
-func (m *Manager) buildTransport(name string, cfg ServerConfig) (mcp.Transport, error) {
+func (m *Manager) buildTransport(name string, cfg ServerConfig, rec *authRecorder, oauth auth.OAuthHandler) (mcp.Transport, error) {
 	switch cfg.transportKind() {
 	case "stdio":
 		cmd := exec.Command(cfg.Command, cfg.Args...) //nolint:gosec // user-approved server command
@@ -659,13 +755,14 @@ func (m *Manager) buildTransport(name string, cfg ServerConfig) (mcp.Transport, 
 		return &mcp.CommandTransport{Command: cmd}, nil
 	case "http":
 		return &mcp.StreamableClientTransport{
-			Endpoint:   cfg.URL,
-			HTTPClient: httpClientWithHeaders(cfg.Headers),
+			Endpoint:     cfg.URL,
+			HTTPClient:   httpClientWithHeaders(cfg.Headers, rec),
+			OAuthHandler: oauth,
 		}, nil
 	case "sse":
 		return &mcp.SSEClientTransport{
 			Endpoint:   cfg.URL,
-			HTTPClient: httpClientWithHeaders(cfg.Headers),
+			HTTPClient: httpClientWithHeaders(cfg.Headers, rec),
 		}, nil
 	default:
 		return nil, fmt.Errorf("unsupported transport %q", cfg.transportKind())
@@ -674,30 +771,93 @@ func (m *Manager) buildTransport(name string, cfg ServerConfig) (mcp.Transport, 
 
 // httpClientWithHeaders returns a proxy-aware *http.Client that injects the
 // given static headers (e.g. Authorization) on every request, so remote MCP
-// servers are reachable through a configured proxy. With no headers it returns
-// a plain proxy-aware client rather than nil.
-func httpClientWithHeaders(headers map[string]string) *http.Client {
-	if len(headers) == 0 {
-		return httpx.Client(0)
-	}
-	return &http.Client{Transport: &headerRoundTripper{headers: headers, base: httpx.Transport()}}
+// servers are reachable through a configured proxy, and notes in rec any
+// response refusing those credentials.
+func httpClientWithHeaders(headers map[string]string, rec *authRecorder) *http.Client {
+	return &http.Client{Transport: &headerRoundTripper{headers: headers, rec: rec, base: httpx.Transport()}}
 }
 
 // headerRoundTripper is an http.RoundTripper that sets static headers on each
-// outgoing request before delegating to base.
+// outgoing request before delegating to base, and records a 401 or 403 answer.
 type headerRoundTripper struct {
 	headers map[string]string
+	rec     *authRecorder
 	base    http.RoundTripper
 }
 
 func (h *headerRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
-	// Clone so the shared request template is never mutated.
-	req = req.Clone(req.Context())
-	for k, v := range h.headers {
-		req.Header.Set(k, v)
+	if len(h.headers) > 0 {
+		// Clone so the shared request template is never mutated.
+		req = req.Clone(req.Context())
+		for k, v := range h.headers {
+			req.Header.Set(k, v)
+		}
 	}
-	return h.base.RoundTrip(req)
+	resp, err := h.base.RoundTrip(req)
+	if err == nil && h.rec != nil {
+		h.rec.observe(resp)
+	}
+	return resp, err
 }
+
+// authRecorder remembers the most recent HTTP 401 or 403 a server answered with
+// on one connection. The SDK reports a refused request as a generic error, and
+// the status code is what tells "your credentials were refused" from a crash.
+// It also notes a 401 whose challenge points at OAuth metadata — the MCP
+// authorization spec's sign of a server the user can sign in to.
+type authRecorder struct {
+	status       atomic.Int32
+	offersSignIn atomic.Bool
+}
+
+func (r *authRecorder) observe(resp *http.Response) {
+	code := resp.StatusCode
+	if code != http.StatusUnauthorized && code != http.StatusForbidden {
+		return
+	}
+	r.status.Store(int32(code))
+	if code == http.StatusUnauthorized {
+		for _, v := range resp.Header.Values("WWW-Authenticate") {
+			if strings.Contains(strings.ToLower(v), "resource_metadata") {
+				r.offersSignIn.Store(true)
+			}
+		}
+	}
+}
+
+// classify wraps err as an *authError when the server refused this
+// connection's credentials, so handleCrashed stops instead of retrying.
+func (r *authRecorder) classify(err error) error {
+	if r == nil || err == nil {
+		return err
+	}
+	if code := int(r.status.Load()); code != 0 {
+		return &authError{status: code, offersSignIn: r.offersSignIn.Load(), err: err}
+	}
+	return err
+}
+
+// authError is a connect or session failure caused by the server refusing
+// Juggler's credentials.
+type authError struct {
+	status       int
+	offersSignIn bool
+	err          error
+}
+
+func (e *authError) Error() string {
+	for _, known := range []error{errSignInRequired, errSignInCancelled, errSignInTimedOut} {
+		if errors.Is(e.err, known) {
+			return known.Error()
+		}
+	}
+	if e.offersSignIn {
+		return errSignInRequired.Error()
+	}
+	return fmt.Sprintf("HTTP %d %s: the server refused the credentials sent (%v)", e.status, http.StatusText(e.status), e.err)
+}
+
+func (e *authError) Unwrap() error { return e.err }
 
 // relist re-fetches the tool list after a tools/list_changed notification.
 func (m *Manager) relist(name string, gen int, session *mcp.ClientSession) {
@@ -729,6 +889,8 @@ func (m *Manager) handleConnected(servers map[string]*serverState, req mcpReq) {
 	s.status = statusRunning
 	s.lastErr = ""
 	s.attempts = 0
+	s.signIn = nil
+	s.signedIn = loadOAuth(s.oauthKey) != nil
 	// The tool count is what a "why can't the model see it?" search needs first,
 	// and the difference from the raw count is the per-server filter doing its
 	// job. Without this line the whole subsystem leaves no trace in the log.
@@ -751,12 +913,26 @@ func (m *Manager) handleCrashed(servers map[string]*serverState, req mcpReq) {
 	s.session = nil
 	s.tools = nil
 	s.rawTools = nil
+	s.signIn = nil
 	errMsg := "server exited"
 	if req.err != nil {
 		errMsg = req.err.Error()
 	}
 	if tail := strings.TrimSpace(string(s.stderr.bytes())); tail != "" {
 		errMsg = errMsg + "\n" + lastLines(tail, 5)
+	}
+
+	// Refused credentials stay refused however often they are sent, so the
+	// server waits for the user to change them.
+	var ae *authError
+	if errors.As(req.err, &ae) {
+		s.offersSignIn = ae.offersSignIn || s.offersSignIn
+		s.status = statusUnauthorized
+		s.lastErr = errMsg
+		jlog.Error("[mcp] server %q refused its credentials: %s", s.name, errMsg)
+		m.drainWaiters(s, ensureResult{err: fmt.Errorf("mcp server %q: %s", s.name, errMsg)})
+		m.notifyChange()
+		return
 	}
 
 	if s.attempts < maxRestartAttempts && s.cfg.IsEnabled() {
@@ -794,7 +970,7 @@ func (m *Manager) handleEnsure(servers map[string]*serverState, req mcpReq) {
 	switch s.status {
 	case statusRunning:
 		req.resp <- mcpResp{ensure: s.readyEnsure()}
-	case statusFailed:
+	case statusFailed, statusUnauthorized:
 		// Give an explicit call a fresh attempt.
 		s.attempts = 0
 		s.waiters = append(s.waiters, forward(req.resp))
@@ -969,6 +1145,9 @@ func listStatuses(servers map[string]*serverState) []ServerStatus {
 			SchemaTokens: tokens,
 			ServerName:   s.srvName,
 			ServerVer:    s.srvVer,
+			SignedIn:     s.signedIn,
+			SigningIn:    s.signIn != nil,
+			CanSignIn:    s.signedIn || s.offersSignIn,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })

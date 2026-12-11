@@ -6,6 +6,9 @@ the current release). The project follows semantic versioning.
 
 ## [Unreleased]
 
+- Remote MCP servers can sign in through your browser (OAuth)
+- MCP server configs can read secrets from variables, written `${NAME}`
+- Remote MCP servers from a project's mcp.json wait until you trust them
 - Clicking the token meter shows where tokens go: MCP servers, tools, instructions, provider
 - Files pinned on the pinboard can be edited and saved in place
 - New conversations show their starting token cost when tools make it large

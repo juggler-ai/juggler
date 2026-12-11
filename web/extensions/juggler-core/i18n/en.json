@@ -1155,6 +1155,7 @@
   "completed": "completed",
   "couldn't read its changes": "couldn't read its changes",
   "created conversation": "created conversation",
+  "credentials refused": "credentials refused",
   "current match": "current match",
   "custom": "custom",
   "default": "default",

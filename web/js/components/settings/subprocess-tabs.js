@@ -27,6 +27,10 @@ import {
   mcpSetConfig,
   mcpServerControl,
   mcpTrustServer,
+  mcpSignIn,
+  mcpCompleteSignIn,
+  mcpCancelSignIn,
+  mcpSignOut,
   mcpGetLog,
   mcpListTools,
   acpListAgents,
@@ -36,6 +40,9 @@ import {
 import { ConfigTabController, makeNameValidator } from '../config-tab.js';
 import { isMcpExtensionDisabled, MCP_DISABLED_NOTICE } from '../../services/mcp-availability.js';
 import { t, markForTranslation, formatList } from '../../../sdk/lib/i18n.js';
+import { errorText } from '../../../sdk/lib/error-utils.js';
+import { openExternalURL } from '../../../sdk/lib/window-control.js';
+import { showAlert, showFormDialog } from '../modal-dialog.js';
 
 /** Polling interval (ms) for refreshing the MCP servers tab while it's open. */
 const MCP_POLL_MS = 2000;
@@ -73,6 +80,7 @@ export function formatMcpTokenCost(status) {
  * @property {string[]} toolNames - Discovered raw tool names (once loaded)
  * @property {Record<string, boolean>} toolChecked - Per-tool exposed/hidden state
  * @property {boolean} autoApprove - Whether the server's tool calls are pre-approved
+ * @property {{clientId?: string, clientSecret?: string, scopes?: string[]}|null} oauth - The entry's pre-registered sign-in client, carried through unedited
  * @property {'global'|'project'} [scope] - Which mcp.json the entry lives in (set by the generic controller)
  */
 
@@ -111,6 +119,7 @@ export function mcpSeedFormExtra(cfg) {
     toolNames: [],
     toolChecked: {},
     autoApprove: !!(cfg && cfg.autoApprove),
+    oauth: (cfg && /** @type {any} */ (cfg).oauth) || null,
   };
 }
 
@@ -124,12 +133,13 @@ export function mcpSeedFormExtra(cfg) {
  * a project's mcp.json. Throws on malformed fixed-arguments JSON. Pure —
  * exported for unit testing.
  * @param {McpFormState} f - The form working state
- * @returns {{tools?: {allow?: string[], deny?: string[]}, defaultArguments?: object, autoApprove?: true}} Extra entry keys
+ * @returns {{tools?: {allow?: string[], deny?: string[]}, defaultArguments?: object, autoApprove?: true, oauth?: object}} Extra entry keys
  */
 export function mcpFormToConfigExtra(f) {
-  /** @type {{tools?: {allow?: string[], deny?: string[]}, defaultArguments?: object, autoApprove?: true}} */
+  /** @type {{tools?: {allow?: string[], deny?: string[]}, defaultArguments?: object, autoApprove?: true, oauth?: object}} */
   const out = {};
   if (f.autoApprove && (f.scope || 'global') === 'global') out.autoApprove = true;
+  if (f.oauth) out.oauth = f.oauth;
 
   if (f.toolsLoaded) {
     const checked = (f.toolNames || []).filter((n) => f.toolChecked[n]);
@@ -343,6 +353,7 @@ const STATUS_LABELS = {
   stopped: markForTranslation('stopped'),
   failed: markForTranslation('failed'),
   untrusted: markForTranslation('not trusted'),
+  unauthorized: markForTranslation('credentials refused'),
   available: markForTranslation('available'),
   unavailable: markForTranslation('unavailable'),
   disabled: markForTranslation('disabled'),
@@ -452,8 +463,13 @@ const MCP_SPEC = {
   },
   describe: (s) => formatMcpTokenCost(s),
   rowError: (s) => {
-    if (s.status === 'untrusted') return t("Not started: this command comes from the project's .juggler/mcp.json. Check it, then trust it to run it.");
-    return (s.status === 'failed' && s.error) ? (String(s.error).split('\n')[0] || '') : '';
+    if (s.signingIn) return t('Waiting for you to finish signing in in the browser.');
+    if (s.status === 'untrusted') {
+      return (s.transport === 'http' || s.transport === 'sse')
+        ? t("Not connected: this server comes from the project's .juggler/mcp.json. Check its address, then trust it to connect.")
+        : t("Not started: this command comes from the project's .juggler/mcp.json. Check it, then trust it to run it.");
+    }
+    return ((s.status === 'failed' || s.status === 'unauthorized') && s.error) ? (String(s.error).split('\n')[0] || '') : '';
   },
   deleteConfirm: (name) => ({
     message: t('Remove the MCP server "{name}"? Its tools will disappear from conversations.', { name }),
@@ -475,11 +491,122 @@ const MCP_SPEC = {
   urlPlaceholder: 'https://example.com/mcp', // i18n-ignore: an example address
   urlHint: markForTranslation('The remote MCP endpoint URL (http/sse transport).'),
   headerKeyPlaceholder: 'Authorization', // i18n-ignore: an example header name
+  rowActions: mcpRowActions,
   // Per-server tool visibility filter + fixed arguments (MCP only).
   seedFormExtra: mcpSeedFormExtra,
   renderFormExtra: renderMcpFormExtra,
   formToConfigExtra: mcpFormToConfigExtra,
 };
+
+/**
+ * A row's Sign in / Sign out button, for a remote server that offers a sign-in
+ * or has one saved.
+ * @param {import('../../services/ops-api.js').McpServerStatus} s - The row's status
+ * @param {ConfigTabController} ctrl - The tab, refreshed after an action
+ * @returns {HTMLElement[]} The buttons to add
+ */
+function mcpRowActions(s, ctrl) {
+  if (s.transport !== 'http') return [];
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'btn btn-sm btn-secondary';
+  if (s.signedIn && s.status === 'running') {
+    btn.textContent = t('Sign out');
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      try {
+        await mcpSignOut({ server: s.name });
+      } catch (e) {
+        await showAlert(errorText(e), t('Sign out'));
+      }
+      await ctrl.refresh();
+    });
+    return [btn];
+  }
+  if (!s.canSignIn && !s.signingIn) return [];
+  btn.textContent = t('Sign in');
+  btn.addEventListener('click', () => { btn.disabled = true; signInToMcpServer(s.name, ctrl); });
+  return [btn];
+}
+
+/**
+ * Sign in to a remote server: open the address the server answers with, and
+ * keep a dialog open until the sign-in lands. The browser returns to a listener
+ * on the machine running Juggler; from another device it ends on a page that
+ * cannot load, whose address the dialog takes instead.
+ * @param {string} name - The server
+ * @param {ConfigTabController} ctrl - The tab, refreshed afterwards
+ */
+async function signInToMcpServer(name, ctrl) {
+  let authUrl;
+  try {
+    ({ authUrl } = await mcpSignIn({ server: name }));
+  } catch (e) {
+    await showAlert(t('Couldn’t start signing in to "{name}". {error}', { name, error: errorText(e) }), t('Sign in'));
+    await ctrl.refresh();
+    return;
+  }
+  if (!authUrl) {
+    await ctrl.refresh();
+    return;
+  }
+  openExternalURL(authUrl);
+
+  const content = document.createElement('div');
+  const opened = document.createElement('p');
+  opened.textContent = t('Finish signing in in the browser. If no browser window opened, open the sign-in page yourself:');
+  const link = document.createElement('a');
+  link.href = authUrl;
+  link.textContent = t('Open the sign-in page');
+  link.addEventListener('click', (e) => { e.preventDefault(); openExternalURL(authUrl); });
+  opened.append(' ', link);
+  const elsewhere = document.createElement('p');
+  elsewhere.textContent = t('Signing in on another device than the one running Juggler? The browser will end on a page that can’t be reached. Copy that page’s address and paste it here:');
+  const input = document.createElement('input');
+  input.type = 'url';
+  input.className = 'field-input mcp-signin-paste';
+  input.placeholder = 'http://127.0.0.1:…/callback?code=…'; // i18n-ignore: an example address
+  const problem = document.createElement('p');
+  problem.setAttribute('role', 'alert');
+  content.append(opened, elsewhere, input, problem);
+
+  let settled = false;
+  const dialog = showFormDialog({
+    title: t('Sign in to {name}', { name }),
+    content,
+    confirmText: t('Finish'),
+    onConfirm: async () => {
+      if (!input.value.trim()) {
+        problem.textContent = t('Paste the address the browser ended on first.');
+        return false;
+      }
+      try {
+        await mcpCompleteSignIn({ server: name, url: input.value });
+      } catch (e) {
+        problem.textContent = errorText(e);
+        return false;
+      }
+      settled = true;
+      return true;
+    },
+  });
+  // The loopback redirect finishes it without the dialog: close it once the
+  // server is no longer waiting on the browser.
+  const watch = setInterval(async () => {
+    try {
+      const { servers } = await mcpListServers();
+      const now = (servers || []).find((x) => x.name === name);
+      if (!now || !now.signingIn) {
+        settled = true;
+        dialog.close(true);
+      }
+    } catch { /* the next tick asks again */ }
+  }, MCP_POLL_MS);
+  await dialog.done;
+  clearInterval(watch);
+  if (!settled) await mcpCancelSignIn({ server: name }).catch(() => {});
+  await ctrl.refresh();
+}
 
 /**
  * Spec for the "ACP agents" tab: an ACP agent is spawned per-conversation with

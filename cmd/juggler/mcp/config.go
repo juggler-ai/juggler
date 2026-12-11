@@ -30,6 +30,7 @@ type ServerConfig struct {
 	Transport string            `json:"transport,omitempty"` // "stdio" (default), "http", or "sse"
 	URL       string            `json:"url,omitempty"`       // http/sse transports only
 	Headers   map[string]string `json:"headers,omitempty"`   // http/sse transports only; e.g. {"Authorization": "Bearer …"}
+	OAuth     *OAuthConfig      `json:"oauth,omitempty"`     // http only: a pre-registered client to sign in as (oauth.go)
 	Enabled   *bool             `json:"enabled,omitempty"`   // manager-level kill switch; default true
 	LazyTools bool              `json:"lazyTools,omitempty"` // phase 4; parsed but unused in phase 1
 
@@ -53,10 +54,13 @@ type ServerConfig struct {
 	// loadMergedConfig.
 	AutoApprove bool `json:"autoApprove,omitempty"`
 
-	// untrusted marks a project stdio entry whose command the user has not
-	// trusted (trust.go). Set by loadMergedConfig, never read from or written to
-	// a file; the manager refuses to start such a server.
+	// untrusted marks a project entry the user has not trusted (trust.go). Set
+	// by loadMergedConfig, never read from or written to a file; the manager
+	// refuses to start such a server.
 	untrusted bool
+	// projectRoot is the project whose environment files ${…} references are
+	// read from (expand.go). Set by loadMergedConfig on every entry.
+	projectRoot string
 }
 
 // ToolFilter is a per-server tool visibility policy. Allow, when non-empty, is a
@@ -121,7 +125,8 @@ func spawnKey(c ServerConfig) string {
 		Env       map[string]string `json:"env,omitempty"`
 		URL       string            `json:"url,omitempty"`
 		Headers   map[string]string `json:"headers,omitempty"`
-	}{c.transportKind(), c.Command, c.Args, c.Env, c.URL, c.Headers})
+		OAuth     *OAuthConfig      `json:"oauth,omitempty"`
+	}{c.transportKind(), c.Command, c.Args, c.Env, c.URL, c.Headers, c.OAuth})
 	return string(data)
 }
 
@@ -193,8 +198,8 @@ func readConfigFile(path string) (Config, error) {
 // error so the caller can surface it.
 //
 // A project's mcp.json can arrive with a cloned repository, so its entries are
-// held to two rules. A stdio entry is marked untrusted unless the user has
-// trusted that exact command (trust.go), and the manager will not start it. And
+// held to two rules. An entry is marked untrusted unless the user has trusted
+// that exact command or endpoint (trust.go), and the manager will not start it. And
 // AutoApprove is dropped from every project entry: the approval dialog is what
 // stands between that repository's tools and their first call, so a file it
 // supplies must not be able to switch the dialog off. A project entry that
@@ -211,17 +216,17 @@ func loadMergedConfig(projectRoot string) (map[string]ServerConfig, error) {
 	}
 	merged := make(map[string]ServerConfig, len(global.Servers)+len(project.Servers))
 	for name, sc := range global.Servers {
+		sc.projectRoot = projectRoot
 		merged[name] = sc
 	}
 	var trusted map[string]bool
 	for name, sc := range project.Servers {
 		sc.AutoApprove = false
-		if needsTrust(sc) {
-			if trusted == nil {
-				trusted = readTrusted()
-			}
-			sc.untrusted = !trusted[trustFingerprint(projectRoot, name, sc)]
+		if trusted == nil {
+			trusted = readTrusted()
 		}
+		sc.untrusted = !trusted[trustFingerprint(projectRoot, name, sc)]
+		sc.projectRoot = projectRoot
 		merged[name] = sc // project wins
 	}
 	return merged, nil

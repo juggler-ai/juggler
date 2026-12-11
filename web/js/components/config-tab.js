@@ -180,6 +180,16 @@ const SCOPE_LABELS = {
   global: markForTranslation('global'),
 };
 
+/**
+ * Whether a config entry is a remote server — one it connects to rather than a
+ * command it runs — so trusting it means "connect", not "run".
+ * @param {any} cfg - The entry as written in the config file
+ * @returns {boolean} True when it names a URL and no command
+ */
+function isRemoteEntry(cfg) {
+  return !!cfg && !cfg.command && typeof cfg.url === 'string' && cfg.url !== '';
+}
+
 // ---------------------------------------------------------------------------
 // ConfigTabController — one instance per tab, driven by a spec
 // ---------------------------------------------------------------------------
@@ -211,6 +221,7 @@ const SCOPE_LABELS = {
  * @property {(status: any) => (HTMLElement|null)} [identityExtras] - Node inserted after the name.
  * @property {(status: any) => string} describe - The row's description line.
  * @property {(status: any) => string} rowError - Inline per-row error ('' for none).
+ * @property {(status: any, ctrl: ConfigTabController) => HTMLElement[]} [rowActions] - Extra buttons for an enabled row, after Restart (e.g. MCP's Sign in).
  * @property {(name: string) => {message: string, title: string}} deleteConfirm - Delete-confirm copy.
  * @property {string} formAddTitle - Add-form heading.
  * @property {string} namePlaceholder - Placeholder for the Name input.
@@ -499,7 +510,7 @@ export class ConfigTabController {
       const trust = document.createElement('button');
       trust.type = 'button';
       trust.className = 'btn btn-sm btn-secondary';
-      trust.textContent = t('Trust and start');
+      trust.textContent = isRemoteEntry(this.config?.project?.[name]) ? t('Trust and connect') : t('Trust and start');
       trust.addEventListener('click', () => this._confirmTrust(name, trust));
       btnRow.appendChild(trust);
     } else if (enabled && spec.ops.restart) {
@@ -510,6 +521,10 @@ export class ConfigTabController {
       if (status.status === 'starting') restart.disabled = true;
       restart.addEventListener('click', () => this._restart(name, restart));
       btnRow.appendChild(restart);
+    }
+
+    if (enabled && spec.rowActions) {
+      for (const extra of spec.rowActions(status, this)) btnRow.appendChild(extra);
     }
 
     if (spec.ops.getLog) {
@@ -574,9 +589,10 @@ export class ConfigTabController {
   }
 
   /**
-   * Show the user exactly what a project entry would run, and trust it only if
-   * they say so. The command, arguments and environment all come from a file
-   * that may have arrived with a cloned repository, so all three are shown.
+   * Show the user exactly what a project entry would run or connect to, and
+   * trust it only if they say so. The command, arguments and environment — or
+   * a remote entry's address — come from a file that may have arrived with a
+   * cloned repository, so they are shown.
    * @param {string} name
    * @param {HTMLButtonElement} btn
    */
@@ -584,13 +600,21 @@ export class ConfigTabController {
     const trust = this.spec.ops.trust;
     if (!trust) return;
     const cfg = /** @type {any} */ (this.config?.project?.[name]) || {};
-    const command = [cfg.command, ...(Array.isArray(cfg.args) ? cfg.args : [])].filter(Boolean).join(' ');
-    const env = Object.entries(cfg.env || {}).map(([k, v]) => `${k}=${v}`).join(' ');
+    const remote = isRemoteEntry(cfg);
+    let message;
+    if (remote) {
+      message = t('"{name}" comes from this project\'s .juggler/mcp.json and connects to {url}, whose tools are then offered to the model. Only trust it if you trust this project.',
+        { name, url: String(cfg.url) });
+    } else {
+      const command = [cfg.command, ...(Array.isArray(cfg.args) ? cfg.args : [])].filter(Boolean).join(' ');
+      const env = Object.entries(cfg.env || {}).map(([k, v]) => `${k}=${v}`).join(' ');
+      message = t('{hasEnv, select, yes {"{name}" comes from this project\'s .juggler/mcp.json and runs with your permissions: {command} (environment: {env}). Only trust it if you trust this project.} other {"{name}" comes from this project\'s .juggler/mcp.json and runs with your permissions: {command}. Only trust it if you trust this project.}}',
+        { name, command, env, hasEnv: env ? 'yes' : 'no' });
+    }
     const ok = await showConfirm(
-      t('{hasEnv, select, yes {"{name}" comes from this project\'s .juggler/mcp.json and runs with your permissions: {command} (environment: {env}). Only trust it if you trust this project.} other {"{name}" comes from this project\'s .juggler/mcp.json and runs with your permissions: {command}. Only trust it if you trust this project.}}',
-        { name, command, env, hasEnv: env ? 'yes' : 'no' }),
+      message,
       t('Trust this MCP server?'),
-      { confirmText: t('Trust and start') }
+      { confirmText: remote ? t('Trust and connect') : t('Trust and start') }
     );
     if (!ok) return;
     btn.disabled = true;

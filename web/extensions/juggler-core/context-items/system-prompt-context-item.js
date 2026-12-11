@@ -23,6 +23,7 @@ const MCP_STATUS_LABELS = {
   stopped: markForTranslation('stopped'),
   failed: markForTranslation('failed'),
   untrusted: markForTranslation('not trusted'),
+  unauthorized: markForTranslation('credentials refused'),
   disabled: markForTranslation('disabled'),
 };
 

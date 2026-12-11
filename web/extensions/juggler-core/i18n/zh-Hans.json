@@ -1155,6 +1155,7 @@
   "completed": "已完成",
   "couldn't read its changes": "无法读取其更改",
   "created conversation": "已创建对话",
+  "credentials refused": "凭据被拒绝",
   "current match": "当前匹配",
   "custom": "自定义",
   "default": "默认",

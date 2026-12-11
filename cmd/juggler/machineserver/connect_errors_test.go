@@ -85,6 +85,10 @@ func TestASlowServerIsNeitherGoneNorGoing(t *testing.T) {
 	}
 
 	gone.Store(true)
+	// The gone server ends this call by closing the connection. Without a
+	// client timeout that is the only way it can end, so a busy machine
+	// cannot turn it into ErrServerSlow before the handler gets to run.
+	c.http = &http.Client{}
 	if _, err := c.ListSessions(); !errors.Is(err, ErrNoServer) || !ServerGoing(err) {
 		t.Fatalf("a call to a server that is not there: %v; want ServerGoing", err)
 	}

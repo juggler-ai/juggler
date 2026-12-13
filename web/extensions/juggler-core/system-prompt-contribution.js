@@ -63,11 +63,10 @@ export default function systemPromptContribution({ enabledPluginIds, projectPath
   // issue tool calls, so it is per-tool guidance rather than general style.
   /** @type {string[]} */
   const batchLines = [
-    '- Call multiple independent tools in parallel',
-    '- Read files before editing to understand current state'
+    '- Call independent tools in parallel.'
   ];
   if (has('batch')) {
-    batchLines.push('- Prefer batch_read / batch_grep when reading or searching several files at once');
+    batchLines.push('- Use batch_read / batch_grep for independent reads or searches when you need their contents.');
   }
   toolUsage.push('### Tool Batching\n' + batchLines.join('\n'));
 
@@ -79,8 +78,8 @@ export default function systemPromptContribution({ enabledPluginIds, projectPath
   const economyLines = [];
   if (has('explore-code')) {
     economyLines.push(
-      '- **`query_code`** — use it instead of making several read/grep/glob calls. Only what the script ' +
-      'returns comes back.'
+      '- **`query_code`** — use it instead of several read/grep/glob calls when you need only selected or ' +
+      'computed results; only what the script returns comes back.'
     );
   }
   if (has('run-code')) {
@@ -94,14 +93,12 @@ export default function systemPromptContribution({ enabledPluginIds, projectPath
   }
   if (has('explore-agent')) {
     economyLines.push(
-      '- **Judgement about this codebase → `Explore`.** An open question that needs reading and weighing ' +
-      '("how does auth work here"). A read-only sub-agent investigates and returns only what it found.'
+      '- **Codebase investigation → `Explore`.** For questions requiring reading and judgement, not just computation.'
     );
   }
   if (has('research-agent')) {
     economyLines.push(
-      '- **Judgement from the web → `Research`.** A question that takes several sources. A sub-agent ' +
-      'searches and reads; only the answer returns.'
+      '- **Web investigation → `Research`.** For questions requiring several sources.'
     );
   }
   if (has('web-fetch')) {
@@ -111,19 +108,13 @@ export default function systemPromptContribution({ enabledPluginIds, projectPath
   }
   if (has('thread')) {
     economyLines.push(
-      '- **A self-contained sub-task → `create_thread`.** It runs in isolation and only its final summary ' +
-      'returns. The user can open a thread and work in it — approve its plan, answer its questions, carry it ' +
-      'on — and what it does later reports back here too, so a task the user wants to steer belongs in a ' +
-      'thread as well. Give `goal` only a very short user-facing label. Put the complete self-contained task and ' +
-      'context in `prompt`, and the required contents and shape of the final answer in `resultSpec`. Give each ' +
-      'thread one task — never a task list, and never tell it to spawn further threads; run multiple tasks as ' +
-      'separate threads yourself.'
+      '- **A self-contained sub-task → `create_thread`.** Give each thread one task and all necessary context; ' +
+      'its result returns here. The user can open a thread and work in it too. Never ask it to spawn threads.'
     );
   }
   if (economyLines.length > 0) {
     let economy = '### Keeping intermediate work out of context\n' +
-      'These tools do work whose intermediate steps never enter this conversation — only the result does. ' +
-      'Choose by what the work needs:\n' + economyLines.join('\n');
+      'Choose by what the work needs; only results enter this conversation:\n' + economyLines.join('\n');
     if (has('explore-code') && (has('explore-agent') || has('research-agent') || has('thread'))) {
       economy += '\nPrefer `query_code` over a sub-agent when a script can answer it.';
     }
@@ -132,17 +123,11 @@ export default function systemPromptContribution({ enabledPluginIds, projectPath
 
   if (has('new-conversation')) {
     toolUsage.push(
-      '### Spinning off a separate line of work — use new_conversation\n' +
-				'When the user asks for a **new conversation, a new tab, or a new chat** (all the same thing), or you ' +
-				'want to start a fresh, independent line of work that does not belong in this conversation, call ' +
-				'`new_conversation` with the initial `message`. It opens a separate top-level conversation in its own ' +
-				'tab, taking the user there if they are still watching this one and have not begun typing. This is NOT ' +
-				'create_thread: it is a peer conversation, not a sub-task ' +
-				'— it works on its own and never reports back to you, so the message must be self-contained. The user ' +
-				'can work inside a thread too, so wanting to talk to the work, approve its plan or steer it is no ' +
-				'reason to choose new_conversation over create_thread. Leave ' +
-				'`autostart` at its default to have it begin immediately; set it false to hand the user a ready-to-send ' +
-				'message they can review first.'
+      '### Separate work — use new_conversation\n' +
+      'Use `new_conversation` for an independent line of work in its own tab, or when asked for a new ' +
+      'conversation, new tab, or new chat. It never reports back; supply a self-contained message.' +
+      (has('thread') ? ' Wanting to interact with the work is no reason to choose new_conversation ' +
+        'over create_thread: users can work inside threads too.' : '')
     );
   }
 
@@ -152,14 +137,12 @@ export default function systemPromptContribution({ enabledPluginIds, projectPath
   if (has('thread') || has('new-conversation')) {
     toolUsage.push(
       '### Choosing a model for work you start\n' +
-      'A thread or conversation you start runs on your model unless you pass `model`. Pass `cheap` for ' +
-      'mechanical or bulk work, and `standard` for other delegated work that does not need your full capability: ' +
-      'unless the user has set it, `standard` never costs more than your model, and on a premium model it is ' +
-      'that vendor\'s everyday one. Leave `model` out when the work needs you at full strength. The user decides ' +
-      'how far you may choose, and unless they have allowed more, only `cheap` and `standard` are accepted: ask ' +
-      'for `advanced` (hard reasoning or design, which is your own model unless the user has set a more capable ' +
-      'one) only when it plainly matters, and take a refusal as final — it says what to pass instead. Pass a ' +
-      'model id only when the user named that model.'
+      'Pass `cheap` for mechanical or bulk work and `standard` when full capability is unnecessary; unless ' +
+      'the user has set it, `standard` never costs more than your model. ' +
+      (has('thread') ? 'For a thread needing your full capability, omit `model` to inherit yours. ' : '') +
+      (has('new-conversation') ? 'A new conversation\'s omitted model follows the user\'s settings. ' : '') +
+      'Request `advanced` only when it plainly matters; ' +
+      'respect a model-choice refusal and use its suggested alternative. Pass a model id only when the user named it.'
     );
   }
 
@@ -169,14 +152,12 @@ export default function systemPromptContribution({ enabledPluginIds, projectPath
   if (has('fresh-context')) {
     toolUsage.push(
       '### Your context\n' +
-      'Before each model call you get a `meter:` line: your context size against the window. ' +
-      '`fresh_context` replaces your context with a note you write to yourself and carries on from it, in the ' +
-      'same conversation with the same workspace, background tasks and todo list. Everything up to the call ' +
-      'folds away except standing context (system prompt, AGENTS files, memory, rules, pinned files) and, in a ' +
-      'sub-thread, the message that started the current run — earlier user messages fold too, so the note must ' +
-      'carry what still matters from them. Threads and sessions you started before the call fold away as well ' +
-      'and cannot be continued afterwards. Call it on its own, with no other tool calls in the same response. ' +
-      'The user can still see the folded history.'
+      'The `meter:` line before each model call shows context size against the window. `fresh_context` ' +
+      'continues this conversation from your note, with the same workspace, background tasks and todo list. ' +
+      'Everything before it folds away except standing context and, in a sub-thread, the message that started ' +
+      'the current run. Earlier user messages fold too: preserve their relevant requirements in the note. ' +
+      'Earlier thread/session handles cannot be continued afterwards. Call it alone, with no other tool calls ' +
+      'in the response.'
     );
   }
 
@@ -186,24 +167,16 @@ export default function systemPromptContribution({ enabledPluginIds, projectPath
   if (has('plan') || has('todo')) {
     /** @type {string[]} */
     const planTrack = ['### Planning vs tracking'];
-    if (has('plan') && has('todo')) {
+    if (has('todo')) {
       planTrack.push(
-        'For multi-step work, keep a `todo` checklist and update it as you go — exactly one item ' +
-        'in_progress at a time, and each call replaces the whole list. Use the `plan` tool only to ' +
-        'propose an approach for the user\'s review: plans should be detailed enough to evaluate ' +
-        '(steps name the files involved and how the change is verified). Never submit a bare checklist ' +
-        'as a plan.'
+        'Use `todo` to track multi-step work' + (has('plan') ? ' unless an approved plan already tracks it' : '') +
+        '. Replace the full list each call; at most one item in_progress, none when finished.'
       );
-    } else if (has('todo')) {
+    }
+    if (has('plan')) {
       planTrack.push(
-        'For multi-step work, keep a `todo` checklist and update it as you go — exactly one item ' +
-        'in_progress at a time. Each call replaces the whole list, so include every item.'
-      );
-    } else {
-      planTrack.push(
-        'Use the `plan` tool to propose an approach for the user\'s review, then track its execution. ' +
-        'Plans should be detailed enough to evaluate: steps name the files involved and how the change ' +
-        'is verified.'
+        'Use `plan` only when asked or when an approach warrants user approval, then track its execution there. ' +
+        'Steps must name the files, changes and verification — not just a bare checklist.'
       );
     }
     toolUsage.push(planTrack.join('\n'));
@@ -222,13 +195,10 @@ export default function systemPromptContribution({ enabledPluginIds, projectPath
   if (has('memory')) {
     sections.push(
       '## Memory\n' +
-				`The \`memory\` tool keeps durable project facts in \`${statePath(projectPath, stateDir, 'MEMORY.md')}\`, already shown at the top ` +
-				'of your context every turn (never re-read it). The block is fixed for this conversation — a ' +
-				'fact you record now reaches future ones.\n' +
-				'- `remember` a durable, cross-session fact worth recalling — a build/test command, a convention, ' +
-				'a user correction, a non-obvious constraint. One concise fact per call.\n' +
-				'- `forget` (substring match) to drop a stale fact; to revise, forget then remember.\n' +
-				'- Not for ephemeral within-task state — only what stays true across sessions.'
+      'Use `memory` for durable project facts, not task progress: `remember` one concise fact per call, ' +
+      '`forget` stale ones; to revise a fact, `forget` it then `remember` the new one. ' +
+      `The injected \`${statePath(projectPath, stateDir, 'MEMORY.md')}\` block is frozen for this conversation; ` +
+      'changes reach future conversations. Never re-read the file.'
     );
   }
 
@@ -237,10 +207,7 @@ export default function systemPromptContribution({ enabledPluginIds, projectPath
   if (has('define-command')) {
     sections.push(
       '## Custom slash commands\n' +
-        'When the user asks to save, name, or repeat a prompt/workflow as a reusable command ' +
-        '("make that a slash command", "save this as /review"), offer the `define_command` tool: it ' +
-        'writes a user-defined slash command they can invoke with `/name`. The user approves the full ' +
-        'definition before it is created.'
+      'When asked to save a prompt or workflow as a reusable command, offer `define_command`.'
     );
   }
 

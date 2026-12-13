@@ -39,7 +39,7 @@ import {
  * @property {string[]} errors Collected error messages.
  */
 
-const EXPLORE_MARKER = '**`query_code`** — use it instead of';
+const EXPLORE_MARKER = '**`query_code`**';
 // The plugin id the query_code tool ships under. Pinned as a literal on
 // purpose: it is persisted in users' enabled-plugin lists, so it is a
 // compatibility constant, not a name that may follow the tool or the file.
@@ -174,8 +174,11 @@ export async function runTests(_ctx) {
 
   await test('the create_thread line keeps its usage contract', () => {
     const out = systemPromptContribution({ enabledPluginIds: ['thread'] });
-    assert(out.includes('`resultSpec`') && out.includes('`goal`') && out.includes('one task'),
-      'create_thread still needs its goal/prompt/resultSpec and one-task rules');
+    assert(out.includes('one task') && out.includes('all necessary context') && out.includes('Never ask it to spawn threads'),
+      'the prompt must retain task scope, self-contained context and no nested delegation');
+    const tool = ThreadContextItem.getToolDefinitions()[0]?.description ?? '';
+    assert(tool.includes('`resultSpec`') && tool.includes('`goal`'),
+      'argument roles belong in the tool definition');
   });
 
   // A model told only that a thread "runs in isolation and only its final

@@ -124,6 +124,17 @@ func readUserHook(path string) UserHook {
 		hook.Error = fmt.Sprintf("could not read file: %v", err)
 		return hook
 	}
+	parsed := ParseUserHook(data)
+	hook.Frontmatter, hook.Body, hook.Error = parsed.Frontmatter, parsed.Body, parsed.Error
+	return hook
+}
+
+// ParseUserHook parses and validates a hook file's text, as reading the file
+// would: Frontmatter and Body, and Error set to the first problem. The input
+// and result patterns are not compiled (validateUserHook says why). Name,
+// Scope and Path are left for the caller.
+func ParseUserHook(data []byte) UserHook {
+	var hook UserHook
 	fmLines, body, err := frontmatter.Split(data)
 	hook.Body = body
 	if err != nil {

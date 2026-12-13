@@ -404,8 +404,18 @@ function rootedArgs(signal, allowedPaths, workspaceId) {
  * @property {string} [path] - Directory path to search (default: project root)
  * @property {number} [maxResults] - Max results to return (default 100; more than 1000 gets 1000)
  * @property {string} [filePattern] - File pattern filter (e.g., "*.js")
+ * @property {string} [include] - File pattern filter, winning over filePattern; a leading "!" excludes what it matches
  * @property {boolean} [ignoreCase] - Case-insensitive search (default true)
  * @property {boolean} [noIgnore] - Include files ignored by .gitignore (default false)
+ * @property {number} [contextBefore] - Lines to return before each match (at most 50)
+ * @property {number} [contextAfter] - Lines to return after each match (at most 50)
+ */
+
+/**
+ * A line around a grep match
+ * @typedef {object} GrepContextLine
+ * @property {string} line - Line number (1-indexed)
+ * @property {string} content - Line content
  */
 
 /**
@@ -414,6 +424,8 @@ function rootedArgs(signal, allowedPaths, workspaceId) {
  * @property {string} file - File path where match was found
  * @property {number} line - Line number (1-indexed)
  * @property {string} content - Line content with match
+ * @property {GrepContextLine[]} [before] - Lines before it, when contextBefore was asked for
+ * @property {GrepContextLine[]} [after] - Lines after it, when contextAfter was asked for
  */
 
 /**

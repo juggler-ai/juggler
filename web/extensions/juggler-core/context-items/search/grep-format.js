@@ -97,20 +97,21 @@ export function formatGrepResults(result, params) {
   const totalMatches = matches.length;
 
   for (const [file, fileMatches] of Object.entries(fileGroups)) {
-    /** @type {string[]} */
-    const fileLines = [];
+    /** @type {SearchMatch[]} */
+    const shown = [];
 
     for (const match of fileMatches) {
       if (entryIndex++ < offset) continue;
       if (headLimit && shownCount >= headLimit) break;
-
-      const line = match.line || '?';
-      const content = match.content || '';
-      fileLines.push(`${line}: ${content}`);
+      shown.push(match);
       shownCount++;
     }
 
-    if (fileLines.length > 0) {
+    if (shown.length > 0) {
+      const withContext = shown.some(m => m.before?.length || m.after?.length);
+      const fileLines = withContext
+        ? linesWithContext(shown)
+        : shown.map(m => `${m.line || '?'}: ${m.content || ''}`);
       results += `${file}:\n${fileLines.join('\n')}\n\n`;
     }
 
@@ -122,6 +123,43 @@ export function formatGrepResults(result, params) {
   }
 
   return results.trim();
+}
+
+/**
+ * One file's matches with the lines around them, as grep -C prints them: a
+ * match as `N: text`, a context line as `N- text`, each line once even where
+ * two matches' context overlaps (a line that matches is shown as a match),
+ * and `--` between runs that are not adjacent.
+ * @param {SearchMatch[]} matches - One file's matches, in file order
+ * @returns {string[]} Output lines
+ */
+function linesWithContext(matches) {
+  /** @type {Map<number, {content: string, isMatch: boolean}>} */
+  const byLine = new Map();
+  /**
+   * @param {{line: unknown, content?: string}} l
+   * @param {boolean} isMatch
+   */
+  const put = (l, isMatch) => {
+    const n = Number(l.line);
+    if (!Number.isFinite(n)) return;
+    if (isMatch || !byLine.has(n)) byLine.set(n, { content: l.content || '', isMatch: isMatch || !!byLine.get(n)?.isMatch });
+  };
+  for (const m of matches) {
+    for (const l of m.before || []) put(l, false);
+    put(m, true);
+    for (const l of m.after || []) put(l, false);
+  }
+  /** @type {string[]} */
+  const out = [];
+  let last = NaN;
+  for (const n of [...byLine.keys()].sort((a, b) => a - b)) {
+    const entry = /** @type {{content: string, isMatch: boolean}} */ (byLine.get(n));
+    if (out.length > 0 && n !== last + 1) out.push('--');
+    out.push(`${n}${entry.isMatch ? ':' : '-'} ${entry.content}`);
+    last = n;
+  }
+  return out;
 }
 
 /**

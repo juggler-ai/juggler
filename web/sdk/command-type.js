@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { validateManifest } from './lib/manifest.js';
+import { createBoundOps } from './ops.js';
 
 // ============================================================================
 // Type Definitions
@@ -74,7 +75,8 @@ import { validateManifest } from './lib/manifest.js';
  * CommandType - Base class for Juggler command plugins
  *
  * Commands are **user-initiated operations** invoked via `/command` or the menu.
- * Unlike actions, they have no LLM tool definitions and no approval flow.
+ * Unlike actions, they have no LLM tool definitions and no approval flow, so
+ * work a command does through `this.ops` adds nothing to any model's tool list.
  * Commands execute immediately when the user invokes them.
  *
  * ## Execution Flow
@@ -99,10 +101,13 @@ import { validateManifest } from './lib/manifest.js';
  *
  * ## Execution Context
  *
- * Commands operate exclusively via `this.messageThread` (the Yjs document).
- * For side-effects that go beyond the document (opening a thread column,
- * creating a new conversation), return declarative `sideEffects` on the
- * CommandResult and the host application handles them.
+ * Commands change the conversation only via `this.messageThread` (the Yjs
+ * document). For side-effects in the app's own UI (opening a thread column,
+ * filling the composer), return declarative `sideEffects` on the
+ * CommandResult and the host application handles them. To reach the server,
+ * use `this.ops` — the host operations, scoped to the thread the command was
+ * typed into, as a context item's are — and the SDK's other one-way writes,
+ * such as `pinToPinboard` from `juggler/pinboard`.
  *
  * ## Quick Start
  *
@@ -151,6 +156,12 @@ class CommandType {
      */
     this.messageThread = context.messageThread;
 
+    /**
+     * Lazily built by the {@link CommandType#ops} getter.
+     * @type {import("./ops.js").BoundOps|null}
+     */
+    this._ops = null;
+
     // Validate manifest on construction
     validateManifest(this.constructor);
   }
@@ -169,6 +180,29 @@ class CommandType {
    */
   get items() {
     return this.messageThread?.items ?? [];
+  }
+
+  /**
+   * The host operations, scoped to where the command's thread works: its
+   * conversation's workspace, and the roots its user has granted it — the
+   * scope a tool call in that thread runs under (see `ContextItem#ops`). They
+   * go in by the agent's entry, so a tool registered for the user's client
+   * alone is refused here too. With no thread they run in the project, with no
+   * grant.
+   * @returns {import("./ops.js").BoundOps} Operations scoped to the command's thread.
+   */
+  get ops() {
+    // Built once, but the scope inside it is read per call, as an item's is.
+    if (!this._ops) {
+      this._ops = createBoundOps(() => {
+        const conversation = this.messageThread?.conversation;
+        return {
+          allowedPaths: this.messageThread?.getExplicitAllowedPaths?.() || [],
+          workspaceId: conversation?.workingWorkspaceId ?? conversation?.workspaceId ?? ''
+        };
+      });
+    }
+    return this._ops;
   }
 
   /**

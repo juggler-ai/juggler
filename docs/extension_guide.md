@@ -294,7 +294,7 @@ The full set of specifiers, and what each is for:
   | LLM | `generateText` — one bounded, tool-less, unpersisted turn, for micro-tasks like titles and one-line labels; `decide` — ask the user's decision model yes/no, choice and score questions about some text and get probabilities back, for verdicts you would otherwise parse out of generated text (needs `engineApi` `^1.2.0`) |
   | OS | `openPath`, `revealPath` |
   | MCP | `mcpListServers`, `mcpListTools`, `mcpCallTool`, … |
-  | Any registered tool | `callTool(toolId, operation, params, signal)` — one operation of a tool the server registered (Go's `ops.Register`), by its id, through the same entry as the agent's tool calls: a tool registered for the user's client alone is refused. From a context item use `this.ops.callTool`, which carries the item's workspace and allowed paths |
+  | Any registered tool | `callTool(toolId, operation, params, signal)` — one operation of a tool the server registered (Go's `ops.Register`), by its id, through the same entry as the agent's tool calls: a tool registered for the user's client alone is refused. From a context item or a command use `this.ops.callTool`, which carries its workspace and allowed paths |
   | Types | `FileSystem`, `ReadOnlyFileSystem`, `OpsError` |
 
   There is deliberately no bare `fetch` or `search` export — those would shadow
@@ -661,9 +661,17 @@ acts as the brief without touching the cached system prefix.
 ### Command — a slash command
 
 The simplest type: no LLM, no approval. Implement `execute(args)` and return a
-`CommandResult` (`{ handled, message?, error?, sideEffects? }`). Commands can't
-perform host side-effects directly (opening a thread, etc.) — they **declare**
-them on `sideEffects` and the host dispatches.
+`CommandResult` (`{ handled, message?, error?, sideEffects? }`). A command
+doesn't act on the UI itself (opening a thread, etc.) — it **declares** those
+side-effects on `sideEffects` and the host dispatches them.
+
+A command reaches the server through **`this.ops`** (needs `engineApi`
+`^1.7.0`): the same host operations a context item's `this.ops` gives, scoped
+to the thread the command was typed into — its conversation's workspace and
+the roots its user granted. `this.ops.callTool(toolId, operation, params,
+signal)` runs an operation your extension registered on the server, with no
+model and nothing added to any tool list; `pinToPinboard` from
+`juggler/pinboard` shows what it made.
 
 ```javascript
 import CommandType from 'juggler/command-type';

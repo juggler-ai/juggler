@@ -14,11 +14,16 @@
  * user alone), and must reach whatever tool id it names. The last two are
  * asked of the real server: a registered tool answers, and the git tool —
  * registered for the user's client alone — is refused.
+ *
+ * A command's `this.ops` is held to the same scope, read from the thread it
+ * was typed into: that thread's grant and its conversation's workspace travel,
+ * and with no grant the real server refuses a path outside the project.
  * @module unit-tests/sdk-call-tool
  */
 
 import { assert } from '../utilities/test-helpers.js';
 import ContextItem from '../../sdk/context-item.js';
+import CommandType from '../../sdk/command-type.js';
 import * as sdkOps from '../../sdk/ops.js';
 
 /** The agent's entry for op calls. */
@@ -47,6 +52,27 @@ class ProbeContextItem extends ContextItem {
 function probe() {
   const stand = /** @type {any} */ ({});
   return new ProbeContextItem(/** @type {any} */ ({ id: 'probe_1', session: stand, conversation: stand, messageThread: stand }));
+}
+
+/** A command: it has no scope of its own, only the thread it was typed into. */
+class ProbeCommandType extends CommandType {
+  static MANIFEST = {
+    id: 'call-tool-probe-command',
+    name: 'Call Tool Probe Command',
+    version: '1.0.0',
+    description: 'Calls a registered tool by id'
+  };
+}
+
+/**
+ * A probe command on a stand-in thread.
+ * @param {{grant?: string[], working?: string, bound?: string}} [scope] - The thread's grant, and its conversation's workspaces
+ * @returns {ProbeCommandType} The command.
+ */
+function probeCommand({ grant = [], working, bound } = {}) {
+  const conversation = { id: 'conv_probe', workingWorkspaceId: working, workspaceId: bound };
+  const messageThread = /** @type {any} */ ({ conversation, getExplicitAllowedPaths: () => grant });
+  return new ProbeCommandType({ messageThread });
 }
 
 /**
@@ -127,6 +153,34 @@ export async function runTests() {
   await run('the real server answers a registered tool called by id', async () => {
     const answer = await /** @type {any} */ (sdkOps).callTool('read-file', 'stat', { path: '.' });
     assert(answer?.exists === true, `stat of the project answered ${JSON.stringify(answer)}`);
+  });
+
+  await run('a command\'s callTool sends its thread\'s grant and its conversation\'s workspace to the agent\'s entry', async () => {
+    const cmd = probeCommand({ grant: ['/granted/for/command'], working: 'ws_working', bound: 'ws_bound' });
+    const sent = await sentBy(() => /** @type {any} */ (cmd).ops.callTool('some-registered-tool', 'quick', { days: 7 }));
+    assert(sent.url === AGENT_ENTRY, `went to ${sent.url}, not the agent's entry`);
+    assert(sent.body.toolId === 'some-registered-tool' && sent.body.operation === 'quick',
+      `sent ${sent.body.toolId}/${sent.body.operation}`);
+    assert(JSON.stringify(sent.body.allowedPaths) === JSON.stringify(['/granted/for/command']),
+      `the thread's grant did not travel, got ${JSON.stringify(sent.body.allowedPaths)}`);
+    assert(sent.body.workspaceId === 'ws_working',
+      `the workspace the conversation works in did not travel, got ${JSON.stringify(sent.body.workspaceId)}`);
+    assert(sent.answer?.echoed === true, `resolved with ${JSON.stringify(sent.answer)}`);
+  });
+
+  await run('a command on a thread with no grant is held to the project by the real server', async () => {
+    const cmd = probeCommand();
+    const inside = await /** @type {any} */ (cmd).ops.stat({ path: '.' });
+    assert(inside?.exists === true, `stat of the project answered ${JSON.stringify(inside)}`);
+    /** @type {any} */
+    let refusal = null;
+    try {
+      await /** @type {any} */ (cmd).ops.stat({ path: '../outside-the-project' });
+    } catch (e) {
+      refusal = e;
+    }
+    assert(refusal, 'a command read a path outside the project with no grant');
+    assert(/is outside/.test(String(refusal?.message)), `refused for another reason: ${refusal?.message}`);
   });
 
   await run('the real server refuses a tool registered for the user\'s client alone', async () => {

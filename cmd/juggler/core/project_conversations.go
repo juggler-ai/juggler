@@ -10,6 +10,18 @@ import (
 	"juggler/internal/projectpaths"
 )
 
+// ProjectSharedDir is the project's own .juggler folder: the files in it
+// that are meant to be committed (instructions, commands, the shared env
+// file), and the one place under the project that is Juggler's wherever its
+// local state is kept (that is projectpaths.StateDir, which may lie outside).
+// It is "" for an empty project path, never a relative ".juggler".
+func ProjectSharedDir(project string) string {
+	if project == "" {
+		return ""
+	}
+	return projectpaths.SharedDir(project)
+}
+
 // ConvFolder is one conversation folder of a project as it sits on disk.
 type ConvFolder struct {
 	ID     string

@@ -94,7 +94,7 @@ func ProjectCommandDir(projectPath string) string {
 	if projectPath == "" {
 		return ""
 	}
-	return filepath.Join(projectPath, ".juggler", "commands")
+	return filepath.Join(ProjectSharedDir(projectPath), "commands")
 }
 
 // ValidUserCommandName reports whether name is an allowed command name, and so

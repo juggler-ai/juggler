@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -90,6 +91,62 @@ type grepParams struct {
 	Include           *string  `param:"include"`
 	FilePattern       string   `param:"filePattern"`
 	NoIgnore          bool     `param:"noIgnore"`
+	ContextBefore     *float64 `param:"contextBefore"`
+	ContextAfter      *float64 `param:"contextAfter"`
+}
+
+// maxContextLines bounds the lines grep returns before or after one match.
+const maxContextLines = 50
+
+// lineContext is how many lines grep returns before and after each match
+// (grep -B / -A).
+type lineContext struct{ before, after int }
+
+func contextCount(n *float64) int {
+	if n == nil || *n <= 0 {
+		return 0
+	}
+	return min(int(*n), maxContextLines)
+}
+
+// fileFilter is grep's include glob. A leading "!" excludes what the rest
+// matches, as ripgrep's -g '!…' does. A pattern holding a "/" or "**" is
+// matched against the path relative to the search root, any other against
+// the file's name, so "*.go" means every Go file at any depth.
+type fileFilter struct {
+	pattern string
+	exclude bool
+}
+
+// newFileFilter parses include. A pattern doublestar cannot parse is an
+// error: matching with it would silently admit no file at all.
+func newFileFilter(include string) (fileFilter, error) {
+	f := fileFilter{pattern: include}
+	if rest, ok := strings.CutPrefix(include, "!"); ok {
+		f = fileFilter{pattern: rest, exclude: true}
+		if rest == "" {
+			return fileFilter{}, fmt.Errorf("invalid glob %q in include: nothing follows the '!'", include)
+		}
+	}
+	if !doublestar.ValidatePattern(f.pattern) {
+		return fileFilter{}, fmt.Errorf("invalid glob %q in include", include)
+	}
+	return f, nil
+}
+
+// admits reports whether a file passes the filter. relPath is slash-separated
+// and relative to the search root; a search rooted at the file itself has
+// relPath ".", and is matched by its name.
+func (f fileFilter) admits(relPath, name string) bool {
+	if f.pattern == "" {
+		return true
+	}
+	target := name
+	if relPath != "." && (strings.Contains(f.pattern, "/") || strings.Contains(f.pattern, "**")) {
+		target = relPath
+	}
+	matched, _ := doublestar.Match(f.pattern, target)
+	return matched != f.exclude
 }
 
 // grep performs a grep search using native Go (no external dependencies)
@@ -166,6 +223,11 @@ func (ops *SearchOperations) grep(ctx context.Context, params map[string]any) (a
 	if p.Include != nil {
 		filePattern = *p.Include
 	}
+	include, err := newFileFilter(filePattern)
+	if err != nil {
+		return nil, err
+	}
+	lc := lineContext{before: contextCount(p.ContextBefore), after: contextCount(p.ContextAfter)}
 
 	// Get noIgnore parameter (when true, don't respect .gitignore)
 	noIgnore := p.NoIgnore
@@ -190,9 +252,9 @@ func (ops *SearchOperations) grep(ctx context.Context, params map[string]any) (a
 
 	if pathIsGlob {
 		// Use glob to find matching files, then search in each
-		matches, truncated = ops.searchGlobFiles(ctx, searchPath, re, maxResults, ign)
+		matches, truncated = ops.searchGlobFiles(ctx, searchPath, re, maxResults, include, lc, ign)
 	} else {
-		matches, truncated = ops.searchFiles(ctx, searchPath, re, maxResults, filePattern, ign)
+		matches, truncated = ops.searchFiles(ctx, searchPath, re, maxResults, include, lc, ign)
 	}
 	fileCount := countUniqueFiles(matches)
 
@@ -215,9 +277,9 @@ func containsGlobChars(path string) bool {
 	return strings.ContainsAny(path, "*?[")
 }
 
-// searchGlobFiles searches files matching a glob pattern. A nil matcher
-// disables .gitignore filtering.
-func (ops *SearchOperations) searchGlobFiles(ctx context.Context, globPattern string, pattern *regexp.Regexp, maxResults int, ign *gitignore.Matcher) ([]map[string]any, bool) {
+// searchGlobFiles searches files matching a glob pattern that include
+// admits. A nil matcher disables .gitignore filtering.
+func (ops *SearchOperations) searchGlobFiles(ctx context.Context, globPattern string, pattern *regexp.Regexp, maxResults int, include fileFilter, lc lineContext, ign *gitignore.Matcher) ([]map[string]any, bool) {
 	matches := make([]map[string]any, 0, maxResults)
 	truncated := false
 
@@ -246,13 +308,17 @@ func (ops *SearchOperations) searchGlobFiles(ctx context.Context, globPattern st
 			continue
 		}
 
+		if !include.admits(filepath.ToSlash(relFile), info.Name()) {
+			continue
+		}
+
 		// Skip very large files (searchInFile skips binary ones)
 		if info.Size() > maxSearchFileBytes {
 			continue
 		}
 
 		// Search within file
-		fileMatches := ops.searchInFile(absPath, ops.scope.Root(), pattern, maxResults-len(matches))
+		fileMatches := ops.searchInFile(absPath, pattern, maxResults-len(matches), lc)
 		matches = append(matches, fileMatches...)
 
 		if len(matches) >= maxResults {
@@ -264,9 +330,10 @@ func (ops *SearchOperations) searchGlobFiles(ctx context.Context, globPattern st
 	return matches, truncated
 }
 
-// searchFiles performs native Go file search with early termination. A nil
-// matcher disables .gitignore filtering (and hidden-entry skipping).
-func (ops *SearchOperations) searchFiles(ctx context.Context, searchPath string, pattern *regexp.Regexp, maxResults int, filePattern string, ign *gitignore.Matcher) ([]map[string]any, bool) {
+// searchFiles performs native Go file search with early termination, in the
+// files include admits. A nil matcher disables .gitignore filtering (and
+// hidden-entry skipping).
+func (ops *SearchOperations) searchFiles(ctx context.Context, searchPath string, pattern *regexp.Regexp, maxResults int, include fileFilter, lc lineContext, ign *gitignore.Matcher) ([]map[string]any, bool) {
 	matches := make([]map[string]any, 0, maxResults)
 	truncated := false
 	filter := ign != nil
@@ -318,24 +385,8 @@ func (ops *SearchOperations) searchFiles(ctx context.Context, searchPath string,
 			return nil
 		}
 
-		// Apply file pattern filter if specified
-		if filePattern != "" {
-			// If pattern contains path separators or ** (directory pattern),
-			// match against full relative path
-			// Otherwise, match against just the filename (more intuitive)
-			var matchTarget string
-			if strings.Contains(filePattern, "/") || strings.Contains(filePattern, "**") {
-				// Pattern includes path components - match full relative path
-				matchTarget = relPath
-			} else {
-				// Simple pattern like "*.go" - match just filename
-				matchTarget = d.Name()
-			}
-
-			matched, _ := doublestar.Match(filePattern, matchTarget)
-			if !matched {
-				return nil
-			}
+		if !include.admits(relPath, d.Name()) {
+			return nil
 		}
 
 		// Skip very large files (searchInFile skips binary ones)
@@ -345,7 +396,7 @@ func (ops *SearchOperations) searchFiles(ctx context.Context, searchPath string,
 		}
 
 		// Search within file
-		fileMatches := ops.searchInFile(path, searchPath, pattern, maxResults-len(matches))
+		fileMatches := ops.searchInFile(path, pattern, maxResults-len(matches), lc)
 		matches = append(matches, fileMatches...)
 
 		// Early termination when we hit max results
@@ -363,8 +414,12 @@ func (ops *SearchOperations) searchFiles(ctx context.Context, searchPath string,
 	return matches, truncated
 }
 
-// searchInFile searches for pattern within a single file
-func (ops *SearchOperations) searchInFile(filePath, basePath string, pattern *regexp.Regexp, maxMatches int) []map[string]any {
+// searchInFile searches for pattern within a single file. With lc set, each
+// match carries "before" and "after": the lines around it, as {line, content},
+// clipped at the file's ends. Lines after a match are read even once
+// maxMatches is reached, so the last match is not short of them; a line that
+// matches is context to its neighbours too, as in grep.
+func (ops *SearchOperations) searchInFile(filePath string, pattern *regexp.Regexp, maxMatches int, lc lineContext) []map[string]any {
 	matches := make([]map[string]any, 0)
 
 	file, err := os.Open(filePath)
@@ -397,19 +452,52 @@ func (ops *SearchOperations) searchInFile(filePath, basePath string, pattern *re
 	scanner := bufio.NewScanner(reader)
 	scanner.Buffer(make([]byte, 0, 64*1024), maxSearchFileBytes+1)
 	lineNum := 1
+	var prev []map[string]any    // the last lc.before lines, oldest first
+	var pending []map[string]any // matches still short of their lines after
 
-	for scanner.Scan() && len(matches) < maxMatches {
+	for scanner.Scan() {
+		full := len(matches) >= maxMatches
+		if full && len(pending) == 0 {
+			break
+		}
 		line := scanner.Text()
+		var here map[string]any
+		if lc.before > 0 || len(pending) > 0 {
+			here = map[string]any{"line": strconv.Itoa(lineNum), "content": truncateMatchContent(line)}
+		}
 
-		// Check if line matches pattern
-		if pattern.MatchString(line) {
-			matches = append(matches, map[string]any{
+		kept := pending[:0]
+		for _, m := range pending {
+			after := append(m["after"].([]map[string]any), here)
+			m["after"] = after
+			if len(after) < lc.after {
+				kept = append(kept, m)
+			}
+		}
+		pending = kept
+
+		if !full && pattern.MatchString(line) {
+			m := map[string]any{
 				"file":    relPath,
 				"line":    strconv.Itoa(lineNum),
 				"content": truncateMatchContent(line),
-			})
+			}
+			if len(prev) > 0 {
+				m["before"] = slices.Clone(prev)
+			}
+			if lc.after > 0 {
+				m["after"] = []map[string]any{}
+				pending = append(pending, m)
+			}
+			matches = append(matches, m)
 		}
 
+		if lc.before > 0 {
+			prev = append(prev, here)
+			if len(prev) > lc.before {
+				prev = prev[1:]
+			}
+		}
 		lineNum++
 	}
 
@@ -489,7 +577,7 @@ func (ops *SearchOperations) findSymbol(ctx context.Context, params map[string]a
 			continue
 		}
 
-		matches, _ := ops.searchFiles(ctx, ops.scope.Root(), pattern, maxResults-len(allResults), "", ign)
+		matches, _ := ops.searchFiles(ctx, ops.scope.Root(), pattern, maxResults-len(allResults), fileFilter{}, lineContext{}, ign)
 		allResults = append(allResults, matches...)
 
 		if len(allResults) >= maxResults {

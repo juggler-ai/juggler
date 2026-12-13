@@ -41,6 +41,8 @@ const t = translator('@juggler/core');
  * @property {number} line - Line number
  * @property {string} content - Line content
  * @property {number} [column] - Column number
+ * @property {{line: string, content: string}[]} [before] - Lines before it (grep -B / -C)
+ * @property {{line: string, content: string}[]} [after] - Lines after it (grep -A / -C)
  */
 
 /**
@@ -101,7 +103,7 @@ class SearchContextItem extends ContextItem {
         },
         glob: {
           type: 'string',
-          description: markUntranslated('Glob pattern to filter files (e.g., "*.js", "*.{ts,tsx}")')
+          description: markUntranslated('Glob pattern to filter files (e.g., "*.js", "*.{ts,tsx}"). A leading "!" excludes the files it matches instead (e.g., "!*_test.go"). A pattern with "/" or "**" is matched against the path, any other against the file name.')
         },
         type: {
           type: 'string',
@@ -152,7 +154,7 @@ class SearchContextItem extends ContextItem {
       required: ['pattern']
     };
 
-    const description = markUntranslated('A powerful search tool built on ripgrep. Supports full regex syntax, file filtering with glob or type, and multiple output modes. Results respect nested .gitignore files by default; pass noIgnore to include ignored files.');
+    const description = markUntranslated('Searches file contents for a regular expression, line by line. The syntax is Go\'s RE2: no lookaround or backreferences. Supports file filtering with glob or type, context lines and three output modes. Results respect nested .gitignore files by default; pass noIgnore to include ignored files.');
 
     return [
       {
@@ -304,6 +306,11 @@ class SearchContextItem extends ContextItem {
     if (params.maxCount) searchParams.maxCount = params.maxCount;
     if (params.ignoreCase !== undefined) searchParams.ignoreCase = params.ignoreCase;
     if (params.noIgnore !== undefined) searchParams.noIgnore = params.noIgnore;
+    // -C sets both sides; -A / -B, when given too, win for their own side.
+    const before = params.contextBefore ?? params.contextLines;
+    const after = params.contextAfter ?? params.contextLines;
+    if (typeof before === 'number' && before > 0) searchParams.contextBefore = before;
+    if (typeof after === 'number' && after > 0) searchParams.contextAfter = after;
 
     // Conversation-level "search all files" toggle: force noIgnore when this
     // conversation has gitignore filtering switched off (an explicit

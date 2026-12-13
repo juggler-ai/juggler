@@ -7,11 +7,16 @@ package app
 import (
 	"fmt"
 	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
 	"sync/atomic"
 	"time"
 
+	"juggler/cmd/juggler/core"
 	"juggler/cmd/juggler/server"
 	"juggler/internal/jlog"
+	"juggler/internal/userpaths"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -221,8 +226,35 @@ func headlessServerAppOptions(shouldQuitLater func(decide func(quit bool))) appl
 			AdditionalBrowserArgs:         []string{"--disable-logging"},
 			DisabledFeatures:              serverWebViewDisabledFeatures,
 			DisableQuitOnLastWindowClosed: true,
+			WebviewUserDataPath:           testServerWebView2DataPath(),
 		},
 	})
+}
+
+// testServerWebView2DataPath gives the engine WebView2 of a server built for the
+// test suites a user data folder of its own, and is empty — WebView2's default
+// %APPDATA%\<exe> — for any other build.
+//
+// The default is one folder per executable name, so every test server on the
+// machine shares %APPDATA%\juggler-testsrv.exe: the session children of a
+// machine server, and the servers of every other suite running at the same
+// time. A controller created while another process holds that folder, or while
+// its browser process is going down, fails with 800700aa ("The requested
+// resource is in use") and Wails exits the server. Each process gets its own
+// folder under the cache dir, which follows JUGGLER_CONFIG_DIR and HOME, both
+// of which the suites point at throwaway directories (as the test pool's
+// window does in window_testpool.go). Wails exits if the folder is not usable,
+// so make it first.
+func testServerWebView2DataPath() string {
+	if runtime.GOOS != "windows" || !core.IsTestVersion(core.Version) {
+		return ""
+	}
+	dir := filepath.Join(userpaths.CacheDir(), "webview2-engine", strconv.Itoa(os.Getpid()))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		jlog.Error("[server] create WebView2 data dir: %v", err)
+		return ""
+	}
+	return dir
 }
 
 // serverWebViewDisabledFeatures are the Chromium features turned off in the

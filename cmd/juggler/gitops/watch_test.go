@@ -43,6 +43,14 @@ func TestMain(m *testing.M) {
 			os.Exit(1)
 		}
 	}
+	// Housekeeping off for every repository, not just those repoConfig is
+	// written into: a bare remote or a clone otherwise runs `git maintenance`
+	// after each push or fetch, a process per write that no test asks for.
+	housekeeping := "[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n"
+	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte(housekeeping), 0o600); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	code := m.Run()
 	_ = os.RemoveAll(home)
 	os.Exit(code)

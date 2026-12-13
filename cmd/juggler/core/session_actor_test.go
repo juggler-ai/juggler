@@ -82,8 +82,10 @@ func TestPatchMetadataBasic(t *testing.T) {
 func TestSessionConcurrentReadWrite(t *testing.T) {
 	m := newManagerForTest(t)
 
-	const writers = 32
-	const perWriter = 20
+	// Every patch also saves the session file, which is not what is under test:
+	// the interleavings come from the goroutines, not from the number of saves.
+	const writers = 16
+	const perWriter = 5
 
 	var wg sync.WaitGroup
 	wg.Add(writers)

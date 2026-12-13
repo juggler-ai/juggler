@@ -231,11 +231,14 @@ func TestFileWatcher_SaysWhenTheWatchWasCapped(t *testing.T) {
 		t.Error("a two-directory tree reports a capped watch")
 	}
 
-	rels := make([]string, 0, maxWatchedDirs+1)
-	for i := 0; i <= maxWatchedDirs; i++ {
+	// The cap is lent down so the tree past it is a handful of directories
+	// rather than maxWatchedDirs of them; the walk counts the same either way.
+	const watchCap = 8
+	rels := make([]string, 0, watchCap+1)
+	for i := 0; i <= watchCap; i++ {
 		rels = append(rels, "d/n"+strconv.Itoa(i)+"/f")
 	}
-	big, _ := rawFeedWatcher(t, FileWatcherOptions{NoIndex: true}, rels...)
+	big, _ := rawFeedWatcher(t, FileWatcherOptions{NoIndex: true, watchCap: watchCap}, rels...)
 	if !big.WatchCapped() {
 		t.Error("a tree past the directory cap does not report a capped watch")
 	}

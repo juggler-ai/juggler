@@ -134,6 +134,10 @@ type FileWatcherOptions struct {
 	// NoIndex builds no "@" path index: the watcher of a tree that is watched
 	// for its raw feed alone, which nothing completes paths in.
 	NoIndex bool
+
+	// watchCap is the directory cap a test crosses, so that it need not build
+	// a tree of maxWatchedDirs directories to do it; 0 is maxWatchedDirs.
+	watchCap int
 }
 
 // NewFileWatcherWith creates a file watcher for a directory with options.
@@ -217,6 +221,10 @@ const maxCreateWalkReports = 64
 func (w *FileWatcher) buildWatchesAndIndex(root string) (paths []string, partial bool) {
 	watched := 0
 	skippedWatch := 0
+	watchCap := maxWatchedDirs
+	if w.opts.watchCap > 0 {
+		watchCap = w.opts.watchCap
+	}
 
 	// Fresh matcher per walk (so a rebuild picks up edited .gitignore files).
 	w.ign = gitignore.NewMatcher(root)
@@ -306,7 +314,7 @@ func (w *FileWatcher) buildWatchesAndIndex(root string) (paths []string, partial
 
 			if isDir {
 				abs := filepath.Join(cur.abs, name)
-				if watched < maxWatchedDirs {
+				if watched < watchCap {
 					_ = w.watcher.Add(abs)
 					watched++
 				} else {
@@ -319,7 +327,7 @@ func (w *FileWatcher) buildWatchesAndIndex(root string) (paths []string, partial
 
 	w.capped.Store(skippedWatch > 0)
 	if skippedWatch > 0 {
-		jlog.Info("[FileWatcher] Watch cap (%d dirs) reached; %d dirs unwatched (index still covers them)", maxWatchedDirs, skippedWatch)
+		jlog.Info("[FileWatcher] Watch cap (%d dirs) reached; %d dirs unwatched (index still covers them)", watchCap, skippedWatch)
 	}
 	return paths, partial
 }

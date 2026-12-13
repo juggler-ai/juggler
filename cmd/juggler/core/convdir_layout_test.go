@@ -5,11 +5,13 @@
 package core
 
 import (
+	"bytes"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -52,6 +54,22 @@ var dirNameCodec = map[string]bool{
 // package directory this test runs in.
 const layoutOwner = "../core/convdir.go"
 
+// mentionsLayout reports whether src holds, as text, any name the scan below
+// looks for: a layout entry, an accessor, or the folder-name codec.
+func mentionsLayout(src []byte) bool {
+	for name, accessor := range layoutNames {
+		if bytes.Contains(src, []byte(name)) || bytes.Contains(src, []byte(accessor)) {
+			return true
+		}
+	}
+	for name := range dirNameCodec {
+		if bytes.Contains(src, []byte(name)) {
+			return true
+		}
+	}
+	return false
+}
+
 func TestConversationFolderLayoutIsOwnedByCore(t *testing.T) {
 	fset := token.NewFileSet()
 	var violations []string
@@ -68,11 +86,21 @@ func TestConversationFolderLayoutIsOwnedByCore(t *testing.T) {
 			return nil
 		}
 		rel := filepath.ToSlash(path)
-		parsed, err := parser.ParseFile(fset, path, nil, 0)
+		src, err := os.ReadFile(path) //nolint:gosec // the server's own source tree
+		if err != nil {
+			return err
+		}
+		files++
+		// Only a file that holds one of the names somewhere can break the rule
+		// or call an accessor, and parsing the rest is most of what this test
+		// would otherwise cost.
+		if !mentionsLayout(src) {
+			return nil
+		}
+		parsed, err := parser.ParseFile(fset, path, src, 0)
 		if err != nil {
 			return fmt.Errorf("parse %s: %w", rel, err)
 		}
-		files++
 
 		inCore := strings.HasPrefix(rel, "../core/")
 		isOwner := rel == layoutOwner

@@ -357,7 +357,7 @@ func Run(ctx context.Context, q *Queue, root string, op Op, hooks Hooks) (Result
 	if err != nil {
 		return Result{}, refusal(err)
 	}
-	gitDir, common, err := gitrepo.GitDirs(ctx, dir)
+	gitDir, common, err := gitrepo.WriteDirs(ctx, dir)
 	if err != nil {
 		return Result{}, err
 	}

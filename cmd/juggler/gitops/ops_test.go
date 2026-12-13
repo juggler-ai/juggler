@@ -11,8 +11,10 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"juggler/cmd/juggler/gitview"
+	"juggler/cmd/juggler/internal/gitclocks/gitclockstest"
 )
 
 // op runs one write against root's own repository through a queue of its own.
@@ -82,6 +84,22 @@ func committed(t *testing.T) *repo {
 	r.write("gone.txt", "bye\n")
 	r.commit("init")
 	return r
+}
+
+// A write runs on its request's context, never on the clocks of the git views:
+// a git that is slow on a busy machine is not one that refused. The clocks are
+// lent down to nothing, which no read survives, so a write that consults one
+// anywhere on its way in fails here. Not parallel: Lend is package-wide, and a
+// sequential test runs with no parallel test in flight.
+func TestWritesRunOffTheViewClocks(t *testing.T) {
+	r := committed(t)
+	r.write("a.txt", "one\n")
+	defer gitclockstest.Lend(time.Nanosecond, time.Nanosecond)()
+	saved := mustOp(t, r.dir, Op{Kind: OpStashSave, Message: "s"})
+	mustOp(t, r.dir, Op{Kind: OpStashApply, Stash: saved.Stash})
+	if r.read("a.txt") != "one\n" {
+		t.Fatalf("stash-apply left a.txt %q", r.read("a.txt"))
+	}
 }
 
 func TestStageAndUnstageFiles(t *testing.T) {

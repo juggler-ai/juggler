@@ -29,11 +29,36 @@ import (
 // as the real path, so the same directory reached through a symbolic link (macOS
 // keeps its temporary directories under one) would otherwise be two.
 func GitDirs(ctx context.Context, dir string) (gitDir, commonDir string, err error) {
-	out, err := gitcmd.Capture(ctx, dir, gitclocks.Status.PerCmd, 64*1024, "rev-parse", "--git-dir", "--git-common-dir")
+	out, err := gitcmd.Capture(ctx, dir, gitclocks.Status.PerCmd, 64*1024, gitDirsArgs...)
 	if err != nil {
 		return "", "", err
 	}
-	lines := strings.Split(strings.TrimRight(string(out.Kept), "\n"), "\n")
+	return parseGitDirs(dir, out.Kept)
+}
+
+// WriteDirs is GitDirs for a write: read off disk where it can be (see
+// Identity), and otherwise asked of git on ctx alone, as the write's own
+// commands are (gitcmd.Exec). GitDirs runs on the status card's clock, which a
+// git that is merely slow on a busy machine outlives, and a write refused
+// before it began because finding its repository took longer than a status
+// card may wait is a write the user asked for and did not get.
+func WriteDirs(ctx context.Context, dir string) (gitDir, commonDir string, err error) {
+	if id, ok := Identity(dir); ok {
+		return id.gitDir, id.commonDir, nil
+	}
+	res, err := gitcmd.Exec(ctx, gitcmd.Request{Dir: dir, Args: gitDirsArgs})
+	if err != nil {
+		return "", "", err
+	}
+	return parseGitDirs(dir, res.Stdout)
+}
+
+// gitDirsArgs asks git for a working tree's two directories, one per line.
+var gitDirsArgs = []string{"rev-parse", "--git-dir", "--git-common-dir"}
+
+// parseGitDirs reads what gitDirsArgs printed when run in dir.
+func parseGitDirs(dir string, out []byte) (gitDir, commonDir string, err error) {
+	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
 	if len(lines) != 2 {
 		return "", "", errors.New("git rev-parse named no git directory")
 	}

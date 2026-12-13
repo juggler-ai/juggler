@@ -6,6 +6,8 @@ the current release). The project follows semantic versioning.
 
 ## [Unreleased]
 
+- A mistyped slash command stays in the message box for correcting
+
 ## [0.8.6] - 2026-12-11
 
 - Remote MCP servers can sign in through your browser (OAuth)

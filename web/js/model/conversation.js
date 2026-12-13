@@ -8,7 +8,7 @@ import recentModels from '../services/recent-models.js';
 import { DEFAULT_TRUNCATION_BUDGET } from 'juggler/context-item';
 import { CHARS_PER_TOKEN } from '../utils/token-estimate.js';
 import ConversationDocument from './conversation-document.js';
-import slashCommandHandler from '../services/slash-command-handler.js';
+import slashCommandHandler, { parseInvocation } from '../services/slash-command-handler.js';
 import { shellShortcutCommand } from '../services/shell-shortcut.js';
 import { extractErrorMessage } from '../../sdk/lib/error-utils.js';
 import { isConversationalItemType, itemField, MESSAGE_TYPES } from '../../sdk/lib/message.js';
@@ -2090,7 +2090,16 @@ class Conversation {
       // non-undoably (setText('') wipes the native undo stack), so leave it be.
       // The request is answered synchronously, so the box is judged as it
       // stands before the command can change the active column.
+      //
+      // A command that doesn't exist is refused before the box is touched, so a
+      // typo is left there to correct rather than retyped from scratch.
       if (/^\/[a-zA-Z]/.test(userMessage)) {
+        await slashCommandHandler.init();
+        const { name: commandName } = parseInvocation(userMessage);
+        if (!slashCommandHandler.hasCommand(commandName)) {
+          this.showWarning(t('Unknown command: /{command}', { command: commandName }), 3000);
+          return 'unknown slash command';
+        }
         this._requestComposerClear(this._targetThreadId(messageThread, threadItemId), typed);
       }
       // A command is content too: /clear re-seeds, /handoff clones, and both

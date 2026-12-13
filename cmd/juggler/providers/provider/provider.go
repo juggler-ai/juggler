@@ -347,6 +347,12 @@ const (
 //     nil-means-unreported contract: nil is unknown,
 //     an explicit &0 is a call the provider billed
 //     nothing for.
+//   - PrefillTPS / DecodeTPS: Prompt-processing and generation speed in
+//     tokens per second, as the inference engine
+//     itself measured them (llama.cpp's `timings`,
+//     FastFlowLM's usage `*_speed_tps`). nil when the
+//     engine reported none; the worker measures a
+//     speed of its own regardless.
 type StreamResult struct {
 	StopReason             StopReason `json:"stopReason,omitempty"`
 	InputTokens            int        `json:"inputTokens,omitempty"`
@@ -355,6 +361,8 @@ type StreamResult struct {
 	CachedTokens           *int       `json:"cachedTokens,omitempty"`
 	CacheWriteTokens       *int       `json:"cacheWriteTokens,omitempty"`
 	CostUSD                *float64   `json:"costUSD,omitempty"`
+	PrefillTPS             *float64   `json:"prefillTps,omitempty"`
+	DecodeTPS              *float64   `json:"decodeTps,omitempty"`
 
 	// AdmissionEstimateTokens is what admission estimated this request's input
 	// at before dispatching it. Unlike every field above it is a local

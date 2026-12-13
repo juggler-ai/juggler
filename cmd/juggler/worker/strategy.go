@@ -407,6 +407,11 @@ func (r *run) recordTurnTransaction(txnID string, llmRequest json.RawMessage, re
 	// the log shows truncated output rather than "No response data".
 	errMsg := ""
 	blobResponse := response
+	// Only a response that completed has a speed worth recording.
+	var timing *ResponseTiming
+	if err == nil {
+		timing = r.attemptTiming()
+	}
 	if err != nil {
 		if errors.Is(err, ErrCancelled) {
 			blobResponse = r.partialCancelledResponse()
@@ -422,6 +427,7 @@ func (r *run) recordTurnTransaction(txnID string, llmRequest json.RawMessage, re
 		ErrMsg:         errMsg,
 		StartTime:      startTime,
 		Duration:       duration,
+		Timing:         timing,
 		ModelConfig:    r.resolveModelConfig(),
 	}); blobErr != nil {
 		r.log.Error("❌ Failed to save transaction blob: %v", blobErr)
@@ -812,6 +818,7 @@ func (r *run) callLLMWithRetry(req json.RawMessage) (*LLMResponse, error) {
 		attemptStart := time.Now()
 		response, err := r.callLLM(req)
 		if err == nil {
+			r.t.attemptStart, r.t.attemptEnd = attemptStart, time.Now()
 			r.resetLLMRetryBudget()
 			return response, nil
 		}
@@ -943,6 +950,28 @@ func (r *run) failingSince(attemptStart time.Time, err error) time.Time {
 // healthy.
 func isModelOutputChunk(t provider.ContentBlockType) bool {
 	return t != provider.ContentBlockTypeStatus && t != provider.ContentBlockTypeUsage
+}
+
+// isGeneratedDelta reports whether a stream chunk is a piece of text or
+// thinking the model generated, the output every provider streams as it goes.
+// The contentless thinking chunk that stamps a reasoning block is not one.
+func isGeneratedDelta(chunk StreamChunk) bool {
+	return chunk.Content != "" &&
+		(chunk.Type == provider.ContentBlockTypeText || chunk.Type == provider.ContentBlockTypeThinking)
+}
+
+// attemptTiming is how long the LLM attempt callLLMWithRetry last returned
+// successfully took, and when its first text or thinking arrived (none for a
+// reply of tool calls alone, which may all arrive when the stream ends).
+func (r *run) attemptTiming() *ResponseTiming {
+	if r.t.attemptStart.IsZero() || r.t.attemptEnd.IsZero() {
+		return nil
+	}
+	timing := &ResponseTiming{Attempt: r.t.attemptEnd.Sub(r.t.attemptStart)}
+	if first := r.t.firstOutputAt.Load(); first != 0 {
+		timing.FirstOutput = time.Unix(0, first).Sub(r.t.attemptStart)
+	}
+	return timing
 }
 
 // resetLLMRetryBudget ends the current retry sequence's wall-clock accounting.
@@ -1080,9 +1109,14 @@ func (r *run) callLLMWithSink(request json.RawMessage, sink func(StreamChunk)) (
 	turnID := generateRequestID()
 	r.t.llmTurnID = turnID
 	r.t.lastOutputAt.Store(0)
+	r.t.firstOutputAt.Store(0)
 	correlatedSink := func(chunk StreamChunk) {
 		if isModelOutputChunk(chunk.Type) {
-			r.t.lastOutputAt.Store(time.Now().UnixNano())
+			now := time.Now().UnixNano()
+			r.t.lastOutputAt.Store(now)
+			if isGeneratedDelta(chunk) {
+				r.t.firstOutputAt.CompareAndSwap(0, now)
+			}
 		}
 		if sink != nil {
 			chunk.TurnID = turnID

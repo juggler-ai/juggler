@@ -161,6 +161,20 @@ type turnState struct {
 	// failed attempt only for the silence that ended it.
 	lastOutputAt atomic.Int64
 
+	// firstOutputAt is the UnixNano time the current LLM attempt first streamed
+	// a text or thinking delta (0 before any), stamped by the same sink as
+	// lastOutputAt. Tool calls do not count: they may arrive all at once when
+	// the stream ends. With attemptStart and attemptEnd it is the attempt's
+	// timing (attemptTiming), which the transaction blob records so a
+	// response's speed can be shown.
+	firstOutputAt atomic.Int64
+
+	// attemptStart and attemptEnd bound the LLM attempt that callLLMWithRetry
+	// returned successfully — after any failed attempts and backoff waits, so
+	// timing measured from them covers that attempt alone.
+	attemptStart time.Time
+	attemptEnd   time.Time
+
 	// attemptOutput is the ids of the items the current LLM attempt has
 	// appended — its text, thinking and provider state. A failed attempt that
 	// is retried has them removed (discardAttemptOutput): a half-answer left in

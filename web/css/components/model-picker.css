@@ -830,6 +830,11 @@ model-tuning:empty {
     margin-top: var(--space-2);
 }
 
+/* A measured figure's note (renderUsageFigureRow) sits under the figure. */
+.usage-stat-note {
+    text-align: end;
+}
+
 /* Absolute value annotation under a meter (e.g. "$15.00 of $20.00 left"). */
 .usage-stat-detail {
     font-size: var(--font-size-xs);

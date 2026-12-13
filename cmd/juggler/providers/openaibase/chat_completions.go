@@ -419,6 +419,7 @@ func (c *Client) streamMessageChatCompletions(ctx context.Context, req provider.
 	var inputTokens, outputTokens, lastEmittedInput int
 	var cachedTokens, cacheWriteTokens *int
 	var costUSD *float64
+	var prefillTPS, decodeTPS *float64
 	var lastFinishReason string
 	var textContent strings.Builder
 	var thinkingContent strings.Builder
@@ -492,6 +493,16 @@ func (c *Client) streamMessageChatCompletions(ctx context.Context, req provider.
 		// without one leaves an earlier report standing.
 		if cost := reportedCostUSD(chunk.Usage.JSON.ExtraFields); cost != nil {
 			costUSD = cost
+		}
+		// A local engine's own speeds ride the final chunk, or every chunk
+		// with the latest standing; a chunk without one leaves an earlier
+		// report standing too.
+		speed := reportedEngineSpeed(chunk.JSON.ExtraFields, chunk.Usage.JSON.ExtraFields)
+		if speed.prefill != nil {
+			prefillTPS = speed.prefill
+		}
+		if speed.decode != nil {
+			decodeTPS = speed.decode
 		}
 		// Re-emit authoritative per-call prompt usage as a transient chunk so the
 		// footer meter can anchor on it mid-turn (StreamsLiveUsage providers).
@@ -602,6 +613,8 @@ func (c *Client) streamMessageChatCompletions(ctx context.Context, req provider.
 		CachedTokens:           cachedTokens,
 		CacheWriteTokens:       cacheWriteTokens,
 		CostUSD:                costUSD,
+		PrefillTPS:             prefillTPS,
+		DecodeTPS:              decodeTPS,
 	}, nil
 }
 

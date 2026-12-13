@@ -61,8 +61,8 @@
   },
   "extensions": {
     "web/extensions/juggler-core/cards/usage-card.js": {
-      "why": "shows the host's provider, model and usage caches",
-      "imports": ["web/js/services/default-model-cache.js", "web/js/services/providers-cache.js", "web/js/services/usage-stats-cache.js", "web/js/utils/usage-renderer.js"]
+      "why": "shows the host's provider, model and usage caches, and the last reply's speed from the host's transaction blobs",
+      "imports": ["web/js/services/default-model-cache.js", "web/js/services/providers-cache.js", "web/js/services/usage-stats-cache.js", "web/js/services/worker-manager.js", "web/js/utils/response-speed.js", "web/js/utils/transaction-anchor.js", "web/js/utils/usage-renderer.js"]
     },
     "web/extensions/juggler-core/context-items/define-command-context-item.js": {
       "why": "writes to the host's user-command store",

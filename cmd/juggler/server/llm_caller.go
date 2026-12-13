@@ -416,6 +416,8 @@ func (s *Server) createLLMCaller() worker.LLMCallFunc {
 			CachedTokens:            result.CachedTokens,
 			CacheWriteTokens:        result.CacheWriteTokens,
 			CostUSD:                 result.CostUSD,
+			PrefillTPS:              result.PrefillTPS,
+			DecodeTPS:               result.DecodeTPS,
 			StopReason:              result.StopReason,
 			AdmissionEstimateTokens: result.AdmissionEstimateTokens,
 			AdmissionAnchored:       result.AdmissionAnchored,

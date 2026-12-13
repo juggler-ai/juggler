@@ -11,6 +11,11 @@
  * each turn while not — preserving the existing meter nodes whenever their
  * generated HTML has not changed.
  *
+ * Under the meters it shows how fast the visible conversation's model last
+ * answered (response-speed.js), read from that conversation's recent
+ * transaction blobs when a turn ends or the visible conversation changes. For a
+ * local model, which has no quota to show, that row is the card.
+ *
  * One info-card plugin of the `@juggler/core` extension; the host rail owns the
  * outer card chrome (eyebrow + × close), so this only fills the content region.
  * @module extensions/juggler-core/cards/usage-card
@@ -22,7 +27,9 @@ import defaultModelCache from '../../../js/services/default-model-cache.js';
 import providersCache from '../../../js/services/providers-cache.js';
 import usageStatsCache from '../../../js/services/usage-stats-cache.js';
 import { escapeHtml, injectStylesOnce } from 'juggler/ui';
-import { formatPlan, renderUsageRow } from '../../../js/utils/usage-renderer.js';
+import { formatPlan, renderUsageFigureRow, renderUsageRow } from '../../../js/utils/usage-renderer.js';
+import { formatFirstTokenSeconds, formatTps, responseSpeed } from '../../../js/utils/response-speed.js';
+import { findRoundTripTxnIds } from '../../../js/utils/transaction-anchor.js';
 
 const t = translator('@juggler/core');
 
@@ -61,6 +68,49 @@ const REFRESH_MS = 10_000;
 // ending asks immediately, so this only governs how a long run is sampled.
 const BACKGROUND_BUSY_MS = 2 * 60 * 1000;
 const BACKGROUND_IDLE_MS = 10 * 60 * 1000;
+
+// How many of the visible conversation's latest round-trips are read looking
+// for one with a speed. A reply of tool calls alone, or one too short to time,
+// has none, and an agentic run is full of them; a speed further back than this
+// describes a run long past.
+const SPEED_LOOKBACK = 5;
+
+/**
+ * The last reply's speed, and the model that gave it.
+ * @typedef {{speed: import('../../../js/utils/response-speed.js').ResponseSpeed|null, model: string}} SpeedReading
+ */
+
+/**
+ * The speed row, drawn by the host's usage renderer as a measured figure, so
+ * it reads like the meters' percentages above it.
+ * @param {SpeedReading} reading - A reading with a speed.
+ * @returns {string} HTML for one usage row, or '' with no speed.
+ */
+function renderSpeedRow(reading) {
+  const speed = reading.speed;
+  if (!speed) return '';
+  const tps = formatTps(speed.decodeTps);
+  const lines = [
+    reading.model
+      ? (speed.source === 'engine'
+        ? t('Last reply from {model}, as its inference engine measured it', { model: reading.model })
+        : t('Last reply from {model}, timed over the whole call, wait included', { model: reading.model }))
+      : (speed.source === 'engine'
+        ? t('Last reply, as its inference engine measured it')
+        : t('Last reply, timed over the whole call, wait included')),
+  ];
+  if (speed.prefillTps !== null) {
+    lines.push(t('Prompt processing: {tps} tok/s', { tps: formatTps(speed.prefillTps) }));
+  }
+  return renderUsageFigureRow({
+    name: t('Speed'),
+    figure: t('{tps} tok/s', { tps }),
+    note: speed.firstTokenMs !== null
+      ? t('First token in {seconds} s', { seconds: formatFirstTokenSeconds(speed.firstTokenMs) })
+      : '',
+    title: lines.join('\n'),
+  });
+}
 
 /**
  * The provider whose quota the card should be reporting.
@@ -136,6 +186,16 @@ export default class UsageCard extends InfoCardType {
     let lastProvider = '';
     let lastFetchAt = 0;
     let wasBusy = false;
+    /** @type {SpeedReading|null} */
+    let speedReading = null;
+    let lastConversationId = '';
+    // Each speed read takes a number, and only the latest may land: a read for
+    // a conversation the user has since moved off must not overwrite the one
+    // they moved to.
+    let speedSeq = 0;
+    // A blob's speed never changes once written, so each round-trip is read once.
+    /** @type {Map<string, SpeedReading>} */
+    const speedByTxn = new Map();
 
     const focused = () => typeof document === 'undefined' || document.hasFocus();
     // Session-wide on purpose: quota is an account-level number, so a turn
@@ -156,12 +216,15 @@ export default class UsageCard extends InfoCardType {
       const staleNote = hasStats && error
         ? `<div class="usage-card__stale" title="${escapeHtml(error)}">${escapeHtml(t('Couldn’t refresh — showing earlier figures'))}</div>`
         : '';
+      const speedRow = speedReading ? renderSpeedRow(speedReading) : '';
+      // A provider with no quota (a local engine) still has a speed, and then
+      // the speed is all there is to say.
       const body = hasStats
         ? stats.map(renderUsageRow).join('') + staleNote
         : error
           ? `<p class="info-card__body" title="${escapeHtml(error)}">${escapeHtml(usageErrorLabel(error))}</p>`
-          : `<p class="info-card__body">${escapeHtml(t('No usage data'))}</p>`;
-      const html = `${subtitle}${body}`;
+          : speedRow ? '' : `<p class="info-card__body">${escapeHtml(t('No usage data'))}</p>`;
+      const html = `${subtitle}${body}${speedRow}`;
       if (html !== lastHTML) {
         contentEl.innerHTML = html;
         lastHTML = html;
@@ -194,8 +257,47 @@ export default class UsageCard extends InfoCardType {
       }
       render();
     };
+    // Find the newest of the visible conversation's recent round-trips that has
+    // a speed. A blob not yet on disk is no answer and is not remembered, so
+    // the next read asks again.
+    const loadSpeed = async () => {
+      const seq = ++speedSeq;
+      const conversation = session?.getVisibleConversation?.();
+      const convId = conversation?.id || '';
+      /** @type {SpeedReading|null} */
+      let found = null;
+      if (convId) {
+        const { default: workerManager } = await import('../../../js/services/worker-manager.js');
+        for (const txnId of findRoundTripTxnIds(conversation?.rootMessageThread?.items, SPEED_LOOKBACK)) {
+          let reading = speedByTxn.get(txnId);
+          if (!reading) {
+            const blob = /** @type {any} */ (await workerManager.getTransaction(convId, txnId).catch(() => null));
+            if (disposed || seq !== speedSeq) return;
+            if (!blob || typeof blob !== 'object') continue;
+            reading = {
+              speed: responseSpeed(blob),
+              model: String(blob.modelConfig?.model || conversation?.modelConfig?.model || ''),
+            };
+            speedByTxn.set(txnId, reading);
+          }
+          if (reading.speed) {
+            found = reading;
+            break;
+          }
+        }
+      }
+      if (disposed || seq !== speedSeq) return;
+      speedReading = found;
+      render();
+    };
+
     const onFocus = () => { refresh(); };
     const onSessionEvent = () => {
+      const conversationId = session?.getVisibleConversation?.()?.id || '';
+      if (conversationId !== lastConversationId) {
+        lastConversationId = conversationId;
+        loadSpeed();
+      }
       const providerName = activeProvider(session);
       if (providerName !== lastProvider) {
         lastProvider = providerName;
@@ -207,7 +309,11 @@ export default class UsageCard extends InfoCardType {
         refresh();
       }
     };
-    const onStatusChange = () => {
+    const onStatusChange = (/** @type {string} */ conversationId) => {
+      // The visible conversation's status moving may mean it finished a
+      // round-trip, even while another keeps the session busy. Readings are
+      // kept per round-trip, so this reads only blobs it has not seen.
+      if (conversationId && conversationId === session?.getVisibleConversation?.()?.id) loadSpeed();
       const nowBusy = busy();
       if (nowBusy === wasBusy) return;
       wasBusy = nowBusy;
@@ -220,9 +326,11 @@ export default class UsageCard extends InfoCardType {
     };
 
     lastProvider = activeProvider(session);
+    lastConversationId = session?.getVisibleConversation?.()?.id || '';
     wasBusy = busy();
     render();
     refresh();
+    loadSpeed();
     const timer = setInterval(refresh, REFRESH_MS);
     if (typeof window !== 'undefined') window.addEventListener('focus', onFocus);
     // A hidden window's timers are throttled, so catch the countdown up the

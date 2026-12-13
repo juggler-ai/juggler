@@ -80,3 +80,76 @@ func TestSaveBlobCacheUsagePresence(t *testing.T) {
 		t.Fatalf("cachedTokens = %v, want 168448", blob["cachedTokens"])
 	}
 }
+
+// TestSaveBlobSpeedFields pins what the response-speed readers (the Usage card
+// and View Transaction, via response-speed.js) find in a blob: the attempt's
+// measured timing and the engine's own speeds when there are any, and no key
+// at all when there is nothing — an absent key is "unknown", never a zero
+// speed.
+func TestSaveBlobSpeedFields(t *testing.T) {
+	dir := t.TempDir()
+	s := NewTransactionStore(func(string) (string, bool) { return dir, true })
+
+	prefill, decode := 812.5, 41.25
+	if err := s.SaveBlob(TransactionBlobInput{
+		ConversationID: "conv-speed",
+		TxnID:          "txn-timed",
+		Response: &LLMResponse{
+			InputTokens: 2000, OutputTokens: 300, StopReason: "end_turn",
+			PrefillTPS: &prefill, DecodeTPS: &decode,
+		},
+		StartTime: time.Now(),
+		Duration:  9 * time.Second,
+		Timing: &ResponseTiming{
+			Attempt:     8750 * time.Millisecond,
+			FirstOutput: 1500 * time.Millisecond,
+		},
+	}); err != nil {
+		t.Fatalf("SaveBlob: %v", err)
+	}
+	blob := loadBlobMap(t, s, "conv-speed", "txn-timed")
+	for key, want := range map[string]float64{
+		"attemptMs":     8750,
+		"firstOutputMs": 1500,
+		"prefillTps":    812.5,
+		"decodeTps":     41.25,
+	} {
+		if got, ok := blob[key].(float64); !ok || got != want {
+			t.Errorf("%s = %v, want %v", key, blob[key], want)
+		}
+	}
+
+	if err := s.SaveBlob(TransactionBlobInput{
+		ConversationID: "conv-speed",
+		TxnID:          "txn-untimed",
+		Response:       &LLMResponse{InputTokens: 2000, OutputTokens: 300, StopReason: "end_turn"},
+		StartTime:      time.Now(),
+	}); err != nil {
+		t.Fatalf("SaveBlob: %v", err)
+	}
+	blob = loadBlobMap(t, s, "conv-speed", "txn-untimed")
+	for _, key := range []string{"attemptMs", "firstOutputMs", "prefillTps", "decodeTps"} {
+		if v, ok := blob[key]; ok {
+			t.Errorf("%s = %v, want key absent with no timing and no engine speeds", key, v)
+		}
+	}
+
+	// A reply of tool calls alone streams no text, so its call is timed but
+	// it has no first token.
+	if err := s.SaveBlob(TransactionBlobInput{
+		ConversationID: "conv-speed",
+		TxnID:          "txn-tools-only",
+		Response:       &LLMResponse{InputTokens: 2000, OutputTokens: 90, StopReason: "tool_use"},
+		StartTime:      time.Now(),
+		Timing:         &ResponseTiming{Attempt: 2 * time.Second},
+	}); err != nil {
+		t.Fatalf("SaveBlob: %v", err)
+	}
+	blob = loadBlobMap(t, s, "conv-speed", "txn-tools-only")
+	if got, ok := blob["attemptMs"].(float64); !ok || got != 2000 {
+		t.Errorf("attemptMs = %v, want 2000", blob["attemptMs"])
+	}
+	if v, ok := blob["firstOutputMs"]; ok {
+		t.Errorf("firstOutputMs = %v, want key absent when no text or thinking streamed", v)
+	}
+}

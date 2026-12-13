@@ -33,7 +33,22 @@ type TransactionBlobInput struct {
 	ErrMsg         string
 	StartTime      time.Time
 	Duration       time.Duration
+	Timing         *ResponseTiming // nil when the attempt failed or streamed no output
 	ModelConfig    *ModelConfig
+}
+
+// ResponseTiming is how long one successful LLM attempt took. With the
+// response's token counts it gives the response's speed, worked out where it is
+// shown (response-speed.js) so a blob records measurements rather than one
+// reading of them.
+//
+// The speed is taken over the whole attempt, not from its first token: a
+// provider may deliver a finished reply in one burst at the end, and reasoning
+// it does not stream is generated before the first token while counting as
+// output, either of which makes a first-token-to-end figure absurd.
+type ResponseTiming struct {
+	Attempt     time.Duration // From sending the attempt to the end of its reply.
+	FirstOutput time.Duration // From sending the attempt to its first text or thinking delta; 0 when it streamed none.
 }
 
 // SaveBlob writes a per-round-trip transaction blob to <convDir>/txns/<txnID>.json.
@@ -90,7 +105,22 @@ func (s *TransactionStore) SaveBlob(in TransactionBlobInput) error {
 			blob["cacheWriteTokens"] = *in.Response.CacheWriteTokens
 		}
 		blob["stopReason"] = in.Response.StopReason
+		// Speeds the engine reported, like cache usage, are written only when
+		// it reported them.
+		if in.Response.PrefillTPS != nil {
+			blob["prefillTps"] = *in.Response.PrefillTPS
+		}
+		if in.Response.DecodeTPS != nil {
+			blob["decodeTps"] = *in.Response.DecodeTPS
+		}
 		output["blocks"] = in.Response.Blocks
+	}
+
+	if in.Timing != nil {
+		blob["attemptMs"] = in.Timing.Attempt.Milliseconds()
+		if in.Timing.FirstOutput > 0 {
+			blob["firstOutputMs"] = in.Timing.FirstOutput.Milliseconds()
+		}
 	}
 
 	if in.ErrMsg != "" {

@@ -22,6 +22,7 @@ import { formatNumber as formatLocaleNumber, formatDate, t, markForTranslation }
 import { escapeJsonContent } from '../../sdk/lib/html.js';
 import { createCopyButton } from '../utils/properties-panel-helpers.js';
 import { estimateValueTokens, LONG_TEXT_CHARS } from '../utils/token-estimate.js';
+import { formatFirstTokenSeconds, formatTps, responseSpeed } from '../utils/response-speed.js';
 import {
   buildToolInventory,
   diffToolNames,
@@ -59,6 +60,10 @@ import {
  * @property {number} [cachedTokens] - Input tokens served from prompt cache.
  * @property {number} [cacheWriteTokens] - Input tokens written to the prompt cache this turn.
  * @property {string} [stopReason] - Provider stop reason ('end_turn', 'tool_use', 'error', etc.).
+ * @property {number} [attemptMs] - From sending the successful attempt to the end of its reply (response-speed.js).
+ * @property {number} [firstOutputMs] - From sending it to the first text or thinking delta.
+ * @property {number} [prefillTps] - The inference engine's own prompt-processing speed.
+ * @property {number} [decodeTps] - The inference engine's own generation speed.
  * @property {{provider?: string, model?: string}} [modelConfig] - Provider/model that handled this round-trip.
  * @property {TransactionBlobInput} [input] - Input context sent to the LLM.
  * @property {{blocks?: TransactionBlobOutputBlock[], error?: string}} [output] - Response blocks returned by the LLM, plus an error string if the round-trip failed.
@@ -144,6 +149,20 @@ function _buildMetadataBar(blob) {
       minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false
     });
     add(t('Duration: {seconds}s', { seconds }));
+  }
+  const speed = responseSpeed(blob);
+  if (speed) {
+    add(speed.source === 'engine'
+      ? t('Speed: {tps} tok/s (engine)', { tps: formatTps(speed.decodeTps) })
+      : t('Speed: {tps} tok/s', { tps: formatTps(speed.decodeTps) }));
+    if (speed.prefillTps !== null) {
+      add(t('Prompt: {tps} tok/s', { tps: formatTps(speed.prefillTps) }));
+    }
+  }
+  // Shown even when the reply was too short to give a speed: the wait for it
+  // was still measured.
+  if (typeof blob.firstOutputMs === 'number') {
+    add(t('First token: {seconds}s', { seconds: formatFirstTokenSeconds(blob.firstOutputMs) }));
   }
   if (blob.stopReason) {
     add(t('Stop: {reason}', { reason: blob.stopReason }));

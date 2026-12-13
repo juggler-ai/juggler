@@ -137,3 +137,24 @@ export function renderUsageRow(stat) {
                 ${resetRow}
             </div>`;
 }
+
+/**
+ * Render a measured figure — a speed, not a quota — in the same row layout.
+ * Unlike a meterless balance it is not the headline: the figure reads like a
+ * meter's percentage beside it, and its note sits under the figure.
+ * @param {{name: string, figure: string, note?: string, title?: string}} row
+ *   Label, figure, an optional note under the figure, and an optional tooltip.
+ * @returns {string} HTML for one `.usage-stat` row.
+ */
+export function renderUsageFigureRow({ name, figure, note = '', title = '' }) {
+  const titleAttr = title ? ` title="${escapeHtml(title)}"` : '';
+  const noteRow = note ? `<div class="usage-stat-reset usage-stat-note">${escapeHtml(note)}</div>` : '';
+  return `
+            <div class="usage-stat"${titleAttr}>
+                <div class="usage-stat-top">
+                    <span class="usage-stat-name text-truncate">${escapeHtml(name)}</span>
+                    <span class="usage-stat-pct">${escapeHtml(figure)}</span>
+                </div>
+                ${noteRow}
+            </div>`;
+}

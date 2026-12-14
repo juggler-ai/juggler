@@ -43,6 +43,7 @@ import contextItemRegistry from '../registries/context-item-registry.js';
 import { hasPendingApprovalInTree, hasUnsettledToolInTree } from '../model/thread-navigation.js';
 import { TOOL_STATES, MESSAGE_TYPES, itemField } from '../../sdk/lib/message.js';
 import { anyThreadLive } from './thread-display.js';
+import { hasWords } from './content-utils.js';
 import { t, formatList } from '../../sdk/lib/i18n.js';
 
 /** Display `type` reported by a group entry (never a document item type). */
@@ -196,8 +197,10 @@ function rendersNothing(item) {
     const stored = field(item, 'content');
     const content = typeof stored === 'string' ? stored : '';
     // Plan tags are surfaced by the next-steps indicator, not as a bubble, so a
-    // message holding only a plan paints nothing — same test the bubble uses.
-    return !content.replace(/<plan>[\s\S]*?<\/plan>/g, '').replace(/<plan[\s\S]*$/, '').trim();
+    // message holding only a plan paints nothing — same test the bubble uses,
+    // including its rule that reasoning without a letter or digit paints nothing.
+    const visible = content.replace(/<plan>[\s\S]*?<\/plan>/g, '').replace(/<plan[\s\S]*$/, '').trim();
+    return !visible || (type === 'thinking' && !hasWords(visible));
   }
   return false;
 }

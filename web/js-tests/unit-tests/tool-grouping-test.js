@@ -161,6 +161,11 @@ export async function runTests() {
     // on screen, so it must fold as one.
     for (const invisible of [
       { type: 'assistant', content: '   ' },
+      // Reasoning with no letter or digit in it (a model streaming `" "` as its
+      // thinking) says nothing and paints no row.
+      { type: 'thinking', content: '" "' },
+      { type: 'thinking', content: '\u201c\u201d' },
+      { type: 'thinking', content: '...' },
       { type: 'tool-action', toolName: 'memory', state: 'completed', result: { resultType: 'context' } },
       // Provider continuation state is durable but has no transcript row. It can
       // occur between tools, so treating it as a barrier leaves visibly adjacent

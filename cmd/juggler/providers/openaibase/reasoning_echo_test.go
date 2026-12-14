@@ -85,6 +85,38 @@ func TestReasoningReplayOffDropsThinking(t *testing.T) {
 	}
 }
 
+// TestReasoningReplaySkipsWordlessReasoning pins the feedback loop seen with
+// DeepSeek: a model that streams `" "` as its reasoning, sent that back, copies
+// it on every later turn. Reasoning with no letter or digit in it says nothing,
+// so it goes out as the placeholder, while real reasoning beside it still
+// replays.
+func TestReasoningReplaySkipsWordlessReasoning(t *testing.T) {
+	stamp := map[string]any{reasoningProducerKey: deepseekProducer}
+	for _, noise := range []string{`" "`, `""`, "...", "\u201c \u201d"} {
+		msgs := transformMessages([]provider.Message{
+			{Type: "user", Content: "Go."},
+			{Type: "thinking", Content: noise, ProviderData: stamp},
+			{Type: "tool-use", ToolUseID: "call_1", ToolName: "bash", ToolInput: map[string]any{"command": "ls"}},
+			{Type: "tool-result", ToolUseID: "call_1", Content: "a.go"},
+			{Type: "thinking", Content: noise, ProviderData: stamp},
+			{Type: "thinking", Content: "Now read a.go.", ProviderData: stamp},
+			{Type: "tool-use", ToolUseID: "call_2", ToolName: "read", ToolInput: map[string]any{"path": "a.go"}},
+			{Type: "tool-result", ToolUseID: "call_2", Content: "package a"},
+		}, false, deepseekReplay, deepseekProducer, "")
+
+		got := splitAssistantJSONs(t, msgs)
+		if len(got) != 2 {
+			t.Fatalf("%q: expected 2 assistant messages, got %d: %v", noise, len(got), got)
+		}
+		if !strings.Contains(got[0], `"reasoning_content":""`) {
+			t.Fatalf("%q: wordless reasoning was replayed instead of the placeholder; got %s", noise, got[0])
+		}
+		if !strings.Contains(got[1], `"reasoning_content":"Now read a.go."`) {
+			t.Fatalf("%q: real reasoning beside wordless reasoning must replay alone; got %s", noise, got[1])
+		}
+	}
+}
+
 // splitAssistantJSONs returns every assistant message in the transformed set,
 // in wire order.
 func splitAssistantJSONs(t *testing.T, msgs []openai.ChatCompletionMessageParamUnion) []string {

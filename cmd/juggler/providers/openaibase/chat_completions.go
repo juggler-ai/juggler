@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"unicode"
 
 	"juggler/cmd/juggler/providers/provider"
 	"juggler/cmd/juggler/providers/utils"
@@ -175,6 +176,14 @@ func (c *Client) reasoningProducer() string {
 	return c.providerName + "/" + c.model
 }
 
+// hasWords reports whether reasoning text says anything: at least one letter or
+// digit, in any script. Filler such as `" "` or `...`, which some models stream
+// as reasoning when they have none, fails it. The web UI applies the same test
+// (`hasWords` in web/js/utils/content-utils.js) to hide such thinking rows.
+func hasWords(s string) bool {
+	return strings.IndexFunc(s, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) }) >= 0
+}
+
 // Groups consecutive assistant messages with their tool calls. replay says
 // whether and how earlier reasoning goes back; producer is the
 // reasoningProducerKey stamp it replays.
@@ -276,8 +285,9 @@ func transformMessages(messages []provider.Message, useDeveloperRole bool, repla
 			// its reasoning back (Quirks.ReasoningReplay). Only this model's
 			// own reasoning belongs in its sequence: another model's (a
 			// mid-conversation switch) and the worker's own notes carry no
-			// matching stamp.
-			if replay.Field != "" {
+			// matching stamp. Wordless reasoning (see hasWords) is left out:
+			// echoed back, it teaches the model to emit it on every turn.
+			if replay.Field != "" && hasWords(msg.Content) {
 				if s, _ := msg.ProviderData[reasoningProducerKey].(string); s != "" && s == producer {
 					pendingReasoning.WriteString(msg.Content)
 				}

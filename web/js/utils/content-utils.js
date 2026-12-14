@@ -118,6 +118,20 @@ function indexOfOutside(content, needle, from, spans) {
 }
 
 /**
+ * Whether reasoning text says anything: it holds at least one letter or digit,
+ * in any script. A model with nothing to reason about sometimes streams filler
+ * instead — `" "`, `""`, `...` — which would paint a thinking row a reader can
+ * only puzzle over. Mirrors `hasWords` in the Go provider package
+ * (`openaibase/chat_completions.go`), which keeps the same filler out of what
+ * is replayed to the model.
+ * @param {string} content - Reasoning text.
+ * @returns {boolean} True if the text holds a letter or digit.
+ */
+export function hasWords(content) {
+  return /[\p{L}\p{N}]/u.test(content || '');
+}
+
+/**
  * Strip `<think>…</think>` sections from content for display.
  *
  * No provider in this tree emits these: the tag is a leak from models whose

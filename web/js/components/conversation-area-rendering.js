@@ -46,7 +46,7 @@ import { normalizeAttachments } from '../utils/attachments.js';
 import { readItemData } from '../utils/item-data.js';
 import { itemSummaryText } from '../utils/item-text.js';
 import { renderAssistantContentWrapped, decorateCodeBlocks } from '../../sdk/lib/markdown.js';
-import { stripThinkingTags } from '../utils/content-utils.js';
+import { hasWords, stripThinkingTags } from '../utils/content-utils.js';
 import { decorateFileRefs, fileRefContext } from '../utils/file-refs.js';
 import { foldPresentationText, liveMessageForThread, threadTitle } from '../utils/thread-display.js';
 import { rebindConversation } from '../services/workspace-rebinding.js';
@@ -1013,8 +1013,9 @@ function createAssistantBubble(message, itemIndex) {
   // via the next-steps indicator, not as an assistant message
   const visibleContent = textContent.replace(/<plan>[\s\S]*?<\/plan>/g, '').replace(/<plan[\s\S]*$/, '').trim();
 
-  // Only create element if there's actual non-whitespace content
-  if (!visibleContent) {
+  // Only create element if there's actual non-whitespace content, and for
+  // reasoning, content that says something (see hasWords).
+  if (!visibleContent || (isThinkingMessage(message) && !hasWords(visibleContent))) {
     return null;
   }
 

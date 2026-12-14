@@ -45,7 +45,7 @@ const sessionOpenTimeout = 60 * time.Second
 // webviewReleaseTimeout bounds the wait for Windows to release a run's
 // temporary directory. A killed child's WebView2 runtime processes are not its
 // children and exit on their own once they notice it is gone, holding files in
-// its user data folder (home\.juggler\cache\webview2) until they do — longer,
+// its user data folder (home\.juggler\cache\webview2-engine\<pid>) until they do — longer,
 // on a busy runner, than the ~2s testing's TempDir removal retries for.
 const webviewReleaseTimeout = 30 * time.Second
 

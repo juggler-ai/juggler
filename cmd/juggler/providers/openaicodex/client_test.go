@@ -123,7 +123,7 @@ func TestListModelsParsesCodexCatalog(t *testing.T) {
 		_, _ = w.Write([]byte(`{
 			"models": [
 				{"slug":"hidden-model","visibility":"hide","context_window":1,"priority":0},
-				{"slug":"gpt-5.5","visibility":"list","context_window":272000,"max_output_tokens":32768,"priority":1,
+				{"slug":"gpt-6.2-sol","visibility":"list","context_window":272000,"max_output_tokens":32768,"priority":1,
 					"default_reasoning_level":"high",
 					"supported_reasoning_levels":[{"effort":"low"},{"effort":"medium"},{"effort":"high"},{"effort":"xhigh"},{"effort":"max"}],
 					"service_tiers":[{"id":"priority","name":"Fast","description":"1.5x speed, increased usage"}],
@@ -148,20 +148,20 @@ func TestListModelsParsesCodexCatalog(t *testing.T) {
 		t.Fatalf("ChatGPT-Account-Id header = %q, want acct_123", accountHeader)
 	}
 	// Two visible catalog models, then the static entries the catalog did not
-	// return. gpt-5.5 is in both, and must not be listed twice.
-	if len(models) != 9 {
-		t.Fatalf("got %d models, want 9", len(models))
+	// return. gpt-6.2-sol is in both, and must not be listed twice.
+	if len(models) != 12 {
+		t.Fatalf("got %d models, want 12", len(models))
 	}
-	if models[0].ID != "gpt-5.5" || models[0].ContextWindow != 272000 || models[0].MaxOutputTokens != 32768 || !models[0].FromAPI {
+	if models[0].ID != "gpt-6.2-sol" || models[0].ContextWindow != 272000 || models[0].MaxOutputTokens != 32768 || !models[0].FromAPI {
 		t.Fatalf("unexpected first model: %+v", models[0])
 	}
 	// Thinking levels come verbatim from the backend's supported_reasoning_levels,
 	// not a slug heuristic: xhigh/max must survive, in order, with the API default.
 	if !slices.Equal(models[0].ThinkingLevels, []string{"low", "medium", "high", "xhigh", "max"}) {
-		t.Fatalf("gpt-5.5 thinking levels = %v, want API-declared [low medium high xhigh max]", models[0].ThinkingLevels)
+		t.Fatalf("gpt-6.2-sol thinking levels = %v, want API-declared [low medium high xhigh max]", models[0].ThinkingLevels)
 	}
 	if models[0].DefaultThinkingLevel != "high" {
-		t.Fatalf("gpt-5.5 default thinking level = %q, want API-declared high", models[0].DefaultThinkingLevel)
+		t.Fatalf("gpt-6.2-sol default thinking level = %q, want API-declared high", models[0].DefaultThinkingLevel)
 	}
 	if models[1].ID != "gpt-5.3-codex" || models[1].ContextWindow != 192000 || models[1].MaxOutputTokens != DefaultMaxOutputTokens {
 		t.Fatalf("unexpected second model: %+v", models[1])
@@ -174,14 +174,14 @@ func TestListModelsParsesCodexCatalog(t *testing.T) {
 	// The wire gate resolves its spec through codexThinkingSpec, which must read
 	// the same API-declared levels listModels just cached — so a turn requesting
 	// xhigh is sent, not silently dropped.
-	if got := codexThinkingSpec("gpt-5.5").Options(); !slices.Equal(got, []string{"low", "medium", "high", "xhigh", "max"}) {
-		t.Fatalf("codexThinkingSpec(gpt-5.5) = %v, want cached API levels including xhigh", got)
+	if got := codexThinkingSpec("gpt-6.2-sol").Options(); !slices.Equal(got, []string{"low", "medium", "high", "xhigh", "max"}) {
+		t.Fatalf("codexThinkingSpec(gpt-6.2-sol) = %v, want cached API levels including xhigh", got)
 	}
 	// Serving classes come from the catalog's service_tiers, with the backend's
 	// own id, label and blurb preserved — the UI shows the provider's words for
 	// what the user is buying rather than inventing copy for it.
 	if len(models[0].ServiceTiers) != 1 {
-		t.Fatalf("gpt-5.5 service tiers = %+v, want the one API-declared tier", models[0].ServiceTiers)
+		t.Fatalf("gpt-6.2-sol service tiers = %+v, want the one API-declared tier", models[0].ServiceTiers)
 	}
 	if tier := models[0].ServiceTiers[0]; tier.ID != "priority" || tier.Name != "Fast" || tier.Description != "1.5x speed, increased usage" {
 		t.Fatalf("service tier = %+v, want the catalog entry verbatim", tier)
@@ -193,8 +193,8 @@ func TestListModelsParsesCodexCatalog(t *testing.T) {
 	}
 	// The wire gate resolves through codexServiceTierSpec, which must see the
 	// same tier listModels just cached, and must reject one it never declared.
-	if got := codexServiceTierSpec("gpt-5.5"); len(got.Tiers) != 1 || got.Tiers[0].ID != "priority" {
-		t.Fatalf("codexServiceTierSpec(gpt-5.5) = %+v, want the cached priority tier", got)
+	if got := codexServiceTierSpec("gpt-6.2-sol"); len(got.Tiers) != 1 || got.Tiers[0].ID != "priority" {
+		t.Fatalf("codexServiceTierSpec(gpt-6.2-sol) = %+v, want the cached priority tier", got)
 	}
 	if got := codexServiceTierSpec("gpt-5.3-codex"); len(got.Tiers) != 0 {
 		t.Fatalf("codexServiceTierSpec(gpt-5.3-codex) = %+v, want no tiers on the wire", got)
@@ -209,15 +209,15 @@ func TestListModelsParsesCodexCatalog(t *testing.T) {
 	// keeping the API's richer entry rather than shadowing it with the stand-in.
 	occurrences := 0
 	for _, model := range models {
-		if model.ID == "gpt-5.5" {
+		if model.ID == "gpt-6.2-sol" {
 			occurrences++
 			if !model.FromAPI {
-				t.Fatalf("gpt-5.5 came back as the static stand-in, want the API entry: %+v", model)
+				t.Fatalf("gpt-6.2-sol came back as the static stand-in, want the API entry: %+v", model)
 			}
 		}
 	}
 	if occurrences != 1 {
-		t.Fatalf("gpt-5.5 listed %d times, want 1 — static fallback must not duplicate a catalog model", occurrences)
+		t.Fatalf("gpt-6.2-sol listed %d times, want 1 — static fallback must not duplicate a catalog model", occurrences)
 	}
 
 	fallbackIDs := map[string]bool{}
@@ -395,13 +395,14 @@ func TestKnownModelsDriveEverything(t *testing.T) {
 // minimal_client_version is above codexClientVersion is withheld from the live
 // response entirely, with nothing in the reply to say a row was dropped.
 func TestPlanCatalogMatchesTheLiveList(t *testing.T) {
-	for _, slug := range []string{"gpt-6.1-sol", "gpt-6-sol", "gpt-6-luna"} {
+	for _, slug := range []string{"gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol", "gpt-6-sol", "gpt-6-luna"} {
 		if _, ok := ModelContextWindows[slug]; !ok {
 			t.Errorf("%s is not listed, so the ChatGPT plan's current model is unselectable", slug)
 		}
 	}
-	// Retired from Codex-with-ChatGPT-sign-in on 2026-08-31.
-	for _, slug := range []string{"gpt-5.4", "gpt-5.4-mini"} {
+	// gpt-5.4 and gpt-5.4-mini were retired from Codex-with-ChatGPT-sign-in on
+	// 2026-08-31; gpt-5.5 is absent from the live catalog at every client version.
+	for _, slug := range []string{"gpt-5.4", "gpt-5.4-mini", "gpt-5.5"} {
 		if _, ok := ModelContextWindows[slug]; ok {
 			t.Errorf("%s is still listed, but the backend no longer accepts it", slug)
 		}

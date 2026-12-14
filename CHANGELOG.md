@@ -8,6 +8,7 @@ the current release). The project follows semantic versioning.
 
 - Response speed (tokens per second) shown in the Usage card and transaction view
 - A mistyped slash command stays in the message box for correcting
+- GPT-6.2 and GPT-6.3 models available through Codex (ChatGPT plan)
 
 ## [0.8.6] - 2026-12-11
 

@@ -60,15 +60,18 @@ type knownModel struct {
 //   - A slug the catalog has retired must be deleted from here. Left in place
 //     it stays selectable long after the backend stops accepting it.
 var knownModels = []knownModel{
+	// The row declares 0.177.0, but the backend withholds it below 0.177.1.
+	{Slug: "gpt-6.3-astra", ContextWindow: catalogContextWindow, MinClientVersion: "0.177.1"},
+	{Slug: "gpt-6.2-sol", ContextWindow: catalogContextWindow, MinClientVersion: "0.166.0"},
+	{Slug: "gpt-6.2-astra", ContextWindow: catalogContextWindow, MinClientVersion: "0.166.0"},
+	{Slug: "gpt-6.1-terra", ContextWindow: catalogContextWindow, MinClientVersion: "0.153.0"},
+	{Slug: "gpt-6.1-sol", ContextWindow: catalogContextWindow, MinClientVersion: "0.153.0"},
 	{Slug: "gpt-6-astra", ContextWindow: catalogContextWindow, MinClientVersion: "0.153.0"},
-	// The row declares 0.153.0, but the backend withholds it below 0.159.0.
-	{Slug: "gpt-6.1-sol", ContextWindow: catalogContextWindow, MinClientVersion: "0.159.0"},
 	{Slug: "gpt-6-sol", ContextWindow: catalogContextWindow, MinClientVersion: "0.155.0"},
 	{Slug: "gpt-6-luna", ContextWindow: catalogContextWindow, MinClientVersion: "0.155.0"},
 	{Slug: "gpt-5.6-sol", ContextWindow: catalogContextWindow, MinClientVersion: "0.144.0"},
 	{Slug: "gpt-5.6-terra", ContextWindow: catalogContextWindow, MinClientVersion: "0.144.0"},
 	{Slug: "gpt-5.6-luna", ContextWindow: catalogContextWindow, MinClientVersion: "0.144.0"},
-	{Slug: "gpt-5.5", ContextWindow: catalogContextWindow, MinClientVersion: "0.124.0"},
 }
 
 // ModelContextWindows is knownModels in the shape the provider descriptor and

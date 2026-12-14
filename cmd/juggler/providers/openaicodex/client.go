@@ -27,14 +27,14 @@ const (
 	// the only thing it affects: it rides that one query and no turn request.
 	// The catalog gates rows on it: each model declares a minimal_client_version
 	// and is simply omitted from the response for anything older, with no error
-	// to notice — the model just never appears. gpt-6.1-sol is withheld below
-	// 0.159.0, so this must not be moved backwards past the newest slug we list.
+	// to notice — the model just never appears. gpt-6.3-astra is withheld below
+	// 0.177.1, so this must not be moved backwards past the newest slug we list.
 	//
 	// The gate is a numeric comparison and nothing more: the backend serves an
 	// unreleased future version quite happily, and a version it has never heard
 	// of returns the same rows as the newest one it has. We pin a real published
 	// release anyway, so that a claim we make about ourselves stays true.
-	codexClientVersion = "0.160.0"
+	codexClientVersion = "0.177.4"
 
 	// unauthorizedHint is the default account's hint on every 401 from the
 	// Codex backend: the chat path through Descriptor.UnauthorizedHint, the

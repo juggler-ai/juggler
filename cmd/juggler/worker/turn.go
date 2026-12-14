@@ -49,6 +49,13 @@ type turnState struct {
 	// Atomic for the same reason as processingStartedAt: the detector reads it to
 	// decide whether the park already excludes the frozen span.
 	approvalWaitStartedAt atomic.Int64
+	// wakeFold is where a system wake asks the run goroutine to consider
+	// folding the conversation; wakeFoldAt is the last wake that folded, so a
+	// flaky lid switch does not fold on every notification. See
+	// wake_compaction.go. wakeFoldAt is atomic because a wake can arrive from
+	// the OS's callback goroutine.
+	wakeFold   chan wakeFoldRequest
+	wakeFoldAt atomic.Int64
 	// wasBlockedOnApprovals records the previous approval reconciliation state.
 	// The actor owns approval-edge reconciliation for actor-backed runs.
 	wasBlockedOnApprovals bool
@@ -272,6 +279,16 @@ func (w *ConversationWorker) interruptInFlightLLMForWake() {
 	w.currentRun().interruptInFlightLLMForWake()
 }
 
+// noteSystemWake is the OS's word that the machine resumed. Unlike the liveness
+// clock's measured gap it is exact, so it also decides whether the conversation
+// should be folded before the next task: a machine that sleeps between tasks
+// never exits, and nothing at launch would have folded an oversized history
+// (see wake_compaction.go). Sending the run a no-op message wakes it, which is
+// also how the fold gets onto the run goroutine that owns the document.
+func (w *ConversationWorker) noteSystemWake() {
+	w.currentRun().queueWakeFold()
+}
+
 // newTurnState builds the worker's turn. The response channel is buffered by one
 // so a provider goroutine that finishes after its waiter has gone (cancellation,
 // timeout) can still deliver and exit rather than leaking. Every result carries
@@ -283,6 +300,7 @@ func newTurnState() *turnState {
 		chunks:       make(chan StreamChunk, 4096),
 		wake:         make(chan struct{}, 1),
 		interject:    make(chan struct{}, 1),
+		wakeFold:     make(chan wakeFoldRequest, 1),
 		finished:     make(chan struct{}),
 	}
 	t.state.Store(StateIdle)

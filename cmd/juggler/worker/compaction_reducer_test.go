@@ -704,21 +704,34 @@ func TestBoundedReducerFinalEmptyOutputErrors(t *testing.T) {
 }
 
 // TestBoundedReducerRejectsAnEchoedTranscript pins that a final call answering
-// with the transcript it was handed is a failure, not a summary. Map passes
+// with the transcript it was handed is not committed as a summary. Map passes
 // already have to shrink their layer; the final call had no such bound, so an
 // echo was committed as the fold's result — and a fold sends nothing but its
 // result to the model, so the echo becomes the whole of what the conversation
 // is remembered by.
+//
+// The echo is not fatal: below the pass bound the fold continues through the
+// map route, so the result carries the rejection marker and the map-made
+// summary rather than an error. A single long answer must not end the fold —
+// that is what made a 400–500k window report that compaction was impossible.
 func TestBoundedReducerRejectsAnEchoedTranscript(t *testing.T) {
 	records := reducerTestRecords(t, strings.Repeat("history ", 100))
 	stub := &stubCompactionDispatcher{}
 	stub.handle = func(_ int, req hiddenLLMRequest) (*LLMResponse, error) {
-		return compactionTextResponse(req.Messages[0].Content, 1, 1), nil
+		if req.SystemPrompt == boundedCompactionFinalPrompt || req.SystemPrompt == "" {
+			return compactionTextResponse(req.Messages[0].Content, 1, 1), nil
+		}
+		return compactionTextResponse("a short map summary", 1, 1), nil
 	}
 	result, err := newStubBoundedReducer(records, 10_000, 100, 0, stub).run(records)
-	var bounded *BoundedCompactionError
-	if !errors.As(err, &bounded) || bounded.Reason != BoundedCompactionNoProgress {
-		t.Fatalf("error = %#v (summary %d chars), want a no-progress failure", err, len(result.Summary))
+	if err != nil {
+		t.Fatalf("echoed final stopped the fold: %v", err)
+	}
+	if !result.ProgressRejected {
+		t.Fatal("the echoed final was committed as a summary")
+	}
+	if result.Summary == "" {
+		t.Fatal("the fold continued but produced no summary from the map route")
 	}
 }
 

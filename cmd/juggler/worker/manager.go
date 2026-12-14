@@ -440,6 +440,7 @@ func (m *Manager) run() {
 			// per-worker reads are race-free.
 			for _, w := range workers {
 				w.interruptInFlightLLMForWake()
+				w.noteSystemWake()
 			}
 
 		case mgrCount:

@@ -553,7 +553,6 @@ func (r *run) compactToFit(limitErr *provider.ContextLimitExceededError, modelCo
 	if !r.exclusivelyOwnsConversation() {
 		return contextRecoveryResult{}, errBoundedCompactionCancelled
 	}
-	before := contextRecoverySignature(r.getTargetItems())
 	if r.compactionCancelled() {
 		return contextRecoveryResult{}, errBoundedCompactionCancelled
 	}
@@ -568,6 +567,16 @@ func (r *run) compactToFit(limitErr *provider.ContextLimitExceededError, modelCo
 	}
 	envelope := recoveryEnvelope(limitErr)
 
+	return r.foldToFit(limitErr, pinnedModel, window, reserve, envelope)
+}
+
+// foldToFit is the fold half of compactToFit, given the numbers a wake has to
+// work out for itself rather than read off a rejected request. limitErr is the
+// rejected request when there is one; a wake passes nil and supplies the same
+// four values from the resolved window.
+func (r *run) foldToFit(limitErr *provider.ContextLimitExceededError, pinnedModel ModelConfig, window, reserve, envelope int64) (contextRecoveryResult, error) {
+	before := contextRecoverySignature(r.getTargetItems())
+
 	r.beginCompactionStatus(msg.New("Compacting"))
 	r.recordCompactionStart(compactionKindAuto, window, reserve, envelope)
 
@@ -576,8 +585,10 @@ func (r *run) compactToFit(limitErr *provider.ContextLimitExceededError, modelCo
 	// results in place to reducer-generated summaries first; the pair stays
 	// intact on the wire and in the visible doc (the full result survives in
 	// its transaction blob).
-	if err := r.shrinkOversizedTrailingToolResults(limitErr, &pinnedModel, envelope); err != nil {
-		return contextRecoveryResult{}, err
+	if limitErr != nil {
+		if err := r.shrinkOversizedTrailingToolResults(limitErr, &pinnedModel, envelope); err != nil {
+			return contextRecoveryResult{}, err
+		}
 	}
 
 	// The synthesized prompt item id: it lives inside the folded thread's nested
@@ -591,6 +602,8 @@ func (r *run) compactToFit(limitErr *provider.ContextLimitExceededError, modelCo
 	if err != nil {
 		return contextRecoveryResult{}, &BoundedCompactionError{Reason: BoundedCompactionSourceEncoding, Message: "context recovery could not encode canonical source: " + err.Error(), Cause: err}
 	}
+	// limitErr is only the rejected request this fold answers: the fold itself
+	// works from the four numbers above, which is what lets a wake run it.
 	if len(records) == 0 {
 		return contextRecoveryOutcome(before, items), nil
 	}
@@ -666,14 +679,16 @@ func (r *run) compactToFit(limitErr *provider.ContextLimitExceededError, modelCo
 	// cannot even fit the empty hidden envelope, bricking recovery. The folded
 	// summary is kept fittable by the suffix walk above, which already reserved
 	// reserve + recoverySummaryFloorTokens of headroom for it.
-	budget := boundedCompactionBudget{
-		window:           window,
-		reserve:          reserve,
-		providerOverhead: limitErr.Breakdown.ProviderOverheadTokens,
+	budget := boundedCompactionBudget{window: window, reserve: reserve, calls: 1}
+	if limitErr != nil {
+		budget.providerOverhead = limitErr.Breakdown.ProviderOverheadTokens
 		// The rejected original request is seeded into the reported accounting;
 		// spend gates nothing (see boundedCompactionBudget).
-		spend: provider.SaturatingAdd(limitErr.EstimatedInputTokens, reserve),
-		calls: 1,
+		budget.spend = provider.SaturatingAdd(limitErr.EstimatedInputTokens, reserve)
+	} else {
+		// A wake has no rejected request to read the provider's fixed overhead
+		// from; estimateItemsWireTokens counts the messages only.
+		budget.spend = estimateItemsWireTokens(items, items)
 	}
 
 	result, err := r.runReducer(compactionKindAuto, pinnedModel, budget, prefixRecords)

@@ -524,6 +524,18 @@ func summarizedCompactionThread(it ConversationItem) bool {
 	return it.Type == ItemTypeThread && it.BoundedCompaction && hasThreadResult(it)
 }
 
+// maxNestedCompactionTranscripts bounds how deep a chain of nested compaction
+// transcripts may go, and 0 means no bound: compaction moves history and never
+// deletes it, so by default every older compaction keeps its transcript and
+// stays browsable at any depth.
+//
+// A conversation folded on every long day can outgrow that. Each fold nests the
+// chain it found one level deeper, and a document of a few hundred megabytes no
+// longer loads at all — its decoder holds the process longer than the client
+// waits. The bound is the only knob that caps that without deleting history, so
+// it stays available, off by default, for a very long-lived conversation.
+const maxNestedCompactionTranscripts = 0
+
 // condenseForRefold returns the form in which an item nests inside a new
 // compaction fold. A summarized prior compaction thread sheds its prompt pointer
 // and run-control flags, which belonged to the summarization run it has
@@ -537,8 +549,37 @@ func summarizedCompactionThread(it ConversationItem) bool {
 // FoldedRuns survive for the same reason: they are the caller's pairing for
 // calls that have already returned.
 func condenseForRefold(it ConversationItem) ConversationItem {
+	return condenseForRefoldAt(it, 0)
+}
+
+// condenseForRefoldAtWith is condenseForRefoldAt under an explicit bound, so a
+// test can exercise the bound without a package variable every worker reads.
+func condenseForRefoldAtWith(it ConversationItem, depth, limit int) ConversationItem {
 	if !summarizedCompactionThread(it) {
 		return it
+	}
+	return condenseConversationItems(it, depth, limit)
+}
+
+// condenseForRefoldAt is condenseForRefold for an item that will stand depth
+// compaction threads below the root. Past maxNestedCompactionTranscripts the
+// transcript is dropped and the summary nests alone; 0 (the default) never
+// drops it, so every earlier compaction stays browsable.
+func condenseForRefoldAt(it ConversationItem, depth int) ConversationItem {
+	return condenseConversationItems(it, depth, maxNestedCompactionTranscripts)
+}
+
+// condenseConversationItems is the body both entry points share. limit 0 means
+// no bound.
+func condenseConversationItems(it ConversationItem, depth, limit int) ConversationItem {
+	if !summarizedCompactionThread(it) {
+		return it
+	}
+	items := it.Items
+	if limit > 0 && depth >= limit {
+		items = nil
+	} else if limit > 0 {
+		items = condenseTranscript(it.Items, depth, limit)
 	}
 	return ConversationItem{
 		Type:              ItemTypeThread,
@@ -551,9 +592,45 @@ func condenseForRefold(it ConversationItem) ConversationItem {
 		// note, not a summary, and it is still shown as its tool's.
 		HandedOff:  it.HandedOff,
 		FoldedBy:   it.FoldedBy,
-		Items:      it.Items,
+		Items:      items,
 		FoldedRuns: it.FoldedRuns,
 	}
+}
+
+// condenseTranscript returns a compaction thread's transcript as it should nest
+// at depth, with the compaction threads inside it condensed in turn. At the
+// bound it returns nil, which drops the transcript and everything under it.
+//
+// It recurses on the transcript's own JSON rather than on the ConversationItem
+// values a caller holds: a fold re-reads its source from the live document, so a
+// copy made at one level does not survive into the next.
+func condenseTranscript(raw json.RawMessage, depth, limit int) json.RawMessage {
+	if len(raw) == 0 {
+		return raw
+	}
+	if depth >= limit {
+		return nil
+	}
+	var items []ConversationItem
+	if json.Unmarshal(raw, &items) != nil {
+		return raw
+	}
+	changed := false
+	for i := range items {
+		if !summarizedCompactionThread(items[i]) {
+			continue
+		}
+		items[i] = condenseConversationItems(items[i], depth+1, limit)
+		changed = true
+	}
+	if !changed {
+		return raw
+	}
+	out, err := json.Marshal(items)
+	if err != nil {
+		return raw
+	}
+	return out
 }
 
 // foldedItemSnapshot reads one item of a range being folded in the form it nests

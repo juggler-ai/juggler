@@ -67,6 +67,9 @@ type CompactionUsage struct {
 // LLMResponse/StreamResult carry no provider cost today, so there is nothing
 // to accumulate.
 type CompactionResult struct {
+	// Summary is the handoff summary. When ProgressRejected is set the final
+	// call came back as an echo, and Summary is what the map route produced
+	// instead — see run.
 	Summary           string          `json:"summary,omitempty"`
 	Passes            int             `json:"passes"`
 	Calls             int             `json:"calls"`
@@ -74,6 +77,9 @@ type CompactionResult struct {
 	Usage             CompactionUsage `json:"usage"`
 	DurationMs        int64           `json:"durationMs"`
 	SourceFingerprint string          `json:"sourceFingerprint,omitempty"`
+	// ProgressRejected records that a final call was refused as an echo and the
+	// fold went on through the map route rather than stopping.
+	ProgressRejected bool `json:"progressRejected,omitempty"`
 }
 
 // BoundedCompactionError describes a deterministic recovery failure. Calls and
@@ -224,8 +230,20 @@ func (r *boundedReducer) run(records []string) (result CompactionResult, err err
 				if summary == "" {
 					return result, r.budget.err(BoundedCompactionEmptyOutput, pass, "bounded compaction final call returned empty output", nil)
 				}
+				// A summary that saved nothing is rejected, but not terminally: below
+				// the pass bound the fold still has the map route, which compresses the
+				// transcript chunk by chunk and hands the final call a layer it can
+				// summarize. Returning here let one long summary at a wide window stop
+				// the fold for good, and the conversation then reported that it could
+				// not be compacted at all.
 				if progressErr := r.summaryProgressErr(pass, transcript, summary); progressErr != nil {
-					return result, progressErr
+					if !boundedCompactionCanReduce(pass) {
+						return result, progressErr
+					}
+					result.ProgressRejected = true
+				} else {
+					result.Summary = summary
+					return result, nil
 				}
 				result.Summary = summary
 				return result, nil

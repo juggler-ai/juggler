@@ -746,6 +746,11 @@ func (r *run) detectFrozenGap() {
 	if len(freezes) == 0 {
 		return
 	}
+	// The same measurement is what says the machine slept between two tasks,
+	// for machines whose wake the OS does not report. Nothing else does: the
+	// process never exited, so the launch path that would have folded an
+	// oversized history never runs.
+	r.noteMeasuredFreeze(freezes)
 	// Only meaningful while a turn's timer is actively running. Idle has no anchor;
 	// while parked on an approval the wait mechanism already excludes the entire park
 	// (this freeze included), so advancing here too would double-count it.
@@ -929,6 +934,7 @@ func (r *run) run(ctx context.Context) {
 			event, started = "liveness tick", time.Now()
 			tick = true
 			r.detectFrozenGap()
+			r.drainWakeFold()
 			liveThreads := r.sched.liveThreads()
 			// Periodic recovery remains actor-owned and skips only the subtrees whose
 			// live run goroutines currently own their tool state.

@@ -94,7 +94,8 @@ import { failedModulesMessage, showConversationLimitAlert } from './services/app
 import { answerCloseRequest, flushRescuedDrafts } from './services/draft-close-flush.js';
 import { keepUnsavedWork, listUnsavedWork, installUnloadGuard } from './services/unsaved-work.js';
 import { SESSION_MESSAGE_HANDLERS } from './protocol/session-message-handlers.js';
-import { markUntranslated } from '../sdk/lib/i18n.js';
+import { t, markUntranslated } from '../sdk/lib/i18n.js';
+import { uiPort } from './services/ui-port.js';
 import { exportConversation } from './components/conversation-export-dialog.js';
 import { whenTabShown } from './components/conversation-tab.js';
 import { setFaultSink, reportFault } from './utils/fault-report.js';
@@ -947,6 +948,20 @@ class JugglerApp {
     const target = this._requireVisibleConversation('branch');
     if (!target) return;
     const { session, conversation } = target;
+
+    // Forking is a copy of the whole conversation followed by a cut, so it is
+    // the one action that duplicates a large document on a slow disk. Confirm
+    // it: a stray click here once started a copy of a 285 MB conversation that
+    // could not be cancelled. Dismissed (null) or declined both leave it alone.
+    const dialogs = uiPort();
+    if (dialogs) {
+      const confirmed = await dialogs.confirm(
+        t('Forking copies the whole conversation first, then keeps everything up to this message. Large conversations take a while to copy.'),
+        t('Fork a new conversation from here?'),
+        { confirmText: t('Fork'), cancelText: t('Cancel') }
+      );
+      if (!confirmed) return;
+    }
 
     const located = this._resolveActiveThreadItem(conversation, itemId);
     if (!located) {

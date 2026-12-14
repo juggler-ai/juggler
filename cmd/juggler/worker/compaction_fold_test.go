@@ -294,6 +294,58 @@ func TestFoldConversationForCompactionSwallowsPriorSummary(t *testing.T) {
 	}
 }
 
+// TestCondenseForRefoldKeepsTranscriptsByDefault verifies the default: a fold
+// nests every earlier compaction whole, so its history stays browsable at any
+// depth.
+func TestCondenseForRefoldKeepsTranscriptsByDefault(t *testing.T) {
+	inner := json.RawMessage(`[{"type":"user","itemId":"u1","content":"ancient"}]`)
+	it := ConversationItem{
+		Type: ItemTypeThread, ItemID: "t1", Goal: "Compacted conversation history",
+		BoundedCompaction: true, Result: json.RawMessage(`"summary"`), Items: inner,
+	}
+	got := condenseForRefold(it)
+	if string(got.Items) != string(inner) {
+		t.Fatalf("default condensation changed the transcript: %s", got.Items)
+	}
+}
+
+// TestCondenseForRefoldDropsTranscriptsPastAConfiguredBound verifies the opt-in
+// bound: with one set, a chain is cut at that depth and every summary above it
+// keeps its text.
+func TestCondenseForRefoldDropsTranscriptsPastAConfiguredBound(t *testing.T) {
+	deepest := json.RawMessage(`[{"type":"user","itemId":"u1","content":"ancient"}]`)
+	level := ConversationItem{
+		Type: ItemTypeThread, ItemID: "t2", Goal: "Compacted conversation history",
+		BoundedCompaction: true, Result: json.RawMessage(`"inner"`), Items: deepest,
+	}
+	// Nested twice so the inner summary stands at depth 2, the bound.
+	wrapper, _ := json.Marshal([]ConversationItem{level})
+	middle := ConversationItem{
+		Type: ItemTypeThread, ItemID: "t3", Goal: "Compacted conversation history",
+		BoundedCompaction: true, Result: json.RawMessage(`"middle"`), Items: wrapper,
+	}
+	nested, _ := json.Marshal([]ConversationItem{middle})
+	top := ConversationItem{
+		Type: ItemTypeThread, ItemID: "t1", Goal: "Compacted conversation history",
+		BoundedCompaction: true, Result: json.RawMessage(`"outer"`), Items: nested,
+	}
+	got := condenseForRefoldAtWith(top, 0, 2)
+	var built []ConversationItem
+	if err := json.Unmarshal(got.Items, &built); err != nil || len(built) != 1 {
+		t.Fatalf("outer transcript = %s", got.Items)
+	}
+	var innerLevel []ConversationItem
+	if err := json.Unmarshal(built[0].Items, &innerLevel); err != nil || len(innerLevel) != 1 {
+		t.Fatalf("depth-1 transcript = %s", built[0].Items)
+	}
+	if len(innerLevel[0].Items) != 0 {
+		t.Fatalf("depth-2 summary kept its transcript: %s", innerLevel[0].Items)
+	}
+	if threadResultString(innerLevel[0]) != "inner" {
+		t.Fatalf("depth-2 summary lost its result: %q", threadResultString(innerLevel[0]))
+	}
+}
+
 // TestFoldConversationForCompactionPinsPendingFold verifies that an in-flight
 // unsummarized fold thread (no result yet) is pinned: the fold covers only the
 // fresh history after it and never nests the pending fold.

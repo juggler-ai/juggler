@@ -263,8 +263,8 @@ The full set of specifiers, and what each is for:
 | `juggler/ops` | The privileged host operations (below) |
 | `juggler/ui` | Render/format helpers — `createElement`, `smartTruncate`, markdown, syntax highlighting, `FormattingHelpers` |
 | `juggler/item-utils` | Item-level formatting — paths, sizes, badges, empty states, LLM content formatting |
-| `juggler/model` | Conversation vocabulary — `MESSAGE_TYPES`, `TOOL_STATES`, `RESULT_TYPES`, message predicates |
-| `juggler/registry` | `createItem()` to materialise another registered item type; `itemClassForTool()`, `hasStrategy()`; `extractFileSource()` |
+| `juggler/model` | Conversation vocabulary — `MESSAGE_TYPES`, `TOOL_STATES`, `RESULT_TYPES`, message predicates; `ineffectiveRules()`, the saved permission rules that do nothing |
+| `juggler/registry` | `createItem()` to materialise another registered item type; `itemClassForTool()`, `hasStrategy()`; `extractFileSource()`; `failedModules()` and `extensionToolCosts()`, which report modules that failed to load and what each extension's tools cost a thread |
 | `juggler/sandbox` | `runInSandbox(code, { capabilities, timeoutMs })` — run untrusted code in an opaque-origin iframe |
 | `juggler/version` | `ENGINE_API_VERSION`, `satisfiesEngineApi(range, version)` |
 | `juggler/i18n` | `translator(id)` → a `t()` for your UI text, scoped to your extension's catalogue (English source is the key and the fallback); `markForTranslation()`, `markUntranslated()`, `htmlSlots()`/`withHtml()` for markup inside a message, `messageKey()` for a key with a context, `getLocale()`, `registerCatalog()`, and locale-aware `formatNumber`/`formatDate`/`formatRelativeTime`. See [Translating your extension](#translating-your-extension) |

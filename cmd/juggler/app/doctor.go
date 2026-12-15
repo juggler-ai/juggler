@@ -5,11 +5,15 @@
 package app
 
 import (
+	"context"
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 
+	"juggler/cmd/juggler/doctor"
 	"juggler/internal/enginehost"
 	"juggler/internal/webviewenv"
 )
@@ -117,15 +121,55 @@ func nodeStatusLine(info enginehost.NodeInfo) string {
 	return "Node.js was not found on PATH."
 }
 
-// runDoctor implements the `juggler doctor` subcommand: it prints a table of
-// every engine-host probe and the mode the ladder would choose, with no server
-// boot and no side effects. It is dispatched from run.go before flag parsing,
-// exactly like `juggler ext`.
+// runDoctor implements the `juggler doctor [project]` subcommand: it prints a
+// table of every engine-host probe and the mode the ladder would choose, then
+// every doctor check that needs no running server, for the project named or
+// the current directory. It boots no server and changes nothing, so it still
+// answers when the app will not start. It is dispatched from run.go before
+// flag parsing, exactly like `juggler ext`.
+//
+// It exits 1 when a check found an error, so a script can act on it.
 func runDoctor(args []string) int {
-	_ = args // doctor takes no arguments today; accepted for a stable signature.
+	return runDoctorTo(os.Stdout, args)
+}
+
+// runDoctorTo is runDoctor writing to w. The engine check is left out of the
+// checks: the table above them is the same ground in full.
+func runDoctorTo(w io.Writer, args []string) int {
 	d := gatherEngineDiagnostics()
-	fmt.Print(formatDoctor(d))
+	fmt.Fprint(w, formatDoctor(d))
+
+	project := doctorProject(args)
+	rep := doctor.RunExcept(context.Background(), doctor.EnvFor(project), engineCheckID)
+	fmt.Fprint(w, "\nChecks\n======\n\n"+doctor.FormatText(rep))
+	for _, f := range rep.Findings {
+		if f.Severity == doctor.SeverityError {
+			return 1
+		}
+	}
 	return 0
+}
+
+// doctorProject is the project `juggler doctor` checks: the folder named, or
+// the current one. The home folder is no project — its .juggler is the config
+// folder, checked as that — so run there, the project checks are skipped.
+func doctorProject(args []string) string {
+	project := ""
+	if len(args) > 0 {
+		project = args[0]
+	} else if wd, err := os.Getwd(); err == nil {
+		project = wd
+	}
+	if project == "" {
+		return ""
+	}
+	if abs, err := filepath.Abs(project); err == nil {
+		project = abs
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" && filepath.Clean(home) == filepath.Clean(project) {
+		return ""
+	}
+	return project
 }
 
 // formatDoctor is the testable core of runDoctor.

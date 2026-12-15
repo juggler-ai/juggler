@@ -211,6 +211,23 @@ export function getAllRules(mt) {
   return rulesStore.all(mt);
 }
 
+/**
+ * Saved permission rules that do nothing: those stored for the whole project
+ * or a workspace under a tool that honours rules only per conversation (read
+ * drops them — see the rules store), and those missing the tool or kind they
+ * apply to.
+ * @param {MessageThread} mt
+ * @returns {Array<{rule: PermissionRule, reason: 'wrong-scope'|'incomplete'}>} Each rule and why it does nothing
+ */
+export function ineffectiveRules(mt) {
+  /** @type {Array<{rule: PermissionRule, reason: 'wrong-scope'|'incomplete'}>} */
+  const out = rulesStore.ignored(mt).map(rule => ({ rule, reason: /** @type {const} */ ('wrong-scope') }));
+  for (const rule of getAllRules(mt)) {
+    if (!rule.itemType || !rule.kind) out.push({ rule, reason: 'incomplete' });
+  }
+  return out;
+}
+
 /** @param {MessageThread} mt @param {string} itemType @returns {PermissionRule[]} */
 export function getRulesFor(mt, itemType) {
   return getAllRules(mt).filter(r => r.itemType === itemType);

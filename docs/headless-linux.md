@@ -150,7 +150,10 @@ shows it.
 | `webview` | The hidden WebKitGTK webview |
 
 `juggler doctor` prints what each probe found — display, Node, Xvfb — and the
-host it would choose. Run it first when the engine will not start.
+host it would choose, then the setup checks that need no running server
+(config files, git, copies of `juggler` on your PATH, MCP configuration,
+skills, hooks, slash commands, instruction files). It exits 1 when one of
+them finds an error. Run it first when the engine will not start.
 
 ## The webview fallback
 

@@ -89,9 +89,10 @@ func Run(cfg Config) int {
 	}
 
 	// `juggler doctor` prints the engine-host probe table (display, node, xvfb,
-	// chosen mode) and exits, without booting a server — the first thing to run
-	// when the engine won't start on a headless host. Like `ext`, dispatch it
-	// before flag parsing and the banner so it behaves as a plain utility.
+	// chosen mode) and the doctor checks that need no server, and exits without
+	// booting one — the first thing to run when the app won't start. Like `ext`,
+	// dispatch it before flag parsing and the banner so it behaves as a plain
+	// utility.
 	if len(os.Args) > 1 && os.Args[1] == "doctor" {
 		return runDoctor(os.Args[2:])
 	}

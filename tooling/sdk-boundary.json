@@ -14,8 +14,8 @@
       "imports": ["web/js/utils/api-url.js"]
     },
     "web/sdk/model.js": {
-      "why": "the compaction lifecycle is the host's, and so are a conversation's usage figures",
-      "imports": ["web/js/model/conversation-usage.js", "web/js/utils/compaction-utils.js"]
+      "why": "the compaction lifecycle is the host's, and so are a conversation's usage figures and its saved permission rules",
+      "imports": ["web/js/model/conversation-usage.js", "web/js/model/message-thread-permissions.js", "web/js/utils/compaction-utils.js"]
     },
     "web/sdk/ops.js": {
       "why": "the host operations themselves, and agent runs carried out by the host",
@@ -26,8 +26,8 @@
       "imports": ["web/js/services/extensions.js", "web/js/services/pinboard-operations-api.js", "web/js/utils/asset-url.js"]
     },
     "web/sdk/registry.js": {
-      "why": "the host's capability registries",
-      "imports": ["web/js/registries/context-item-registry.js", "web/js/registries/file-viewer-registry.js", "web/js/registries/strategy-registry.js"]
+      "why": "the host's capability registries, the modules they failed to load, and the tool inventory they make a thread's",
+      "imports": ["web/js/registries/context-item-registry.js", "web/js/registries/file-viewer-registry.js", "web/js/registries/reload-registries.js", "web/js/registries/strategy-registry.js", "web/js/services/thread-tool-inventory.js", "web/js/utils/mcp-tool-name.js", "web/js/utils/token-estimate.js"]
     },
     "web/sdk/strategy-type.js": {
       "why": "a strategy submits its turn through the host's orchestrator",

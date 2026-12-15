@@ -6,8 +6,9 @@
 /**
  * `juggler/model` — the conversation data model surface: message constructors,
  * type/state enums, message predicates, the compaction lifecycle helpers a
- * strategy or command needs to read/segment a thread, and a conversation's
- * usage (`getConversationUsage`).
+ * strategy or command needs to read/segment a thread, a conversation's
+ * usage (`getConversationUsage`), and the saved permission rules that do
+ * nothing (`ineffectiveRules`).
  */
 
 // Message constructors, enums and predicates
@@ -53,3 +54,6 @@ export {
 // A conversation's running spend (tokens, and dollars where the provider
 // reports them) and how full its context is
 export { getConversationUsage } from '../js/model/conversation-usage.js';
+
+// Saved permission rules no tool honours where they are kept
+export { ineffectiveRules } from '../js/model/message-thread-permissions.js';

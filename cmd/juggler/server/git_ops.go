@@ -119,10 +119,11 @@ func (s *Server) newOpsAPI() *handlers.OpsAPI {
 }
 
 // opsTable is the server's own tools, over the process-wide ones: those whose
-// handlers close over this server — the git tool.
+// handlers close over this server — the git tool and the doctor.
 func (s *Server) opsTable() *ops.Table {
 	table := ops.NewTable()
 	s.registerGitTool(table)
+	s.registerDoctorTool(table)
 	return table
 }
 

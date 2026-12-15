@@ -208,13 +208,19 @@ func (api *ExtensionsAPI) HandleListLocations(w http.ResponseWriter, r *http.Req
 
 // HandleListExtensions returns all discovered extensions with expanded capabilities.
 func (api *ExtensionsAPI) HandleListExtensions(w http.ResponseWriter, r *http.Request) {
+	WriteJSON(w, r, 0, api.List())
+}
+
+// List returns every discovered extension in discovery order, a broken one
+// with its Error set.
+func (api *ExtensionsAPI) List() []Extension {
 	extensions := []Extension{}
 	for _, root := range api.roots() {
 		if ext, ok := api.loadExtension(root); ok {
 			extensions = append(extensions, ext)
 		}
 	}
-	WriteJSON(w, r, 0, extensions)
+	return extensions
 }
 
 // roots lists every candidate extension root in discovery order, precedence

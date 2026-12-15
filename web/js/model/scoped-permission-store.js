@@ -82,6 +82,7 @@ function sessionMetadata(mt) {
  * @property {(mt: MessageThread, scope: PermissionScope) => E[]} read
  * @property {(mt: MessageThread, scope: PermissionScope, entries: E[]) => void} save
  * @property {(mt: MessageThread) => E[]} all
+ * @property {(mt: MessageThread) => E[]} ignored
  * @property {(mt: MessageThread, entry: E, scope: PermissionScope) => void} append
  * @property {(mt: MessageThread, key: string) => {scope: PermissionScope, entries: E[], entry: E, index: number}|null} locate
  * @property {(mt: MessageThread, key: string) => boolean} remove
@@ -178,6 +179,28 @@ export function createScopedStore(config) {
     return [...readSession(mt), ...readWorkspace(mt), ...readConversation(mt)];
   }
 
+  /**
+   * Stored session and workspace entries that {@link read} drops, as
+   * `sessionAllows` / `workspaceAllows` reject them: kept on disk, honoured
+   * nowhere.
+   * @param {MessageThread} mt @returns {E[]}
+   */
+  function ignored(mt) {
+    /** @type {E[]} */
+    const out = [];
+    const session = sessionMetadata(mt)[sessionKey];
+    if (sessionAllows && Array.isArray(session)) {
+      out.push(...session.map(e => normalize(e, SCOPE_SESSION)).filter(e => !sessionAllows(mt, e)));
+    }
+    const conversation = mt.conversation;
+    const settings = conversation?.workspaceId ? conversation.session?.workspaceSettings?.(conversation.workspaceId) : null;
+    const workspace = settings?.permissions?.[workspacePart];
+    if (workspaceAllows && Array.isArray(workspace)) {
+      out.push(...workspace.map(e => normalize(e, SCOPE_WORKSPACE)).filter(e => !workspaceAllows(mt, e)));
+    }
+    return out;
+  }
+
   /** @param {MessageThread} mt @param {E} entry @param {PermissionScope} scope */
   function append(mt, entry, scope) {
     save(mt, scope, [...read(mt, scope), entry]);
@@ -240,5 +263,5 @@ export function createScopedStore(config) {
     return true;
   }
 
-  return { read, save, all, append, locate, remove, update, move };
+  return { read, save, all, ignored, append, locate, remove, update, move };
 }

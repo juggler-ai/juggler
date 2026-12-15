@@ -12,6 +12,7 @@ the current release). The project follows semantic versioning.
 - Empty thinking rows such as a lone `" "` from DeepSeek are hidden
 - Git pin's tabs sit above the pane they switch; its header stays one line
 - Tools run at full speed on a busy Mac instead of crawling
+- New /doctor command checks your setup and offers fixes
 
 ## [0.8.6] - 2026-12-11
 

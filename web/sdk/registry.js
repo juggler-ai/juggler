@@ -11,9 +11,17 @@
  * plan item. That is the narrow **`createItem`** named export below;
  * **`itemClassForTool`** answers which class provides a tool, and
  * **`hasStrategy`** whether a strategy id is registered.
+ *
+ * Two reports on the registries' health: **`failedModules`**, the capability
+ * modules that did not load, and **`extensionToolCosts`**, what each
+ * extension's tools add to a thread's every request.
  */
 
 import contextItemRegistry from '../js/registries/context-item-registry.js';
+import { collectFailedModules } from '../js/registries/reload-registries.js';
+import { buildToolInventory } from '../js/services/thread-tool-inventory.js';
+import { parseMcpToolName } from '../js/utils/mcp-tool-name.js';
+import { estimateValueTokens } from '../js/utils/token-estimate.js';
 import fileViewerRegistry from '../js/registries/file-viewer-registry.js';
 import strategyRegistry from '../js/registries/strategy-registry.js';
 import { toDescriptor } from './file-source.js';
@@ -51,6 +59,44 @@ export function itemClassForTool(toolName) {
  */
 export function hasStrategy(strategyId) {
   return strategyRegistry.has(strategyId);
+}
+
+/**
+ * Every capability module that failed to load, across the registries: a
+ * module that throws on import is otherwise just missing, with nothing to say
+ * why.
+ * @returns {Array<{path: string, error: string}>} The served module path and its load error
+ */
+export function failedModules() {
+  return [...collectFailedModules()].map(([path, error]) => ({ path, error }));
+}
+
+/**
+ * The estimated tokens each extension's tools add to every request of a
+ * thread, from the tools the thread is offered: MCP servers' tools are left
+ * out (they are their servers'), and so are tools no extension provides.
+ * Largest first.
+ * @param {import('../js/model/message-thread.js').default} thread - The thread
+ * @returns {Promise<Array<{extensionId: string, tools: number, tokens: number}>>} One entry per extension
+ */
+export async function extensionToolCosts(thread) {
+  const { offered } = await buildToolInventory(thread);
+  /** @type {Map<string, string|null>} */
+  const owners = new Map(contextItemRegistry.getManifests().map(m => [m.id, m.extensionId]));
+  /** @type {Map<string, {extensionId: string, tools: number, tokens: number}>} */
+  const costs = new Map();
+  for (const def of offered) {
+    const name = String(def?.name || '');
+    if (!name || parseMcpToolName(name)) continue;
+    const id = contextItemRegistry.getByToolName(name)?.MANIFEST?.id;
+    const extensionId = id ? owners.get(id) : null;
+    if (!extensionId) continue;
+    const cost = costs.get(extensionId) || { extensionId, tools: 0, tokens: 0 };
+    cost.tools++;
+    cost.tokens += estimateValueTokens(def);
+    costs.set(extensionId, cost);
+  }
+  return [...costs.values()].sort((a, b) => b.tokens - a.tokens);
 }
 
 /**

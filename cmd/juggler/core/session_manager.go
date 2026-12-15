@@ -348,12 +348,24 @@ var ErrSessionClosed = errors.New("the session has shut down")
 // returns ErrSessionClosed once the manager has shut down — a task submitted
 // then is never picked up, and a caller left waiting on it (a turn that
 // outlived its worker's shutdown grace) would hang whatever waits on it.
-func runOn[T any](m *SessionManager, ch chan<- sessionTask, fn func(*sessionState) (T, error)) (T, error) {
+// A task that waited for the actor or ran on it for long is logged
+// (reportSlowActorTask); kind, "read" or "write", says which channel it took.
+func runOn[T any](m *SessionManager, kind string, ch chan<- sessionTask, fn func(*sessionState) (T, error)) (T, error) {
 	var zero T
 	out := make(chan pair[T, error], 1)
+	// started and finished are written by the actor before it sends on out, so
+	// the send orders them before any read after the receive.
+	submitted := time.Now()
+	var started, finished time.Time
 	task := func(s *sessionState) {
+		started = time.Now()
 		v, err := fn(s)
+		finished = time.Now()
 		out <- pair[T, error]{v, err}
+	}
+	answered := func(r pair[T, error]) (T, error) {
+		reportSlowActorTask(kind, submitted, started, finished)
+		return r.a, r.b
 	}
 	select {
 	case <-m.shutdownChan:
@@ -367,13 +379,13 @@ func runOn[T any](m *SessionManager, ch chan<- sessionTask, fn func(*sessionStat
 	}
 	select {
 	case r := <-out:
-		return r.a, r.b
+		return answered(r)
 	case <-m.actorDone:
 		// The actor finishes the task it picked up before it exits, so a task
 		// it ran has answered by now, and one it never ran never will.
 		select {
 		case r := <-out:
-			return r.a, r.b
+			return answered(r)
 		default:
 			return zero, ErrSessionClosed
 		}
@@ -382,12 +394,12 @@ func runOn[T any](m *SessionManager, ch chan<- sessionTask, fn func(*sessionStat
 
 // runRead submits fn to the read channel and waits for its result.
 func runRead[T any](m *SessionManager, fn func(*sessionState) (T, error)) (T, error) {
-	return runOn(m, m.readChan, fn)
+	return runOn(m, "read", m.readChan, fn)
 }
 
 // runWrite submits fn to the write channel and waits for its result.
 func runWrite[T any](m *SessionManager, fn func(*sessionState) (T, error)) (T, error) {
-	return runOn(m, m.writeChan, fn)
+	return runOn(m, "write", m.writeChan, fn)
 }
 
 // runLookup runs a read that answers (value, found) and cannot fail.

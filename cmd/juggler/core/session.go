@@ -910,9 +910,13 @@ func (fs *FileSessionStore) Save(session *Session) error {
 		return fmt.Errorf("failed to marshal session globals: %w", err)
 	}
 	// Atomic so a crash mid-write can't leave a truncated/torn session.json.
+	// The write includes an fsync, which a busy disk can make slow enough to
+	// stall the session actor; reportSlowSessionSave logs one that does.
+	start := time.Now()
 	if err := atomicio.WriteFile(globalsPath, globalsData, 0644); err != nil {
 		return fmt.Errorf("failed to write session globals: %w", err)
 	}
+	reportSlowSessionSave(len(globalsData), time.Since(start))
 
 	return nil
 }

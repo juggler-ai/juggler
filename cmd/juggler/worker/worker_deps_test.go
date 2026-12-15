@@ -22,13 +22,17 @@ import (
 // dependencies on goroutines of their own. Under -race this is the test that
 // fails if any of them is a field written in place.
 func TestManagerSettersReachALiveWorkerWhileItsTurnsRead(t *testing.T) {
+	// Made before the Manager, so that its removal is the later cleanup: the
+	// worker saves into the project until Shutdown returns, and a folder
+	// removed while that runs cannot be emptied on Windows.
+	project := t.TempDir()
 	m := NewManager()
 	t.Cleanup(m.Shutdown)
 	w := m.GetOrCreate("conv-setters", "user:test")
 	initPayload, err := json.Marshal(InitMessage{
 		Type:         "init",
 		Conversation: SerializedConversation{ID: "conv-setters"},
-		Config:       WorkerConfig{ProjectPath: t.TempDir()},
+		Config:       WorkerConfig{ProjectPath: project},
 	})
 	if err != nil {
 		t.Fatalf("marshalling init: %v", err)

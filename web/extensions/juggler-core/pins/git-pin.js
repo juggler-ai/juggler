@@ -5,7 +5,7 @@
 
 import PinboardItemType from 'juggler/pinboard-item-type';
 import { translator, formatNumber, markForTranslation, markUntranslated, serverText } from 'juggler/i18n';
-import { createElement, createReviewPanel, errorText, injectStylesOnce, remPx, shortcutMatches } from 'juggler/ui';
+import { createElement, createReviewPanel, errorText, injectStylesOnce, shortcutMatches } from 'juggler/ui';
 import { pinEmpty } from '../lib/pin-empty.js';
 import {
   branchPhrase,
@@ -158,13 +158,6 @@ const PLACES = /** @type {const} */ ([
 
 /** @type {ReadonlySet<string>} The places a full or column pin shows the Refs list beside, as a sidebar. */
 const BESIDE_SIDEBAR = new Set(['changes', 'history', 'review']);
-
-/**
- * The narrowest gap in the head line, in rem, that the toast sits in: room for
- * its glyph, a few words, Undo and an action. In a narrower one it hangs under
- * the head instead, as a warning does.
- */
-const TOAST_GAP_REM = 16;
 
 /**
  * What the pin asks of each place.
@@ -1760,9 +1753,10 @@ class GitPin extends PinboardItemType {
       return true;
     };
 
-    // The switcher: the tabs, in the head line or on the head's second row
-    // (head.fit), and at the row's right end the toast — one place for it
-    // whatever is shown, where it covers no action in any place.
+    // The switcher: the tabs, in a strip over the place they switch — beside
+    // the Refs sidebar when there is one, which they do not switch — and at
+    // the strip's right end the toast: one place for it whatever is shown,
+    // where it covers no action in any place.
     const switcher = createElement('div', 'git-pin__places');
     const tabList = createElement('div', 'git-pin__tabs');
     tabList.setAttribute('role', 'tablist');
@@ -1786,11 +1780,8 @@ class GitPin extends PinboardItemType {
     tabs.changes?.append(changesCount);
     const drawCounts = () => {
       const count = shownRepo?.changed || 0;
-      const was = changesCount.textContent;
       changesCount.hidden = !count;
       changesCount.textContent = count ? formatNumber(count) : '';
-      // The count widens the tabs, which may then no longer fit in the line.
-      if (changesCount.textContent !== was) fitHead();
       tabs.changes?.setAttribute('aria-label', count
         ? t('Changes, {count, plural, one {# changed file} other {# changed files}}', { count })
         : t('Changes'));
@@ -1819,7 +1810,7 @@ class GitPin extends PinboardItemType {
     // The places sit in a row, so a full or column pin can show the Refs list
     // as a sidebar beside Changes, History or Review.
     const main = createElement('div', 'git-pin__main');
-    main.append(changes.element, history.element, body, refs.element);
+    main.append(switcher, changes.element, history.element, body, refs.element);
 
     // The splits between each place's list and detail, and the sidebar's
     // width, as the user last left them.
@@ -1883,18 +1874,11 @@ class GitPin extends PinboardItemType {
       const mode = measureMode(root);
       if (root.dataset.mode !== mode) root.dataset.mode = mode;
       markHeight(root);
-      // The switcher stands in the head line when a split, column or full
-      // pin's line holds it with every command; otherwise it has the head's
-      // second row.
-      const inLine = head.fit(switcher, mode === 'split' || hasSidebar(mode));
-      // The toast's home is always the empty end of a row of controls, so it
-      // covers no button anyone wants next: the switcher's row when it has one,
-      // over the head line in a chip, and the line's gap between the switcher
-      // and the commands when the switcher is in the line — or, when that gap
-      // is too narrow to hold it, under the head at the commands' end. The
-      // gap's width is the toast's to read: it floats, so it never widens it.
-      const gapFits = inLine && head.spacer.getBoundingClientRect().width >= TOAST_GAP_REM * remPx();
-      const toastHome = mode === 'chip' ? root : inLine ? (gapFits ? head.spacer : head.element) : switcher;
+      head.fit();
+      // The toast's home is the empty end of a row of controls, so it covers
+      // no button anyone wants next: the switcher's strip, or over the head
+      // line in a chip, which has no strip.
+      const toastHome = mode === 'chip' ? root : switcher;
       if (toast.element.parentElement !== toastHome) toastHome.append(toast.element);
       // The sidebar is read as the place is, the first time it comes on
       // screen; after that the place's watch keeps it current.

@@ -64,14 +64,12 @@ export function injectGitClientStyles() {
   outline: none;
 }
 
-/* The head: its line, and under it the switcher's row when the switcher does
-   not fit in the line (pins/git/head's fit) — one bar, with no rule between. */
+/* The head: one line, whatever the repository shown (pins/git/head). */
 .git-pin__head {
   flex: none;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: var(--space-4);
   min-width: 0;
   padding: var(--space-4) var(--pane-inset);
   border-bottom: 1px solid var(--border-divider);
@@ -265,15 +263,20 @@ export function injectGitClientStyles() {
   color: var(--accent-yellow);
 }
 
-/* Either side of the switcher in the line, so it stands centred between the
-   two groups; the lead is shown only then. */
-.git-pin__spacer,
-.git-pin__lead {
-  flex: 1;
+/* The Changes tab counts the changed files wherever the switcher shows, so
+   the head counts them only where it does not: a chip, and a stack's detail
+   (below). */
+.git-pin__dirty {
+  display: none;
 }
 
-.git-pin__lead[hidden] {
-  display: none;
+.git-pin[data-mode="chip"] .git-pin__dirty:not([hidden]) {
+  display: inline-flex;
+}
+
+/* The gap that puts the commands at the line's right end. */
+.git-pin__spacer {
+  flex: 1;
 }
 
 /* While the line is measured (pins/git/head's fit) nothing in it shrinks, so
@@ -418,67 +421,24 @@ export function injectGitClientStyles() {
   color: var(--text-secondary);
 }
 
-/* The switcher: in the head line when it fits there, else the head's second
-   row (pins/git/head's fit). */
+/* The switcher: a strip over the place it switches, beside the Refs sidebar
+   when there is one (.git-pin__main), with the toast at its right end. It
+   draws no rule of its own: the head's is the one between header and
+   content, and the tabs belong to the content under them. Its control's top
+   lines up with the sidebar's first box (.git-refs__repos). */
 .git-pin__places {
   position: relative;
-  flex: none;
   display: flex;
   align-items: center;
-}
-
-/* On its own row the toast ends at the row's end, as the line's buttons do. */
-.git-pin__head > .git-pin__places > .git-pin__toast {
-  right: 0;
-}
-
-/* With the switcher in the line, the toast floats in the line's gap between
-   the switcher and the commands (git-pin's toastHome), centred and no wider
-   than the gap, so it covers none of the line's buttons. */
-.git-pin__bar > .git-pin__spacer {
-  position: relative;
-  align-self: stretch;
   min-width: 0;
+  padding: var(--space-8) var(--pane-inset) var(--space-2);
 }
 
-.git-pin__spacer > .git-pin__toast {
-  right: auto;
-  left: 50%;
-  max-width: 100%;
-  transform: translate(-50%, -50%);
-}
-
-/* A warning or failure is a few lines, which the gap — often a few words
-   wide — would squeeze into a column of letters. It hangs from under the
-   head instead, at the commands' end and as wide as the pin allows, so it
-   still covers none of the line's buttons: the head, not the gap, is what it
-   is placed against. */
-.git-pin__head:has(> .git-pin__bar > .git-pin__spacer > :is(.git-pin__toast--error, .git-pin__toast--warn)) {
-  position: relative;
-}
-
-.git-pin__bar > .git-pin__spacer:has(> :is(.git-pin__toast--error, .git-pin__toast--warn)) {
-  position: static;
-}
-
-.git-pin__spacer > :is(.git-pin__toast--error, .git-pin__toast--warn) {
+/* A warning or failure is a few lines, which centred on the strip would
+   spill over the head. It hangs from under the strip instead, at its end and
+   as wide as the pin allows, so it covers none of the tabs. */
+.git-pin__places > :is(.git-pin__toast--error, .git-pin__toast--warn) {
   top: calc(100% + var(--space-2));
-  right: var(--pane-inset);
-  left: auto;
-  max-width: min(32rem, calc(100% - 2 * var(--pane-inset)));
-  transform: none;
-}
-
-/* A gap too narrow for any toast (git-pin's TOAST_GAP_REM) puts every kind
-   under the head, where a warning hangs from a wider one. */
-.git-pin__head:has(> .git-pin__toast) {
-  position: relative;
-}
-
-.git-pin__head > .git-pin__toast {
-  top: calc(100% + var(--space-2));
-  right: var(--pane-inset);
-  left: auto;
   width: max-content;
   max-width: min(32rem, calc(100% - 2 * var(--pane-inset)));
   transform: none;
@@ -781,6 +741,10 @@ export function injectGitClientStyles() {
   [data-level="detail"] .git-pin__places:has(> .git-pin__toast[hidden]) {
     display: none;
   }
+
+  .git-pin[data-level="detail"] .git-pin__dirty:not([hidden]) {
+    display: inline-flex;
+  }
 }
 
 @container git-pin (width >= 34rem) {
@@ -799,10 +763,20 @@ export function injectGitClientStyles() {
   }
 }
 
+/* Under the head: the switcher's strip over the place shown, and, in a full
+   or column pin, the Refs sidebar down the left beside both — the tabs
+   switch the place, never the sidebar. */
 .git-pin__main {
   flex: 1 1 auto;
   min-height: 0;
-  display: flex;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.git-pin__main > .git-pin__places {
+  grid-row: 1;
+  grid-column: -2;
 }
 
 /* A split's handle (pins/git/splitter): a strip astride the line between a
@@ -862,8 +836,10 @@ export function injectGitClientStyles() {
 }
 
 .git-pin__main > .git-pin__place {
-  flex: 1 1 0;
+  grid-row: 2;
+  grid-column: -2;
   min-width: 0;
+  min-height: 0;
 }
 
 /* Beside Changes, History and Review the Refs place is left unhidden, for a
@@ -881,11 +857,15 @@ export function injectGitClientStyles() {
   display: none;
 }
 
+.git-pin:is([data-mode="full"], [data-mode="column"]):is([data-place="changes"], [data-place="history"], [data-place="review"]) .git-pin__main {
+  grid-template-columns: clamp(10rem, var(--git-split-sidebar, 14rem), 40%) minmax(0, 1fr);
+}
+
 .git-pin:is([data-mode="full"], [data-mode="column"]):is([data-place="changes"], [data-place="history"], [data-place="review"]) .git-refs {
   position: relative;
   display: flex;
-  order: -1;
-  flex: 0 0 clamp(10rem, var(--git-split-sidebar, 14rem), 40%);
+  grid-row: 1 / -1;
+  grid-column: 1;
   border-right: 1px solid var(--border-divider);
   background: var(--bg-primary);
 }
@@ -1651,7 +1631,7 @@ export function injectGitClientStyles() {
    about the one it shows, so they sit apart in a box of their own. They lie
    in normal flow, outside the windowed list. */
 .git-refs__repos {
-  margin: var(--space-4) var(--space-8) var(--space-12);
+  margin: var(--space-8) var(--space-8) var(--space-12);
   padding-bottom: var(--space-4);
   background: var(--wash-1);
   border: 1px solid var(--border-color);

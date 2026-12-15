@@ -5,8 +5,7 @@
 
 /**
  * The Git pin's own toast: one line at the empty end of a row of controls
- * (the switcher's row, the head's gap in a full pin — or under the head when
- * that gap is too narrow — over the head line in a chip: git-pin's
+ * (the switcher's strip, or over the head line in a chip: git-pin's
  * `toastHome`) saying what an action did, with Undo when it
  * can be undone, and one other action when there is an obvious next step (go
  * to the tree that has a branch out, say). Local to the pin rather than the

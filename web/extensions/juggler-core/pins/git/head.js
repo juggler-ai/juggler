@@ -13,10 +13,14 @@
  * failed — how many files are changed, and Refresh; then, at the right, as
  * many of the commands (Fetch, Pull, Push, Stash, Branch) as the line has
  * room for, the primary action — ahead of the commands when it is Fetch, so
- * Fetch always stands before Pull — and the ⋯ menu. The pin's place switcher
- * stands in the line, centred between the two groups, when the line holds it
- * and every command too; otherwise it wraps to a second row of the head
- * ({@link Head.fit}). A running write spins in the button that
+ * Fetch always stands before Pull — and the ⋯ menu. It is always one line:
+ * what the repository says changes its width, so the commands that do not fit
+ * are left to the ⋯ menu ({@link Head.fit}) rather than the line wrapping.
+ * The place switcher is not in it but over the place it switches, so the
+ * head reads the same whichever repository is shown. Only a pin whose
+ * switcher is out of sight (a chip, a stack's detail) counts the changed
+ * files here; elsewhere the Changes tab carries the count. A running write
+ * spins in the button that
  * started it, which stays where it is. Refresh is the line's one spinner
  * besides: it turns for its own read, for the unasked fetch, for a local write
  * the user started (a stash, a checkout), and for a running network write —
@@ -77,8 +81,7 @@ const SPIN_TURN_MS = 1200;
 
 /**
  * @typedef {object} Head
- * @property {HTMLElement} element - The head: the line, and the switcher's row when it wraps.
- * @property {HTMLElement} spacer - The line's gap before the commands, empty but for the toast.
+ * @property {HTMLElement} element - The head.
  * @property {HTMLButtonElement} branchButton - What the switcher hangs off.
  * @property {HTMLButtonElement} moreButton - What the ⋯ menu hangs off.
  * @property {HTMLButtonElement} primaryButton - What the primary's popovers hang off.
@@ -90,12 +93,9 @@ const SPIN_TURN_MS = 1200;
  * @property {(repos: {value: string, label: string}[], value: string, pending?: boolean) => void} setRepos - The
  *   repository menu's choices, which is shown, and whether the tree's repositories are still being found.
  * @property {(state: HeadState) => void} update - Draw this.
- * @property {(switcher: HTMLElement, inline: boolean) => boolean} fit - Lay the
- *   line out for its width: the switcher (its `.git-pin__tabs` measured) in
- *   the line when `inline` allows it and the line holds it with every command,
- *   else on a row of its own under the line, and then as many commands as fit,
- *   the most wanted first. Says whether the switcher is in the line. Synchronous
- *   layout reads, so it is right the moment it returns.
+ * @property {() => void} fit - Lay the line out for its width: as many
+ *   commands as fit, the most wanted first. Synchronous layout reads, so it
+ *   is right the moment it returns.
  */
 
 /** The width, in rem, a branch name may claim from the commands; past it, it truncates before they go. */
@@ -163,10 +163,7 @@ export function createHead() {
   };
   const sync = createElement('span', 'git-pin__sync');
   const dirtyCount = createElement('span', 'git-pin__stat git-pin__dirty');
-  // The gaps either side of the switcher while it is in the line, so it stands
-  // centred between the two groups; the lead is hidden while it is not.
-  const lead = createElement('span', 'git-pin__lead');
-  lead.hidden = true;
+  // The gap that puts the commands at the line's right end.
   const spacer = createElement('span', 'git-pin__spacer');
   const commands = createElement('span', 'git-pin__commands');
   /** @type {Map<string, HTMLButtonElement>} */
@@ -196,7 +193,7 @@ export function createHead() {
   moreButton.type = 'button';
   moreButton.title = t('More');
   moreButton.setAttribute('aria-label', t('More'));
-  bar.append(ref, sync, dirtyCount, refreshButton, lead, spacer, commands, primary, moreButton);
+  bar.append(ref, sync, dirtyCount, refreshButton, spacer, commands, primary, moreButton);
 
   branchButton.addEventListener('click', () => handlers.branch(branchButton));
   moreButton.addEventListener('click', () => handlers.more(moreButton));
@@ -292,7 +289,6 @@ export function createHead() {
 
   return {
     element,
-    spacer,
     branchButton,
     moreButton,
     primaryButton: primary,
@@ -430,8 +426,7 @@ export function createHead() {
         primary.replaceChildren(...(glyph ? [glyph] : []), document.createTextNode(action.label));
       }
     },
-    fit: (switcher, inline) => {
-      if (switcher.parentElement !== bar && switcher.parentElement !== element) element.append(switcher);
+    fit: () => {
       // Measured with every command shown and nothing in the line shrinking
       // (git-pin__bar--measure), so each width read is the one it wants; the
       // branch name claims no more than BRANCH_CLAIM_REM of it.
@@ -443,20 +438,11 @@ export function createHead() {
       const between = parseFloat(getComputedStyle(commands).columnGap) || 0;
       const own = spanOf([ref, sync, dirtyCount, refreshButton]);
       const actions = spanOf([commands, primary, moreButton]);
-      const tabs = switcher.querySelector('.git-pin__tabs')?.getBoundingClientRect().width || 0;
       const offered = [...commandButtons.values()].filter((b) => !b.hidden).map((b) => ({ b, width: b.getBoundingClientRect().width }));
       bar.classList.remove('git-pin__bar--measure');
       ref.style.removeProperty('max-width');
-      // The two groups and the spacer between them; in the line, the lead and
-      // the switcher are two more items, and each side keeps a gap of air.
+      // The two groups and the spacer between them.
       const needs = own + actions + 2 * gap;
-      const inLine = inline && width > 0 && tabs > 0 && needs + tabs + 4 * gap <= width;
-      if (inLine) {
-        if (switcher.parentElement !== bar) bar.insertBefore(switcher, spacer);
-      } else if (switcher.parentElement !== element) {
-        element.append(switcher);
-      }
-      lead.hidden = !inLine;
       if (width > 0) {
         let over = needs - width;
         for (let i = offered.length - 1; i >= 0 && over > 0; i--) {
@@ -466,7 +452,6 @@ export function createHead() {
           over -= dropped.width + (i > 0 ? between : 0);
         }
       }
-      return inLine;
     },
   };
 }

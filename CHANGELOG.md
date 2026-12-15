@@ -10,6 +10,7 @@ the current release). The project follows semantic versioning.
 - A mistyped slash command stays in the message box for correcting
 - GPT-6.2 and GPT-6.3 models available through Codex (ChatGPT plan)
 - Empty thinking rows such as a lone `" "` from DeepSeek are hidden
+- Git pin's tabs sit above the pane they switch; its header stays one line
 
 ## [0.8.6] - 2026-12-11
 

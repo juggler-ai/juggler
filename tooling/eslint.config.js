@@ -325,6 +325,7 @@ export default [
       'web/build/**',
       'tmp/**',
       'temp/**',
+      'scratch/**',
       'cmd/juggler/webui/wails_runtime.js',
       'tests/benchmarks/fixtures/**',
     ],

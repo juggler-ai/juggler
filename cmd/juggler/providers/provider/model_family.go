@@ -97,7 +97,7 @@ var vendorStepDowns = []struct {
 	stem string
 	rule StepDown
 }{
-	{"claude", StepDown{Standard: []string{"claude-opus-*"}, Above: []string{"claude-fable-*", "claude-mythos-*"}}},
+	{"claude", StepDown{Standard: []string{"claude-opus-*"}, Above: []string{"claude-fable-*"}}},
 	{"gpt", StepDown{Standard: []string{"gpt-*-sol"}, Above: []string{"gpt-*-astra"}}},
 }
 

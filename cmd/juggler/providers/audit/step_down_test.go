@@ -29,7 +29,7 @@ func TestBuiltinStepDowns(t *testing.T) {
 	for _, p := range builtin.All {
 		p.Register()
 	}
-	claude := []string{"claude-fable-5-2", "claude-mythos-5-2", "claude-opus-5", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"}
+	claude := []string{"claude-fable-5-2", "claude-opus-5", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"}
 	gpt := []string{"gpt-6.2-astra", "gpt-6-astra", "gpt-6.2-sol", "gpt-6.1-sol", "gpt-6-luna"}
 	aggregated := []string{"anthropic/claude-fable-5.2", "anthropic/claude-opus-5.5", "anthropic/claude-sonnet-5.5", "openai/gpt-6.2-astra", "openai/gpt-6.2-sol"}
 
@@ -40,15 +40,12 @@ func TestBuiltinStepDowns(t *testing.T) {
 	}
 	cases := []stepDownCase{
 		{"anthropic", "claude-fable-5-2", claude, "claude-opus-5-5"},
-		{"anthropic", "claude-mythos-5-2", claude, "claude-opus-5-5"},
 		{"anthropic", "claude-opus-5", claude, ""},
 		{"anthropic", "claude-sonnet-5-5", claude, ""},
 		{"claudecode", "fable", []string{"opus", "sonnet", "haiku", "fable"}, "opus"},
-		{"claudecode", "mythos", []string{"opus", "sonnet", "haiku", "mythos"}, "opus"},
 		{"claudecode", "sonnet", []string{"opus", "sonnet", "haiku", "fable"}, ""},
 		// A full id the user configured in place of an alias.
 		{"claudecode", "claude-fable-5-2", []string{"opus", "sonnet", "haiku", "claude-fable-5-2"}, "opus"},
-		{"claudecode", "claude-mythos-5-2", []string{"opus", "sonnet", "haiku", "claude-mythos-5-2"}, "opus"},
 		{"openai", "gpt-6.2-astra", gpt, "gpt-6.2-sol"},
 		{"openai", "gpt-6.1-sol", gpt, ""},
 		{"openaicodex", "gpt-6-astra", gpt, "gpt-6.2-sol"},

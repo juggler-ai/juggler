@@ -58,12 +58,12 @@ func Info() provider.ProviderInfo {
 		// so it matches exactly, and the CLI keeps it on the newest Haiku its
 		// backend serves. Fast/cheap tier for out-of-band micro-tasks.
 		CheapModels: []string{"haiku"},
-		// The Claude rule (provider.VendorStepDowns) in the CLI's terms: Fable
-		// and Mythos, by alias or by a full id the user configured, step down to
-		// the Opus alias for the standard tier.
+		// The Claude rule (provider.VendorStepDowns) in the CLI's terms: Fable,
+		// by alias or by a full id the user configured, steps down to the Opus
+		// alias for the standard tier.
 		StepDowns: []provider.StepDown{{
 			Standard: []string{"opus"},
-			Above:    []string{"fable", "mythos", "claude-fable-*", "claude-mythos-*"},
+			Above:    []string{"fable", "claude-fable-*"},
 		}},
 		// The provider IS a subprocess, run in the conversation's own directory,
 		// so it can only serve a workspace this machine is able to spawn into.

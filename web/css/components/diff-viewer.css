@@ -695,6 +695,10 @@ diff-viewer .diff-file-comment-list.stale .diff-comment {
 .review-panel__split:focus-visible,
 .review-panel__split.is-dragging {
     background: var(--accent-blue);
+}
+
+/* The lit handle is its focus look. */
+.review-panel__split:focus-visible {
     outline: none;
 }
 

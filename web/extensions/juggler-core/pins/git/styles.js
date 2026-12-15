@@ -808,6 +808,10 @@ export function injectGitClientStyles() {
 .git-split:focus-visible,
 .git-split--dragging {
   background: var(--accent-blue);
+}
+
+/* The lit handle is its focus look. */
+.git-split:focus-visible {
   outline: none;
 }
 

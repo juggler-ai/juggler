@@ -31,7 +31,7 @@
  * The date below is when the whole corpus was last checked against the source
  * by the REGEN-CORPUS.md procedure. Set it on every full check, even one that
  * changes nothing else; an edit to a single section leaves it alone.
- * Checked against source: 2026-12-11 14:35 UTC
+ * Checked against source: 2026-12-15 19:17 UTC
  * @module about-juggler/corpus
  */
 
@@ -99,7 +99,7 @@ Pop out moves it into a window of its own. Built-in pins:
   and a link to the action that started it.
 - **File** — a live file or directory. Edit opens a text file in place (Save, Done);
   unsaved edits are kept, and closing asks before losing them. **Project files** — the
-  project's files as a tree.
+  project's files as a tree, with folder sizes and Move to Trash.
 - **Environment** — the variables commands get, and approval of the project's env.json.
 
 An HTML file is shown as its rendered page wherever a file is displayed, in a sandboxed
@@ -112,7 +112,7 @@ button; SVG previews fit the view and zoom by pinch, Ctrl/⌘-scroll or buttons.
 Availability depends on enabled extensions, and the strategy may withhold some.
 Juggler Core provides:
 
-- **read**, **write**, **edit** (exact-string replacement), **glob**, **grep** (ripgrep),
+- **read**, **write**, **edit** (exact-string replacement), **glob**, **grep** (RE2 regex),
   **batch_read** / **batch_grep**.
 - **bash** — a fresh shell rooted at the project each call (standing variables go in the
   env files); can run in background. Output too long for the model is saved whole under
@@ -173,8 +173,10 @@ Type "/" in the composer. Built in: **/new**, **/duplicate**, **/clear**, **/com
 (fold older turns into a summary thread, keeping the share set by Settings → Conversations
 → Keep recent conversation; **/compact all** folds everything), **/handoff** (summarise
 into a new conversation), **/thread**, **/export** (HTML page), **/commands** (manage
-custom commands), **/init** (draft an AGENTS.md), **/shell**. Juggler MCP adds **/mcp**
-(list servers; /mcp restart <name>).
+custom commands), **/init** (draft an AGENTS.md), **/doctor** (check configuration,
+providers, MCP servers and instruction files; the agent offers fixes and changes nothing
+you have not agreed to), **/shell**. Juggler MCP adds **/mcp** (list servers;
+/mcp restart <name>).
 
 **Run a command yourself** with "!" ("! npm test" = "/shell npm test"): posted as a bash
 call with no approval and no model call; the model sees it with your next message. During
@@ -254,9 +256,10 @@ Settings → Models sets the default and **cheap** model; Settings → Sub-agent
 **standard** and **advanced** models. create_thread, new_conversation and a custom
 command's 'model:' line may name a tier (cheap, standard, advanced, default). On Automatic:
 
-- **Cheap** — the provider's small line (Claude Haiku on Anthropic), else the default model's provider's.
+- **Cheap** — the provider's small line (Claude Haiku on Anthropic), else the default model's
+  provider's; a provider that bills nothing per token (a local one) reuses its own model.
 - **Standard** — the conversation's own model, but a premium line steps down to the
-  vendor's everyday one (Claude Fable or Mythos → newest Opus, GPT Astra → newest Sol),
+  vendor's everyday one (Claude Fable → newest Opus, GPT Astra → newest Sol),
   at its default thinking level.
 - **Advanced** — the conversation's own model.
 

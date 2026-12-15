@@ -6,22 +6,16 @@ the current release). The project follows semantic versioning.
 
 ## [Unreleased]
 
-- Response speed (tokens per second) shown in the Usage card and transaction view
-- A mistyped slash command stays in the message box for correcting
-- Clicking a suggestion over a typed message keeps it in history and undo
 - GPT-6.2 and GPT-6.3 models available through Codex (ChatGPT plan)
-- Empty thinking rows such as a lone `" "` from DeepSeek are hidden
-- Git pin's tabs sit above the pane they switch; its header stays one line
-- Tools run at full speed on a busy Mac instead of crawling
+- Response speed (tokens per second) shown in the Usage card and transaction view
+- Lots of UI/UX improvements to the git client
+- Lots of UI/UX improvements to the project files preview panel, including file deletion
 - New /doctor command checks your setup and offers fixes
 - macOS: windows reopen on their own Spaces after quitting, with the same displays
-- Project files preview shows a selected folder's total size
-- Files and folders can be moved to the Trash from the Project files pin
-- Git's Review tab is now Compare
-- A commit compared in Git is named and shows its own repository, without errors from the rest
-- Git diff comments are notes for the agent, waiting above the message box until sent
-- Git's Changes list keeps its scroll position as files change
-- Git Compare's file list above the diff can be resized; dividers are easier to grab
+- A mistyped slash command stays in the message box for correcting
+- Clicking a suggestion over a typed message keeps it in history and undo
+- Empty thinking rows such as a lone `" "` from DeepSeek are hidden
+- Fixed a tool bottleneck on a busy Mac
 
 ## [0.8.6] - 2026-12-11
 

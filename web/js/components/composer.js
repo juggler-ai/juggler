@@ -78,6 +78,7 @@ import {
   tokenAtPoint,
   expandTokenWithFeedback,
   insertCodeReference as insertCodeReferenceInto,
+  replaceValueUndoably,
 } from './composer-paste-tokens.js';
 import {
   buildSchedulePicker,
@@ -1334,15 +1335,28 @@ class Composer extends JugglerElement {
   }
 
   /**
-   * Set the textarea to a command-supplied draft, focus it, and place the caret
-   * at the end so the user can immediately continue typing. Used by user-defined
-   * slash commands in 'draft' run mode (via the setDraft command side effect).
+   * Set the textarea to a supplied draft, focus it, and place the caret at the
+   * end so the user can immediately continue typing. Used by suggested-reply and
+   * starter-prompt chips, user-defined slash commands in 'draft' run mode (via
+   * the setDraft command side effect), and the rewind/branch restore.
+   *
+   * Whatever the box held is never lost to this: it goes to history first
+   * (ArrowUp or the history popup brings it back), and the replacement is one
+   * native edit, so ⌘Z restores it in place. A plain `textarea.value` write
+   * would wipe the undo stack, and with it the user's only way back.
    * @param {string} text
    */
   setDraft(text) {
-    this.setText(text);
     const textarea = this.querySelector('textarea');
     if (!textarea) return;
+    if (textarea.value !== text) {
+      this._saveDraftToHistory();
+      textarea.focus();
+      replaceValueUndoably(this, textarea, text);
+    }
+    // The value already matches, so this writes nothing (keeping the undo
+    // stack) and only settles the size, Send button, mirror and reconciler.
+    this.setText(text);
     textarea.focus();
     const end = textarea.value.length;
     try {
@@ -1380,7 +1394,6 @@ class Composer extends JugglerElement {
    * @param {{content?: string, attachments?: Array<import('../utils/attachments.js').AssetRef>}} message - The message to restore.
    */
   restoreMessage({ content = '', attachments = [] } = {}) {
-    this._saveDraftToHistory();
     this.setDraft(content);
     this.setPendingAttachments(attachments);
   }

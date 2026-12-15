@@ -331,7 +331,7 @@ function damagedTokenSpan(prev, cur) {
  * @param {HTMLTextAreaElement} textarea
  * @param {string} target
  */
-function replaceValueUndoably(composer, textarea, target) {
+export function replaceValueUndoably(composer, textarea, target) {
   const cur = textarea.value;
   if (cur === target) return;
   if (document.activeElement === textarea) {

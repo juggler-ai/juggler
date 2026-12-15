@@ -244,6 +244,27 @@ export async function runTests() {
     }
   });
 
+  // A suggested-reply or starter-prompt chip drafts through setDraft, one click
+  // away from a box the user may have spent minutes typing into.
+  await test('setDraft (a suggestion chip) parks the replaced draft in history', () => {
+    const { box, textarea, container, session } = mountComposer();
+    try {
+      typeInto(textarea, 'carefully written prompt');
+      box.setDraft('a suggested reply');
+      assert(textarea.value === 'a suggested reply',
+        `the suggestion must land in the box, got ${JSON.stringify(textarea.value)}`);
+      const entry = session.messageHistory[session.messageHistory.length - 1];
+      assert(entry?.content === 'carefully written prompt',
+        `the replaced draft must be saved to history, got ${JSON.stringify(entry)}`);
+      const before = session.messageHistory.length;
+      box.setDraft('a suggested reply');
+      assert(session.messageHistory.length === before,
+        'drafting the text the box already holds must not add a history entry');
+    } finally {
+      container.remove();
+    }
+  });
+
   await test('a pasted placeholder is saved expanded, not as a dead token', () => {
     const { box, textarea, container, session } = mountComposer();
     try {

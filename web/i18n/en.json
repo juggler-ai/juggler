@@ -1455,6 +1455,7 @@
   "Request timed out after {ms}ms": "Request timed out after {ms}ms",
   "Required settings cannot be cleared": "Required settings cannot be cleared",
   "Reset": "Reset",
+  "Resize the file list": "Resize the file list",
   "Restart": "Restart",
   "Restart anyway": "Restart anyway",
   "Restart failed (HTTP {status})": "Restart failed (HTTP {status})",

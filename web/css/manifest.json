@@ -859,6 +859,7 @@
 		"--spinner-phase",
     "--line-digits",
     "--diff-viewer-widest",
+		"--review-rail-share",
 		"--tt-arrow-x",
 		"--column-fit-floor",
 		"--visual-viewport-height",

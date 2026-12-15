@@ -674,6 +674,59 @@ diff-viewer .diff-file-comment-list.stale .diff-comment {
     max-height: 50%;
 }
 
+/* The line between the list and the diff under it (review-panel.js's
+   _createSplit): the app's resize strip, clear until hovered, dragged or
+   focused. It stands in the gap between the two, which it leaves as wide as it
+   is without it, and only while the list is above the diff. */
+.review-panel__split {
+    display: none;
+    flex: 0 0 0.5rem;
+
+    /* Half of the main's gap and of the strip: the space-12 gap either side,
+       less these, is the one gap the list and the diff have without it. */
+    margin-block: calc(-1 * var(--space-8) - var(--space-2));
+    background: transparent;
+    cursor: var(--cursor-row-resize);
+    transition: background var(--transition-base);
+    touch-action: none;
+}
+
+.review-panel__split:hover,
+.review-panel__split:focus-visible,
+.review-panel__split.is-dragging {
+    background: var(--accent-blue);
+    outline: none;
+}
+
+.review-panel.is-short-list .review-panel__split {
+    display: block;
+}
+
+.review-panel.is-resizing {
+    cursor: var(--cursor-row-resize);
+    user-select: none;
+}
+
+@container (width < 34rem) {
+    .review-panel__split {
+        display: block;
+    }
+}
+
+/* Above the diff, once the reader has moved the line: the list is the share of
+   the height they left it, held so that it keeps a few rows and the diff more. */
+@container (width < 34rem) {
+    .review-panel[data-rail-share] .review-panel__rail {
+        flex-basis: clamp(4rem, var(--review-rail-share), calc(100% - 8rem));
+        max-height: none;
+    }
+}
+
+.review-panel.is-short-list[data-rail-share] .review-panel__rail {
+    flex-basis: clamp(4rem, var(--review-rail-share), calc(100% - 8rem));
+    max-height: none;
+}
+
 .review-panel__group + .review-panel__group {
     margin-top: var(--section-gap);
 }

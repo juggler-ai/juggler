@@ -480,6 +480,23 @@ export async function runTests(_ctx) {
     assert(m.watchers() === 0, `teardown leaves no watch behind: ${m.watchers()}`);
   });
 
+  await test('a re-read redraws the list where it is scrolled to, the rows it kept in place', async () => {
+    const many = Array.from({ length: 60 }, (_, i) => ({ path: `f${String(i).padStart(2, '0')}.js`, index: '.', worktree: 'M', unstaged: { added: 1, removed: 0 } }));
+    const m = await mounted({ changes: changesOf(many) });
+    const scroller = /** @type {HTMLElement} */ (m.body.querySelector('.git-changes__scroll'));
+    assert(scroller.scrollHeight > scroller.clientHeight + 200, `the list scrolls: ${scroller.scrollHeight} in ${scroller.clientHeight}`);
+    scroller.scrollTop = 200;
+    const kept = row(m, 'changes:f30.js');
+    // One file changes and one is added: the read lands while the user reads further down.
+    m.setChanges(changesOf([...many.slice(0, 59), { ...many[59], unstaged: { added: 5, removed: 2 } }, { path: 'g.js', index: '?', worktree: '?' }]));
+    m.emitChange([{ path: '', kinds: ['worktree'] }]);
+    for (let i = 0; i < 6; i++) await nextTask();
+    assert(!!row(m, 'untracked:g.js'), `the read was drawn: ${JSON.stringify(keys(m).slice(-2))}`);
+    assert(scroller.scrollTop === 200, `the list stays where it was scrolled: ${scroller.scrollTop}`);
+    assert(row(m, 'changes:f30.js') === kept && Boolean(kept?.isConnected), 'an unchanged row is the same element, never taken out');
+    m.teardown();
+  });
+
   await test('a wide pin is split', async () => {
     const m = await mounted({ changes: changesOf([unstaged]) });
     assert(m.body.querySelector('.git-pin')?.getAttribute('data-mode') === 'split', 'wide is split');

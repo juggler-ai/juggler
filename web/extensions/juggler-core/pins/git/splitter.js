@@ -46,7 +46,14 @@ const SPLITS = Object.freeze({
   'history-rows': { unit: 'share', axis: 'y', fallback: 0.35, min: 0.15, max: 0.85, step: 0.02 },
 });
 
-/** @typedef {Partial<Record<SplitName, number>>} Splits */
+/**
+ * Review's list above its diff: the review panel's own split, which draws and
+ * sizes it, so it is kept here with the others and handed to the panel rather
+ * than put on the root. Absent, the panel sizes the list by its length.
+ */
+const REVIEW_ROWS = Object.freeze({ min: 0.1, max: 0.9 });
+
+/** @typedef {Partial<Record<SplitName, number>> & {'review-rows'?: number}} Splits */
 
 /**
  * @param {SplitSpec} spec - The split.
@@ -69,6 +76,10 @@ export function normalizeSplits(value) {
   for (const [name, spec] of Object.entries(SPLITS)) {
     const v = /** @type {Record<string, unknown>} */ (value)[name];
     if (typeof v === 'number' && Number.isFinite(v)) out[/** @type {SplitName} */ (name)] = clampTo(spec, v);
+  }
+  const review = /** @type {Record<string, unknown>} */ (value)['review-rows'];
+  if (typeof review === 'number' && Number.isFinite(review)) {
+    out['review-rows'] = Math.round(Math.max(REVIEW_ROWS.min, Math.min(REVIEW_ROWS.max, review)) * 1000) / 1000;
   }
   return out;
 }
@@ -131,7 +142,7 @@ export function createSplitHandle({ name, label, root, box, splits, onChange }) 
     draggingClass: 'git-split--dragging',
     onStart: () => {
       last = null;
-      root.dataset.resizing = 'true';
+      root.dataset.resizing = spec.axis === 'y' ? 'rows' : 'columns';
     },
     onMove: (share, px) => {
       last = moved(spec.unit === 'share' ? share : px / remPx());

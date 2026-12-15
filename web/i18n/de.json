@@ -1455,6 +1455,7 @@
   "Request timed out after {ms}ms": "Zeitüberschreitung der Anfrage nach {ms} ms",
   "Required settings cannot be cleared": "Erforderliche Einstellungen können nicht geleert werden",
   "Reset": "Zurücksetzen",
+  "Resize the file list": "Größe der Dateiliste ändern",
   "Restart": "Neu starten",
   "Restart anyway": "Trotzdem neu starten",
   "Restart failed (HTTP {status})": "Neustart fehlgeschlagen (HTTP {status})",

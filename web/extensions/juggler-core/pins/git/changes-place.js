@@ -290,6 +290,8 @@ export function createChangesPlace(host) {
   let order = [];
   /** @type {Map<string, {sig: string, row: HTMLElement}>} */
   const rowCache = new Map();
+  /** @type {Map<string, HTMLElement>} The section and folder headers drawn by the last render, by what they show. */
+  let headerCache = new Map();
   /** @type {Map<string, number>} Each shown row's index among the windowed list's items, while it is windowed. */
   let itemIndex = new Map();
   let committing = false;
@@ -901,6 +903,20 @@ export function createChangesPlace(host) {
       }
       return cached.row;
     };
+    /** @type {Map<string, HTMLElement>} */
+    const headers = new Map();
+    /**
+     * A header as the last render drew it, when it shows the same thing, so a
+     * re-read leaves it in place.
+     * @param {string} key - What it shows.
+     * @param {() => HTMLElement} build - Builds it.
+     * @returns {HTMLElement} It.
+     */
+    const headerFor = (key, build) => {
+      const header = headerCache.get(key) || build();
+      headers.set(key, header);
+      return header;
+    };
     /** @type {string[]} */
     const keys = [];
     /** @type {HTMLElement[]} */
@@ -930,10 +946,12 @@ export function createChangesPlace(host) {
       itemIndex = new Map();
       windowed.clear();
       for (const { id, total, toggles, root, folders } of sections) {
-        children.push(buildSect(id, total, toggles, root));
+        // The first section's holds the list's sign of work.
+        const first = id === sections[0]?.id;
+        children.push(headerFor(`sect:${id}:${total}:${toggles}:${root}:${first}`, () => buildSect(id, total, toggles, root)));
         for (const { dir, files: held } of folders) {
           const nested = Boolean(dir);
-          if (nested) children.push(buildFolder(dir, held.length));
+          if (nested) children.push(headerFor(`folder:${id}:${held.length}:${dir}`, () => buildFolder(dir, held.length)));
           for (const file of held) {
             const { key, sig } = rowSig(file, id, nested);
             const row = rowFor(file, id, key, sig, nested);
@@ -963,12 +981,19 @@ export function createChangesPlace(host) {
     }
     if (read?.truncated) children.push(createElement('div', 'git-changes__more-files', t('More files changed than are listed here.')));
     if (readError && read) children.push(inlineError('git-changes__error', t("Couldn't refresh. {error}", { error: readError }), () => requestRead()));
-    if (itemIndex.size && scroll.firstChild === windowed.spacer) {
-      // The spacer stays put, so nothing drawn in it loses focus or hover.
-      while (windowed.spacer.nextSibling) windowed.spacer.nextSibling.remove();
-      scroll.append(...children.slice(1));
-    } else {
-      scroll.replaceChildren(...children);
+    headerCache = headers;
+    // Changed in place: a row or header still shown is never taken out, so it
+    // keeps focus and hover, and the list never empties, which would put its
+    // scroll back to the top on every re-read.
+    let at = scroll.firstChild;
+    for (const child of children) {
+      if (at === child) at = at.nextSibling;
+      else scroll.insertBefore(child, at);
+    }
+    while (at) {
+      const next = at.nextSibling;
+      at.remove();
+      at = next;
     }
     if (itemIndex.size) windowed.render();
     drawReading();

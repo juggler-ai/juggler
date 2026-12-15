@@ -1455,6 +1455,7 @@
   "Request timed out after {ms}ms": "Délai de la requête dépassé après {ms} ms",
   "Required settings cannot be cleared": "Les réglages requis ne peuvent pas être effacés",
   "Reset": "Réinitialiser",
+  "Resize the file list": "Redimensionner la liste des fichiers",
   "Restart": "Redémarrer",
   "Restart anyway": "Redémarrer quand même",
   "Restart failed (HTTP {status})": "Échec du redémarrage (HTTP {status})",

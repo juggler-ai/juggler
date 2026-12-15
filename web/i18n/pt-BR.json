@@ -1455,6 +1455,7 @@
   "Request timed out after {ms}ms": "A requisição expirou após {ms}ms",
   "Required settings cannot be cleared": "Configurações obrigatórias não podem ser limpas",
   "Reset": "Redefinir",
+  "Resize the file list": "Redimensionar a lista de arquivos",
   "Restart": "Reiniciar",
   "Restart anyway": "Reiniciar mesmo assim",
   "Restart failed (HTTP {status})": "Falha ao reiniciar (HTTP {status})",

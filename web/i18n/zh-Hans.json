@@ -1455,6 +1455,7 @@
   "Request timed out after {ms}ms": "请求在 {ms} 毫秒后超时",
   "Required settings cannot be cleared": "必需的设置无法清除",
   "Reset": "重置",
+  "Resize the file list": "调整文件列表大小",
   "Restart": "重启",
   "Restart anyway": "仍然重启",
   "Restart failed (HTTP {status})": "重启失败（HTTP {status}）",

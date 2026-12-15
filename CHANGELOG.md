@@ -19,6 +19,8 @@ the current release). The project follows semantic versioning.
 - Git's Review tab is now Compare
 - A commit compared in Git is named and shows its own repository, without errors from the rest
 - Git diff comments are notes for the agent, waiting above the message box until sent
+- Git's Changes list keeps its scroll position as files change
+- Git Compare's file list above the diff can be resized; dividers are easier to grab
 
 ## [0.8.6] - 2026-12-11
 

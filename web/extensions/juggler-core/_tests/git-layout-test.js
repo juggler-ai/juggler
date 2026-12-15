@@ -304,6 +304,42 @@ export async function runTests(_ctx) {
     }
   });
 
+  await test('Review\'s list above its diff has a split of its own, kept with the pin\'s; beside the diff it has none', async () => {
+    const files = Array.from({ length: 40 }, (_, i) => ({ path: `src/f${i}.js`, index: 'M', worktree: '.', added: 1, removed: 0 }));
+    // A stack, and a split, whose panel is wide enough for the list beside the diff.
+    for (const [width, height, above] of /** @type {const} */ ([['20rem', '36rem', true], ['48rem', '30rem', false]])) {
+      const m = mountPin(pin, {
+        place: 'review', width, height, manifest: manifestOf(files),
+        config: { splits: { 'review-rows': 0.5, changes: 0.6 } },
+      });
+      try {
+        await waitFor(() => m.body.querySelector('.review-panel__rail .review-panel__file'), `${width}: the list drawn`);
+        const handle = /** @type {HTMLElement} */ (m.body.querySelector('.review-panel__main > .review-panel__split'));
+        const shown = getComputedStyle(handle).display !== 'none';
+        assert(shown === above, `${width}: the handle is ${shown ? 'shown' : 'hidden'}`);
+        if (!above) continue;
+        const main = /** @type {HTMLElement} */ (m.body.querySelector('.review-panel__main'));
+        const rail = /** @type {HTMLElement} */ (m.body.querySelector('.review-panel__rail'));
+        const before = rail.getBoundingClientRect().height;
+        assert(Math.abs(before - main.clientHeight * 0.5) <= 1, `the list is the share it was left at: ${before} of ${main.clientHeight}`);
+        const h = handle.getBoundingClientRect();
+        const r = rail.getBoundingClientRect();
+        const d = /** @type {HTMLElement} */ (m.body.querySelector('.review-panel__diff')).getBoundingClientRect();
+        assert(h.top >= r.bottom - 1 && h.bottom <= d.top + 1 && h.height > 0, `the handle lies between the list and the diff: ${r.bottom} ≤ ${h.top}-${h.bottom} ≤ ${d.top}`);
+        handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+        const write = m.configWrites().at(-1);
+        assert(write?.config.splits?.['review-rows'] === 0.52 && write.config.splits?.changes === 0.6 && write.options.inPlace === true,
+          `saved in place beside the others: ${JSON.stringify(write)}`);
+        assert(rail.getBoundingClientRect().height > before, 'the list grew downwards');
+        handle.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+        const reset = m.configWrites().at(-1)?.config.splits;
+        assert(reset && !('review-rows' in reset) && reset.changes === 0.6, `a double-click forgets it alone: ${JSON.stringify(reset)}`);
+      } finally {
+        m.teardown();
+      }
+    }
+  });
+
   await test('a chip commits from a popover holding the commit box itself, which goes back when it closes', async () => {
     const m = mountPin(pin, { place: 'changes', changes: changesOf([staged]), width: '30rem', height: '4rem' });
     try {

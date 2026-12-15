@@ -779,11 +779,12 @@ export function injectGitClientStyles() {
   grid-column: -2;
 }
 
-/* A split's handle (pins/git/splitter): a strip astride the line between a
-   list and its detail, or at the sidebar's edge, lit while hovered, dragged
-   or focused. Shown only where there is a split to move. A list's handle
-   stands where the stylesheet puts the line, --git-split-at, the same
-   clamped expression its body sizes the first column by. */
+/* A split's handle (pins/git/splitter): the app's resize strip, centred on
+   the line between a list and its detail, or on the sidebar's edge — clear
+   until hovered, dragged or focused, when the whole strip lights. Shown only
+   where there is a split to move. A list's handle stands where the stylesheet
+   puts the line, --git-split-at, the same clamped expression its body sizes
+   the first column by. */
 .git-split {
   display: none;
   position: absolute;
@@ -793,7 +794,9 @@ export function injectGitClientStyles() {
   z-index: var(--z-raised);
   width: 0.5rem;
   margin-left: calc(-1 * var(--space-4));
+  background: transparent;
   cursor: var(--cursor-col-resize);
+  transition: background var(--transition-base);
   touch-action: none;
 }
 
@@ -801,24 +804,10 @@ export function injectGitClientStyles() {
   left: 100%;
 }
 
-.git-split::after {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0.1875rem;
-  width: 0.125rem;
-  content: "";
-  background: transparent;
-  transition: background-color var(--transition-fast);
-}
-
-.git-split:hover::after,
-.git-split:focus-visible::after,
-.git-split--dragging::after {
+.git-split:hover,
+.git-split:focus-visible,
+.git-split--dragging {
   background: var(--accent-blue);
-}
-
-.git-split:focus-visible {
   outline: none;
 }
 
@@ -921,10 +910,9 @@ export function injectGitClientStyles() {
   cursor: var(--cursor-row-resize);
 }
 
-.git-pin[data-mode="column"] .git-split--rows::after {
-  inset: 0.1875rem 0 auto;
-  width: auto;
-  height: 0.125rem;
+/* A drag of a rows split keeps the cursor it started with wherever the pointer goes. */
+.git-pin[data-resizing="rows"] {
+  cursor: var(--cursor-row-resize);
 }
 
 /* Squeezed: the head drops the repository's name when there is no other to

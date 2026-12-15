@@ -1455,6 +1455,7 @@
   "Request timed out after {ms}ms": "リクエストが {ms}ms 後にタイムアウトしました",
   "Required settings cannot be cleared": "必須の設定は消去できません",
   "Reset": "リセット",
+  "Resize the file list": "ファイル一覧のサイズを変更",
   "Restart": "再起動",
   "Restart anyway": "それでも再起動",
   "Restart failed (HTTP {status})": "再起動に失敗しました（HTTP {status}）",

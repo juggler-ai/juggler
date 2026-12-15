@@ -700,6 +700,12 @@ class GitPin extends PinboardItemType {
         repo: file.repo, ...workspaceOption(), blame: { path: file.path, rev: reviewRepo(file.repo)?.target || '' }, signal: options?.signal,
       }),
       showScope: (key, label) => openScope(key, label),
+      // The line between its list and the diff under it, kept with the pin's other splits.
+      railShare: normalizeSplits(config.splits)['review-rows'],
+      onRailShareChange: (share) => {
+        const { 'review-rows': _old, ...rest } = normalizeSplits(config.splits);
+        saveSplits(share === undefined ? rest : { ...rest, 'review-rows': share });
+      },
     });
 
     // The scope control: "Compare", the presets by name with what each means,

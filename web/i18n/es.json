@@ -1455,6 +1455,7 @@
   "Request timed out after {ms}ms": "La solicitud superó el tiempo de espera tras {ms} ms",
   "Required settings cannot be cleared": "Los ajustes obligatorios no se pueden borrar",
   "Reset": "Restablecer",
+  "Resize the file list": "Cambiar el tamaño de la lista de archivos",
   "Restart": "Reiniciar",
   "Restart anyway": "Reiniciar de todos modos",
   "Restart failed (HTTP {status})": "No se pudo reiniciar (HTTP {status})",

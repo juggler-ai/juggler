@@ -23,6 +23,7 @@
 import { createDiffViewer } from './diff-viewer.js';
 import { serverText, t, formatNumber } from '../../sdk/lib/i18n.js';
 import { createVirtualList, remHeight, WINDOWED_ABOVE } from '../../sdk/lib/virtual-list.js';
+import { attachSplitDrag } from '../../sdk/lib/split-drag.js';
 
 /**
  * The most files a review lists above its diff at any width. A list this short
@@ -119,6 +120,13 @@ function offsetInScroller(scroller, node) {
 /** How wide a quoted line may be before the editor's label stops naming it. */
 const LABEL_PATH_MAX = 80;
 
+/**
+ * The bounds of the file list's share of the height while it is above the
+ * diff, and how far an arrow key on the line between them moves it. The
+ * stylesheet holds both sides to a floor of their own as well.
+ */
+const RAIL_SHARE = Object.freeze({ min: 0.1, max: 0.9, step: 0.02 });
+
 /** A rail row's height, in rem, until one has been measured in place. */
 const ROW_REM = 1.5;
 
@@ -190,10 +198,19 @@ class ReviewPanel {
    *   the comparison some comments were written in, by its `scopeKey` and the
    *   words they were written under. Given, the footer's count of comments in
    *   other comparisons names each one as a link there.
+   * @param {number} [options.railShare] - How much of the height the file list
+   *   takes while it is above the diff, as a share, where the reader left it.
+   *   Absent, the list takes what it needs up to a cap.
+   * @param {(share: number|undefined) => void} [options.onRailShareChange] - The
+   *   reader moved the line between the list and the diff below it, for the
+   *   host to keep: undefined when they put it back. Called once a drag ends,
+   *   and on each key.
    */
-  constructor({ scopeLabel, loadPatch, review, loadBlame, showScope }) {
+  constructor({ scopeLabel, loadPatch, review, loadBlame, showScope, railShare, onRailShareChange }) {
     /** @type {string} @private */
     this._scopeLabel = scopeLabel || '';
+    /** @type {((share: number|undefined) => void)|null} @private */
+    this._onRailShareChange = typeof onRailShareChange === 'function' ? onRailShareChange : null;
     /** @type {((scopeKey: string, label: string) => void)|null} @private */
     this._showScope = typeof showScope === 'function' ? showScope : null;
     /** @type {(file: ReviewFile, options: {signal: AbortSignal, contextLines?: number}) => Promise<any>} @private */
@@ -303,7 +320,15 @@ class ReviewPanel {
     /** @type {HTMLElement} @private */
     this._footerEl = el('div', 'review-panel__footer');
 
-    this._mainEl.append(this._railEl, this._diffEl);
+    /** @type {() => void} @private */
+    this._detachSplit = () => {};
+    /** @type {number|undefined} @private */
+    this._railShare = undefined;
+    /** @type {HTMLElement} @private */
+    this._splitEl = this._createSplit();
+    this._setRailShare(railShare);
+
+    this._mainEl.append(this._railEl, this._splitEl, this._diffEl);
     this.element.append(this._scopeEl, this._mainEl);
 
     this._railEl.addEventListener('keydown', (event) => this._onRailKey(event));
@@ -464,6 +489,73 @@ class ReviewPanel {
     this.cancel();
     for (const list of this._lists) list?.destroy();
     this._lists = [];
+    this._detachSplit();
+  }
+
+  // --- the split --------------------------------------------------------------
+
+  /**
+   * The handle on the line between the file list and the diff under it. The
+   * stylesheet shows it only while the list is above the diff; beside it, the
+   * list is a bounded column and has nothing to drag.
+   * @returns {HTMLElement} The handle.
+   * @private
+   */
+  _createSplit() {
+    const handle = el('div', 'review-panel__split');
+    handle.tabIndex = 0;
+    handle.setAttribute('role', 'separator');
+    handle.setAttribute('aria-orientation', 'horizontal');
+    handle.setAttribute('aria-label', t('Resize the file list'));
+    /** @type {number|undefined} Where the drag under way has put the line. */
+    let dragged;
+    /** @returns {number} The list's share of the height, as it is now. */
+    const current = () => {
+      if (this._railShare !== undefined) return this._railShare;
+      const main = this._mainEl.getBoundingClientRect().height;
+      return main > 0 ? this._railEl.getBoundingClientRect().height / main : RAIL_SHARE.min;
+    };
+    this._detachSplit = attachSplitDrag(handle, {
+      box: () => this._mainEl.getBoundingClientRect(),
+      axis: 'y',
+      draggingClass: 'is-dragging',
+      onStart: () => {
+        dragged = undefined;
+        this.element.classList.add('is-resizing');
+      },
+      onMove: (share) => {
+        dragged = this._setRailShare(share);
+      },
+      onEnd: () => {
+        this.element.classList.remove('is-resizing');
+        if (dragged !== undefined) this._onRailShareChange?.(dragged);
+      },
+      onStep: (direction) => this._onRailShareChange?.(this._setRailShare(current() + direction * RAIL_SHARE.step)),
+      onReset: () => this._onRailShareChange?.(this._setRailShare(undefined)),
+    });
+    return handle;
+  }
+
+  /**
+   * Put the line between the list and the diff under it where it goes.
+   * @param {number|undefined} share - The list's share of the height; undefined
+   *   for as tall as it needs, up to the stylesheet's cap.
+   * @returns {number|undefined} The share as it was held to its bounds.
+   * @private
+   */
+  _setRailShare(share) {
+    const held = typeof share === 'number' && Number.isFinite(share)
+      ? Math.round(Math.max(RAIL_SHARE.min, Math.min(RAIL_SHARE.max, share)) * 1000) / 1000
+      : undefined;
+    this._railShare = held;
+    if (held === undefined) {
+      this.element.style.removeProperty('--review-rail-share');
+      delete this.element.dataset.railShare;
+    } else {
+      this.element.style.setProperty('--review-rail-share', `${held * 100}%`);
+      this.element.dataset.railShare = '';
+    }
+    return held;
   }
 
   // --- the manifest ---------------------------------------------------------
@@ -1439,6 +1531,10 @@ class ReviewPanel {
  *   blame, on demand; given, the diff offers a blame gutter.
  * @param {(scopeKey: string, label: string) => void} [options.showScope] - Show the
  *   comparison some comments were written in; given, the footer links to each.
+ * @param {number} [options.railShare] - The file list's share of the height
+ *   while it is above the diff, where the reader last left it.
+ * @param {(share: number|undefined) => void} [options.onRailShareChange] - The
+ *   reader moved that line, or put it back (undefined), for the host to keep.
  * @returns {ReviewPanel} The panel. Append its `element`, feed it `setManifest`,
  *   and call `destroy` when the host goes away.
  */

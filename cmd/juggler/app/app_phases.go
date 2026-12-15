@@ -22,9 +22,11 @@ import (
 	"juggler/cmd/juggler/providers/provider"
 	"juggler/cmd/juggler/server"
 	jugglertest "juggler/cmd/juggler/testing"
+	"juggler/internal/atomicio"
 	"juggler/internal/httpx"
 	"juggler/internal/jlog"
 	"juggler/internal/logpaths"
+	"juggler/internal/ostrash"
 	"juggler/internal/srcroot"
 )
 
@@ -202,9 +204,11 @@ func (a *App) initNetwork() error {
 // handled by the server when it shuts down.
 func (a *App) initSession() error {
 	// A test server's deletions are a suite's teardown, not the user's: they
-	// stay out of the user's OS trash.
+	// stay out of the user's OS trash, the ones a test asks a pin to make
+	// included.
 	if a.flags.testMode {
 		core.DisableOSTrash()
+		ostrash.Replace(atomicio.RobustRemoveAll)
 	}
 	jlog.Info("💾 Creating session manager...")
 	mgr, err := core.NewSessionManagerForPath(a.projectPath)

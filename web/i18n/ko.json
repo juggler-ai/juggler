@@ -1047,6 +1047,7 @@
   "Move the selection to the item below in the conversation, without leaving the message box.": "메시지 상자를 벗어나지 않고 대화에서 선택을 아래 항목으로 이동합니다.",
   "Move this conversation": "이 대화 이동",
   "Move to Bin": "휴지통으로 이동",
+  "Move to Trash": "휴지통으로 이동",
   "Move {name} to bin": "{name}을(를) 휴지통으로 이동",
   "Moving scope means deleting and re-adding the agent.": "범위를 옮기려면 에이전트를 삭제한 후 다시 추가해야 합니다.",
   "Moving scope means deleting and re-adding the server.": "범위를 옮기려면 서버를 삭제한 후 다시 추가해야 합니다.",

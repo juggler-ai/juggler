@@ -28,6 +28,7 @@ import pinboardItemRegistry from '../../../js/registries/pinboard-item-registry.
 import pinboardStore from '../../../js/services/pinboard-store.js';
 import pinboardView from '../../../js/services/pinboard-view.js';
 import { writeFile, mkdir } from '../../../js/services/ops-api.js';
+import { clientOp } from '../../../js/services/api.js';
 import { describePin } from '../../../js/components/pinboard-content.js';
 import { assert, waitFor } from '../../../js-tests/utilities/test-helpers.js';
 import { underPseudoLocale, shownStrings } from '../../../js-tests/utilities/pseudo-locale.js';
@@ -138,8 +139,8 @@ export async function runTests(ctx) {
    * Mount the pin on a root, with a file-change service the test drives.
    * @param {string} root - The project root to show.
    * @param {Record<string, any>} [config] - The stored config to mount against.
-   * @param {{viewState?: unknown, git?: any}} [extra] - The view state the board
-   *   kept, and a git service to hand the pin.
+   * @param {{viewState?: unknown, git?: any, ops?: any}} [extra] - The view state
+   *   the board kept, and a git service and client ops to hand the pin.
    * @returns {MountedPin} The mounted pin and its levers.
    */
   function mount(root, config = {}, extra = {}) {
@@ -173,6 +174,7 @@ export async function runTests(ctx) {
           },
         },
         ...(extra.git ? { git: extra.git } : {}),
+        ...(extra.ops ? { ops: extra.ops } : {}),
       },
       signal: abort.signal,
       viewState: extra.viewState,
@@ -846,6 +848,81 @@ export async function runTests(ctx) {
       assert(active() === 'zed', `Home goes back to the first, got "${active()}"`);
     } finally {
       mounted.teardown();
+    }
+  });
+
+  await test('Move to Trash asks first, throws the file away, and moves the selection on', async () => {
+    const root = await makeTree('bin', ['box'], ['a.txt', 'b.txt', 'box/in.txt']);
+    /** @type {{tool: string, op: string, params: any}[]} */
+    const calls = [];
+    // The real client entry: a test server's trash deletes outright, so what
+    // the tree reads back afterwards is what is on disk.
+    const ops = {
+      client: (/** @type {string} */ tool, /** @type {string} */ op, /** @type {any} */ params, /** @type {any} */ options) => {
+        calls.push({ tool, op, params });
+        return clientOp(tool, op, params, options?.workspace || '', options?.signal);
+      },
+    };
+    const mounted = mount(root, {}, { ops });
+    const list = /** @type {HTMLElement} */ (mounted.list);
+    const win = /** @type {any} */ (window);
+    const realConfirm = win.showConfirm;
+    let answer = false;
+    let asked = 0;
+    win.showConfirm = async () => { asked++; return answer; };
+    /**
+     * @param {string} name - A row's name.
+     * @returns {HTMLElement} Its row.
+     */
+    const rowOf = (name) => /** @type {HTMLElement} */ ([...mounted.body.querySelectorAll('.file-browser__row')]
+      .find((el) => el.querySelector('.file-browser__name')?.textContent === name));
+    const selected = () => mounted.body.querySelector('.file-browser__row[aria-selected="true"] .file-browser__name')?.textContent || '';
+    try {
+      await settled(mounted.body);
+      assert(list.hasAttribute('data-file-trash') && typeof (/** @type {any} */ (list))._jugglerMoveToTrash === 'function',
+        'the rows offer Move to Trash on the app\'s right-click menu');
+
+      rowOf('a.txt').click();
+      list.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true }));
+      await waitForPin(() => asked === 1, 'Delete to ask first', mounted.body);
+      await new Promise((resolve) => { setTimeout(resolve, 0); });
+      assert(calls.length === 0 && namesOf(mounted.body).includes('a.txt'), 'a "no" throws nothing away');
+
+      answer = true;
+      list.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', metaKey: true, bubbles: true, cancelable: true }));
+      await waitForPin(() => !namesOf(mounted.body).includes('a.txt'), '⌘⌫ to take a.txt away', mounted.body);
+      const call = calls[0];
+      assert(calls.length === 1 && call?.tool === 'trash' && call?.op === 'trash' && call?.params.path === rowOf('b.txt').dataset.filePath?.replace(/b\.txt$/, 'a.txt'),
+        `one trash call, for a.txt, got ${JSON.stringify(calls)}`);
+      assert(selected() === 'b.txt', `the selection moves on to the next row, got "${selected()}"`);
+
+      rowOf('box').click();
+      await waitForPin(() => namesOf(mounted.body).includes('in.txt'), 'the folder to open', mounted.body);
+      const bin = /** @type {HTMLElement|null} */ (mounted.body.querySelector('.file-browser__trash'));
+      assert(!!bin, 'the preview offers Move to Trash');
+      bin?.click();
+      await waitForPin(() => !namesOf(mounted.body).includes('box') && !namesOf(mounted.body).includes('in.txt'),
+        'the folder and what it held to go', mounted.body);
+      assert(!(mounted.saved()?.expanded || []).includes('box'), 'a folder thrown away is no longer remembered open');
+
+      // Read back from disk: the re-read after each trash must not bring them back.
+      mounted.controller.getActions()[0].run();
+      await settled(mounted.body);
+      assert(JSON.stringify(namesOf(mounted.body)) === JSON.stringify(['b.txt']),
+        `only b.txt is left on disk, got ${JSON.stringify(namesOf(mounted.body))}`);
+    } finally {
+      win.showConfirm = realConfirm;
+      mounted.teardown();
+    }
+
+    const bare = mount(root);
+    try {
+      await settled(bare.body);
+      /** @type {HTMLElement} */ (bare.body.querySelector('.file-browser__row')).click();
+      assert(!bare.body.querySelector('.file-browser__trash') && !bare.list?.hasAttribute('data-file-trash'),
+        'a browser without the client\'s ops offers no Move to Trash');
+    } finally {
+      bare.teardown();
     }
   });
 

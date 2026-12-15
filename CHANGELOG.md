@@ -15,6 +15,7 @@ the current release). The project follows semantic versioning.
 - New /doctor command checks your setup and offers fixes
 - macOS: windows reopen on their own Spaces after quitting, with the same displays
 - Project files preview shows a selected folder's total size
+- Files and folders can be moved to the Trash from the Project files pin
 
 ## [0.8.6] - 2026-12-11
 

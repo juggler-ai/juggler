@@ -1047,6 +1047,7 @@
   "Move the selection to the item below in the conversation, without leaving the message box.": "メッセージボックスから離れずに、会話内の選択を下の項目に移動します。",
   "Move this conversation": "この会話を移動",
   "Move to Bin": "ゴミ箱に移動",
+  "Move to Trash": "ゴミ箱に移動",
   "Move {name} to bin": "{name} をゴミ箱に移動",
   "Moving scope means deleting and re-adding the agent.": "スコープを移動するには、エージェントを削除して再追加する必要があります。",
   "Moving scope means deleting and re-adding the server.": "スコープを移動するには、サーバーを削除して再追加する必要があります。",

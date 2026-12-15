@@ -4,10 +4,9 @@
 //     ██ ██ ██ ██ ▄▄ ██ ▄▄ ██    ██▄▄  ██▄█▄   Copyright (c) 2026 Julian Storer
 //   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   AGPL-3.0-or-later - see LICENSE
 
-package core
+package ostrash
 
 import (
-	"os"
 	"sync"
 
 	gotrash "github.com/laurent22/go-trash"
@@ -21,23 +20,11 @@ import (
 // read of those globals behind it.
 var probeTrash sync.Once
 
-// trashOrRemove moves path to the OS trash if available, falling back to
-// permanent removal, through go-trash (gio/gvfs on Linux).
-func trashOrRemove(path string) error {
-	if err := moveToOSTrash(path); err == nil {
-		return nil
-	}
-	// No trash, or it failed (e.g. network volume) — permanent delete.
-	return os.RemoveAll(path)
-}
-
-// moveToOSTrash is trashOrRemove's trip to the OS trash (DisableOSTrash).
-var moveToOSTrash = moveToGoTrash
-
-func moveToGoTrash(path string) error {
+// moveToOSTrash moves path to the OS trash through go-trash (gio/gvfs on Linux).
+func moveToOSTrash(path string) error {
 	probeTrash.Do(func() { gotrash.IsAvailable() })
 	if !gotrash.IsAvailable() {
-		return errNoOSTrash
+		return ErrUnavailable
 	}
 	_, err := gotrash.MoveToTrash(path)
 	return err

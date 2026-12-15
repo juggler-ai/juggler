@@ -653,6 +653,9 @@ function roundSplit(split) {
 /** The columns a tree can be sorted by. */
 const SORT_KEYS = ['name', 'size', 'modified'];
 
+/** Material Symbols "delete", as the app draws its other bins: Move to Trash. */
+const BIN_SVG = '<svg xmlns="http://www.w3.org/2000/svg" height="16" width="16" viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="M280-120q-33 0-56.5-23.5T200-200v-520h-40v-80h200v-40h240v40h200v80h-40v520q0 33-23.5 56.5T680-120H280Zm400-600H280v520h400v-520ZM360-280h80v-360h-80v360Zm160 0h80v-360h-80v360ZM280-720v520-520Z"/></svg>';
+
 /** The toolbar's glyphs, in the stroke style of the app's own icons. */
 const ICONS = {
   hidden: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8Z"/><circle cx="8" cy="8" r="2"/></svg>',
@@ -1405,6 +1408,85 @@ export function createFileBrowser(options) {
   };
 
   /**
+   * Whether this browser can throw files away: only where it is given the
+   * client's ops, which a viewer's pin is and a test without services is not.
+   * @returns {boolean} True when Move to Trash is offered.
+   */
+  const canTrash = () => typeof context().services?.ops?.client === 'function';
+
+  /**
+   * Move an entry to the OS trash, once the user has said so. Asked every
+   * time: nothing here can put it back. The selection moves on to the row
+   * after it (or before, at the end), so the keys carry on from where they
+   * were; its folder is read again at once rather than on the watcher's word,
+   * which never comes for a dot-file.
+   * @param {string} path - The entry's path.
+   * @returns {Promise<void>} When it is gone, or the user kept it, or it failed
+   *   and the status line says why.
+   */
+  const trashPath = async (path) => {
+    const entry = known.get(path);
+    const client = context().services?.ops?.client;
+    if (!entry || path === root || !client || !canTrash()) return;
+    const confirm = /** @type {any} */ (window).showConfirm;
+    const ok = await confirm?.(
+      entry.isDir
+        ? t('Move the folder “{name}” and everything in it to the Trash?', { name: entry.name })
+        : t('Move “{name}” to the Trash?', { name: entry.name }),
+      t('Move to Trash'),
+      { confirmText: t('Move to Trash'), danger: true },
+    );
+    if (ok !== true || !live()) return;
+
+    const sep = separator(path);
+    const inside = (/** @type {string} */ other) => other === path || other.startsWith(`${path}${sep}`);
+    const items = rows.filter((row) => row.kind === 'item' && row.entry);
+    const at = items.findIndex((row) => row.entry?.path === path);
+    const next = items.slice(at + 1).find((row) => !inside(row.entry?.path || ''))?.entry?.path
+      || items.slice(0, Math.max(0, at)).reverse().find((row) => !inside(row.entry?.path || ''))?.entry?.path
+      || '';
+
+    try {
+      await client('trash', 'trash', { path, ...(userInitiated ? { userInitiated: true } : {}) });
+      statusText = '';
+    } catch (err) {
+      if (!live()) return;
+      statusText = t("Couldn't move that to the Trash. {error}", { error: errorText(err) });
+      render();
+      return;
+    }
+    if (!live()) return;
+
+    let closed = false;
+    for (const dir of [...expanded]) {
+      if (inside(dir)) closed = expanded.delete(dir) || closed;
+    }
+    for (const key of [...entries.keys()]) if (inside(key)) entries.delete(key);
+    for (const key of [...known.keys()]) if (inside(key)) known.delete(key);
+    sizes.clear();
+    if (closed) persist();
+    if (filter) filter = { ...filter, items: (filter.items || []).filter((item) => !inside(item.path)) };
+    // Asked before drawing: a render moves the keys off a row that has gone.
+    const wasSelected = inside(previewPath) || inside(activePath);
+    // Gone from the tree now, before its folder's listing comes back.
+    const holder = parentDir(path);
+    const state = holder ? entries.get(holder) : null;
+    if (state?.items) entries.set(holder, { ...state, items: state.items.filter((item) => item.path !== path) });
+    render();
+    if (wasSelected) {
+      if (next) {
+        select(next, true);
+      } else {
+        previewPath = '';
+        activePath = '';
+        void showPreview(0);
+      }
+    }
+    if (holder && entries.has(holder)) void readDirectory(holder);
+    if (filter) void runFilter();
+  };
+
+  /**
    * @param {Entry} entry - An entry.
    * @returns {import('juggler/pinboard-item-type').PinSource} What pinning it asks the board for.
    */
@@ -1694,6 +1776,16 @@ export function createFileBrowser(options) {
     }
     const shared = createFileActions(entry.path, { directory: entry.isDir });
     if (shared) actions.appendChild(shared);
+    if (canTrash()) {
+      const bin = /** @type {HTMLButtonElement} */ (createElement('button',
+        'btn btn-icon btn-secondary properties-panel-filepath-btn file-browser__trash'));
+      bin.type = 'button';
+      bin.title = t('Move to Trash');
+      bin.setAttribute('aria-label', t('Move to Trash'));
+      bin.innerHTML = BIN_SVG;
+      bin.addEventListener('click', () => { void trashPath(entry.path); });
+      actions.appendChild(bin);
+    }
     previewHead.replaceChildren(icon, title, actions);
   };
 
@@ -1877,6 +1969,14 @@ export function createFileBrowser(options) {
    * @returns {void}
    */
   const onKeydown = (event) => {
+    // ⌘⌫ is the Finder's Move to Trash, Delete everyone else's. Asked first.
+    const bare = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
+    if ((event.key === 'Backspace' && event.metaKey && !event.ctrlKey && !event.altKey) || (event.key === 'Delete' && bare)) {
+      if (!activePath || !canTrash()) return;
+      event.preventDefault();
+      void trashPath(activePath);
+      return;
+    }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.key.length === 1 && event.key !== ' ') {
       // Typing in a tree is looking for something: the filter takes the key
@@ -1944,6 +2044,12 @@ export function createFileBrowser(options) {
     if (on) void showPreview(0);
   };
 
+  // The app's right-click menu offers Move to Trash on a row through this hook
+  // (see the file menu in properties-panel-helpers.js).
+  if (canTrash()) {
+    list.dataset.fileTrash = '';
+    /** @type {any} */ (list)._jugglerMoveToTrash = (/** @type {string} */ path) => trashPath(path);
+  }
   list.addEventListener('keydown', onKeydown);
   list.addEventListener('click', (event) => {
     const row = /** @type {HTMLElement|null} */ (/** @type {HTMLElement} */ (event.target).closest('.file-browser__row'));

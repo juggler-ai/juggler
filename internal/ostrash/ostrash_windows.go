@@ -4,15 +4,13 @@
 //     ██ ██ ██ ██ ▄▄ ██ ▄▄ ██    ██▄▄  ██▄█▄   Copyright (c) 2026 Julian Storer
 //   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   AGPL-3.0-or-later - see LICENSE
 
-package core
+package ostrash
 
 import (
 	"fmt"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
-
-	"juggler/internal/atomicio"
 )
 
 // Win32 shell file-operation constants (shellapi.h).
@@ -43,23 +41,9 @@ var (
 	procSHFileOperationW = modshell32.NewProc("SHFileOperationW")
 )
 
-// trashOrRemove moves path to the Windows Recycle Bin, falling back to
-// permanent removal. The Recycle Bin gives users a recovery path if they
-// accidentally delete a conversation. Implemented through the Win32 shell API
-// directly (no cgo) so the binary cross-compiles from non-Windows hosts.
-func trashOrRemove(path string) error {
-	if err := moveToOSTrash(path); err == nil {
-		return nil
-	}
-	// Recycle failed (e.g. network volume, overlong path, a handle held in the
-	// folder) — permanent delete, outlasting a briefly held handle.
-	return atomicio.RobustRemoveAll(path)
-}
-
-// moveToOSTrash is trashOrRemove's trip to the Recycle Bin (DisableOSTrash).
-var moveToOSTrash = moveToRecycleBin
-
-func moveToRecycleBin(path string) error {
+// moveToOSTrash moves path to the Windows Recycle Bin, through the Win32 shell
+// API directly (no cgo) so the binary cross-compiles from non-Windows hosts.
+func moveToOSTrash(path string) error {
 	// SHFileOperationW wants an absolute, double-NUL-terminated path list.
 	abs, err := windows.FullPath(path)
 	if err != nil {

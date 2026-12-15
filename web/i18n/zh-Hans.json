@@ -1047,6 +1047,7 @@
   "Move the selection to the item below in the conversation, without leaving the message box.": "将选择移动到对话中的下一项，且不离开消息输入框。",
   "Move this conversation": "移动此对话",
   "Move to Bin": "移到回收站",
+  "Move to Trash": "移到废纸篓",
   "Move {name} to bin": "将 {name} 移入回收站",
   "Moving scope means deleting and re-adding the agent.": "更改作用域意味着删除并重新添加该智能体。",
   "Moving scope means deleting and re-adding the server.": "更改作用域意味着删除并重新添加该服务器。",

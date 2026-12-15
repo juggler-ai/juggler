@@ -4,7 +4,7 @@
 //     ██ ██ ██ ██ ▄▄ ██ ▄▄ ██    ██▄▄  ██▄█▄   Copyright (c) 2026 Julian Storer
 //   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   AGPL-3.0-or-later - see LICENSE
 
-package core
+package ostrash
 
 import (
 	"bytes"
@@ -17,19 +17,6 @@ import (
 
 	"juggler/internal/jlog"
 )
-
-// trashOrRemove moves path to the Trash through the Finder, so the user can
-// Put Back what they deleted, falling back to permanent removal.
-func trashOrRemove(path string) error {
-	if err := moveToOSTrash(path); err == nil {
-		return nil
-	}
-	// No Finder, or it refused (e.g. a network volume): permanent delete.
-	return os.RemoveAll(path)
-}
-
-// moveToOSTrash is trashOrRemove's trip to the Trash (DisableOSTrash).
-var moveToOSTrash = moveToFinderTrash
 
 // finderDeleteScript has the Finder delete the file its one argument names.
 // The path is an argument, never spliced into the source, so no name can end
@@ -50,7 +37,9 @@ const finderDeleteTries = 3
 // item having left its path.
 const trashPoll = 50 * time.Millisecond
 
-func moveToFinderTrash(path string) error {
+// moveToOSTrash moves path to the Trash through the Finder, so the user can
+// Put Back what they deleted.
+func moveToOSTrash(path string) error {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return err
@@ -61,7 +50,7 @@ func moveToFinderTrash(path string) error {
 	// A Finder that is not running is not started for this: a login with no
 	// desktop (ssh) has none to start.
 	if exec.Command("/usr/bin/pgrep", "-xq", "Finder").Run() != nil {
-		return errNoOSTrash
+		return ErrUnavailable
 	}
 	for try := 1; ; try++ {
 		err := finderDelete(abs)

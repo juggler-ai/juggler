@@ -1047,6 +1047,7 @@
   "Move the selection to the item below in the conversation, without leaving the message box.": "Déplacer la sélection sur l’élément suivant de la conversation, sans quitter la zone de message.",
   "Move this conversation": "Déplacer cette conversation",
   "Move to Bin": "Mettre à la corbeille",
+  "Move to Trash": "Placer dans la corbeille",
   "Move {name} to bin": "Mettre {name} à la corbeille",
   "Moving scope means deleting and re-adding the agent.": "Changer de portée signifie supprimer puis rajouter l’agent.",
   "Moving scope means deleting and re-adding the server.": "Changer de portée signifie supprimer puis rajouter le serveur.",

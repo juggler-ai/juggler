@@ -1047,6 +1047,7 @@
   "Move the selection to the item below in the conversation, without leaving the message box.": "Die Auswahl zum nächsten Element der Unterhaltung verschieben, ohne das Nachrichtenfeld zu verlassen.",
   "Move this conversation": "Diese Unterhaltung verschieben",
   "Move to Bin": "In den Papierkorb",
+  "Move to Trash": "In den Papierkorb legen",
   "Move {name} to bin": "{name} in den Papierkorb verschieben",
   "Moving scope means deleting and re-adding the agent.": "Den Bereich zu wechseln heißt, den Agenten zu löschen und neu hinzuzufügen.",
   "Moving scope means deleting and re-adding the server.": "Den Bereich zu wechseln heißt, den Server zu löschen und neu hinzuzufügen.",

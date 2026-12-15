@@ -1047,6 +1047,7 @@
   "Move the selection to the item below in the conversation, without leaving the message box.": "Mover a seleção para o item abaixo na conversa, sem sair da caixa de mensagem.",
   "Move this conversation": "Mover esta conversa",
   "Move to Bin": "Mover para a Lixeira",
+  "Move to Trash": "Mover para a Lixeira",
   "Move {name} to bin": "Mover {name} para a lixeira",
   "Moving scope means deleting and re-adding the agent.": "Mudar o escopo significa excluir e adicionar o agente de novo.",
   "Moving scope means deleting and re-adding the server.": "Mudar o escopo significa excluir e adicionar o servidor de novo.",

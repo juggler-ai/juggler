@@ -448,7 +448,8 @@ function fileMenuPath(subject) {
 // path rendered via addFilePath, and links to project files in rendered
 // markdown. Open / Reveal go through the host-OS `os` op; Copy path is local.
 // When the path sits inside a removable context item that attached an unpin hook
-// (see FileContentContextItem), a "Remove from context" row is appended.
+// (see FileContentContextItem), a "Remove from context" row is appended; inside
+// a surface that attached a trash hook (the file browser), "Move to Trash".
 registerContextMenuProvider({
   // The nearer of the two wins, so a link is about its own href and a file row
   // about its path. One provider rather than two because resolveMenu takes the
@@ -495,6 +496,15 @@ registerContextMenuProvider({
     if (typeof unpin === 'function') {
       items.push({ separator: true });
       items.push({ label: t('Remove from context'), danger: true, onClick: () => unpin() });
+    }
+    // A surface that can throw its files away (a file browser) marks itself
+    // `data-file-trash` and hangs the hook on that element; the hook asks
+    // before it does anything. Nowhere else offers it.
+    const bin = subject.closest('[data-file-trash]');
+    const moveToTrash = bin && /** @type {Element & {_jugglerMoveToTrash?: unknown}} */ (bin)._jugglerMoveToTrash;
+    if (typeof moveToTrash === 'function') {
+      items.push({ separator: true });
+      items.push({ label: t('Move to Trash'), danger: true, onClick: () => { void moveToTrash(path); } });
     }
     return items;
   },

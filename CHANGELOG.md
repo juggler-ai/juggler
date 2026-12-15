@@ -11,6 +11,7 @@ the current release). The project follows semantic versioning.
 - GPT-6.2 and GPT-6.3 models available through Codex (ChatGPT plan)
 - Empty thinking rows such as a lone `" "` from DeepSeek are hidden
 - Git pin's tabs sit above the pane they switch; its header stays one line
+- Tools run at full speed on a busy Mac instead of crawling
 
 ## [0.8.6] - 2026-12-11
 

@@ -121,11 +121,9 @@ func runHeadlessServerApp(srv *server.Server, selected selectedEngineHost, relau
 
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(_ *application.ApplicationEvent) {
 		// Hand the App reference up to app_wait.go (no window in this mode), then
-		// bring the hidden engine WebView up. It stays alive for the process's
-		// lifetime — its work runs in a module worker that WebKit doesn't throttle
-		// while hidden, and KeepRunningWhenHidden=Disabled keeps it off the
-		// CVDisplayLink path that deadlocks on display reconfiguration (see
-		// engine_lifecycle.go).
+		// bring the never-shown engine WebView up. It stays alive for the
+		// process's lifetime, its work in a module worker and its page held in
+		// the foreground band (see newEngineWindow in engine_lifecycle.go).
 		onWindowReady(app, nil)
 		startEngineHost(buildEngineHost(selected, app, srv, requestQuit), srv, requestQuit)
 	})

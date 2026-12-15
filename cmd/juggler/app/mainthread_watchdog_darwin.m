@@ -8,12 +8,11 @@
 // off, a monitor attached, a system wake. We can't fix WebKit, but we CAN
 // detect that the main thread has stopped pumping its run loop and recover.
 //
-// The hidden engine WKWebView is configured with KeepRunningWhenHidden
-// disabled (WKInactiveSchedulingPolicyThrottle, engine_lifecycle.go), which
-// is meant to keep it off that path entirely; the test pool's visible windows
-// opt back in with Policy None. That mitigation is not the whole story —
-// wedges have been recorded on servers running the throttled configuration —
-// so this watchdog is load-bearing, not belt-and-braces.
+// The engine WKWebView's page counts as visible (engine_lifecycle.go) but asks
+// for frames only while the query_code sandbox renders, so it holds a live
+// DisplayLink only then. Wedges have also been recorded on servers whose engine
+// page was hidden and throttled, so this watchdog is load-bearing, not
+// belt-and-braces.
 //
 // juggler_mainthread_pong_counter() returns an atomic counter that is
 // incremented by a block dispatched to the main queue. The Go watchdog

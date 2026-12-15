@@ -68,10 +68,10 @@ var _ = []func(){jugglerOnWillSleep, jugglerOnDidWake}
 
 //export jugglerOnWillSleep
 func jugglerOnWillSleep() {
-	// The hidden engine stays alive across sleep. KeepRunningWhenHidden=Disabled
-	// keeps it off the CVDisplayLink path that deadlocks on a sleep/wake display
-	// reconfiguration, and the main-thread watchdog re-exec is the backstop if a
-	// wedge strikes anyway.
+	// The engine stays alive across sleep. Its page asks for no frames while
+	// idle, which keeps it off the CVDisplayLink path that deadlocks on a
+	// sleep/wake display reconfiguration, and the main-thread watchdog re-exec
+	// is the backstop if a wedge strikes anyway.
 	jlog.Info("💤 System will sleep.")
 }
 
@@ -131,9 +131,9 @@ func startMainThreadWatchdog(addr string, allowRelaunch bool, logPath string, re
 	// App Nap is allowed when we're idle (energy savings). It's blocked on a
 	// per-request basis via the osactivity package, wrapping each LLM call
 	// (and any other in-flight HTTP work) so the OS knows when we're
-	// actually doing something. KeepRunningWhenHidden handles the
-	// per-WebView throttle; osactivity handles the process-level one. Both
-	// are necessary and they compose.
+	// actually doing something. keepEnginePageForeground handles the engine
+	// web process; osactivity handles this one. Both are necessary and they
+	// compose.
 	C.juggler_register_sleepwake_observers()
 
 	ticker := time.NewTicker(watchdogPingInterval)

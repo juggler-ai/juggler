@@ -72,13 +72,17 @@ func reloadEngineWindow(win *application.WebviewWindow, addr string) {
 // WebView's main thread, so WebKit's hidden/accessory main-thread throttling
 // can't stall them.
 //
-// KeepRunningWhenHidden is Disabled (WKInactiveSchedulingPolicyThrottle): the
-// hidden page main thread is allowed to throttle, so WebKit never pins an
-// always-on CVDisplayLink — the display link is the exact path WebKit deadlocks
-// on across a display reconfiguration (monitor hot-plug, display sleep, scaling
-// switch). The engine's real work lives in the module worker, which keeps
-// processing at full rate regardless of the main thread's throttle state, so
-// the engine can safely stay alive for the whole process lifetime.
+// On macOS the window is never shown, but once it runs it is ordered in where
+// nobody can see it and its page made to count as visible
+// (keepEnginePageForeground), because WebKit puts the process of a page it
+// counts as hidden on the efficiency cores, where a busy Mac starves it. A
+// visible page can drive WebKit's CVDisplayLink — the path WebKit deadlocks on
+// across a display reconfiguration (monitor hot-plug, display sleep, scaling
+// switch; see mainthread_watchdog_darwin.m) — but only while it asks for
+// frames: the engine page's body is empty, so after its first paint only the
+// query_code sandbox's iframe renders, for the length of a run.
+// KeepRunningWhenHidden is Disabled (WKInactiveSchedulingPolicyThrottle), which
+// governs the page only if it is ever left hidden.
 //
 // Windows takes the opposite setting for the opposite reason. WebView2 has no
 // display-link hazard; what it has is efficiency mode, which a window created
@@ -162,8 +166,8 @@ type webviewHost struct {
 // Describe implements engineHost.
 func (h *webviewHost) Describe() string { return "webview" }
 
-// Start builds and runs the hidden engine WebView. win.Run() must be called on
-// the main (Wails) thread inside the ApplicationStarted callback.
+// Start builds and runs the never-shown engine WebView. It is called from the
+// ApplicationStarted handler, which Wails runs on a goroutine of its own.
 func (h *webviewHost) Start(addr string) error {
 	win := newEngineWindow(h.app, addr)
 
@@ -179,6 +183,9 @@ func (h *webviewHost) Start(addr string) error {
 	h.addr = addr
 	h.win.Store(win)
 	win.Run()
+	// Queued behind the window's creation on the main thread, and waited for,
+	// so the outcome is logged before the engine can connect.
+	application.InvokeSync(func() { keepEnginePageForeground(win) })
 	return nil
 }
 

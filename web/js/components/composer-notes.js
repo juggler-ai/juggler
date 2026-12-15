@@ -184,7 +184,7 @@ async function removeAll(composer, count) {
  * it is open. Also refreshes the Send button, which notes alone make live.
  * @param {any} composer - Composer instance.
  */
-export function renderComposerNotes(composer) {
+function renderComposerNotes(composer) {
   composer._updateSendButtonState?.();
   const strip = /** @type {HTMLElement|null} */ (composer.querySelector('composer-notes'));
   if (!strip) return;

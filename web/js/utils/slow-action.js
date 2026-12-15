@@ -28,7 +28,7 @@ import { apiUrl } from './api-url.js';
  * The time at which a timed action is reported: well under a pause a user
  * notices, and far above what the steps take when nothing is waiting.
  */
-export const SLOW_ACTION_MS = 250;
+const SLOW_ACTION_MS = 250;
 
 /**
  * Cap on reports sent per page load. A cause that makes every action slow says

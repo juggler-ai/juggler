@@ -16,7 +16,7 @@ const t = translator('@juggler/core');
  * to every request before the user has typed. The bundled extensions are the
  * agent's own tools and are never named.
  */
-export const HEAVY_EXTENSION_TOKENS = 10_000;
+const HEAVY_EXTENSION_TOKENS = 10_000;
 
 /**
  * What /doctor asks the agent to do, around the scan's findings. The model
@@ -59,7 +59,7 @@ export const DOCTOR_PROMPT_TAIL = markUntranslated(
  * @param {string} brief - The scan's findings as `doctor.FormatForAgent` wrote them, with any found here.
  * @returns {string} The prompt.
  */
-export function doctorPrompt(brief) {
+function doctorPrompt(brief) {
   return DOCTOR_PROMPT_HEAD + brief.trimEnd() + '\n' + DOCTOR_PROMPT_TAIL;
 }
 

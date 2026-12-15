@@ -365,9 +365,9 @@ export async function runTests(_ctx) {
     const buttons = [...el.querySelectorAll('.diff-comment-btn')];
     assert(buttons.length === 4, `expected an anchor on every line, got ${buttons.length}`);
     const labels = buttons.map((b) => b.getAttribute('aria-label'));
-    assert(labels.includes('Add comment to old line 901 in web/js/app.js'),
+    assert(labels.includes('Note for the agent on old line 901 in web/js/app.js'),
       `a removal should anchor to the old side, got ${labels.join(' / ')}`);
-    assert(labels.includes('Add comment to new line 941 in web/js/app.js'),
+    assert(labels.includes('Note for the agent on new line 941 in web/js/app.js'),
       `an addition should anchor to the new side, got ${labels.join(' / ')}`);
   });
 

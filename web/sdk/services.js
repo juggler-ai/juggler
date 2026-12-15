@@ -356,6 +356,11 @@
  * conversation it was opened with and so goes on reading and writing the same
  * durable draft as the window it left.
  *
+ * **The composer sends it.** The thread's composer shows the comments above its
+ * message box as notes on code, where the reader lists and removes them, and
+ * writes them into the next message sent from it (after anything typed, or alone);
+ * once that message is accepted they leave the draft. A surface only writes them.
+ *
  * It survives what a review has to survive — a tab switch, a detached board, a
  * restart — because it is in the conversation document rather than in pin config
  * or in the DOM. Pin config would be the wrong home twice over: it is capped, and

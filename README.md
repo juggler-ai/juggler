@@ -102,14 +102,14 @@ The Pinboard sits beside the conversation and holds live views of whatever you p
 
 The Git pin is a full git client, for every repository under the project — the one you would otherwise switch to another app for. Stage whole files or just the lines you pick, and commit with a message the conversation can write from the staged diff. Browse history as a commit graph; branch, merge, rebase, cherry-pick and stash; reword, squash or drop commits; fetch, pull and push. Discards and resets can be undone, and merge conflicts can be handed to the conversation to resolve.
 
-Being beside the conversation, it closes the review loop. Its Review tab shows what changed — uncommitted, staged, on the branch, or any `git diff` range — side by side or unified. Comment on the lines of the agent's diff that need another look, and every comment goes into the prompt at once, as the agent's next instruction.
+Being beside the conversation, it closes the review loop. Its Compare tab shows what changed — uncommitted, staged, on the branch, or any `git diff` range — side by side or unified. Comment on the lines of the agent's diff that need another look, and every comment goes into the prompt at once, as the agent's next instruction.
 
 Connected to Juggler on a dev box or server — from the desktop app, a browser or a phone — the Git pin is a git client for that machine.
 
 The Git pin is also an extension: a Pinboard tab from the bundled Juggler Core extension, written against the same public SDK as [your own](#extensions-not-a-sealed-product).
 
 <p align="center">
-  <img src="https://juggler.studio/assets/screenshot-git.webp" alt="The Git pin's Review tab beside a conversation, showing the agent's fix side by side with a comment drafted on a changed line" width="880">
+  <img src="https://juggler.studio/assets/screenshot-git.webp" alt="The Git pin's Compare tab beside a conversation, showing the agent's fix side by side with a comment drafted on a changed line" width="880">
 </p>
 <p align="center"><em>The agent's fix, under review, with a comment ready to paste into the prompt.</em></p>
 

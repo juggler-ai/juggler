@@ -1921,7 +1921,7 @@ class DiffViewer extends JugglerElement {
    * @private
    */
   anchorLabel(side, line) {
-    return t('Add comment to {side, select, old {old} other {new}} line {line}{named, select, yes { in {path}} other {}}',
+    return t('Note for the agent on {side, select, old {old} other {new}} line {line}{named, select, yes { in {path}} other {}}',
       { side, line, named: this.filePath ? 'yes' : 'no', path: this.filePath });
   }
 
@@ -1959,13 +1959,13 @@ class DiffViewer extends JugglerElement {
     let html = '<diff-file-comments>';
     if (whole.length > 0) {
       html += '<div class="diff-file-comment-list">'
-        + `<h4 class="diff-comment-heading">${escapeHtml(t('Comments on this file'))}</h4>`
+        + `<h4 class="diff-comment-heading">${escapeHtml(t('Notes on this file'))}</h4>`
         + whole.map((annotation) => this.renderComment(annotation, false)).join('')
         + '</div>';
     }
     if (stale.length > 0) {
       html += '<div class="diff-file-comment-list stale">'
-        + `<h4 class="diff-comment-heading">${escapeHtml(t('Outdated comments: the lines they were written on have changed since'))}</h4>`
+        + `<h4 class="diff-comment-heading">${escapeHtml(t('Outdated notes: the lines they were written on have changed since'))}</h4>`
         + stale.map((annotation) => this.renderComment(annotation, true)).join('')
         + '</div>';
     }
@@ -1984,8 +1984,8 @@ class DiffViewer extends JugglerElement {
       ? `<pre class="diff-comment-quote">${escapeHtml(annotation.lineText.join('\n'))}</pre>`
       : '';
     const actions = this._readOnly ? '' : '<div class="diff-comment-actions">'
-      + `<button type="button" class="diff-comment-edit" aria-label="${escapeAttr(t('Edit comment on {about, select, file {{named, select, yes {{path}} other {this file}}} other {{side, select, old {old} other {new}} {span, select, range {lines {start} to {line}} other {line {line}}} in {named, select, yes {{path}} other {this file}}}}', about))}">${escapeHtml(t('Edit'))}</button>`
-      + `<button type="button" class="diff-comment-delete" aria-label="${escapeAttr(t('Delete comment on {about, select, file {{named, select, yes {{path}} other {this file}}} other {{side, select, old {old} other {new}} {span, select, range {lines {start} to {line}} other {line {line}}} in {named, select, yes {{path}} other {this file}}}}', about))}">${escapeHtml(t('Delete'))}</button>`
+      + `<button type="button" class="diff-comment-edit" aria-label="${escapeAttr(t('Edit note on {about, select, file {{named, select, yes {{path}} other {this file}}} other {{side, select, old {old} other {new}} {span, select, range {lines {start} to {line}} other {line {line}}} in {named, select, yes {{path}} other {this file}}}}', about))}">${escapeHtml(t('Edit'))}</button>`
+      + `<button type="button" class="diff-comment-delete" aria-label="${escapeAttr(t('Delete note on {about, select, file {{named, select, yes {{path}} other {this file}}} other {{side, select, old {old} other {new}} {span, select, range {lines {start} to {line}} other {line {line}}} in {named, select, yes {{path}} other {this file}}}}', about))}">${escapeHtml(t('Delete'))}</button>`
       + '</div>';
     const id = typeof annotation.id === 'string' ? annotation.id : '';
     const body = typeof annotation.body === 'string' ? annotation.body : '';

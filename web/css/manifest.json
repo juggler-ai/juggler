@@ -840,6 +840,7 @@
 		"--session-switcher-top",
 		"--session-switcher-width",
 		"--strategy-color",
+		"--composer-notes-rows",
 		"--pin-colour",
 		"--logo-with-name-url",
 		"--project-colour",

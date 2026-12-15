@@ -1069,10 +1069,12 @@ export function createHistoryPlace(host) {
     compareAbort = mine;
     comparing = { range, review: null, error: '' };
     renderDetail();
-    void detailBusy.track(git().review({ scope: range, ...ws(), signal: mine.signal })).then((review) => {
+    // The two commits are this repository's, and no other has any part in them.
+    const repo = host.repo();
+    void detailBusy.track(git().review({ scope: range, repo, ...ws(), signal: mine.signal })).then((review) => {
       if (!live || compareAbort !== mine || !comparing) return;
       comparing.review = review;
-      filesPanel().setManifest(rangeManifest(review, range, host.repo(), host.root()));
+      filesPanel().setManifest(rangeManifest(review, range, repo, host.root()));
       detailSig = '';
       renderDetail();
     }, (e) => {

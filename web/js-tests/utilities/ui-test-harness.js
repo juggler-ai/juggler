@@ -163,12 +163,13 @@ export class UITestHarness {
         const conv = /** @type {any} */ (this._innerHarness).conversation;
         // Track the async sendMessage so tests can await delivery.
         // Forward what UIEventManager forwards to conversation.sendMessage:
-        // staged attachments, `$skill` names and a "Send later" schedule.
+        // staged attachments, `$skill` names, a "Send later" schedule and the
+        // notes on code the message carries.
         this._pendingSend = conv.sendMessage(
           detail.message,
           detail.threadItemId || null,
           detail.messageThread || null,
-          { attachments: detail.attachments || [], skills: detail.skills || [], schedule: detail.schedule }
+          { attachments: detail.attachments || [], skills: detail.skills || [], schedule: detail.schedule, reviewNotes: detail.reviewNotes || [] }
         );
       }
     };

@@ -16,6 +16,9 @@ the current release). The project follows semantic versioning.
 - macOS: windows reopen on their own Spaces after quitting, with the same displays
 - Project files preview shows a selected folder's total size
 - Files and folders can be moved to the Trash from the Project files pin
+- Git's Review tab is now Compare
+- A commit compared in Git is named and shows its own repository, without errors from the rest
+- Git diff comments are notes for the agent, waiting above the message box until sent
 
 ## [0.8.6] - 2026-12-11
 

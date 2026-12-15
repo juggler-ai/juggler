@@ -799,6 +799,9 @@ export async function runTests(_ctx) {
     // The two are compared here, in the detail's files, in place of the commit's own.
     assert(root.dataset.place === 'history', `History keeps its place: ${root.dataset.place}`);
     await waitFor(() => m.reviewOptions().some((/** @type {any} */ o) => o.scope === `${shaOf(2)}..${shaOf(0)}`), 'the range reviewed');
+    // The commits are this repository's: no other is asked about them.
+    const asked = m.reviewOptions().find((/** @type {any} */ o) => o.scope === `${shaOf(2)}..${shaOf(0)}`);
+    assert(asked?.repo === '', `the range is read in the browsed repository alone: ${JSON.stringify(asked)}`);
     await waitFor(() => (detail(m).querySelector('.review-panel__scope-text')?.textContent || '').startsWith('Changes from '), 'the range in the files panel');
     const back = /** @type {HTMLElement} */ (detail(m).querySelector('.git-history__compare'));
     assert(back.textContent === 'Show this commit’s changes' && back.getAttribute('aria-pressed') === 'true', `the button goes back: ${back.textContent}`);
@@ -892,7 +895,7 @@ export async function runTests(_ctx) {
 
   /** The pin's own words the case below draws, registered pseudo-localised. */
   const CORE_TEXT = [
-    'Changes', 'Review', 'Refs', 'History', 'Current branch', 'All refs', 'Branches', 'Remote branches', 'Tags',
+    'Changes', 'Compare', 'Refs', 'History', 'Current branch', 'All refs', 'Branches', 'Remote branches', 'Tags',
     'Which commits', 'Select a commit.', 'Back (esc)', 'More',
     'Author', 'Commit ID', 'Commit messages', 'Authors', 'Changed paths', 'in messages', 'in authors', 'in paths',
     'The filter matches commit messages, and a commit id', 'What the filter searches',
@@ -900,7 +903,7 @@ export async function runTests(_ctx) {
     'Uncommitted changes', 'Show in Changes', '{count, plural, one {# file} other {# files}}',
     'Committer', 'Parents', '{author} · {date}', 'Select {sha}', 'Changes in {sha}', 'Compare {older} to {newer}',
     'Show the files that changed between the marked commit and this one, below',
-    'Stage and commit your changes', 'Browse the commits', 'Comment on a diff and send the comments to the agent',
+    'Stage and commit your changes', 'Browse the commits', 'See what changed between two states of the tree, and comment on it for the agent',
     'Worktrees, branches, tags and stashes',
     'Checkout (detached)', 'Branch here…', 'Tag here…', 'New worktree from here…', 'Cherry-pick onto {branch}', 'Revert',
     'Reset {branch} here — keep changes staged', 'Reset {branch} here — keep changes', 'Reset {branch} here — discard changes…',

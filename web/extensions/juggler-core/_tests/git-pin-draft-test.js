@@ -4,8 +4,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * Git pin tests, continued: the draft a review's comments make and where it
- * goes, staying current, a narrow board, the scope, the real service, and the
+ * Git pin tests, continued: the notes written on a diff and what the pin says
+ * of them, staying current, a narrow board, the scope, the real service, and the
  * pin under en-XA. One case goes through the real service to the real server,
  * which is what proves the two halves agree about the shape they pass. Split
  * from git-pin-test so each suite fits a unit suite's budget.
@@ -18,7 +18,7 @@ import { servicesFor } from '../../../js/services/extension-services.js';
 import { assert, nextTask, waitFor } from '../../../js-tests/utilities/test-helpers.js';
 import { underPseudoLocale } from '../../../js-tests/utilities/pseudo-locale.js';
 import { isPseudoLocalized } from '../../../sdk/lib/i18n.js';
-import { DEFAULT_SCOPE, SCOPE_PRESETS, SCOPE_SYNTAX, normalizeGitPinParameters } from '../lib/git-scope.js';
+import { DEFAULT_SCOPE, SCOPE_PRESETS, SCOPE_SYNTAX, commitScope, normalizeAgentGitParameters, normalizeGitPinParameters } from '../lib/git-scope.js';
 import gitDescriptor from '../pins/git-pin.meta.js';
 import { repo, manifestOf, mountedPin, pick, pickerChoices, pickerValue, refreshPin } from './git-pin-helpers.js';
 
@@ -74,7 +74,7 @@ export async function runTests(_ctx) {
 
   // --- the draft ------------------------------------------------------------
 
-  await test('the footer counts the batch and offers the two things to do with it', async () => {
+  await test('the footer counts the notes and says where they wait, offering nothing to do with them here', async () => {
     const m = await mounted({
       manifest: manifestOf([{ path: 'a.js', index: 'M', worktree: '.' }]),
       draft: {
@@ -93,20 +93,12 @@ export async function runTests(_ctx) {
       },
     });
     const footer = m.body.querySelector('.review-panel__footer');
-    assert(footer?.textContent?.includes('2 draft comments'),
-      `expected the batch counted, got ${JSON.stringify(footer?.textContent)}`);
-    assert(footer.querySelector('.review-panel__compose') && footer.querySelector('.review-panel__discard'),
-      `both buttons act on the draft, so they live with it:\n${footer.innerHTML}`);
-
-    footer.querySelector('.review-panel__compose').click();
-    await nextTask();
-    assert(m.composes() === 1, `expected one hand-over, got ${m.composes()}`);
-    // Handing the feedback over is not spending it: it is text in a box, which
-    // the reader can still cut down or delete, so the batch is theirs until they
-    // discard it.
-    assert(m.draft().comments.length === 2, 'the comments stay on the draft');
-    assert(m.body.querySelector('.review-panel__footer')?.textContent?.includes('2 draft comments'),
-      'and the footer goes on counting them');
+    assert(footer?.textContent?.includes('2 notes for the agent, waiting above the message box'),
+      `expected the notes counted and placed, got ${JSON.stringify(footer?.textContent)}`);
+    // They are listed, removed and sent above the message box, one place for
+    // every pin that writes them: a second set of controls here would be a
+    // second, partial way to do the same things.
+    assert(!footer.querySelector('button'), `nothing to press in the footer:\n${footer.innerHTML}`);
     m.teardown();
   });
 
@@ -118,6 +110,9 @@ export async function runTests(_ctx) {
     await nextTask();
 
     const save = m.editor().querySelector('.review-panel__save');
+    assert(save.textContent === 'Add note', `a new note says what it is: ${JSON.stringify(save.textContent)}`);
+    assert(String(m.editor().querySelector('label')?.textContent).startsWith('Note for the agent on '),
+      `and whom it is for: ${JSON.stringify(m.editor().querySelector('label')?.textContent)}`);
 
     // The primary action must not be drawn as the secondary one beside it.
     // Identical fills are what made this read as a disabled button.
@@ -132,17 +127,17 @@ export async function runTests(_ctx) {
     m.editor().querySelector('.review-panel__save').click();
     await nextTask();
 
-    // Editing one is not adding one — the comment is replaced in place — so the
-    // button may not claim a second comment is about to appear.
+    // Editing one is not adding one — the note is replaced in place — so the
+    // button may not claim a second note is about to appear.
     m.viewer().querySelector('.diff-comment-edit')?.click();
     await nextTask();
     const editing = m.editor()?.querySelector('.review-panel__save');
-    assert(editing?.textContent === 'Save changes',
+    assert(editing?.textContent === 'Save note',
       `an edit replaces what is there: ${JSON.stringify(editing?.textContent)}`);
     m.teardown();
   });
 
-  await test('one comment is one comment', async () => {
+  await test('one note is one note', async () => {
     const m = await mounted({
       manifest: manifestOf([{ path: 'a.js', index: 'M', worktree: '.' }]),
       draft: {
@@ -154,58 +149,8 @@ export async function runTests(_ctx) {
         }],
       },
     });
-    assert(m.body.querySelector('.review-panel__footer')?.textContent?.includes('1 draft comment'),
+    assert(m.body.querySelector('.review-panel__footer')?.textContent?.includes('1 note for the agent'),
       `expected the singular, got ${JSON.stringify(m.body.querySelector('.review-panel__footer')?.textContent)}`);
-    m.teardown();
-  });
-
-  await test('a hand-over that fails leaves every comment where it was', async () => {
-    const m = await mounted({
-      manifest: manifestOf([{ path: 'a.js', index: 'M', worktree: '.' }]),
-      draft: {
-        version: 1,
-        base: 'head',
-        comments: [{
-          id: 'c_1', group: '', path: 'a.js', side: 'file',
-          lineText: [], body: 'Still unsaid.', revision: 'rev1', createdAt: 1, updatedAt: 1,
-        }],
-      },
-    });
-    m.failCompose(new Error('worker rejected the message'));
-    m.body.querySelector('.review-panel__compose').click();
-    await nextTask();
-    const text = m.text();
-    assert(text.includes("Couldn't put the feedback in the prompt.") && text.includes('worker rejected the message'),
-      `expected the lead and the underlying error:\n${text}`);
-    assert(m.draft().comments.length === 1, 'and the comments are still there — they have not been said yet');
-    assert(m.body.querySelector('.review-panel__footer'), 'so the footer stays too');
-    m.teardown();
-  });
-
-  await test('Discard asks first, then throws the batch away; Keep leaves it', async () => {
-    const m = await mounted({
-      manifest: manifestOf([{ path: 'a.js', index: 'M', worktree: '.' }]),
-      draft: {
-        version: 1,
-        base: 'head',
-        comments: [{
-          id: 'c_1', group: '', path: 'a.js', side: 'file',
-          lineText: [], body: 'Wrong on reflection.', revision: 'rev1', createdAt: 1, updatedAt: 1,
-        }],
-      },
-    });
-    m.body.querySelector('.review-panel__discard').click();
-    await nextTask();
-    assert(m.clears() === 0, 'one click only asks');
-    assert(m.text().includes('Discard the comment? This can’t be undone.'), `it asks, saying how many:\n${m.text()}`);
-    m.body.querySelector('.review-panel__discard-cancel').click();
-    await nextTask();
-    assert(m.clears() === 0 && m.body.querySelector('.review-panel__discard'), 'Keep leaves the batch, and the footer as it was');
-    m.body.querySelector('.review-panel__discard').click();
-    m.body.querySelector('.review-panel__discard-confirm').click();
-    await nextTask();
-    assert(m.clears() === 1, `expected one clear, got ${m.clears()}`);
-    assert(!m.body.querySelector('.review-panel__compose'), 'and nothing left to hand over');
     m.teardown();
   });
 
@@ -213,8 +158,8 @@ export async function runTests(_ctx) {
     const m = await mounted({
       manifest: manifestOf([{ path: 'a.js', index: 'M', worktree: '.' }]),
     });
-    assert(!m.body.querySelector('.review-panel__compose')
-      && m.text().includes('No comments yet. Hover a line and click + to comment on it'), `nothing written yet, and it says how to: ${m.text()}`);
+    assert(!m.body.querySelector('.review-panel__draft-count')
+      && m.text().includes('Notes for the agent: hover a line and click +'), `nothing written yet, and it says how to: ${m.text()}`);
     m.setDraft({
       version: 1,
       base: 'head',
@@ -277,7 +222,7 @@ export async function runTests(_ctx) {
     m.teardown();
   });
 
-  await test('a board with no conversation says so rather than taking comments', async () => {
+  await test('a board with no conversation says so rather than taking notes', async () => {
     const m = await mounted({
       manifest: manifestOf([{ path: 'a.js', index: 'M', worktree: '.' }]),
       draft: null,
@@ -285,7 +230,7 @@ export async function runTests(_ctx) {
     assert(m.viewer(), 'the tree is still worth reading without a conversation');
     assert(!m.viewer().querySelector('.diff-comment-btn'),
       'but there is nowhere to put a comment, so none is offered');
-    assert(m.text().includes('No conversation open, so there is nowhere to put a comment.'),
+    assert(m.text().includes('No conversation open, so there is nowhere to put a note.'),
       `and it says why, rather than leaving the reader to wonder:\n${m.text()}`);
     m.teardown();
   });
@@ -448,6 +393,35 @@ export async function runTests(_ctx) {
     m.teardown();
   });
 
+  await test('a commit one repository has: the others are counted on the scope line, not listed as failures', async () => {
+    const m = await mounted({
+      config: { scope: 'abc1234^1..abc1234' },
+      manifest: manifestOf([{ path: 'a.js', index: '.', worktree: 'M' }], { without: ['libs/a', 'libs/b'] }),
+    });
+    const line = await waitFor(() => m.body.querySelector('.review-panel__scope-text')?.textContent || '', 'the scope line');
+    assert(line.includes('not in 2 other repositories'), `the scope line counts them: ${line}`);
+    assert(!m.body.querySelector('.review-panel__warning-list'), 'and nothing is a warning');
+    m.teardown();
+  });
+
+  await test('a revision no repository has: one error, and no panel of empty repositories', async () => {
+    const failed = { error: 'Unknown revision nosuch', complete: false, files: [], changed: 0, total: 0 };
+    const m = await mounted({
+      config: { scope: 'nosuch..HEAD' },
+      manifest: manifestOf([], {
+        complete: false,
+        warnings: ['Unknown revision nosuch'],
+        warningMessages: [{ key: 'Unknown revision {revision}', params: { revision: 'nosuch' } }],
+        repos: [repo({ ...failed }), repo({ ...failed, path: 'libs/a' }), repo({ ...failed, path: 'libs/b' })],
+      }),
+    });
+    const said = await waitFor(() => m.body.querySelector('.git-pin__error')?.textContent || '', 'the error');
+    assert(said.split('Unknown revision nosuch').length === 2, `said once, in the one error: ${said}`);
+    assert(!m.body.querySelector('.review-panel__group'), 'no repository is drawn empty');
+    assert(m.body.querySelector('.git-pin__scope-select'), 'the scope stays correctable beside it');
+    m.teardown();
+  });
+
   await test('choosing a preset saves it to the pin and reads the tree again in it', async () => {
     const m = await mounted({ manifest: manifestOf([{ path: 'a.js', index: 'M', worktree: '.' }]) });
     pick(m.body.querySelector('.git-pin__scope-select'), '@staged');
@@ -496,6 +470,40 @@ export async function runTests(_ctx) {
     assert(asked?.scope === '@turn' && asked?.conv === 'c9',
       `the opener's turn, not the visible conversation's: ${JSON.stringify(asked)}`);
     assert(m.diffs().at(-1)?.options?.conv === 'c9', `diff asked ${JSON.stringify(m.diffs())}`);
+    m.teardown();
+  });
+
+  await test('a commit the agent opened is a tab of its own, of one repository, named in words', async () => {
+    const sha = 'abcdef1234567890abcdef1234567890abcdef12';
+    assert(JSON.stringify(commitScope(`${sha}^!`)) === JSON.stringify({ commit: sha })
+      && JSON.stringify(commitScope(`${sha}^1..${sha}`)) === JSON.stringify({ commit: sha })
+      && JSON.stringify(commitScope('1234567..abcdef1')) === JSON.stringify({ older: '1234567', newer: 'abcdef1' })
+      && commitScope('main..HEAD') === null, 'a commit and a range of ids are recognised, names are not');
+
+    const opened = normalizeAgentGitParameters({ scope: `${sha}^!`, repository: 'libs/core' }, { conversationId: 'c9' });
+    assert(opened.compareRepo === 'libs/core' && opened.repo === 'libs/core', `confined, and opened on it: ${JSON.stringify(opened)}`);
+    // A pin of the user's whose Changes shows a repository is read the same
+    // way, to tell whether it is the one asked for: its `repo` confines nothing.
+    const theirs = normalizeAgentGitParameters({ repo: 'libs/core' });
+    assert(!('compareRepo' in theirs), `a user's repo is not a confinement: ${JSON.stringify(theirs)}`);
+    assert(gitDescriptor.identity?.(opened) !== gitDescriptor.identity?.(normalizeAgentGitParameters({ scope: `${sha}^!` })),
+      'the same commit asked of every repository is another tab');
+    assert(String(pin.describe(opened).subtitle) === 'Commit abcdef1 in libs/core', `the tab: ${pin.describe(opened).subtitle}`);
+
+    const m = await mounted({ config: opened, manifest: manifestOf([{ path: 'a.js', index: '.', worktree: 'M' }]) });
+    assert(m.reviewOptions().at(-1)?.repo === 'libs/core', `one repository read: ${JSON.stringify(m.reviewOptions())}`);
+    const select = m.body.querySelector('.git-pin__scope-select');
+    const shown = pickerChoices(select).find((c) => c.value === pickerValue(select))?.label;
+    assert(shown === 'Commit abcdef1 in libs/core', `the control names it: ${shown}`);
+    const input = /** @type {HTMLInputElement} */ (m.body.querySelector('.git-pin__scope-input'));
+    assert(input.hidden === true, 'not as an expression in the custom field');
+
+    pick(select, '@staged');
+    await nextTask();
+    await nextTask();
+    assert(!('compareRepo' in (m.configs().at(-1) || {})), `another comparison is every repository's: ${JSON.stringify(m.configs().at(-1))}`);
+    assert(m.reviewOptions().at(-1)?.scope === '@staged' && !('repo' in m.reviewOptions().at(-1)),
+      `and reads them all: ${JSON.stringify(m.reviewOptions().at(-1))}`);
     m.teardown();
   });
 
@@ -577,7 +585,7 @@ export async function runTests(_ctx) {
     assert(drawnBodies.length === 1 && drawnBodies[0]?.includes('Body staged'),
       `only this scope's comment is drawn on the diff: ${JSON.stringify(drawnBodies)}`);
     const footer = m.body.querySelector('.review-panel__footer')?.textContent || '';
-    assert(footer.includes('2 draft comments') && footer.includes('Working tree against HEAD (1)'),
+    assert(footer.includes('2 notes for the agent') && footer.includes('Working tree against HEAD (1)'),
       `every comment still goes out together, and the footer says where they are: ${footer}`);
     // Each other comparison is a link there — a visit, which leaves the pin's own alone.
     const link = /** @type {HTMLElement|null} */ (m.body.querySelector('.review-panel__elsewhere-link'));

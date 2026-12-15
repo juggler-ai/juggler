@@ -145,11 +145,82 @@ export function normalizeGitPinParameters(parameters, origin) {
   const workspace = pinnedWorkspace(parameters);
   const byHand = parameters?.follow === false;
   const conv = scope === TURN_SCOPE ? (turnConversation(parameters) || (origin?.conversationId || '').trim()) : '';
+  const compareRepo = compareRepoOf(parameters);
   return {
     ...(byHand ? { workspace, follow: false } : workspace ? { workspace } : {}),
     ...(scope === DEFAULT_SCOPE ? {} : { scope }),
     ...(conv ? { conv } : {}),
+    ...(compareRepo !== null ? { compareRepo } : {}),
   };
+}
+
+/**
+ * The Git pin's parameters as the agent gives them, or as a stored config
+ * holds them: those of {@link normalizeGitPinParameters}, with the agent's
+ * `repository` — the one repository the comparison is of — stored as
+ * `compareRepo`, and as `repo` too, so Changes and History open on it. It has
+ * a name of its own because a config's `repo` is only where Changes looks,
+ * and a stored config is read here as well, to tell whether a pin the user
+ * made is the one asked for.
+ * @param {Record<string, unknown>} parameters - What the agent gave, or a config.
+ * @param {{conversationId?: string}} [origin] - The conversation that asked.
+ * @returns {Record<string, unknown>} The normalized parameters.
+ */
+export function normalizeAgentGitParameters(parameters, origin) {
+  const { repository, ...rest } = parameters || {};
+  const out = normalizeGitPinParameters(typeof repository === 'string' ? { ...rest, compareRepo: repository } : rest, origin);
+  return typeof repository === 'string' && out.compareRepo ? { ...out, repo: out.compareRepo } : out;
+}
+
+/**
+ * The one repository a Git pin's comparison is confined to: a path relative to
+ * the tree, '' its root repository. A commit lives in one repository of many,
+ * and a pin comparing one says which.
+ * @param {Record<string, unknown>|null|undefined} parameters - Its config or parameters.
+ * @returns {string|null} The repository, or null for a pin that compares every one.
+ */
+export function compareRepoOf(parameters) {
+  const repo = parameters?.compareRepo;
+  return typeof repo === 'string' ? repo.trim().replace(/^\/+|\/+$/g, '') : null;
+}
+
+/** A whole or abbreviated object id, as a scope names a commit by. */
+const OBJECT_ID = '[0-9a-fA-F]{7,64}';
+
+/**
+ * What a scope naming commits by id compares, when it is one of the two shapes
+ * a person would call by name: one commit's own change (`X^!`, `X^..X`,
+ * `X~1..X`), or the change between two commits (`A..B`).
+ * @param {string} scope - A normalized scope.
+ * @returns {{commit: string}|{older: string, newer: string}|null} The commits, or null.
+ */
+export function commitScope(scope) {
+  const [, alone = ''] = new RegExp(`^(${OBJECT_ID})\\^!$`).exec(scope) || [];
+  if (alone) return { commit: alone };
+  const [, parent = '', child = ''] = new RegExp(`^(${OBJECT_ID})(?:\\^1?|~1?)\\.\\.(${OBJECT_ID})$`).exec(scope) || [];
+  if (parent && parent === child) return { commit: child };
+  const [, older = '', newer = ''] = new RegExp(`^(${OBJECT_ID})\\.\\.(${OBJECT_ID})$`).exec(scope) || [];
+  if (older && newer) return { older, newer };
+  return null;
+}
+
+/**
+ * A comparison of commits named in words, with the repository it is of, if one
+ * is named: "Commit abc1234 in libs/core". Only for what {@link commitScope}
+ * recognises; anything else is shown as typed.
+ * @param {string} scope - A normalized scope.
+ * @param {string|null} repo - The repository it is confined to ({@link compareRepoOf}).
+ * @param {(source: string, params?: Record<string, unknown>) => string} [say] -
+ *   How to word it: the translator by default, or one that keeps the English.
+ * @returns {string} The name, or '' when the scope has none.
+ */
+export function comparisonName(scope, repo, say = t) {
+  const commits = commitScope(scope);
+  if (!commits) return '';
+  const comparison = 'commit' in commits
+    ? say(markForTranslation('Commit {sha}'), { sha: commits.commit.slice(0, 7) })
+    : say(markForTranslation('Changes from {older} to {newer}'), { older: commits.older.slice(0, 7), newer: commits.newer.slice(0, 7) });
+  return repo ? say(markForTranslation('{comparison} in {repo}'), { comparison, repo }) : comparison;
 }
 
 /**

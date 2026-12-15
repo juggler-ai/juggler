@@ -82,11 +82,15 @@ Pop out moves it into a window of its own. Built-in pins:
 
 - **Plan**, **Todos** — the plan or checklist of the thread you are reading (else its
   nearest parent with one). Read-only; they change through their tools.
-- **Git** — for the project or the visible conversation's workspace: Changes, History
-  and Refs. Review against HEAD (default), staged, a branch, the last commit or any diff
-  range; comment on lines (kept with the conversation, then Add to prompt puts them in its
-  message box as one message); commit and push, with Auto-generate writing the message.
-  Clicking a stash shows its changes in Review, with Back to where you were. History
+- **Git** — for the project or the visible conversation's workspace: Changes, History,
+  Compare and Refs. Compare shows the working tree against HEAD (default), staged, a
+  branch, the last commit or any diff range; write notes for the agent on lines (in
+  Compare or a History commit) — they wait above the visible thread's message box, which
+  lists and removes them, and go with your next message (or alone, with Send notes);
+  commit and push, with
+  Auto-generate writing the message. A pin the agent opens on a commit is its own tab,
+  named by the commit and its repository. Clicking a stash shows its changes in Compare,
+  with Back to where you were. History
   compares two commits (shift-click one) and rewrites commits (reword, fix up, move,
   drop, squash) each with an Undo. Conflicted files show a banner whose Resolve with an
   agent starts a conversation to fix them. It reads git, so hand edits show too.

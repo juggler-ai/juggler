@@ -115,15 +115,92 @@ func TestGitReviewReportsTheScopeItResolved(t *testing.T) {
 	}
 }
 
-// A revision one repository does not have leaves that repository listed,
-// unreviewed and saying why, and the review incomplete.
+// A revision no repository has leaves each listed, unreviewed and saying why,
+// and the review incomplete — said once, however many repositories lack it.
 func TestGitReviewNamesARepositoryTheScopeCannotResolveIn(t *testing.T) {
 	t.Parallel()
 	p := scopedProject(t)
+	nested := p.nested("libs/lib")
+	nested.write("lib.txt", "lib\n")
+	nested.commit("init")
+
 	resp := p.scopeReview("nosuch...HEAD")
-	repo := resp.repo(t, "")
-	if resp.Complete || repo.Complete || !strings.Contains(repo.Error, "nosuch") || len(repo.Files) != 0 {
-		t.Errorf("review = complete %v, repo %+v; want it incomplete, naming nosuch, listing nothing", resp.Complete, repo)
+	for _, rel := range []string{"", "libs/lib"} {
+		repo := resp.repo(t, rel)
+		if repo.Complete || !strings.Contains(repo.Error, "nosuch") || len(repo.Files) != 0 {
+			t.Errorf("repo %q = %+v; want it incomplete, naming nosuch, listing nothing", rel, repo)
+		}
+	}
+	if resp.Complete || len(resp.Warnings) != 1 || resp.Warnings[0] != "Unknown revision nosuch" {
+		t.Errorf("review = complete %v, warnings %q; want incomplete with one warning naming nosuch", resp.Complete, resp.Warnings)
+	}
+	if len(resp.Without) != 0 {
+		t.Errorf("Without = %v, want nothing left out when no repository has the revision", resp.Without)
+	}
+}
+
+// A commit lives in one repository of many. The others have nothing in that
+// comparison rather than failing to show it: they are left out, named in
+// Without, and the review is not incomplete for them.
+func TestGitReviewLeavesOutRepositoriesWithoutTheRevision(t *testing.T) {
+	t.Parallel()
+	p := scopedProject(t)
+	for _, rel := range []string{"libs/a", "libs/b"} {
+		nested := p.nested(rel)
+		nested.write("lib.txt", "lib\n")
+		nested.commit("init")
+	}
+	head := strings.TrimSpace(p.git("rev-parse", "HEAD"))
+
+	resp := p.scopeReview(head + "^1.." + head)
+	if got := resp.paths(); len(got) != 1 || got[0] != "" {
+		t.Fatalf("repositories = %v, want only the root, which has the commit", got)
+	}
+	if got := strings.Join(resp.Without, " "); got != "libs/a libs/b" {
+		t.Errorf("Without = %q, want libs/a libs/b", got)
+	}
+	if !resp.Complete || len(resp.Warnings) != 0 {
+		t.Errorf("review = complete %v, warnings %q; want complete, no warnings", resp.Complete, resp.Warnings)
+	}
+	if got := fileCodes(resp.repo(t, "")); got != "feature.txt:.A" {
+		t.Errorf("files = %s, want feature.txt:.A", got)
+	}
+}
+
+// Confined to one repository, a review reads that one alone, and a commit it
+// does not have is a failure rather than a reason to leave it out.
+func TestGitReviewRepoReadsOneRepository(t *testing.T) {
+	t.Parallel()
+	p := scopedProject(t)
+	nested := p.nested("libs/lib")
+	nested.write("lib.txt", "lib\n")
+	nested.commit("init")
+	head := strings.TrimSpace(p.git("rev-parse", "HEAD"))
+	scope, err := ParseScope(head + "^1.." + head)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := ReviewRepo(t.Context(), p.root, "", scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := resp.paths(); len(got) != 1 || got[0] != "" || !resp.Complete {
+		t.Fatalf("repositories = %v, complete %v; want the root alone, complete", got, resp.Complete)
+	}
+
+	resp, err = ReviewRepo(t.Context(), p.root, "libs/lib", scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lib := resp.repo(t, "libs/lib")
+	if resp.Complete || len(resp.Warnings) != 1 || !strings.Contains(lib.Error, head) || len(resp.Without) != 0 {
+		t.Errorf("review = complete %v, warnings %q, error %q, without %v; want one failure naming the commit",
+			resp.Complete, resp.Warnings, lib.Error, resp.Without)
+	}
+
+	if _, err := ReviewRepo(t.Context(), p.root, "no/such", scope); !refused(err) {
+		t.Errorf("ReviewRepo of no repository = %v, want a refusal", err)
 	}
 }
 

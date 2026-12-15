@@ -91,12 +91,14 @@ func TestGitReviewWarningsCarryMessages(t *testing.T) {
 		t.Errorf("WarningMessages = %+v, want the unreadable repository's", resp.WarningMessages)
 	}
 
-	// The root repository has no path, and the warning words it.
-	scope, err := ParseScope("no-such-revision")
+	// The root repository has no path, and the warning words it. A repository
+	// with no commits has no last commit to compare.
+	empty := newGitProject(t)
+	scope, err := ParseScope("@last")
 	if err != nil {
 		t.Fatal(err)
 	}
-	scoped := Review(t.Context(), p.root, scope)
+	scoped := Review(t.Context(), empty.root, scope)
 	assertWarningMessages(t, scoped)
 	found = false
 	for i, m := range scoped.WarningMessages {

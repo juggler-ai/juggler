@@ -1996,7 +1996,7 @@ class Conversation {
    * @param {string} userMessage - User's message content
    * @param {string|null} [threadItemId] - Thread item ID if sending from a thread column
    * @param {import('./message-thread.js').MessageThread} [messageThread] - Column-scoped message thread
-   * @param {{preemptProcessing?: boolean, consumeComposer?: boolean, interpretCommands?: boolean, attachments?: Array<{id:string,mime:string,filename:string,bytes:number,width:number,height:number}>, skills?: string[], schedule?: SendSchedule, shellCommand?: string, slashCommand?: {name: string, args?: string}}} [options] -
+   * @param {{preemptProcessing?: boolean, consumeComposer?: boolean, interpretCommands?: boolean, attachments?: Array<{id:string,mime:string,filename:string,bytes:number,width:number,height:number}>, skills?: string[], schedule?: SendSchedule, shellCommand?: string, slashCommand?: {name: string, args?: string}, reviewNotes?: string[]}} [options] -
    *   When `preemptProcessing` is set, an in-flight turn is cancelled-and-settled
    *   (worker truth) before this message is delivered, instead of the message
    *   being silently dropped by the "already processing" guard. A visible notice
@@ -2027,6 +2027,11 @@ class Conversation {
    *   make (a user-defined `send`-mode command's expanded prompt, `/shell`'s
    *   command line), or refused with the reason it can't be
    *   (SlashCommandHandler.resolveScheduled).
+   *
+   *   `reviewNotes` are the ids of the thread's notes on code that the message
+   *   carries (the composer wrote them into it). They leave the thread's review
+   *   draft at the moment the box is cleared, so a send refused before that
+   *   keeps them, and a note written while the send was on its way is kept.
    * @returns {Promise<string|null>} null when the message was delivered (or a
    *   slash command was handled); otherwise a short reason describing which
    *   guard dropped it. The drop is silent for users (the UI guard normally
@@ -2253,6 +2258,9 @@ class Conversation {
     // thread we sent to and no other (see _requestComposerClear).
     if (consumeComposer) {
       this._requestComposerClear(this._targetThreadId(messageThread, threadItemId));
+    }
+    if (options.reviewNotes?.length && messageThread) {
+      messageThread.removeReviewComments(options.reviewNotes);
     }
 
     // Cancel any pending approval dialogs for this conversation — but NOT

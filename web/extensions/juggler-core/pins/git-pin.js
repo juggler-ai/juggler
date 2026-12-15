@@ -18,6 +18,8 @@ import {
   SCOPE_PRESETS,
   SCOPE_SYNTAX,
   TURN_SCOPE,
+  compareRepoOf,
+  comparisonName,
   normalizeGitPinParameters,
   isPinned,
   pinnedWorkspace,
@@ -150,7 +152,7 @@ function english(source, params) {
 const PLACES = /** @type {const} */ ([
   { id: 'changes', label: markForTranslation('Changes'), hint: markForTranslation('Stage and commit your changes') },
   { id: 'history', label: markForTranslation('History'), hint: markForTranslation('Browse the commits') },
-  { id: 'review', label: markForTranslation('Review'), hint: markForTranslation('Comment on a diff and send the comments to the agent') },
+  { id: 'review', label: markForTranslation('Compare'), hint: markForTranslation('See what changed between two states of the tree, and comment on it for the agent') },
   { id: 'refs', label: markForTranslation('Refs'), hint: markForTranslation('Worktrees, branches, tags and stashes') },
 ]);
 
@@ -221,6 +223,9 @@ const CUSTOM = 'custom';
 
 /** The select's value for a comparison opened from elsewhere, which no expression can be. */
 const VISIT = '\u0000visit';
+
+/** The select's value for the pin's own comparison of commits, named in words ({@link comparisonName}). */
+const NAMED = '\u0000named';
 
 /**
  * A short object id, as a person reads one.
@@ -324,7 +329,28 @@ function scopeDetail(review, scope, named) {
   }
   if (review.workspace) parts.push(t('in {workspace}', { workspace: review.workspace }));
   if (resolved && scope !== DEFAULT_SCOPE && !named) parts.push(resolvedPhrase(resolved));
+  // The repositories that do not have the commits compared: not failures, just
+  // not part of this comparison, so counted rather than each listed.
+  const without = (review.without || []).length;
+  if (without > 0) {
+    parts.push(t('{count, plural, one {not in # other repository} other {not in # other repositories}}', { count: without }));
+  }
   return parts.join(' · ');
+}
+
+/**
+ * Whether a review reached nothing for one reason the server has already said
+ * once for all of them: every repository failed, listed no file, and failed in
+ * the very words of a warning — a revision none of them has. There is no panel
+ * to show then, only that sentence. A repository that failed for its own
+ * reason (one git could not read) is still listed with it.
+ * @param {import('../lib/git-client.js').GitReview} review - What the server reported.
+ * @returns {boolean} Whether nothing was reached.
+ */
+function reachedNothing(review) {
+  const repos = review.repos || [];
+  const said = new Set(review.warnings || []);
+  return repos.length > 0 && repos.every((repo) => repo.error && said.has(repo.error) && (repo.files || []).length === 0);
 }
 
 /**
@@ -462,7 +488,8 @@ class GitPin extends PinboardItemType {
    */
   describe(config) {
     const scope = normalizeScope(config?.scope);
-    return { title: this.name, subtitle: scope === DEFAULT_SCOPE ? t('Review changes') : scopeName(scope) };
+    if (scope === DEFAULT_SCOPE) return { title: this.name, subtitle: t('Review changes') };
+    return { title: this.name, subtitle: comparisonName(scope, compareRepoOf(config)) || scopeName(scope) };
   }
 
   /**
@@ -488,11 +515,12 @@ class GitPin extends PinboardItemType {
    * @param {Record<string, unknown>} a - One config.
    * @param {Record<string, unknown>} b - The other.
    * @returns {boolean} True for the same scope of the same tree (and, for
-   *   `@turn`, of the same conversation).
+   *   `@turn`, of the same conversation; for one confined to a repository, of
+   *   the same repository).
    */
   isSameConfig(a, b) {
     return normalizeScope(a?.scope) === normalizeScope(b?.scope) && treeKeyOf(a) === treeKeyOf(b)
-      && turnConversation(a) === turnConversation(b);
+      && turnConversation(a) === turnConversation(b) && compareRepoOf(a) === compareRepoOf(b);
   }
 
   /**
@@ -689,6 +717,8 @@ class GitPin extends PinboardItemType {
       className: 'git-pin__scope-select',
       label: t('Compare'),
       onChoose: (value) => {
+        // The comparison already shown, by its name: nothing to change.
+        if (value === NAMED) return;
         if (value === CUSTOM) {
           input.hidden = false;
           apply.hidden = false;
@@ -719,11 +749,21 @@ class GitPin extends PinboardItemType {
     /** @returns {string[]} The expressions this pin remembers. */
     const recent = () => normalizeRecent(config.recent);
 
+    /**
+     * The pin's own comparison in words, when it compares commits by id.
+     * @param {Wording} [say] - `t` for the screen, {@link english} for a comment.
+     * @returns {string} The name, or '' when it has none.
+     */
+    const ownName = (say = t) => (scopePreset(scope) ? '' : comparisonName(scope, compareRepoOf(config), say));
+
     const syncControls = () => {
       // @turn compares a conversation's turn, so it is offered only when there is
       // one, and kept while the pin shows it so the control still names it.
       const offerTurn = Boolean(turnConv()) || scope === TURN_SCOPE;
-      const custom = !visit && !scopePreset(scope);
+      // A comparison of commits — the agent's, usually — is offered by its name,
+      // not as an expression in the custom field.
+      const named = visit ? '' : ownName();
+      const custom = !visit && !scopePreset(scope) && !named;
       /** @type {import('./git/menu-select.js').MenuChoice[]} */
       const choices = SCOPE_PRESETS.filter((preset) => offerTurn || preset.id !== TURN_SCOPE)
         .map((preset) => ({ value: preset.id, label: t(preset.label), detail: t(preset.description), title: t(preset.description) }));
@@ -734,7 +774,8 @@ class GitPin extends PinboardItemType {
       }
       choices.push({ value: CUSTOM, label: t('Custom…'), group: t('Other') });
       if (visit) choices.push({ value: VISIT, label: visit.label, group: t('Other') });
-      select.set(choices, visit ? VISIT : custom ? CUSTOM : scope);
+      if (named) choices.push({ value: NAMED, label: named, group: t('Other') });
+      select.set(choices, visit ? VISIT : named ? NAMED : custom ? CUSTOM : scope);
       input.hidden = !custom;
       apply.hidden = !custom;
       hint.hidden = !custom;
@@ -759,15 +800,16 @@ class GitPin extends PinboardItemType {
       // beside the words describing what it chose; without one there is no
       // panel, and it sits above the message it may have caused in a row of
       // its own, drawn as the panel's is, so it stays where it was.
-      const inPanel = Boolean(review && !review.gitMissing && (review.repos || []).length > 0);
+      const unreached = Boolean(review && !review.gitMissing && reachedNothing(review));
+      const inPanel = Boolean(review && !review.gitMissing && !unreached && (review.repos || []).length > 0);
       // In either row, the row spaces it.
-      bar.classList.toggle('git-pin__scope-bar--in-panel', inPanel || Boolean(error || visit));
+      bar.classList.toggle('git-pin__scope-bar--in-panel', inPanel || Boolean(error || visit || unreached));
       if (inPanel) {
         body.replaceChildren(content);
         panel.setScopeControl(bar);
       } else {
         panel.setScopeControl(null);
-        if (error || visit) {
+        if (error || visit || unreached) {
           barRow.replaceChildren(bar);
           body.replaceChildren(barRow, content);
         } else {
@@ -797,6 +839,17 @@ class GitPin extends PinboardItemType {
         return;
       }
 
+      if (unreached) {
+        // The sentence the server made of however many repositories it went
+        // wrong in, not a panel of repositories each with nothing in it.
+        const messages = review.warningMessages || [];
+        const said = (review.warnings || []).map((warning, i) => serverText(messages[i], warning)).join(' ');
+        content.replaceChildren(inlineError('git-pin__error',
+          t("Couldn't compare {scope}. {error}", { scope: visit ? visit.label : ownName() || scopeName(scope), error: said }), () => { void refresh(); }));
+        if (error) content.append(inlineError('git-pin__error', t("Couldn't refresh. {error}", { error }), () => { void refresh(); }));
+        return;
+      }
+
       if ((review.repos || []).length === 0) {
         // Already the whole answer: the tab says what the pin is for, and this
         // says why there is none of it. Centred like every other empty card.
@@ -813,7 +866,10 @@ class GitPin extends PinboardItemType {
         // changes what is shown sets `drawn` back to null first.
         const again = drawn !== null;
         drawn = review;
-        panel.setManifest(toManifest(review, reviewScope, reviewVisit), again ? { quiet: true } : undefined);
+        // A comparison named in words — opened from elsewhere, or the pin's own
+        // commits — is called that on screen and in the comments written in it.
+        const own = !reviewVisit && reviewScope === scope && ownName() ? { label: ownName(), comment: ownName(english) } : null;
+        panel.setManifest(toManifest(review, reviewScope, reviewVisit || own), again ? { quiet: true } : undefined);
       }
       // A failed refresh keeps the last good review on screen and says so
       // underneath: blanking the panel loses more than the staleness costs.
@@ -826,8 +882,11 @@ class GitPin extends PinboardItemType {
       const named = visit ? { label: visit.label, comment: visit.comment } : null;
       const conv = asked === TURN_SCOPE ? turnConv() : '';
       askedConv = conv;
+      // A pin confined to one repository reads that one; a comparison opened
+      // from elsewhere says nothing of it, and reads them all.
+      const confined = visit ? null : compareRepoOf(config);
       try {
-        const reading = gitOf().review({ scope: asked, ...(conv ? { conv } : {}), ...workspaceOption() });
+        const reading = gitOf().review({ scope: asked, ...(conv ? { conv } : {}), ...(confined !== null ? { repo: confined } : {}), ...workspaceOption() });
         if (review) reviewBusy.track(reading);
         const next = await reading;
         if (!live || mine !== generation) return;
@@ -895,8 +954,10 @@ class GitPin extends PinboardItemType {
         scope = next;
         const saved = { ...config };
         delete saved.scope;
-        // A turn chosen here is the visible conversation's, whichever that is.
+        // A turn chosen here is the visible conversation's, whichever that is,
+        // and any comparison chosen here is of every repository.
         delete saved.conv;
+        delete saved.compareRepo;
         if (next !== DEFAULT_SCOPE) saved.scope = next;
         if (!scopePreset(next)) saved.recent = normalizeRecent([next, ...recent()]);
         writeInPlace(saved, 'scope');

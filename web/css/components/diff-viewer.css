@@ -591,8 +591,12 @@ diff-viewer .diff-file-comment-list.stale .diff-comment {
 
 /* An incomplete review has to be as visible as the list it is incomplete
    relative to; a partial list drawn as a whole one is the one failure here that
-   the reader cannot detect. */
+   the reader cannot detect. Visible, but never at the diff's expense: past a
+   share of the panel the list scrolls in its own box. */
 .review-panel__warnings {
+    flex: 0 0 auto;
+    max-height: 30%;
+    overflow-y: auto;
     padding: var(--space-8) var(--space-10);
     border-radius: var(--radius-lg);
     background: color-mix(in srgb, var(--danger) 8%, transparent);
@@ -885,8 +889,8 @@ diff-viewer .diff-file-comment-list.stale .diff-comment {
     gap: var(--toolbar-gap);
 }
 
-/* Both buttons act on the draft, not on the Pinboard item, so they live with the
-   count of what they would act on rather than in the item toolbar. */
+/* What the notes written here come to, and where they wait: the message box,
+   which is where they are listed, removed and sent. */
 .review-panel__footer {
     display: flex;
     flex-wrap: wrap;
@@ -907,15 +911,9 @@ diff-viewer .diff-file-comment-list.stale .diff-comment {
     color: var(--text-tertiary);
 }
 
-/* Where the comments are kept, after how to write one: its own line. */
+/* Where the notes are kept, after how to write one: its own line. */
 .review-panel__footer-kept {
     flex-basis: 100%;
-}
-
-.review-panel__footer-ask {
-    flex: 1;
-    min-width: 0;
-    color: var(--text-secondary);
 }
 
 .review-panel__elsewhere {
@@ -927,17 +925,8 @@ diff-viewer .diff-file-comment-list.stale .diff-comment {
     color: var(--text-tertiary);
 }
 
-.review-panel__handed {
-    display: flex;
-    flex-basis: 100%;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--toolbar-gap);
-    color: var(--text-secondary);
-}
-
-/* In the Review panel, commenting is what the diff is for: the + beside each
-   line stays faintly in sight, rather than only under the pointer. */
+/* In the review panel, writing notes is what the diff is for: the + beside
+   each line stays faintly in sight, rather than only under the pointer. */
 .review-panel__diff diff-viewer .diff-comment-btn {
     opacity: 0.3;
 }
@@ -951,6 +940,22 @@ diff-viewer .diff-file-comment-list.stale .diff-comment {
     flex-basis: 100%;
     color: var(--text-tertiary);
     overflow-wrap: anywhere;
+}
+
+/* A note in the review panel is a message to the agent that has not gone yet,
+   so it wears the user's message bubble rather than a review thread's rule. */
+.review-panel__diff diff-viewer .diff-comment {
+    max-width: 85%;
+    margin-left: auto;
+    padding: var(--space-6) var(--space-12);
+    border-radius: var(--radius-bubble);
+    background: var(--bubble-user-bg);
+    color: var(--bubble-user-text);
+}
+
+.review-panel__diff diff-viewer .diff-comment + .diff-comment {
+    margin-top: var(--space-6);
+    border-top: none;
 }
 
 /* DiffViewer inside properties panel */

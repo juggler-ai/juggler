@@ -116,6 +116,90 @@ reply-suggestions .reply-suggestion:hover {
     background: var(--bubble-user-bg-hover);
 }
 
+/* Notes on code waiting to go with the next message (composer-notes.js): a
+   line above the box, and the list under it while open. Hidden with no notes,
+   so it costs an ordinary box nothing. */
+composer-box composer-notes:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    padding: var(--space-6) var(--space-12);
+    border: 0.0625rem solid var(--border-color);
+    border-radius: var(--radius-lg);
+    font-size: var(--font-size-sm);
+}
+
+composer-box .composer-notes__bar {
+    display: flex;
+    align-items: center;
+    gap: var(--toolbar-gap);
+    min-width: 0;
+}
+
+composer-box .composer-notes__toggle {
+    flex: 1;
+    min-width: 0;
+    padding: var(--space-2) var(--space-4);
+    overflow: hidden;
+    color: var(--text-secondary);
+    font: inherit;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+composer-box .composer-notes__toggle::before {
+    display: inline-block;
+    margin-right: var(--space-6);
+    content: "▸";
+    transition: transform var(--transition-base);
+}
+
+composer-box .composer-notes__toggle[aria-expanded="true"]::before {
+    transform: rotate(90deg);
+}
+
+/* At most six rows tall; a longer list scrolls, and draws only what is in view. */
+composer-box .composer-notes__list {
+    height: calc(var(--composer-notes-rows) * 1.75rem);
+    overflow-y: auto;
+}
+
+composer-box .composer-notes__row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    min-width: 0;
+}
+
+composer-box .composer-notes__where {
+    flex: 0 1 auto;
+    max-width: 50%;
+    color: var(--text-secondary);
+    font-family: var(--font-mono);
+}
+
+composer-box .composer-notes__text {
+    flex: 1 1 0;
+    min-width: 0;
+    color: var(--text-primary);
+}
+
+composer-box .composer-notes__remove {
+    flex-shrink: 0;
+    padding: 0 var(--space-4);
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: var(--font-size-lg);
+    line-height: 1;
+    cursor: pointer;
+}
+
+composer-box .composer-notes__remove:hover {
+    color: var(--text-primary);
+}
+
 /* Staged image-attachment chip row. Hidden until it holds chips so it adds no
    vertical space to an empty input. Rebuilt independently of the textarea so
    re-rendering chips never disturbs the caret. */

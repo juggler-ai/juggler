@@ -374,6 +374,8 @@ function asReview(data) {
     ...(data?.gitMissing ? { gitMissing: data.gitMissing } : {}),
     complete: data?.complete === true,
     warnings: Array.isArray(data?.warnings) ? data.warnings.map(String) : [],
+    ...(Array.isArray(data?.warningMessages) ? { warningMessages: data.warningMessages } : {}),
+    without: Array.isArray(data?.without) ? data.without.map(String) : [],
     repos: repos.map((/** @type {any} */ repo) => ({
       ...repo,
       complete: repo?.complete === true,
@@ -484,10 +486,12 @@ export function gitClient(services, signal) {
       const generation = _generation;
       const scope = options?.scope || '';
       const conv = options?.conv || '';
-      const key = `${tree}\u0000${scope}\u0000${conv}`;
+      const repo = typeof options?.repo === 'string' ? options.repo : null;
+      const key = `${tree}\u0000${scope}\u0000${conv}\u0000${repo ?? '\u0000'}`;
       let pending = _reviews.get(key);
       if (!pending) {
-        const request = services.ops.client('git', 'review', { scope, conv }, { workspace: tree }).finally(() => {
+        const params = { scope, conv, ...(repo !== null ? { repo } : {}) };
+        const request = services.ops.client('git', 'review', params, { workspace: tree }).finally(() => {
           if (_reviews.get(key) === request) _reviews.delete(key);
         });
         _reviews.set(key, request);
@@ -718,6 +722,9 @@ export function __scriptGitClients(factory) {
  *   what to install, as a server message for `serverText()`. Each repository is
  *   still listed, unread, with its `error`
  * @property {GitReviewRepo[]} repos - Every repository found, root repo first
+ * @property {string[]} without - The repositories left out because they do not
+ *   have a revision the scope names, while another does: a commit lives in one
+ *   repository of many. By path, sorted; always an array
  */
 
 /**
@@ -859,7 +866,7 @@ export function __scriptGitClients(factory) {
  *   The same bounded status, read once for the tree of one workspace ('' for the
  *   project) rather than the one in view, and shared with nothing. Rejects on a
  *   refusal or failure with the server's reason, and when cancelled.
- * @property {(options?: {signal?: AbortSignal, scope?: string, workspace?: string, conv?: string}) => Promise<GitReview>} review -
+ * @property {(options?: {signal?: AbortSignal, scope?: string, workspace?: string, conv?: string, repo?: string}) => Promise<GitReview>} review -
  *   Read the whole working tree for review: every repository, every changed file,
  *   nothing skipped for being expensive, and whatever could not be reached named
  *   in `warnings` rather than quietly left out. Ask when a review is opened or
@@ -871,6 +878,8 @@ export function __scriptGitClients(factory) {
  *   tree against `HEAD`. A scope the host cannot read rejects, with the reason.
  *   `workspace` names the workspace whose tree to read; omit it for the tree
  *   of the workspace the visible conversation works in, or the project's.
+ *   `repo` confines the read to that one repository ('' the root's own), as a
+ *   comparison of commits browsed in it is; a repository not in the tree rejects.
  *   `conv` names the conversation whose turn the `@turn` scope compares against,
  *   and is required with it.
  * @property {(repo: string, path: string, options?: {signal?: AbortSignal, contextLines?: number, scope?: string, workspace?: string, conv?: string}) => Promise<GitDiff>} diff -

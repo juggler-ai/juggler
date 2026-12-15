@@ -466,8 +466,19 @@ func unknownRevision(rev string) error {
 	if rev == "HEAD" {
 		return gitrepo.Refuse(msg.NewError("This repository has no commits yet"))
 	}
-	return gitrepo.Refuse(msg.NewError("Unknown revision {revision}", "revision", rev))
+	return &missingRevision{RequestError: gitrepo.Refuse(msg.NewError("Unknown revision {revision}", "revision", rev)), rev: rev}
 }
+
+// missingRevision is the refusal of a named revision this repository does not
+// have — a *gitrepo.RequestError like any refusal, told apart so a review of
+// many repositories can see that a commit simply lives in another of them.
+type missingRevision struct {
+	*gitrepo.RequestError
+	rev string
+}
+
+// Unwrap returns the refusal, so errors.As finds a *gitrepo.RequestError.
+func (e *missingRevision) Unwrap() error { return e.RequestError }
 
 // resolveWithParent is the commit rev names and what its own change is
 // compared against: its first parent, or for a root commit the tree of

@@ -84,15 +84,23 @@ import {
   updateScheduleButton,
 } from './composer-schedule.js';
 import { buildHistoryMenu } from './composer-history.js';
+import {
+  bindComposerNotes,
+  notesForSend,
+  pendingNotes,
+  unbindComposerNotes,
+  withNotes,
+} from './composer-notes.js';
 
 /**
  * Composer component for sending messages.
  *
- * Four self-contained corners of it live in companion modules, each taking
+ * Five self-contained corners of it live in companion modules, each taking
  * this element as their first argument: composer-attachments.js (image and
  * text-file staging), composer-paste-tokens.js (pasted-text placeholders),
- * composer-schedule.js (send after a delay) and composer-history.js (the
- * prompt-history popup). What stays here is the box itself — text, drafts,
+ * composer-schedule.js (send after a delay), composer-history.js (the
+ * prompt-history popup) and composer-notes.js (the notes on code that go with
+ * the next message). What stays here is the box itself — text, drafts,
  * history, sending, and the menus.
  */
 
@@ -356,6 +364,7 @@ class Composer extends JugglerElement {
     }
     this._syncChromeHide();
     this._bindHostListeners();
+    bindComposerNotes(this);
     // Take an unclaimed keyboard on arrival — except in a sub-thread column,
     // whose box gets focus only through conversation-tab's Rule 15. That rule
     // stands down while the arrow keys are walking the item list, which is
@@ -372,6 +381,7 @@ class Composer extends JugglerElement {
     // The host-level listeners and the pointer-type watch.
     super.disconnectedCallback();
     this._releaseRenderBindings();
+    unbindComposerNotes(this);
     // Drop a queued height measurement: it would resolve against a detached box
     // and measure nothing.
     this._cancelScheduledAutoResize();
@@ -934,7 +944,8 @@ class Composer extends JugglerElement {
 
   /**
    * Whether the composer currently holds nothing sendable — no non-whitespace
-   * text and no staged attachments or dropped text files. This is the single
+   * text, no staged attachments or dropped text files, and no notes on code
+   * waiting on its thread. This is the single
    * definition of "empty" shared by the Send button (which can't send an empty
    * message), the schedule button (which mustn't arm a delayed send that would
    * silently fire nothing), and the "is the user mid-message?" test that decides
@@ -945,7 +956,7 @@ class Composer extends JugglerElement {
     const textarea = this.querySelector('textarea');
     const hasText = !!(textarea && textarea.value.trim());
     const hasAttachments = this._resolvedAttachments().length > 0 || this._pendingTextFiles.length > 0;
-    return !hasText && !hasAttachments;
+    return !hasText && !hasAttachments && pendingNotes(this).length === 0;
   }
 
   /**
@@ -1564,12 +1575,15 @@ class Composer extends JugglerElement {
     // valid send: the text files become context items ahead of the (empty) user
     // message, exactly like a caption-less image attachment.
     const hasAttachments = this._resolvedAttachments().length > 0 || this._pendingTextFiles.length > 0;
+    // The thread's notes on code go with any message that is not a command, and
+    // make an empty box a valid send on their own (composer-notes.js).
+    const notes = notesForSend(this, message);
 
     // An image-only message (no text but staged attachments) is a valid send:
     // the worker treats an attachment-bearing message as non-empty
     // (UserMessageInput.isEmpty) and each provider omits the empty text block on
     // the wire, so nothing forces the user to type a caption.
-    if ((!message && !hasAttachments) || this.disabled) {
+    if ((!message && !hasAttachments && !notes) || this.disabled) {
       return 'empty or disabled';
     }
 
@@ -1594,10 +1608,14 @@ class Composer extends JugglerElement {
     // the context. The cap is forgiving (a stack trace, a source file, a JSON
     // blob all fit); past it the user should put the data in a file and point
     // the model at it instead.
-    if (message.length > MAX_MESSAGE_CHARS) {
-      this.showWarning(t(
+    const length = withNotes(message, notes).length;
+    if (length > MAX_MESSAGE_CHARS) {
+      this.showWarning(notes ? t(
+        'Message and notes are too large together ({length} characters, max {max}). Remove some notes, or send them first.',
+        { length: formatNumber(length), max: formatNumber(MAX_MESSAGE_CHARS) },
+      ) : t(
         'Message is too large ({length} characters, max {max}). Save it to a file and reference the path instead.',
-        { length: formatNumber(message.length), max: formatNumber(MAX_MESSAGE_CHARS) },
+        { length: formatNumber(length), max: formatNumber(MAX_MESSAGE_CHARS) },
       ));
       return 'message too large';
     }
@@ -1695,6 +1713,11 @@ class Composer extends JugglerElement {
         renderAttachmentChips(this);
       }
 
+      // The notes go after the prose, and after the mention and skill reads
+      // above: the code they quote is the agent's to read, not a request to
+      // load a file or a skill.
+      outgoingMessage = withNotes(outgoingMessage, notes);
+
       // The Conversation calls clearInput() after successful validation, so the
       // message survives in the textarea if the send fails.
       // Forward any attachments staged on this composer (populated by the
@@ -1717,7 +1740,10 @@ class Composer extends JugglerElement {
           messageThread: this._messageThread || null,
           attachments,
           skills: skillNames,
-          schedule: schedule || null
+          schedule: schedule || null,
+          // Taken off the thread's draft when the box is cleared, i.e. once the
+          // send is accepted (Conversation.sendMessage).
+          reviewNotes: notes ? notes.ids : [],
         },
         bubbles: true,
         composed: true
@@ -1929,6 +1955,7 @@ class Composer extends JugglerElement {
 
     this._messageThread = messageThread;
     this.threadItemId = messageThread.threadItemId;
+    bindComposerNotes(this);
 
     this._syncStrategySelector();
     this._syncPermissionControls();
@@ -2460,6 +2487,7 @@ class Composer extends JugglerElement {
 
   render() {
     this.innerHTML = `
+            <composer-notes hidden></composer-notes>
             <composer-box-wrapper>
                 <composer-box-attachments></composer-box-attachments>
                 <div class="paste-mirror" aria-hidden="true" hidden></div>

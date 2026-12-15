@@ -30,6 +30,11 @@
  * The rest is the promise the service makes about the comments themselves: they
  * are never cleared by handing them over — text in a box has not been said — and
  * they survive every refusal.
+ *
+ * The last part is the composer's own way of sending them, which is what the
+ * Git pin uses: the notes wait in a strip above the thread's box, go with the
+ * next message sent from it (after the prose, or alone), and leave the draft
+ * once that message is accepted — never before, so a refused send keeps them.
  * @module unit-tests/review-send-test
  */
 
@@ -594,6 +599,113 @@ export async function runTests() {
       conversation.restorePendingMessage();
       assert(composer.getText() === '',
         `the box is not where a programmatic send goes back to, got ${JSON.stringify(composer.getText())}`);
+      composer.clearInput();
+    });
+
+    // --- notes above the message box ------------------------------------------
+
+    /**
+     * Run `body` with the composer's sends forwarded the way UIEventManager and
+     * App._sendMessage forward them, to `send` (the real one unless replaced).
+     * @param {() => Promise<void>} body - The case's body.
+     * @param {(detail: any) => Promise<string|null>} [send] - What a send reaches.
+     * @returns {Promise<void>}
+     */
+    const forwardingSends = async (body, send) => {
+      const deliver = send || ((/** @type {any} */ d) => conversation.sendMessage(d.message, d.threadItemId, d.messageThread,
+        { attachments: d.attachments, skills: d.skills, schedule: d.schedule || undefined, reviewNotes: d.reviewNotes }));
+      /** @param {Event} event */
+      const handler = (event) => { void deliver(/** @type {CustomEvent} */ (event).detail); };
+      tab.addEventListener('send-message', handler);
+      try {
+        await body();
+      } finally {
+        tab.removeEventListener('send-message', handler);
+      }
+    };
+
+    /** @returns {HTMLElement} The root box's notes strip. */
+    const strip = () => /** @type {HTMLElement} */ (composer.querySelector('composer-notes'));
+
+    await run('notes wait above the box, counted, and make an empty box sendable', async () => {
+      readRoot();
+      composer.clearInput();
+      await service().clear();
+      assert(strip()?.hidden === true, 'no notes, no strip');
+      await service().save({ comments: [comment('n1', 'First'), comment('n2', 'Second', { path: 'b.js' })] });
+      await waitFor(() => strip()?.hidden === false, { description: 'the strip to show' });
+      const said = strip().querySelector('.composer-notes__toggle')?.textContent || '';
+      assert(said.includes('2 notes on code') && said.includes('sent with your next message'),
+        `the strip says how many and when they go: ${JSON.stringify(said)}`);
+      assert(composer.getText() === '' && !composer.isEmpty(),
+        'an empty box with notes waiting has something to send');
+      assert(!composer.querySelector('#send-button')?.classList.contains('is-empty'), 'and its Send button is live');
+    });
+
+    await run('a note removed from the list leaves the draft, and the others stay', async () => {
+      /** @type {HTMLElement} */ (strip().querySelector('.composer-notes__toggle')).click();
+      const row = await waitFor(() => strip().querySelector('.composer-notes__row[data-id="n1"]'),
+        { description: 'the list to draw the first note' });
+      assert(String(row.textContent).includes('web/js/app.js:12') && String(row.textContent).includes('First'),
+        `a row says where and what: ${JSON.stringify(row.textContent)}`);
+      /** @type {HTMLElement} */ (row.querySelector('.composer-notes__remove')).click();
+      const left = service().draft().comments.map((/** @type {any} */ c) => c.id);
+      assert(JSON.stringify(left) === '["n2"]', `only the one removed goes: ${JSON.stringify(left)}`);
+      await waitFor(() => (strip().querySelector('.composer-notes__toggle')?.textContent || '').includes('1 note on code'),
+        { description: 'the count to follow' });
+    });
+
+    await run('Send notes with an empty box sends the notes alone, and they leave the draft once accepted', async () => {
+      await forwardingSends(async () => {
+        const before = userMessages(root).length;
+        /** @type {HTMLElement} */ (strip().querySelector('.composer-notes__send')).click();
+        const sent = await nextUserMessage(root, before);
+        assert(sent === formatReviewMessage({ comments: [comment('n2', 'Second', { path: 'b.js' })] }),
+          `the message is the notes, written as a review is: ${JSON.stringify(sent)}`);
+        await waitFor(() => service().draft().comments.length === 0, { description: 'the sent notes to leave the draft' });
+        await waitFor(() => strip().hidden, { description: 'the strip to go with them' });
+      });
+    });
+
+    await run('typed text goes first and the notes after it, as one message', async () => {
+      await service().save({ comments: [comment('n3', 'Rename this')] });
+      composer.setText('Please make these changes.');
+      await forwardingSends(async () => {
+        const before = userMessages(root).length;
+        assert(await composer.sendMessage() === null, 'the send goes');
+        const sent = await nextUserMessage(root, before);
+        assert(sent === `Please make these changes.\n\n${formatReviewMessage({ comments: [comment('n3', 'Rename this')] })}`,
+          `the prose, then the notes: ${JSON.stringify(sent)}`);
+        await waitFor(() => service().draft().comments.length === 0, { description: 'the notes to leave the draft' });
+      });
+    });
+
+    await run('a send refused before the box clears keeps the notes', async () => {
+      await service().save({ comments: [comment('n4', 'Not yet said')] });
+      composer.clearInput();
+      /** @type {any[]} */
+      const asked = [];
+      await forwardingSends(async () => {
+        assert(await composer.sendMessage() === null, 'the composer dispatched it');
+        await waitFor(() => asked.length === 1, { description: 'the send to arrive' });
+      }, async (detail) => { asked.push(detail); return 'worker not ready'; });
+      assert(JSON.stringify(asked[0].reviewNotes) === '["n4"]', `the send names the notes it carries: ${JSON.stringify(asked[0].reviewNotes)}`);
+      assert(service().draft().comments.length === 1, 'and a send that never went leaves them where they were');
+    });
+
+    await run('a command carries no notes, and neither does a shell line', async () => {
+      // A command runs rather than says anything: notes appended would become its arguments.
+      await forwardingSends(async () => {
+        /** @type {any[]} */
+        const asked = [];
+        tab.addEventListener('send-message', (/** @type {Event} */ e) => asked.push(/** @type {CustomEvent} */ (e).detail), { once: true });
+        composer.setText('! echo hi');
+        await composer.sendMessage();
+        assert(asked.length === 1 && asked[0].message === '! echo hi' && asked[0].reviewNotes.length === 0,
+          `the line goes as typed, without notes: ${JSON.stringify(asked[0])}`);
+      }, async () => 'not delivered in this case');
+      assert(service().draft().comments.length === 1, 'and the notes wait for a message');
+      await service().clear();
       composer.clearInput();
     });
 

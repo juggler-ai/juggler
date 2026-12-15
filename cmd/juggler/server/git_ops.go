@@ -32,8 +32,9 @@ import (
 //
 // The dispatcher refuses every call when no project is open, and so does the
 // tool when a tree has no root.
-//   - review {scope, conv}: the review's manifest (gitview.Review), with the
-//     tree it describes.
+//   - review {scope, conv, repo?}: the review's manifest (gitview.Review), with
+//     the tree it describes; given a repo, of that repository alone
+//     (gitview.ReviewRepo).
 //   - diff {repo, path, context, scope, conv}: one file's diff (gitview.Diff).
 //   - read {kind, repo, …}: one of the client's reads (gitReadParams).
 //   - run {op}: starts one write (a gitops.Op) as a job (git_jobs.go) and
@@ -155,7 +156,10 @@ func (g gitTool) Execute(ctx context.Context, operation string, params map[strin
 	case "status":
 		return gitStatusAnswer{Root: g.root(), Workspace: g.name(), Repos: gitview.Status(ctx, g.root())}, nil
 	case "review":
-		p, err := paramsAs[struct{ Scope, Conv string }](params)
+		p, err := paramsAs[struct {
+			Scope, Conv string
+			Repo        *string
+		}](params)
 		if err != nil {
 			return nil, err
 		}
@@ -163,7 +167,14 @@ func (g gitTool) Execute(ctx context.Context, operation string, params map[strin
 		if err != nil {
 			return nil, err
 		}
-		manifest := gitview.Review(ctx, g.root(), scope.WithConversation(p.Conv))
+		scope = scope.WithConversation(p.Conv)
+		if p.Repo == nil {
+			return gitReviewAnswer{Root: g.root(), Workspace: g.name(), Manifest: gitview.Review(ctx, g.root(), scope)}, nil
+		}
+		manifest, err := gitview.ReviewRepo(ctx, g.root(), *p.Repo, scope)
+		if err != nil {
+			return nil, err
+		}
 		return gitReviewAnswer{Root: g.root(), Workspace: g.name(), Manifest: manifest}, nil
 	case "diff":
 		p, err := paramsAs[gitview.DiffRequest](params)

@@ -4,7 +4,7 @@
 
 /**
  * The review panel's own words: the rail, the scope row's count, the rows'
- * spoken labels, the comment editor and the draft footer, in every state they
+ * spoken labels, the note editor and the footer, in every state they
  * are drawn in. The diff it hosts is `diff-viewer`'s, and the words a host hands
  * it (scope, status, group names, warnings) are the host's — both kept out here.
  * @module unit-tests/review-panel-test
@@ -138,7 +138,7 @@ export async function runTests() {
         idle.destroy();
         idle.element.remove();
 
-        // A conversation open, no comments yet: how to write one, and where it is kept.
+        // A conversation open, no notes yet: how to write one, and where it is kept.
         const empty = createReviewPanel({ scopeLabel: '1', loadPatch, review: { ...fakeReview(), owner: () => '5' } });
         container.appendChild(empty.element);
         shown.push(textOf(empty, '.review-panel__footer-note'), textOf(empty, '.review-panel__footer-kept'));
@@ -187,31 +187,14 @@ export async function runTests() {
         }
         shown.push(textOf(panel, '.review-panel__draft-count'));
         shown.push(textOf(panel, '.review-panel__elsewhere-lead'), textOf(panel, '.review-panel__elsewhere-item'));
-        shown.push(textOf(panel, '.review-panel__discard'), textOf(panel, '.review-panel__compose'));
 
-        // Discard asks first.
-        /** @type {HTMLElement} */ (panel.element.querySelector('.review-panel__discard')).click();
-        shown.push(textOf(panel, '.review-panel__footer-ask'), textOf(panel, '.review-panel__discard-confirm'),
-          textOf(panel, '.review-panel__discard-cancel'));
-
-        // The footer's refusals.
+        // The footer's refusal: a delete the draft would not take.
         review.state.fail = new Error('7');
-        /** @type {HTMLElement} */ (panel.element.querySelector('.review-panel__discard-confirm')).click();
-        await flush();
-        shown.push(textOf(panel, '.review-panel__footer-error'));
-        /** @type {HTMLElement} */ (panel.element.querySelector('.review-panel__compose')).click();
-        await flush();
-        shown.push(textOf(panel, '.review-panel__footer-error'));
         const diff = /** @type {HTMLElement} */ (panel.element.querySelector('.review-panel__diff'));
         diff.dispatchEvent(new CustomEvent('diff-annotation-delete', { detail: { id: 'c1' } }));
         await flush();
         shown.push(textOf(panel, '.review-panel__footer-error'));
         review.state.fail = null;
-
-        // A hand-over that went through says where, and offers to clear.
-        /** @type {HTMLElement} */ (panel.element.querySelector('.review-panel__compose')).click();
-        await flush();
-        shown.push(textOf(panel, '.review-panel__handed > span'), textOf(panel, '.review-panel__clear'));
 
         // The editor, for the whole file: its label, its buttons, and both refusals.
         const whole = /** @type {HTMLElement|null} */ (panel.element.querySelector('.review-panel__file-comment'));
@@ -233,7 +216,7 @@ export async function runTests() {
         await flush();
         commentScope = review.state.comments.find((/** @type {any} */ c) => c.body === 'A new one')?.scopeLabel || '';
 
-        // The editor on one line, and on several (an existing comment, so it saves changes).
+        // The editor on one line, and on several (an existing note, so it saves it).
         diff.dispatchEvent(new CustomEvent('diff-comment-request',
           { detail: { side: 'new', startLine: 2, endLine: 2, lines: [] } }));
         shown.push(textOf(panel, '.review-panel__editor-label'));
@@ -259,7 +242,7 @@ export async function runTests() {
         panel.element.remove();
       });
 
-      assert(shown.length === 40, `expected every state drawn, got ${shown.length}: ${JSON.stringify(shown)}`);
+      assert(shown.length === 31, `expected every state drawn, got ${shown.length}: ${JSON.stringify(shown)}`);
       const raw = shown.filter((s) => !isPseudoLocalized(s));
       assert(raw.length === 0, `plain English under en-XA: ${JSON.stringify(raw)}`);
       assert(commentScope === 'Staged against HEAD',

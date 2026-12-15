@@ -559,7 +559,7 @@ class JugglerApp {
     // Initialize UI event manager with callbacks. UI elements are per-tab, so
     // UIEventManager listens at document level.
     this._uiEventManager = new UIEventManager({
-      onSendMessage: (message, threadItemId, messageThread, attachments, skills, schedule) => this._sendMessage(message, threadItemId, messageThread, attachments, skills, schedule),
+      onSendMessage: (message, threadItemId, messageThread, attachments, skills, schedule, reviewNotes) => this._sendMessage(message, threadItemId, messageThread, attachments, skills, schedule, reviewNotes),
       onContextItemAction: (detail) => this._handleContextItemAction(/** @type {ContextItemActionDetail} */ (detail))
     });
   }
@@ -746,10 +746,11 @@ class JugglerApp {
    * @param {Array<{id:string,mime:string,filename:string,bytes:number,width:number,height:number}>} [attachments] - Staged image attachments
    * @param {string[]} [skills] - Agent Skill names the user explicitly chose to load before this turn
    * @param {import('./model/conversation.js').SendSchedule|null} [schedule] - Holds the send for later ("Send later")
+   * @param {string[]} [reviewNotes] - Ids of the thread's notes on code the message carries
    * @private
    * @async
    */
-  async _sendMessage(message, threadItemId, messageThread, attachments, skills, schedule) {
+  async _sendMessage(message, threadItemId, messageThread, attachments, skills, schedule, reviewNotes) {
     const conversation = messageThread?.conversation;
     if (!conversation) {
       console.error('[Juggler] Cannot send message: no target conversation');
@@ -758,7 +759,7 @@ class JugglerApp {
 
     // The conversation owns its own handlers and manages everything;
     // validation (including model selection) happens inside sendMessage().
-    const refusal = await conversation.sendMessage(message, threadItemId, messageThread, { attachments: attachments || [], skills: skills || [], schedule: schedule || undefined });
+    const refusal = await conversation.sendMessage(message, threadItemId, messageThread, { attachments: attachments || [], skills: skills || [], schedule: schedule || undefined, reviewNotes: reviewNotes || [] });
     // This is the composer's send path — a message the user wrote — so an
     // accepted one that is not a slash command is a use of the app.
     if (refusal === null && !String(message || '').startsWith('/')) recordUsage('composer:send');

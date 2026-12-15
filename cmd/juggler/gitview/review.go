@@ -64,6 +64,9 @@ type gitReviewRepo struct {
 // repository's at once, and the one the user fixes outside the app, so it is
 // said once, with what to install, rather than once per repository in git's
 // absent words.
+//
+// Without lists the repositories left out because they do not have a revision
+// the scope names (see Review), by path, sorted.
 type Manifest struct {
 	Complete        bool            `json:"complete"`
 	Warnings        []string        `json:"warnings"`
@@ -71,6 +74,7 @@ type Manifest struct {
 	GitMissing      *msg.Message    `json:"gitMissing,omitempty"`
 	Scope           ScopeInfo       `json:"scope"`
 	Repos           []gitReviewRepo `json:"repos"`
+	Without         []string        `json:"without,omitempty"`
 }
 
 // warn records something the review could not reach, once. A warning and an
@@ -97,11 +101,14 @@ func (resp *Manifest) warn(m msg.Message) {
 // what the user reads before telling the agent what to fix, and a file missing
 // from it is a change that never gets reviewed — so nothing is quietly left out
 // here, and what cannot be included says so. That is also why it returns no
-// error: a failure is part of the manifest, named in its Warnings — a scope
-// naming a revision one repository lacks included.
+// error: a failure is part of the manifest, named in its Warnings.
 //
 // The scope is resolved in each repository separately. The zero Scope is the
-// working tree against HEAD.
+// working tree against HEAD. A revision the scope names — a commit id above
+// all — usually lives in one repository of many, and a repository without it
+// has nothing in that comparison rather than failing to show it: so while any
+// repository has it, those without are left out and named in Without. Only
+// when none has it is it a failure, said once per revision.
 func Review(ctx context.Context, root string, scope Scope) Manifest {
 	ctx, cancel := context.WithTimeout(ctx, gitclocks.Review.Budget)
 	defer cancel()
@@ -126,11 +133,16 @@ func Review(ctx context.Context, root string, scope Scope) Manifest {
 		return resp
 	}
 	budget := gitReviewMaxFiles
+	missing := map[string]string{}
 	for _, dir := range scan.Repos {
-		repo := reviewRepo(ctx, root, dir, scope, budget, &resp)
+		repo, rev := reviewRepo(ctx, root, dir, scope, budget, &resp)
 		budget -= len(repo.Files)
 		resp.Repos = append(resp.Repos, repo)
+		if rev != "" {
+			missing[repo.Path] = rev
+		}
 	}
+	resp.settleMissing(missing)
 
 	// Root repository first, then nested ones alphabetically. A manifest is
 	// scrolled and returned to, so the order it lists things in has to be a
@@ -142,9 +154,72 @@ func Review(ctx context.Context, root string, scope Scope) Manifest {
 	return resp
 }
 
+// ReviewRepo is Review of the one repository at repoRel under root ("" the
+// root's own): what a comparison of commits browsed in that repository asks,
+// which no other repository has any part in. Naming no repository is its
+// error, a *gitrepo.RequestError; a failure to read it is, as in Review, part
+// of the manifest.
+func ReviewRepo(ctx context.Context, root, repoRel string, scope Scope) (Manifest, error) {
+	ctx, cancel := context.WithTimeout(ctx, gitclocks.Review.Budget)
+	defer cancel()
+
+	resp := Manifest{Complete: true, Warnings: []string{}, Scope: scope.Info(), Repos: []gitReviewRepo{}}
+	dir, err := gitrepo.ResolveRepo(ctx, root, repoRel)
+	if err != nil {
+		return resp, err
+	}
+	if err := gitcmd.Available(); err != nil {
+		missing := gitcmd.MissingMessage()
+		resp.GitMissing = &missing
+		resp.Complete = false
+		resp.Repos = append(resp.Repos, gitReviewRepo{RepoStatus: RepoStatus{Path: gitrepo.RepoPath(root, dir), Files: []gitFileStatus{}}, Error: err.Error()})
+		return resp, nil
+	}
+	repo, rev := reviewRepo(ctx, root, dir, scope, gitReviewMaxFiles, &resp)
+	resp.Repos = append(resp.Repos, repo)
+	if rev != "" {
+		resp.settleMissing(map[string]string{repo.Path: rev})
+	}
+	return resp, nil
+}
+
+// settleMissing decides what the repositories without a revision the scope
+// names (path → the revision) come to: left out and listed in Without while
+// any other repository was compared, else each missing revision one warning,
+// with the repositories still listed, each saying so.
+func (resp *Manifest) settleMissing(missing map[string]string) {
+	if len(missing) == 0 {
+		return
+	}
+	if len(missing) < len(resp.Repos) {
+		kept := resp.Repos[:0]
+		for _, repo := range resp.Repos {
+			if _, out := missing[repo.Path]; out {
+				resp.Without = append(resp.Without, repo.Path)
+				continue
+			}
+			kept = append(kept, repo)
+		}
+		resp.Repos = kept
+		sort.Strings(resp.Without)
+		return
+	}
+	revs := make([]string, 0, len(missing))
+	for _, rev := range missing {
+		revs = append(revs, rev)
+	}
+	sort.Strings(revs)
+	for _, rev := range revs {
+		resp.warn(msg.New("Unknown revision {revision}", "revision", rev))
+	}
+}
+
 // reviewRepo reads one repository, listing at most budget of its files and
-// recording against the manifest whatever it could not establish.
-func reviewRepo(ctx context.Context, root, dir string, scope Scope, budget int, resp *Manifest) gitReviewRepo {
+// recording against the manifest whatever it could not establish — except a
+// revision the scope names that the repository does not have, which it
+// returns for the caller to settle (settleMissing), since what that means
+// depends on the other repositories.
+func reviewRepo(ctx context.Context, root, dir string, scope Scope, budget int, resp *Manifest) (gitReviewRepo, string) {
 	rel := gitrepo.RepoPath(root, dir)
 	repo := gitReviewRepo{
 		RepoStatus: RepoStatus{Path: rel, Files: []gitFileStatus{}},
@@ -164,14 +239,13 @@ func reviewRepo(ctx context.Context, root, dir string, scope Scope, budget int, 
 		repo.Error = gitReviewFailure(err)
 		resp.warn(msg.New("Couldn't read {where, select, root {the project repository} other {{repo}}}: {detail}",
 			append(repoParams(rel), "detail", repo.Error)...))
-		return repo
+		return repo, ""
 	}
 	status.Path = rel
 	repo.RepoStatus = status
 
 	if !scope.IsDefault() {
-		reviewScopedRepo(ctx, dir, scope, budget, &repo, resp)
-		return repo
+		return repo, reviewScopedRepo(ctx, dir, scope, budget, &repo, resp)
 	}
 
 	if status.Truncated {
@@ -199,13 +273,14 @@ func reviewRepo(ctx context.Context, root, dir string, scope Scope, budget int, 
 	sort.SliceStable(repo.Files, func(i, j int) bool {
 		return repo.Files[i].Path < repo.Files[j].Path
 	})
-	return repo
+	return repo, ""
 }
 
 // reviewScopedRepo replaces the file list status gave with the one the scope
 // describes, and counts its lines the same way. repo holds status's answer on
-// the way in.
-func reviewScopedRepo(ctx context.Context, dir string, scope Scope, budget int, repo *gitReviewRepo, resp *Manifest) {
+// the way in. A revision the scope names that this repository does not have is
+// returned, unwarned, for reviewRepo's caller to settle.
+func reviewScopedRepo(ctx context.Context, dir string, scope Scope, budget int, repo *gitReviewRepo, resp *Manifest) string {
 	rel := repo.Path
 	status := repo.RepoStatus
 	repo.Files, repo.Total, repo.Changed, repo.Staged, repo.Conflicted = []gitFileStatus{}, 0, 0, 0, 0
@@ -215,9 +290,13 @@ func reviewScopedRepo(ctx context.Context, dir string, scope Scope, budget int, 
 	if err != nil {
 		repo.Complete = false
 		repo.Error = gitReviewFailure(err)
+		var absent *missingRevision
+		if errors.As(err, &absent) {
+			return absent.rev
+		}
 		resp.warn(msg.New("Couldn't compare {where, select, root {the project repository} other {{repo}}}: {detail}",
 			append(repoParams(rel), "detail", repo.Error)...))
-		return
+		return ""
 	}
 	repo.Base, repo.Target, repo.BaseName = resolved.base, resolved.target, resolved.baseName
 	if resolved.base == "HEAD" {
@@ -230,7 +309,7 @@ func reviewScopedRepo(ctx context.Context, dir string, scope Scope, budget int, 
 		repo.Error = gitReviewFailure(err)
 		resp.warn(msg.New("Couldn't read {where, select, root {the project repository} other {{repo}}}: {detail}",
 			append(repoParams(rel), "detail", repo.Error)...))
-		return
+		return ""
 	}
 	for _, file := range files {
 		repo.Total++
@@ -257,9 +336,10 @@ func reviewScopedRepo(ctx context.Context, dir string, scope Scope, budget int, 
 	if err != nil {
 		repo.Complete = false
 		resp.warn(countFailedWarning(rel, err))
-		return
+		return ""
 	}
 	applyGitDiffstats(&repo.RepoStatus, parseGitNumstat(out.Kept))
+	return ""
 }
 
 // scopedFiles lists the files a scope compares, lettered the way status letters

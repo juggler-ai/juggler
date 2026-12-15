@@ -285,9 +285,10 @@ export default class MessageThread {
    * destination, and it must survive a tab switch, a detached board and a
    * restart exactly as the composer's does.
    *
-   * It is a separate key rather than part of `draft` precisely because the two
-   * are sent separately: a review is one message of its own, and folding it into
-   * the composer record would make discarding one discard the other.
+   * It is a separate key rather than part of `draft` because the two are
+   * different kinds of input: the composer shows these as notes on code above
+   * the box and writes them into the next message sent from it, so they stay
+   * structured until then, and removing one never touches the text being typed.
    *
    * v0.8.2 kept the record under `gitReviewDraft`, which is read when
    * `reviewDraft` is absent. A write never leaves both: a sub-thread's takes the
@@ -323,6 +324,19 @@ export default class MessageThread {
       // is stored as the empty record, exactly as the composer draft is.
       this.conversation.setMetadata(REVIEW_DRAFT_KEY, record);
     }
+  }
+
+  /**
+   * Take some comments out of this thread's review draft, leaving the rest as
+   * they are: the notes a sent message carried, or the ones the reader removed.
+   * Ids no longer in the draft are ignored.
+   * @param {Iterable<string>} ids - The comments to remove.
+   */
+  removeReviewComments(ids) {
+    const gone = new Set(ids);
+    const draft = this.reviewDraft;
+    const kept = draft.comments.filter((comment) => !gone.has(comment.id));
+    if (kept.length !== draft.comments.length) this.reviewDraft = { ...draft, comments: kept };
   }
 
   /**

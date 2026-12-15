@@ -178,8 +178,9 @@ class ReviewPanel {
    * @param {(file: ReviewFile, options: {signal: AbortSignal}) => Promise<import('../lib/diff-types.js').FileDiff>} options.loadPatch -
    *   One file's patch. Called when a file is selected, never in a loop over the
    *   manifest, and given a signal that is aborted when the reader moves on.
-   * @param {any} options.review - Where the comments live: `draft`, `onChange`,
-   *   `save`, `clear` and `compose`, as `services.review` provides them.
+   * @param {any} options.review - Where the notes live: `draft`, `onChange`,
+   *   `save` and `owner`, as `services.review` provides them. They are listed,
+   *   removed and sent above the message box, not here.
    * @param {(file: ReviewFile, options: {signal: AbortSignal}) => Promise<any>} [options.loadBlame] - One file's
    *   blame, as the diff viewer's `setBlame` takes it. Given, the viewer offers
    *   its blame gutter; it is asked for the file shown while the reader has the
@@ -195,12 +196,6 @@ class ReviewPanel {
     this._scopeLabel = scopeLabel || '';
     /** @type {((scopeKey: string, label: string) => void)|null} @private */
     this._showScope = typeof showScope === 'function' ? showScope : null;
-    /**
-     * Where the footer is: asking whether to discard everything, or saying
-     * where the last hand-over went ('pasted', 'sent', '' for nowhere yet).
-     * @type {{confirming: boolean, handed: string}} @private
-     */
-    this._footerState = { confirming: false, handed: '' };
     /** @type {(file: ReviewFile, options: {signal: AbortSignal, contextLines?: number}) => Promise<any>} @private */
     this._loadPatch = loadPatch;
     /** @type {any} @private */
@@ -749,7 +744,7 @@ class ReviewPanel {
     const badge = /** @type {HTMLElement|null} */ (button.querySelector('.review-panel__count'));
     if (badge) {
       badge.textContent = count > 0 ? formatNumber(count) : '';
-      badge.title = count > 0 ? t('{count, plural, one {# comment on this file} other {# comments on this file}}', { count }) : '';
+      badge.title = count > 0 ? t('{count, plural, one {# note on this file} other {# notes on this file}}', { count }) : '';
     }
   }
 
@@ -919,7 +914,7 @@ class ReviewPanel {
     const actions = file.actions?.();
     if (actions) head.append(actions);
     if (canComment) {
-      const whole = el('button', 'review-panel__file-comment btn btn-xs btn-neutral', t('Comment on this file'));
+      const whole = el('button', 'review-panel__file-comment btn btn-xs btn-neutral', t('Note on this file'));
       /** @type {HTMLButtonElement} */ (whole).type = 'button';
       whole.addEventListener('click', () => this._openEditor({
         group: file.repo,
@@ -1152,7 +1147,7 @@ class ReviewPanel {
     try {
       await this._review.save({ comments: rest });
     } catch (error) {
-      this._footerError = t("Couldn't delete that comment. {error}", { error: reason(error) });
+      this._footerError = t("Couldn't delete that note. {error}", { error: reason(error) });
       this._renderFooter();
     }
   }
@@ -1166,11 +1161,11 @@ class ReviewPanel {
    */
   _editorLabel(anchor) {
     const path = anchor.path.length > LABEL_PATH_MAX ? `…${anchor.path.slice(-LABEL_PATH_MAX)}` : anchor.path;
-    if (anchor.side === 'file') return t('Comment on {path}', { path });
+    if (anchor.side === 'file') return t('Note for the agent on {path}', { path });
     const params = { side: anchor.side, start: anchor.startLine, end: anchor.endLine, path };
     return anchor.endLine > anchor.startLine
-      ? t('Comment on {side, select, old {old lines {start} to {end}} other {new lines {start} to {end}}} in {path}', params)
-      : t('Comment on {side, select, old {old line {start}} other {new line {start}}} in {path}', params);
+      ? t('Note for the agent on {side, select, old {old lines {start} to {end}} other {new lines {start} to {end}}} in {path}', params)
+      : t('Note for the agent on {side, select, old {old line {start}} other {new line {start}}} in {path}', params);
   }
 
   /**
@@ -1191,9 +1186,9 @@ class ReviewPanel {
     const error = el('div', 'review-panel__editor-error');
     error.hidden = true;
     const actions = el('div', 'review-panel__editor-actions');
-    // An edit replaces the comment it was opened on, so only a new one is
-    // joining anything. Neither is sent: both end at the batch in the footer.
-    const save = el('button', 'review-panel__save btn btn-xs btn-primary', anchor.id ? t('Save changes') : t('Add to feedback'));
+    // Neither is sent: a note joins the ones waiting above the message box,
+    // and goes with the next message.
+    const save = el('button', 'review-panel__save btn btn-xs btn-primary', anchor.id ? t('Save note') : t('Add note'));
     /** @type {HTMLButtonElement} */ (save).type = 'button';
     const cancel = el('button', 'review-panel__cancel btn btn-xs btn-neutral', t('Cancel'));
     /** @type {HTMLButtonElement} */ (cancel).type = 'button';
@@ -1313,7 +1308,7 @@ class ReviewPanel {
     } catch (error) {
       // The words are the user's own and are still in the box, which is the
       // whole reason the save refuses rather than trimming to fit.
-      this._showEditorError(t("Couldn't save that comment. {error}", { error: reason(error) }));
+      this._showEditorError(t("Couldn't save that note. {error}", { error: reason(error) }));
     }
   }
 
@@ -1332,9 +1327,6 @@ class ReviewPanel {
   /** @private */
   _onDraftChange() {
     this._commentCache = null;
-    // What the footer said of the last hand-over, or was asking, was about
-    // the draft as it was.
-    this._footerState = { confirming: false, handed: '' };
     this._updateCounts();
     this._renderAnnotations();
     this._renderFooter();
@@ -1375,11 +1367,11 @@ class ReviewPanel {
   }
 
   /**
-   * The draft's footer, always there while there is somewhere to keep a
-   * comment: with none yet, how to write one and where it will be kept; with
-   * some, how many, which other comparisons hold some of them — each a link to
-   * it, where the host can show it — Discard, which asks first, and the button
-   * that hands them over, which then says where they went.
+   * The footer, always there while there is somewhere to keep a note: with
+   * none yet, how to write one; with some, how many and where they wait —
+   * above the message box, which is where they are listed, removed and sent —
+   * and which other comparisons hold some of them, each a link to it where the
+   * host can show it.
    * @private
    */
   _renderFooter() {
@@ -1388,44 +1380,32 @@ class ReviewPanel {
 
     if (!this._canComment()) {
       this._footerEl.append(el('span', 'review-panel__footer-note',
-        t('No conversation open, so there is nowhere to put a comment.')));
+        t('No conversation open, so there is nowhere to put a note.')));
       return;
     }
 
     const owner = typeof this._review?.owner === 'function' ? String(this._review.owner() || '') : '';
-    const kept = owner ? t('Comments are kept with “{name}” until you discard them.', { name: owner }) : '';
     const comments = this._comments();
     if (comments.length === 0) {
       this._footerError = '';
-      const note = el('span', 'review-panel__footer-note',
-        t('No comments yet. Hover a line and click + to comment on it, or use Comment on this file.'));
-      this._footerEl.append(note);
-      if (kept) this._footerEl.append(el('span', 'review-panel__footer-note review-panel__footer-kept', kept));
+      this._footerEl.append(el('span', 'review-panel__footer-note',
+        t('Notes for the agent: hover a line and click +, or use Note on this file. They go with your next message.')));
+      if (owner) {
+        this._footerEl.append(el('span', 'review-panel__footer-note review-panel__footer-kept',
+          t('Notes are kept with “{name}” until they are sent.', { name: owner })));
+      }
       return;
     }
 
-    const elsewhere = this._elsewhere(comments);
-    const { confirming, handed } = this._footerState;
-    if (confirming) {
-      const others = elsewhere.reduce((total, group) => total + group.count, 0);
-      this._footerEl.append(el('span', 'review-panel__footer-ask',
-        t('Discard {count, plural, one {the comment} other {all # comments}}{others, plural, =0 {} one {, # of them written in another comparison} other {, # of them written in other comparisons}}? This can’t be undone.',
-          { count: comments.length, others })),
-      this._footerButton('review-panel__discard-confirm btn-danger', t('Discard'), () => { void this._discard(); }),
-      this._footerButton('review-panel__discard-cancel btn-neutral', t('Keep the comments'), () => {
-        this._footerState = { ...this._footerState, confirming: false };
-        this._renderFooter();
-      }));
-      return;
-    }
-
-    // Every comment goes out together, so the count is all of them; the ones
+    // Every note goes out together, so the count is all of them; the ones
     // written in another comparison are listed by it, since they are not on
     // screen here.
     const count = el('span', 'review-panel__draft-count',
-      t('{count, plural, one {{count} draft comment} other {{count} draft comments}}', { count: comments.length }));
-    if (kept) count.title = kept;
+      t('{count, plural, one {# note for the agent, waiting above the message box} other {# notes for the agent, waiting above the message box}}',
+        { count: comments.length }));
+    if (owner) count.title = t('They go with your next message in “{name}”.', { name: owner });
     this._footerEl.append(count);
+    const elsewhere = this._elsewhere(comments);
     if (elsewhere.length) {
       const list = el('span', 'review-panel__elsewhere');
       list.append(el('span', 'review-panel__elsewhere-lead', t('Also in:')));
@@ -1434,7 +1414,7 @@ class ReviewPanel {
         if (this._showScope) {
           const show = this._showScope;
           const link = this._footerButton('review-panel__elsewhere-link btn-ghost', words, () => show(group.key, group.label));
-          link.title = t('Show the comments written in {label}', { label: group.label });
+          link.title = t('Show the notes written in {label}', { label: group.label });
           list.append(link);
         } else {
           list.append(el('span', 'review-panel__elsewhere-item', words));
@@ -1442,58 +1422,8 @@ class ReviewPanel {
       }
       this._footerEl.append(list);
     }
-    const discard = this._footerButton('review-panel__discard btn-danger-quiet', t('Discard…'), () => {
-      this._footerState = { ...this._footerState, confirming: true };
-      this._renderFooter();
-    });
-    discard.title = t('Discard every draft comment, in every comparison');
-    const compose = this._footerButton('review-panel__compose btn-primary', t('Add to prompt'), () => { void this._compose(); });
-    compose.title = t('Put every draft comment into the conversation’s message box, as one message for you to send');
-    this._footerEl.append(discard, compose);
-    if (handed) {
-      const done = el('div', 'review-panel__handed');
-      done.append(el('span', '', handed === 'sent'
-        ? t('Sent to the conversation, as no message box was open. The comments are kept until you clear them.')
-        : t('Added to the message box. The comments are kept until you clear them.')),
-      this._footerButton('review-panel__clear btn-neutral', t('Clear comments'), () => { void this._discard(); }));
-      this._footerEl.append(done);
-    }
     if (this._footerError) {
       this._footerEl.append(el('div', 'review-panel__footer-error', this._footerError));
-    }
-  }
-
-  /**
-   * @returns {Promise<void>} Resolved once the draft is gone, or the refusal shown.
-   * @private
-   */
-  async _discard() {
-    try {
-      this._footerError = '';
-      await this._review.clear();
-    } catch (error) {
-      this._footerError = t("Couldn't discard. {error}", { error: reason(error) });
-      this._footerState = { confirming: false, handed: this._footerState.handed };
-      this._renderFooter();
-    }
-  }
-
-  /**
-   * @returns {Promise<void>} Resolved once the review is handed over and the
-   *   footer says where, or the refusal shown.
-   * @private
-   */
-  async _compose() {
-    try {
-      this._footerError = '';
-      const route = await this._review.compose();
-      this._footerState = { confirming: false, handed: route === 'sent' ? 'sent' : 'pasted' };
-      this._renderFooter();
-    } catch (error) {
-      // The comments are still here either way — handing them over does not
-      // spend them — so this reports what went wrong and changes nothing else.
-      this._footerError = t("Couldn't put the feedback in the prompt. {error}", { error: reason(error) });
-      this._renderFooter();
     }
   }
 }

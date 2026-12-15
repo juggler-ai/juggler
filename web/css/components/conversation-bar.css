@@ -498,8 +498,18 @@ conversation-bar .conversation-bar-tab {
 
 /* The rename editor laid over the row is for typing, not pressing: the hand
    would otherwise inherit into it, and `auto` gives back the I-beam over the
-   field and the arrow round it. */
+   field and the arrow round it.
+
+   It starts halfway across the gap between the status circle and the name
+   rather than at the row's edge, so the circle stays in view as a place to
+   click that ends the rename without switching to another tab. The row's own
+   left padding (.has-close, which every tab wears), the circle and half the
+   gap put its edge there; the field is still laid over the name (inline-rename.js
+   measures from wherever the editor sits). Its width is then the insets', not
+   the pattern's floor of the row's full width. */
 conversation-bar .conversation-bar-tab .inline-rename {
+    left: calc(var(--space-6) + var(--conversation-bar-tab-status-column) + var(--conversation-bar-tab-status-gap) / 2);
+    min-width: 0;
     cursor: auto;
 }
 

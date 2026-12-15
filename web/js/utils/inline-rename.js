@@ -62,7 +62,7 @@ export function openInlineRename(host, { value, maxLength, commit, onClose, acti
   const open = /** @type {HTMLInputElement|null} */ (host.querySelector('.inline-rename-input'));
   if (host.classList.contains('is-renaming') && open) {
     open.focus();
-    open.select();
+    selectAll(open);
     return open;
   }
 
@@ -99,7 +99,7 @@ export function openInlineRename(host, { value, maxLength, commit, onClose, acti
     errorEl.textContent = message;
     errorEl.hidden = false;
     input.focus();
-    input.select();
+    selectAll(input);
   };
 
   const close = () => {
@@ -155,8 +155,18 @@ export function openInlineRename(host, { value, maxLength, commit, onClose, acti
   host.appendChild(block);
   if (text) alignOver(block, host, text);
   input.focus();
-  input.select();
+  selectAll(input);
   return input;
+}
+
+/**
+ * Select the whole name with the caret at its start. A plain select() leaves
+ * the caret at the end, and a field narrower than its name scrolls to keep the
+ * caret in view, cutting off the start of the name it was laid over.
+ * @param {HTMLInputElement} input - The field.
+ */
+function selectAll(input) {
+  input.setSelectionRange(0, input.value.length, 'backward');
 }
 
 /**

@@ -37,7 +37,7 @@
 // A browser belongs to a pin, and a pin to the project's board: it has no
 // conversation, hence no workspace, to scope by.
 // eslint-disable-next-line no-restricted-imports
-import { expandDirectory, glob, openPath } from 'juggler/ops';
+import { directorySize, expandDirectory, glob, openPath } from 'juggler/ops';
 import { translator, formatDate, formatNumber, formatRelativeTime } from 'juggler/i18n';
 import { basename, formatFileSizeForDisplay } from 'juggler/item-utils';
 import { attachSplitDrag, canPinSource, createElement, createFileActions, errorText, injectStylesOnce, pinSource } from 'juggler/ui';
@@ -431,18 +431,20 @@ injectStylesOnce('file-browser-styles', `
   font-size: var(--font-size-sm);
 }
 
+/* A gap the width of the app's other resize handles, with nothing drawn in it:
+   the space between the panes is what is grabbed. It lights up only while it
+   is under the pointer or being dragged. */
 .file-browser__divider {
-  position: relative;
-  flex: 0 0 0.375rem;
-  cursor: row-resize;
+  flex: 0 0 0.5rem;
+  background: transparent;
+  cursor: var(--cursor-row-resize);
   touch-action: none;
+  transition: background var(--transition-base);
 }
 
-.file-browser__divider::after {
-  position: absolute;
-  inset: 0.125rem 0;
-  border-top: 1px solid var(--border-divider);
-  content: "";
+.file-browser__divider:hover,
+.file-browser__divider.is-dragging {
+  background: var(--accent-blue);
 }
 
 .file-browser__preview {
@@ -451,39 +453,55 @@ injectStylesOnce('file-browser-styles', `
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  padding-top: var(--space-8);
 }
 
+/* The icon is the size of the two lines beside it, and centred on them, so it
+   belongs to both rather than sitting between them. */
 .file-browser__preview-head {
   display: flex;
   flex-shrink: 0;
-  align-items: flex-start;
-  gap: var(--space-8);
-  padding: var(--space-4) var(--space-2) var(--space-6);
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-4) var(--space-4) var(--space-12);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
-.file-browser__preview-head .file-icon {
-  width: 1.25rem;
-  height: 1.25rem;
+.file-browser__preview-head .file-browser__icon .file-icon {
+  width: 2rem;
+  height: 2rem;
+  stroke-width: 0.9;
 }
 
 .file-browser__preview-title {
+  display: flex;
   flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-2);
   min-width: 0;
 }
 
 .file-browser__preview-name {
   overflow: hidden;
   font-weight: var(--font-weight-medium);
+  line-height: var(--leading-tight);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+/* Separated by a dot as well as space, so a wrapped line still reads as a list. */
 .file-browser__preview-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 var(--space-10);
+  gap: var(--space-2) 0;
   color: var(--text-tertiary);
   font-size: var(--font-size-xs);
+  line-height: var(--leading-normal);
+}
+
+.file-browser__preview-meta > span:not(:last-child)::after {
+  padding: 0 var(--space-6);
+  content: "\\00B7";
 }
 
 .file-browser__preview-actions {
@@ -512,6 +530,7 @@ injectStylesOnce('file-browser-styles', `
 .file-browser__preview-body {
   flex: 1 1 auto;
   min-height: 0;
+  padding-top: var(--space-8);
   overflow: auto;
 }
 
@@ -522,12 +541,43 @@ injectStylesOnce('file-browser-styles', `
   text-align: center;
 }
 
+/* The juggler spinner: a row's at the size of its text, a placeholder's
+   larger. The placeholder fades in only once a read has been out a moment, so
+   a preview that comes back at once never flashes it. */
+.file-browser__spinner {
+  --spinner-size: 1.15em;
+
+  color: var(--text-tertiary);
+}
+
+.file-browser__spinner--lg {
+  --spinner-size: 1.75rem;
+}
+
+.file-browser__waiting {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-24);
+  animation: file-browser-appear var(--transition-base, 0.15s ease) 0.2s both;
+}
+
+.file-browser__note.is-loading {
+  display: flex;
+  align-items: center;
+  min-height: 1.5rem;
+}
+
+@keyframes file-browser-appear {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
 .file-browser__summary {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: var(--space-4) var(--space-16);
+  gap: var(--space-6) var(--space-16);
   margin: 0;
-  padding: var(--space-8) var(--space-4);
+  padding: var(--space-4);
   font-size: var(--font-size-sm);
 }
 
@@ -536,7 +586,11 @@ injectStylesOnce('file-browser-styles', `
 }
 
 .file-browser__summary dd {
+  display: flex;
+  align-items: center;
+  min-height: 1lh;
   margin: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Wide enough for both side by side, the preview goes beside the tree. */
@@ -551,13 +605,12 @@ injectStylesOnce('file-browser-styles', `
   }
 
   .file-browser__divider {
-    cursor: col-resize;
+    cursor: var(--cursor-col-resize);
   }
 
-  .file-browser__divider::after {
-    inset: 0 0.125rem;
-    border-top: none;
-    border-left: 1px solid var(--border-divider);
+  /* Beside the tree, the preview keeps its contents off the handle. */
+  .file-browser__preview {
+    padding: 0 var(--space-4) 0 var(--space-12);
   }
 }
 `);
@@ -586,6 +639,16 @@ const INDENT_REM = 0.875;
 
 /** The divider's resting place, as the tree's share of the split. */
 const DEFAULT_SPLIT = 0.55;
+
+/**
+ * A split as it is written down: fine enough that the line comes back within a
+ * pixel of where it was left on any screen, short enough to read in a config.
+ * @param {number} split - The tree's share of the split.
+ * @returns {number} It, to four places.
+ */
+function roundSplit(split) {
+  return Math.round(split * 10000) / 10000;
+}
 
 /** The columns a tree can be sorted by. */
 const SORT_KEYS = ['name', 'size', 'modified'];
@@ -626,6 +689,8 @@ const ICONS = {
  * @property {number} depth - Levels below the root.
  * @property {Entry} [entry] - The entry, for an item row.
  * @property {string} [text] - What it says, for a note row.
+ * @property {boolean} [loading] - A note standing for a read still out: drawn
+ *   as a spinner, with `text` for assistive technology.
  */
 
 /**
@@ -749,7 +814,7 @@ export function normalizeBrowserConfig(config) {
   if (config?.preview === false) clean.preview = false;
   const split = Number(config?.split);
   if (Number.isFinite(split) && split !== DEFAULT_SPLIT && split >= 0.15 && split <= 0.85) {
-    clean.split = Math.round(split * 100) / 100;
+    clean.split = roundSplit(split);
   }
   if (config?.sort === 'size' || config?.sort === 'modified') clean.sort = config.sort;
   if (config?.desc === true) clean.desc = true;
@@ -877,6 +942,25 @@ function sizeText(entry) {
 }
 
 /**
+ * What a folder's walk came back with.
+ * @typedef {Awaited<ReturnType<typeof directorySize>>} FolderSize
+ */
+
+/**
+ * A folder's size, as its preview says it: the bytes, and the files they are
+ * in, which tell a folder of one big file from one of many small ones.
+ * @param {FolderSize} size - What its walk found.
+ * @returns {string} The words; "At least" when the walk stopped short or
+ *   could not read some of it.
+ */
+function folderSizeText(size) {
+  const values = { size: formatFileSizeForDisplay(size.bytes || 0), count: size.files || 0 };
+  return size.truncated || size.partial
+    ? t('At least {size} in {count, plural, one {# file} other {# files}}', values)
+    : t('{size} in {count, plural, one {# file} other {# files}}', values);
+}
+
+/**
  * What a git status letter means, for the preview's header.
  * @param {string} letter - The letter the row shows.
  * @returns {string} The word.
@@ -906,6 +990,34 @@ function setAttr(el, name, value) {
     return;
   }
   if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+}
+
+/**
+ * @param {string} [className] - More classes: `file-browser__spinner--lg` for a
+ *   placeholder's, which stands for the content.
+ * @returns {HTMLElement} The app's juggler spinner, hidden from assistive
+ *   technology: whatever it stands in says what is happening.
+ */
+function spinner(className = '') {
+  const el = document.createElement('juggler-spinner');
+  el.className = className ? `file-browser__spinner ${className}` : 'file-browser__spinner';
+  // Not the status region the element makes itself by default.
+  el.setAttribute('role', 'none');
+  el.setAttribute('aria-hidden', 'true');
+  return el;
+}
+
+/**
+ * @param {string} words - What is being read, for assistive technology.
+ * @returns {HTMLElement} A placeholder for a preview not read yet: a spinner,
+ *   centred in the pane.
+ */
+function waiting(words) {
+  const el = createElement('div', 'file-content-loading file-browser__waiting');
+  el.setAttribute('role', 'status');
+  el.setAttribute('aria-label', words);
+  el.appendChild(spinner('file-browser__spinner--lg'));
+  return el;
 }
 
 /**
@@ -1021,6 +1133,15 @@ export function createFileBrowser(options) {
   let filterToken = 0;
   let previewToken = 0;
   let previewDirty = false;
+  /**
+   * Folders already measured, by path, until something under one changes or
+   * the browser is refreshed: walking a big folder again each time it is
+   * selected would cost as much as the first time.
+   * @type {Map<string, FolderSize>}
+   */
+  const sizes = new Map();
+  /** @type {AbortController|null} The folder walk out for the preview. */
+  let sizeRead = null;
   let tornDown = false;
   /** @type {ReturnType<typeof setTimeout>|null} */
   let changedTimer = null;
@@ -1054,7 +1175,7 @@ export function createFileBrowser(options) {
     const config = { expanded: [...expanded].map(toRelative).filter(Boolean).sort() };
     if (hideHidden) config.hideHidden = true;
     if (!previewOn) config.preview = false;
-    if (split !== DEFAULT_SPLIT) config.split = split;
+    if (split !== DEFAULT_SPLIT) config.split = roundSplit(split);
     if (sortKey === 'size' || sortKey === 'modified') config.sort = sortKey;
     if (desc) config.desc = true;
     options.persist(config);
@@ -1116,7 +1237,7 @@ export function createFileBrowser(options) {
         return;
       }
       if (!state.items) {
-        if (state.slow) out.push({ kind: 'note', key: `${dir}\u0000loading`, depth, text: t('Reading…') });
+        if (state.slow) out.push({ kind: 'note', key: `${dir}\u0000loading`, depth, text: t('Reading…'), loading: true });
         return;
       }
       const items = arrange(state.items);
@@ -1314,7 +1435,16 @@ export function createFileBrowser(options) {
    * @returns {HTMLElement} The row.
    */
   const build = (row) => {
-    if (row.kind !== 'item') return createElement('div', 'file-browser__note');
+    if (row.kind !== 'item') {
+      const note = createElement('div', 'file-browser__note');
+      // A read's note is only ever that, for as long as its key lives.
+      if (row.loading) {
+        note.classList.add('is-loading');
+        note.setAttribute('role', 'status');
+        note.appendChild(spinner());
+      }
+      return note;
+    }
     const el = createElement('div', 'file-browser__row');
     el.setAttribute('role', 'treeitem');
     el.tabIndex = -1;
@@ -1355,7 +1485,8 @@ export function createFileBrowser(options) {
     // and an assignment that changes nothing still invalidates the row's style.
     if (row.kind !== 'item' || !row.entry) {
       setAttr(el, 'style', `padding-left: ${0.5 + row.depth * INDENT_REM}rem`);
-      setText(el, row.text || '');
+      if (row.loading) setAttr(el, 'aria-label', row.text || '');
+      else setText(el, row.text || '');
       return;
     }
     const entry = row.entry;
@@ -1567,8 +1698,47 @@ export function createFileBrowser(options) {
   };
 
   /**
-   * What a folder's preview says: what the listing knows of it, and how much
-   * of it git is waiting on.
+   * Measure a folder for its preview, into `target`: a spinner while the
+   * server walks it, then its size, or nothing at all if it could not be
+   * measured (the row goes with it). Only one walk is ever out: a new preview
+   * aborts the last, and the server stops walking when it does.
+   * @param {string} path - The folder.
+   * @param {HTMLElement} target - The `dd` its size goes in, after its `dt`.
+   * @returns {Promise<void>} When it is drawn, dropped or superseded.
+   */
+  const measureFolder = async (path, target) => {
+    sizeRead?.abort();
+    sizeRead = null;
+    const measured = sizes.get(path);
+    if (measured) {
+      setText(target, folderSizeText(measured));
+      return;
+    }
+    const controller = new AbortController();
+    sizeRead = controller;
+    const stop = () => controller.abort();
+    signal.addEventListener('abort', stop, { once: true });
+    target.setAttribute('aria-busy', 'true');
+    target.replaceChildren(spinner());
+    try {
+      const result = await directorySize({ path, ...(userInitiated ? { userInitiated: true } : {}) }, controller.signal);
+      sizes.set(path, result);
+      if (controller.signal.aborted || !live()) return;
+      target.removeAttribute('aria-busy');
+      setText(target, folderSizeText(result));
+    } catch {
+      if (controller.signal.aborted || !live()) return;
+      target.previousElementSibling?.remove();
+      target.remove();
+    } finally {
+      signal.removeEventListener('abort', stop);
+      if (sizeRead === controller) sizeRead = null;
+    }
+  };
+
+  /**
+   * What a folder's preview says: what the listing knows of it, how big it is
+   * in all, and how much of it git is waiting on.
    * @param {Entry} entry - The folder.
    * @returns {HTMLElement} The summary.
    */
@@ -1583,6 +1753,9 @@ export function createFileBrowser(options) {
       summary.append(createElement('dt', '', term), createElement('dd', '', value));
     };
     add(t('Contains'), sizeText(entry));
+    const size = createElement('dd', 'file-browser__folder-size');
+    summary.append(createElement('dt', '', t('Size')), size);
+    void measureFolder(entry.path, size);
     add(t('Modified'), fullDate(entry.modified));
     add(t('Permissions'), entry.mode);
     const sep = separator(entry.path);
@@ -1600,6 +1773,9 @@ export function createFileBrowser(options) {
   const showPreview = async (scrollTop) => {
     const token = ++previewToken;
     previewDirty = false;
+    // A folder's walk is for the folder on show; drawing it again starts another.
+    sizeRead?.abort();
+    sizeRead = null;
     const entry = previewPath ? known.get(previewPath) : null;
     if (!entry) {
       previewHead.replaceChildren();
@@ -1613,7 +1789,7 @@ export function createFileBrowser(options) {
       return;
     }
     if (!previewBody.firstChild || previewBody.dataset.path !== entry.path) {
-      previewBody.replaceChildren(createElement('div', 'file-content-loading', t('Loading…')));
+      previewBody.replaceChildren(waiting(t('Loading…')));
     }
     const result = await fetchLiveFile(entry.path, { signal, userInitiated });
     if (token !== previewToken || !live()) return;
@@ -1849,11 +2025,19 @@ export function createFileBrowser(options) {
     box: () => splitBox.getBoundingClientRect(),
     // Side by side or stacked, as the room the browser has decides.
     axis: () => (getComputedStyle(splitBox).flexDirection === 'row' ? 'x' : 'y'),
+    // Unrounded, so the line stays under the pointer: a share rounded to a
+    // percent moves in steps as wide as a percent of the board.
     onMove: (share) => {
-      split = Math.round(Math.max(0.15, Math.min(0.85, share)) * 100) / 100;
+      split = Math.max(0.15, Math.min(0.85, share));
       splitBox.style.setProperty('--fb-split', String(split));
     },
     onEnd: persist,
+    onReset: () => {
+      split = DEFAULT_SPLIT;
+      splitBox.style.setProperty('--fb-split', String(split));
+      persist();
+    },
+    draggingClass: 'is-dragging',
   });
 
   const rereadPending = debounce(() => {
@@ -1873,6 +2057,9 @@ export function createFileBrowser(options) {
       const dir = parentDir(change.path);
       if (dir && entries.has(dir)) pendingDirs.add(dir);
       if (change.path === previewPath) previewDirty = true;
+      for (const folder of sizes.keys()) {
+        if (change.path.startsWith(`${folder}${separator(folder)}`)) sizes.delete(folder);
+      }
     }
     if (pendingDirs.size === 0 && !previewDirty) return;
     rereadPending();
@@ -1891,6 +2078,7 @@ export function createFileBrowser(options) {
    */
   const refreshAll = () => {
     generation++;
+    sizes.clear();
     for (const dir of [root, ...expanded]) {
       if (entries.has(dir)) void readDirectory(dir);
     }
@@ -1932,6 +2120,7 @@ export function createFileBrowser(options) {
       expanded.clear();
       entries.clear();
       known.clear();
+      sizes.clear();
       pendingDirs.clear();
       activePath = '';
       previewPath = '';
@@ -1954,6 +2143,7 @@ export function createFileBrowser(options) {
     }),
     teardown: () => {
       tornDown = true;
+      sizeRead?.abort();
       rereadPending.cancel();
       settlePreview.cancel();
       filterSoon.cancel();

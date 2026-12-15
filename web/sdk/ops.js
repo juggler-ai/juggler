@@ -36,6 +36,7 @@ import {
   mkdir,
   getTree,
   expandDirectory,
+  directorySize,
   glob,
   copyTree,
   compareTrees,
@@ -78,6 +79,8 @@ export {
   // Directory tree
   getTree,
   expandDirectory,
+  // Totals what a folder holds, walking all of it
+  directorySize,
   glob,
   copyTree,
   compareTrees,
@@ -168,6 +171,7 @@ export { runAgent } from '../js/services/agent-runs.js';
  * @property {(params: Parameters<typeof mkdir>[0], signal?: AbortSignal) => ReturnType<typeof mkdir>} mkdir - Create a directory.
  * @property {(params: Parameters<typeof getTree>[0], signal?: AbortSignal) => ReturnType<typeof getTree>} getTree - Directory tree.
  * @property {(params: Parameters<typeof expandDirectory>[0], signal?: AbortSignal) => ReturnType<typeof expandDirectory>} expandDirectory - One directory's entries.
+ * @property {(params: Parameters<typeof directorySize>[0], signal?: AbortSignal) => ReturnType<typeof directorySize>} directorySize - What a folder holds, in total.
  * @property {(params: Parameters<typeof glob>[0], signal?: AbortSignal) => ReturnType<typeof glob>} glob - Files matching a pattern.
  * @property {(params: Parameters<typeof copyTree>[0], signal?: AbortSignal) => ReturnType<typeof copyTree>} copyTree - Copy a tree, respecting the ignore rules.
  * @property {(params: Parameters<typeof compareTrees>[0], signal?: AbortSignal) => ReturnType<typeof compareTrees>} compareTrees - Say how two trees differ.
@@ -217,6 +221,7 @@ export function createBoundOps(resolveScope) {
     mkdir: (params, signal) => mkdir(params, signal, paths(), where()),
     getTree: (params, signal) => getTree(params, signal, paths(), where()),
     expandDirectory: (params, signal) => expandDirectory(params, signal, paths(), where()),
+    directorySize: (params, signal) => directorySize(params, signal, paths(), where()),
     glob: (params, signal) => glob(params, signal, paths(), where()),
     copyTree: (params, signal) => copyTree(params, signal, paths(), where()),
     compareTrees: (params, signal) => compareTrees(params, signal, paths(), where()),

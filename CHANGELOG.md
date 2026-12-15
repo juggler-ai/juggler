@@ -14,6 +14,7 @@ the current release). The project follows semantic versioning.
 - Tools run at full speed on a busy Mac instead of crawling
 - New /doctor command checks your setup and offers fixes
 - macOS: windows reopen on their own Spaces after quitting, with the same displays
+- Project files preview shows a selected folder's total size
 
 ## [0.8.6] - 2026-12-11
 

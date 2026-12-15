@@ -41,6 +41,8 @@ func (ops *TreeOperations) Execute(ctx context.Context, operation string, params
 		return ops.getTree(params)
 	case "expandDirectory":
 		return ops.expandDirectory(params)
+	case "directorySize":
+		return ops.directorySize(ctx, params)
 	case "glob":
 		return ops.glob(ctx, params)
 	case "copy":
@@ -687,6 +689,95 @@ func (ops *TreeOperations) expandDirectory(params map[string]any) (any, error) {
 	return map[string]any{
 		"items": items,
 		"path":  path,
+	}, nil
+}
+
+// directorySizeParams are directorySize's params, resolved as expandDirectory's.
+type directorySizeParams struct {
+	Path          *string `param:"path"`
+	UserInitiated bool    `param:"userInitiated,strict"`
+}
+
+// maxDirSizeEntries caps how many entries directorySize visits. A folder is
+// measured to show a size beside its name, and a home directory is not worth
+// walking to the end to say "at least" this much.
+const maxDirSizeEntries = 1_000_000
+
+// directorySize totals what a directory holds: the bytes of every regular file
+// under it, and how many files and folders there are. Symlinks are never
+// followed, so nothing is counted twice and a link out of the tree is not
+// measured. Nothing is filtered — ignored and hidden files take room too. The
+// walk stops when the caller cancels; it stops early, with truncated set, after
+// maxDirSizeEntries entries, and a subdirectory it cannot read is skipped and
+// sets partial — either way the totals are a lower bound.
+func (ops *TreeOperations) directorySize(ctx context.Context, params map[string]any) (any, error) {
+	p, err := decodeParams[directorySizeParams](params)
+	if err != nil {
+		return nil, err
+	}
+	if p.Path == nil {
+		return nil, fmt.Errorf("missing or invalid 'path' parameter")
+	}
+	absPath, err := ops.scope.ResolveRead(*p.Path, p.UserInitiated, false)
+	if err != nil {
+		return nil, err
+	}
+	info, err := os.Stat(absPath)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read directory: %w", err)
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("not a directory: %s", *p.Path)
+	}
+
+	var bytes int64
+	var files, dirs, seen int
+	truncated, partial := false, false
+	walkErr := filepath.WalkDir(absPath, func(path string, d fs.DirEntry, err error) error {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+		if err != nil {
+			partial = true
+			if d != nil && d.IsDir() && path != absPath {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if path == absPath {
+			return nil
+		}
+		if seen++; seen > maxDirSizeEntries {
+			truncated = true
+			return fs.SkipAll
+		}
+		if d.IsDir() {
+			dirs++
+			return nil
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		fi, err := d.Info()
+		if err != nil {
+			partial = true
+			return nil
+		}
+		files++
+		bytes += fi.Size()
+		return nil
+	})
+	if walkErr != nil {
+		return nil, walkErr
+	}
+
+	return map[string]any{
+		"path":      *p.Path,
+		"bytes":     bytes,
+		"files":     files,
+		"dirs":      dirs,
+		"truncated": truncated,
+		"partial":   partial,
 	}, nil
 }
 

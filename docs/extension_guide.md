@@ -287,7 +287,7 @@ The full set of specifiers, and what each is for:
   | Area | Exports |
   |------|---------|
   | Filesystem | `readFile`, `writeFile`, `editFile`, `editFileLines`, `fileHash`, `stat`, `mkdir`, `uploadAssetBase64` |
-  | Tree & search | `glob`, `getTree`, `expandDirectory`, `grep`, `findSymbol`, `copyTree`, `compareTrees` |
+  | Tree & search | `glob`, `getTree`, `expandDirectory`, `directorySize`, `grep`, `findSymbol`, `copyTree`, `compareTrees` |
   | Shell | `shell`, `shellBackground`, `shellOutput`, `shellOutputDelta`, `shellKill`, `shellStreaming`, `cancelShellStreaming` |
   | Web | `httpRequest` (generic server-side HTTP), `webFetch`, `webSearch` |
   | Extension settings | `extensionConfigGet`, `extensionConfigSet`, `extensionConfigResolve` |

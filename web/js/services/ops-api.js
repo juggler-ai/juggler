@@ -1019,6 +1019,40 @@ export async function expandDirectory(params, signal, allowedPaths, workspaceId)
 }
 
 /**
+ * Parameters for the directorySize operation
+ * @typedef {object} TreeDirectorySizeParams
+ * @property {string} path - The directory to measure
+ * @property {boolean} [userInitiated] - The user named it, so it may be outside the project
+ */
+
+/**
+ * Result from the directorySize operation
+ * @typedef {object} TreeDirectorySizeResult
+ * @property {string} path - The path asked for
+ * @property {number} bytes - Bytes in every regular file under it
+ * @property {number} files - Regular files under it
+ * @property {number} dirs - Folders under it, not counting itself
+ * @property {boolean} truncated - The walk stopped at its entry limit, so the totals are a lower bound
+ * @property {boolean} partial - Something in it could not be read, so the totals are a lower bound
+ */
+
+/**
+ * Total what a directory holds: every file under it, hidden and ignored ones
+ * included, without following symlinks. Walks the whole tree, so it takes as
+ * long as the tree is big; abort the signal to stop it.
+ * @param {TreeDirectorySizeParams} params
+ * @param {AbortSignal} [signal] - Abort signal for cancellation
+ * @param {string[]} [allowedPaths] - Standing allowed-paths grant (top-level transport)
+ * @param {string} [workspaceId] - Where to run it (top-level transport; see callOp)
+ * @returns {Promise<TreeDirectorySizeResult>} The totals
+ */
+export async function directorySize(params, signal, allowedPaths, workspaceId) {
+  [signal, allowedPaths, workspaceId] = rootedArgs(signal, allowedPaths, workspaceId);
+  requireParam(params, 'path');
+  return callOp('tree', 'directorySize', params, signal, allowedPaths, workspaceId);
+}
+
+/**
  * Parameters for glob operation
  * @typedef {object} TreeGlobParams
  * @property {string} pattern - Glob pattern (e.g., "src/*.js" or deep patterns)

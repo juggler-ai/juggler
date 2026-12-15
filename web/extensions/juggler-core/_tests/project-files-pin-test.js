@@ -252,7 +252,7 @@ export async function runTests(ctx) {
     () => {
       const list = body.querySelector('.file-browser__list');
       const said = (list ? list.textContent : body.textContent) || '';
-      return said.trim() !== '' && !said.includes('Reading…');
+      return said.trim() !== '' && !body.querySelector('.file-browser__note.is-loading');
     },
     'the tree to finish reading',
     body
@@ -402,7 +402,7 @@ export async function runTests(ctx) {
       // back in about a millisecond, so a row announcing the read appears and
       // vanishes inside one frame — seen as a flicker, and it moves every row
       // beneath it twice on the way.
-      assert(!(mounted.body.textContent || '').includes('Reading…'),
+      assert(!mounted.body.querySelector('.file-browser__note.is-loading'),
         `a folder opening has no children yet, and says nothing, got "${mounted.body.textContent}"`);
       await waitForPin(() => namesOf(mounted.body).includes('inner.txt'),
         'the children to arrive anyway', mounted.body);
@@ -426,7 +426,7 @@ export async function runTests(ctx) {
       replies.observe({ type: 'resource' });
       /** @type {HTMLElement} */ (mounted.body.querySelector('.file-browser__row')).click();
       // Which half never happened: the click opening the row, or the listing
-      // coming back. A read still out past the grace period draws "Reading…";
+      // coming back. A read still out past the grace period draws a spinner;
       // one that came back empty draws "Empty"; neither means it was never asked.
       await waitFor(() => (mounted.body.textContent || '').includes('Empty'), () => {
         const notes = [...mounted.body.querySelectorAll('.file-browser__note')].map((n) => n.textContent);

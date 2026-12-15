@@ -416,6 +416,19 @@ column-viewport.overflow-end {
     --column-fade-end: var(--column-fade);
 }
 
+/* A docked pinboard's shadow marks the right edge instead (see the docked rules
+   in components/pinboard.css), so that edge is never faded, and a viewport with
+   nothing hidden to its left is not masked at all. The condition is in
+   `:where()` so each rule weighs exactly what the fade rules above do, and wins
+   by coming after them. */
+:where(.app-main:has(> pinboard-shell.is-docked.is-open)) column-viewport.overflow-end {
+    --column-fade-end: 0rem;
+}
+
+:where(.app-main:has(> pinboard-shell.is-docked.is-open)) column-viewport.overflow-end:where(:not(.overflow-start)) {
+    mask-image: none;
+}
+
 /* Frameless Windows synthesizes the bottom resize border only within a few
    pixels of the window edge (SM_CYSIZEFRAME + SM_CXPADDEDBORDER, see
    resizeBorderHitTest in the vendored wails nonclient handler). column-container's

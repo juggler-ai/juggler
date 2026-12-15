@@ -116,18 +116,19 @@ pinboard-shell.is-open .pinboard-panel {
    not in front of it — and it opens and closes at once, since easing its width
    would reflow the conversation on every frame of the way.
 
-   It is still the board, not one more of the conversation's columns, so it
-   keeps the panel's own border and shadow: the same surface as when it floats,
-   only placed differently. The margin is room for that shadow to fall on the
-   workspace instead of straight onto the last column. It sits outside the
-   board's width, so a drag still sets exactly the width the panel shows. */
+   The columns run right up to it, and its shadow is the only thing marking
+   that edge: the conversation reads as passing under the board, which is also
+   what says there are more columns that way. So the column viewport draws no
+   fade of its own on that edge (column-viewport, layout/app-shell.css) — a fade
+   under a shadow is two cues for one fact, smeared over each other. With
+   nothing faded beneath it, the shadow can be far lighter than the floating
+   panel's, which has to lift it off whatever it covers. */
 pinboard-shell.is-docked {
     position: relative;
     inset: auto;
     flex: none;
     width: var(--pinboard-width, 34rem);
     max-width: 100%;
-    margin-left: var(--space-16);
     pointer-events: auto;
 }
 
@@ -138,6 +139,7 @@ pinboard-shell.is-docked .pinboard-scrim {
 
 pinboard-shell.is-docked .pinboard-panel {
     width: 100%;
+    box-shadow: -0.25rem 0 0.75rem var(--overlay-dark-15);
     transform: none;
     transition: none;
 }

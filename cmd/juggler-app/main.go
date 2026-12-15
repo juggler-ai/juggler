@@ -95,8 +95,8 @@ func main() {
 
 	// An explicit --url/--project opens just that window; otherwise restore the
 	// last open set of windows (each at its remembered geometry).
-	specs := app.startupSpecs(*urlFlag, *project)
-	runErr := app.run(specs)
+	specs, restoring := app.startupSpecs(*urlFlag, *project)
+	runErr := app.run(specs, restoring)
 	app.detachServer()
 	if runErr != nil {
 		// A non-nil return from the event loop means the GUI itself failed (e.g.

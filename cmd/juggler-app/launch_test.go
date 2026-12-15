@@ -76,19 +76,21 @@ func TestStartupSpecs(t *testing.T) {
 	a := newTestAppState(t)
 	a.workspace = newWorkspaceStoreAt(workspacePath(t))
 
-	if got := a.startupSpecs("", ""); len(got) != 1 || got[0] != (windowSpec{}) {
-		t.Errorf("nothing saved: %+v, want one empty window", got)
-	}
-	if got := a.startupSpecs(" 127.0.0.1:3000 ", "/ignored"); len(got) != 1 || got[0] != (windowSpec{url: "http://127.0.0.1:3000"}) {
-		t.Errorf("--url: %+v", got)
-	}
-	if got := a.startupSpecs("", "/p"); len(got) != 1 || got[0] != (windowSpec{project: "/p"}) {
-		t.Errorf("--project: %+v", got)
+	if got, restoring := a.startupSpecs("", ""); len(got) != 1 || got[0] != (windowSpec{}) || restoring {
+		t.Errorf("nothing saved: %+v (restoring %v), want one empty window", got, restoring)
 	}
 
+	// A launch naming a window restores nothing, whatever is saved: it opens
+	// that window, on the user's Space.
 	a.workspace.flush([]workspaceEntry{{Project: "/a"}, {Project: "/b"}})
-	if got := a.startupSpecs("", ""); len(got) != 2 || got[0].project != "/a" || got[1].project != "/b" {
-		t.Errorf("restore: %+v, want /a then /b", got)
+	if got, restoring := a.startupSpecs(" 127.0.0.1:3000 ", "/ignored"); len(got) != 1 || got[0] != (windowSpec{url: "http://127.0.0.1:3000"}) || restoring {
+		t.Errorf("--url: %+v (restoring %v)", got, restoring)
+	}
+	if got, restoring := a.startupSpecs("", "/p"); len(got) != 1 || got[0] != (windowSpec{project: "/p"}) || restoring {
+		t.Errorf("--project: %+v (restoring %v)", got, restoring)
+	}
+	if got, restoring := a.startupSpecs("", ""); len(got) != 2 || got[0].project != "/a" || got[1].project != "/b" || !restoring {
+		t.Errorf("restore: %+v (restoring %v), want /a then /b, restoring", got, restoring)
 	}
 }
 

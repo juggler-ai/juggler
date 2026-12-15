@@ -147,6 +147,11 @@ type windowOpts struct {
 	// Set by the control endpoint, never off the wire.
 	noStart bool
 
+	// restoring marks a window the launch reopens from the workspace, which goes
+	// back to the Space it was left on (launchSpace). Set by run, never off the
+	// wire.
+	restoring bool
+
 	// panel is where the board was on screen in the window that asked, so the
 	// new window can open over it: a pop-out is the panel leaving the window,
 	// and a window that appeared somewhere else entirely would be a new one.

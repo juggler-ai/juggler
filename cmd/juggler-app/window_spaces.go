@@ -5,132 +5,94 @@
 package main
 
 import (
-	"encoding/json"
-	"errors"
-	"io/fs"
-	"os"
-	"path/filepath"
-	"time"
+	"strings"
 
-	"juggler/internal/atomicio"
+	"juggler/cmd/juggler/core"
+	"juggler/internal/windowstate"
 )
 
-// When the app restarts itself (quitIntoOnce), each window comes back on the
-// macOS Space it was on. A launch the user makes opens its windows on the Space
-// they are in, so the Spaces are no part of a window's saved frame: they are
-// handed from one launch to the next in a file, which the next launch deletes
-// as it reads it. (--after can't mark that launch: the updater's has none.)
+// A window a launch restores comes back on the macOS Space it was left on. The
+// Space is kept with the window's frame (windowstate.Space), captured with it on
+// every geometry write and at quit, so a quit and a later launch restore it as
+// a relaunch or an update restart does.
+//
+// Only a launch that restores the windows of the last one does it — one with
+// neither --url nor --project — and only for the windows it restores. Any other
+// window opens on the Space the user is on: one sent to a Space they are not
+// looking at would seem never to have opened.
+//
+// And only onto the same displays. The Space is returned to only while the
+// displays attached are the ones attached when it was saved, in the same
+// arrangement; while the Space is still a desktop; and while it is on the
+// display the window's frame put it on. Anything else, and the window opens on
+// the current Space of the display its frame is on, as it would have anyway.
 
-// savedSpacesLife is how long after a restart began its Spaces still apply. It
-// keeps a restart that never came back from placing the windows of a launch the
-// user makes later, and a board its window did not reopen from opening out of
-// sight when the user next asks for it.
-const savedSpacesLife = 5 * time.Minute
-
-// savedSpace is the Space of one window, known by its role and what it views.
-// Space is AppKit's name for it, which is empty for the first desktop.
-type savedSpace struct {
-	Role  string         `json:"role"`
-	View  workspaceEntry `json:"view"`
-	Space string         `json:"space"`
+// spaceFacts is what returning a window to a saved Space depends on, read as it
+// is shown (spaceFactsFor).
+type spaceFacts struct {
+	// displays describes the displays attached now, as windowstate.Space's
+	// Displays does; "" when they cannot be described.
+	displays string
+	// spaceFound is whether the saved Space is still a desktop, and spaceDisplay
+	// the display it is on.
+	spaceFound   bool
+	spaceDisplay string
+	// windowDisplay is the display the window is on, "" when there is none.
+	windowDisplay string
 }
 
-// savedSpaces is the JSON document one launch leaves the next.
-type savedSpaces struct {
-	Saved   time.Time    `json:"saved"`
-	Windows []savedSpace `json:"windows"`
+// sharedSpacesDisplay is the display the window server files every Space under
+// when displays do not have separate Spaces: each of them is on every display.
+const sharedSpacesDisplay = "Main"
+
+// whyNotSpace says why a window is not to be returned to the Space saved, or ""
+// when it is.
+func whyNotSpace(saved windowstate.Space, f spaceFacts) string {
+	switch {
+	case f.displays == "" || f.displays != saved.Displays:
+		return "the displays have changed"
+	case !f.spaceFound:
+		return "that desktop is gone"
+	case f.spaceDisplay != sharedSpacesDisplay && !strings.EqualFold(f.spaceDisplay, f.windowDisplay):
+		return "that desktop is on another display than the window"
+	}
+	return ""
 }
 
-func writeSavedSpaces(path string, s savedSpaces) {
-	data, err := json.Marshal(s)
-	if err == nil {
-		err = os.MkdirAll(filepath.Dir(path), 0o755)
+// launchSpace is the Space a window being built goes back to when shown, or
+// nil: the one saved with its frame, when the window is one the launch
+// restores. That is a main window the launch reopens from the workspace
+// (opts.restoring), or a board one of those reopens (openerRestored) — a board
+// detached afresh has no frame saved, so it has no Space either. A stand-in
+// opens where the user is: it wants an answer, perhaps before any other window
+// opens.
+func launchSpace(saved core.WindowState, hasSaved bool, opts windowOpts, openerRestored, standIn bool) *windowstate.Space {
+	if !hasSaved || saved.Space == nil || standIn {
+		return nil
 	}
-	if err == nil {
-		err = atomicio.WriteFile(path, data, 0o644)
-	}
-	if err != nil {
-		logf("window spaces: write failed: %v", err)
-	}
-}
-
-// takeSavedSpaces reads the document at path and deletes it. Without one that
-// can be read, windows open on the current Space.
-func takeSavedSpaces(path string) savedSpaces {
-	data, err := atomicio.RobustReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return savedSpaces{}
-	}
-	var s savedSpaces
-	if err == nil {
-		err = json.Unmarshal(data, &s)
-	}
-	if err != nil {
-		logf("window spaces: read failed: %v", err)
-		s = savedSpaces{}
-	}
-	if err := os.Remove(path); err != nil {
-		logf("window spaces: delete failed: %v", err)
-	}
-	return s
-}
-
-// take returns the Space a window of role onto view was on, once for each such
-// window there was.
-func (s *savedSpaces) take(role string, view workspaceEntry, now time.Time) (string, bool) {
-	if now.Sub(s.Saved) > savedSpacesLife {
-		return "", false
-	}
-	for i, w := range s.Windows {
-		if w.Role == role && w.View == view {
-			s.Windows = append(s.Windows[:i], s.Windows[i+1:]...)
-			return w.Space, true
+	if opts.isPinboard() {
+		if !openerRestored {
+			return nil
 		}
+	} else if !opts.restoring {
+		return nil
 	}
-	return "", false
+	space := *saved.Space
+	return &space
 }
 
-// saveWindowSpaces leaves the next launch the Space of every open window. Not
-// on the main thread, which it waits for.
-func (a *appState) saveWindowSpaces() {
-	if a.spacesPath == "" {
-		return
-	}
-	s := savedSpaces{Saved: time.Now()}
-	var wins []*winEntry
-	a.reg(func(st *regState) {
-		for _, e := range st.windows {
-			wins = append(wins, e)
-			s.Windows = append(s.Windows, savedSpace{Role: e.role, View: e.view.spec.entry()})
-		}
-	})
-	known := s.Windows[:0]
-	for i, w := range s.Windows {
-		if space, ok := windowSpace(wins[i].win); ok {
-			w.Space = space
-			known = append(known, w)
-		}
-	}
-	s.Windows = known
-	if len(known) > 0 {
-		writeSavedSpaces(a.spacesPath, s)
-	}
-}
-
-// showOnSavedSpace shows e on the Space it was on before a restart, reporting
-// whether it had one to go to. A stand-in has none: it wants an answer, perhaps
-// before any other window opens, so it opens where the user is. Main thread
-// only, which owns a.spaces.
+// showOnSavedSpace shows e on the Space it goes back to (launchSpace), when it
+// still can, reporting whether it did. Main thread only, which owns
+// e.restoreSpace: a window goes back once, as it first opens.
 func (a *appState) showOnSavedSpace(e *winEntry) bool {
-	if len(a.spaces.Windows) == 0 {
+	space := e.restoreSpace
+	e.restoreSpace = nil
+	if space == nil {
 		return false
 	}
-	var view workspaceEntry
-	var standIn bool
-	a.reg(func(*regState) { view, standIn = e.view.spec.entry(), e.view.standIn != nil })
-	if standIn {
+	if why := whyNotSpace(*space, spaceFactsFor(e.win, space.ID)); why != "" {
+		logf("window %s: opening on the current Space, not the one it was left on: %s", e.id, why)
 		return false
 	}
-	space, ok := a.spaces.take(e.role, view, time.Now())
-	return ok && showWindowOnSpace(e.win, space)
+	return showWindowOnSpace(e.win, space.ID)
 }

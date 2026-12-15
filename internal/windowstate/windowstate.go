@@ -39,21 +39,49 @@ type State struct {
 	HasPos     bool                       `json:"hasPos"`
 	Maximised  bool                       `json:"maximised"`
 	Fullscreen bool                       `json:"fullscreen"`
-	UI         map[string]json.RawMessage `json:"ui,omitempty"` // This window's UI preferences, stored verbatim (the client owns the shape); nil until one is set
+	Space      *Space                     `json:"space,omitempty"` // The macOS Space the window was on; nil when none is known
+	UI         map[string]json.RawMessage `json:"ui,omitempty"`    // This window's UI preferences, stored verbatim (the client owns the shape); nil until one is set
+}
+
+// Space is the macOS Space a window was left on, with the displays attached at
+// the time. ID is AppKit's name for the Space, the empty string being the
+// primary display's first desktop. Displays describes every display attached
+// then, and is only ever compared whole: a Space is returned to only while the
+// same displays are attached in the same arrangement, since the frame beside it
+// was measured against them.
+//
+// Elsewhere than macOS there are no Spaces, and a fullscreen window's Space
+// goes with it, so both leave it nil.
+type Space struct {
+	ID       string `json:"id"`
+	Displays string `json:"displays"`
+}
+
+// sameSpace reports whether two slots name the same Space, nil being none.
+func sameSpace(a, b *Space) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 // Clone returns a private copy of one window's slot. The UI map is the reason
 // it exists: a map inside a struct value is copied by reference, so a caller
 // handed the struct would share that map with whoever else holds a copy. The
 // values are immutable bytes, so copying the map is a genuine copy; nil stays
-// nil, so an untouched slot serialises without it.
+// nil, so an untouched slot serialises without it. The Space is copied for the
+// same reason.
 func (ws State) Clone() State {
 	ws.UI = maps.Clone(ws.UI)
+	if ws.Space != nil {
+		space := *ws.Space
+		ws.Space = &space
+	}
 	return ws
 }
 
 // SameFrame reports whether two slots describe the same native window frame,
-// ignoring everything that is not geometry.
+// on the same Space, ignoring everything that is not where the window is.
 //
 // It exists because State holds a map and so cannot be compared with ==. That
 // is the useful outcome rather than an obstacle: almost every comparison is
@@ -63,5 +91,6 @@ func (ws State) SameFrame(other State) bool {
 	return ws.X == other.X && ws.Y == other.Y &&
 		ws.Width == other.Width && ws.Height == other.Height &&
 		ws.HasPos == other.HasPos &&
-		ws.Maximised == other.Maximised && ws.Fullscreen == other.Fullscreen
+		ws.Maximised == other.Maximised && ws.Fullscreen == other.Fullscreen &&
+		sameSpace(ws.Space, other.Space)
 }

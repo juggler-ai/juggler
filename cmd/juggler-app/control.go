@@ -747,6 +747,7 @@ func (a *appState) showView(e *winEntry, from func(windowView) bool, next window
 			e.replaced = append(e.replaced, replacedSecretsOf(e.view)...)
 		}
 		e.view, shown = next, true
+		e.restoredAtLaunch = false
 		boards = markBoardsClosingWith(st, e)
 		opts = windowOpts{theme: e.currentTheme, zoom: st.lastZoom, notice: opts.notice, linkedConversation: opts.linkedConversation}
 	})
@@ -1397,9 +1398,7 @@ func (a *appState) quitIntoOnce(start func() error, unlessQuitting bool) error {
 			logf("relaunching with unsaved edits to %d file(s); their copies are kept", len(report.edits))
 		}
 	}
-	a.saveWindowSpaces()
 	if err := start(); err != nil {
-		takeSavedSpaces(a.spacesPath) // no launch is coming to take them
 		a.reg(func(st *regState) {
 			st.quittingInto = false
 			st.quitting = before

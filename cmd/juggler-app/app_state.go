@@ -24,6 +24,7 @@ import (
 	"juggler/internal/userpaths"
 	"juggler/internal/webviewenv"
 	"juggler/internal/windowgeom"
+	"juggler/internal/windowstate"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -190,6 +191,17 @@ type winEntry struct {
 	// there is nobody left to be closed alongside.
 	openedBy string
 
+	// restoredAtLaunch is whether this window is one the launch reopened from
+	// the workspace, still showing what it reopened: the boards it reopens go
+	// back to their Spaces (launchSpace). Cleared when it shows something else
+	// (showView). Owned by the registry goroutine.
+	restoredAtLaunch bool
+
+	// restoreSpace is the Space this window goes back to as it first shows
+	// (launchSpace), or nil. Set by buildWindow and taken by showWindow, both on
+	// the main thread, which owns it.
+	restoreSpace *windowstate.Space
+
 	// currentTheme is the last page-reported theme for this native window. It is
 	// what showWindow paints the chrome in (through chromeTheme), and the theme
 	// a window opened in this one's place starts in (connect_server.go). Owned by
@@ -328,11 +340,6 @@ type appState struct {
 	// remoteFrames keeps the frames of windows onto servers by URL on this
 	// machine, rather than in a session another machine's windows share.
 	remoteFrames *remoteFrames
-	// spaces are the Spaces this launch's windows return to, when it is a
-	// restart of the app, and spacesPath where one launch leaves them for the
-	// next; "" leaves none (window_spaces.go). The main thread owns spaces.
-	spaces     savedSpaces
-	spacesPath string
 
 	// gpuPolicy is the WebKitGTK hardware-acceleration policy applied to every
 	// visible viewer window; gpuNote is the one-line reason to log at startup.
@@ -392,7 +399,6 @@ func newAppState(devMode int) *appState {
 		devMode:      devMode != 0,
 		workspace:    newWorkspaceStore(),
 		remoteFrames: newRemoteFrames(),
-		spacesPath:   filepath.Join(userpaths.CacheDir(), "window-spaces.json"),
 		gpuPolicy:    linuxGpuPolicy(gpuEnabled),
 		gpuNote:      gpuNote,
 		regOps:       make(chan func(*regState), 32),
@@ -608,12 +614,15 @@ func (a *appState) initApplication() {
 // opened once the app has launched, unless the first stopped at a server of
 // another version: no window can open until it is restarted, so the first
 // window's stand-in holds their places and opens them once it is.
-func (a *appState) run(specs []windowSpec) error {
-	a.spaces = takeSavedSpaces(a.spacesPath)
+//
+// restoring says the specs are the last launch's windows (startupSpecs), which
+// then go back to the Spaces they were left on (launchSpace).
+func (a *appState) run(specs []windowSpec, restoring bool) error {
 	if len(specs) == 0 {
 		specs = []windowSpec{{}}
 	}
-	plan := a.planWindow(specs[0], windowOpts{})
+	launch := windowOpts{restoring: restoring}
+	plan := a.planWindow(specs[0], launch)
 	rest := specs[1:]
 	if si := plan.view.standIn; si != nil && si.kind == standInMismatch {
 		held := *si
@@ -665,7 +674,7 @@ func (a *appState) run(specs []windowSpec) error {
 			go a.revealInitialWindowWhenReady(initial)
 		}
 		for _, s := range rest {
-			a.openWindow(s, windowOpts{})
+			a.openWindow(s, launch)
 		}
 	})
 
@@ -687,18 +696,18 @@ func (a *appState) run(specs []windowSpec) error {
 // startupSpecs decides which windows to open at launch. An explicit --url or
 // --project opens exactly that one window; with neither, it restores the last
 // open set (falling back to a single window on the server's page when there's
-// nothing saved).
-func (a *appState) startupSpecs(rawURL, project string) []windowSpec {
+// nothing saved). restoring reports the restored set.
+func (a *appState) startupSpecs(rawURL, project string) (specs []windowSpec, restoring bool) {
 	if u := strings.TrimSpace(rawURL); u != "" {
-		return []windowSpec{{url: normalizeURL(u)}}
+		return []windowSpec{{url: normalizeURL(u)}}, false
 	}
 	if strings.TrimSpace(project) != "" {
-		return []windowSpec{{project: project}}
+		return []windowSpec{{project: project}}, false
 	}
 	if specs := a.workspace.load(); len(specs) > 0 {
-		return specs
+		return specs, true
 	}
-	return []windowSpec{{}}
+	return []windowSpec{{}}, false
 }
 
 // onSecondInstance handles a redundant `juggler-app` launch routed to us by the
@@ -1410,20 +1419,31 @@ func (a *appState) buildWindow(view windowView, saved core.WindowState, hasSaved
 		win.ExecJS("window.dispatchEvent(new CustomEvent('juggler:recent-tab',{detail:{direction:'prev'}}))")
 	})
 
+	openerRestored := false
+	if opts.openedBy != "" {
+		a.reg(func(st *regState) {
+			if opener := st.windows[opts.openedBy]; opener != nil {
+				openerRestored = opener.restoredAtLaunch
+			}
+		})
+	}
+	standIn := view.standIn != nil
 	e := &winEntry{
-		id:            id,
-		win:           win,
-		view:          view,
-		role:          opts.role(),
-		board:         opts.board,
-		openedBy:      opts.openedBy,
-		fileDrop:      takesFolderDrops(view), // matches EnableFileDrop in the options above
-		sizeDefaulted: frame.Width <= 0 || frame.Height <= 0,
-		unplaced:      builtUnplaced(view),
-		geom:          windowgeom.NewTracker(windowgeom.Seed(place), a.app.Screen.GetAll),
-		saves:         windowgeom.NewDebouncer(),
-		stopSave:      make(chan struct{}),
-		currentTheme:  startupTheme,
+		id:               id,
+		win:              win,
+		view:             view,
+		role:             opts.role(),
+		board:            opts.board,
+		openedBy:         opts.openedBy,
+		restoredAtLaunch: opts.restoring && !opts.isPinboard() && !standIn,
+		restoreSpace:     launchSpace(saved, hasSaved, opts, openerRestored, standIn),
+		fileDrop:         takesFolderDrops(view), // matches EnableFileDrop in the options above
+		sizeDefaulted:    frame.Width <= 0 || frame.Height <= 0,
+		unplaced:         builtUnplaced(view),
+		geom:             windowgeom.NewTracker(windowgeom.Seed(place), a.app.Screen.GetAll),
+		saves:            windowgeom.NewDebouncer(),
+		stopSave:         make(chan struct{}),
+		currentTheme:     startupTheme,
 	}
 	a.reg(func(st *regState) { st.windows[id] = e })
 	a.kickWindowHolds()
@@ -1487,7 +1507,8 @@ func (a *appState) saveLoop(e *winEntry) {
 // main thread because that is the only place Wails answers the native getters
 // correctly. Returns (zero, false) when there is nothing worth writing — see
 // windowgeom.Tracker.Capture — so a good saved frame is never overwritten with
-// junk from a window that isn't ready or has already gone.
+// junk from a window that isn't ready or has already gone. The frame carries the
+// Space the window is on (window_spaces.go), read at the same moment.
 func (a *appState) currentWindowState(e *winEntry) (core.WindowState, bool) {
 	type res struct {
 		s  core.WindowState
@@ -1496,6 +1517,9 @@ func (a *appState) currentWindowState(e *winEntry) (core.WindowState, bool) {
 	done := make(chan res, 1)
 	application.InvokeAsync(func() {
 		s, ok := e.geom.Capture(e.win)
+		if ok {
+			s.Space = windowSpaceNow(e.win)
+		}
 		done <- res{s, ok}
 	})
 	r := <-done

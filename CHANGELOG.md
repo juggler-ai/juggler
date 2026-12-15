@@ -6,6 +6,8 @@ the current release). The project follows semantic versioning.
 
 ## [Unreleased]
 
+## [0.8.7] - 2026-12-15
+
 - GPT-6.2 and GPT-6.3 models available through Codex (ChatGPT plan)
 - Response speed (tokens per second) shown in the Usage card and transaction view
 - Lots of UI/UX improvements to the git client

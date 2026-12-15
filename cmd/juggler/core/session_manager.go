@@ -980,6 +980,17 @@ func (m *SessionManager) ListBinnedConversations() []BinnedConvInfo {
 	return v
 }
 
+// BinnedCount returns how many conversations the trash/ holds. Unlike
+// ListBinnedConversations it touches no disk — that stats every transaction
+// file of every binned conversation, on the actor — so it is what a caller
+// wanting only the tally uses.
+func (m *SessionManager) BinnedCount() int {
+	v, _ := runRead(m, func(s *sessionState) (int, error) {
+		return s.store.BinnedConvCount(), nil
+	})
+	return v
+}
+
 // DeleteBinnedConversation permanently removes (via OS trash) a single
 // conversation folder from the trash/, and its record of which files it wrote.
 // Binning keeps that record, since a binned conversation can be restored.

@@ -1357,6 +1357,16 @@ func lastActivityTime(convDir string) (time.Time, error) {
 	return st.ModTime(), nil
 }
 
+// BinnedConvCount returns how many conversations .juggler/trash/ holds, from
+// the in-memory index alone. It counts a folder BinnedConvList would skip for
+// an unresolvable timestamp.
+func (fs *FileSessionStore) BinnedConvCount() int {
+	if fs.binIndex == nil {
+		return 0
+	}
+	return len(fs.binIndex.ByID)
+}
+
 // BinnedConvList returns metadata for every conversation in .juggler/trash/,
 // sorted most-recently-modified first. "Modified" means the last real LLM
 // transaction (see lastActivityTime). Folders whose timestamp can't be resolved

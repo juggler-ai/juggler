@@ -21,6 +21,7 @@ import { markForTranslation, markUntranslated, t } from '../../sdk/lib/i18n.js';
 import { isEngine } from '../../sdk/lib/client-role.js';
 import { extractErrorMessage } from '../../sdk/lib/error-utils.js';
 import { recordTape } from '../utils/event-tape.js';
+import { startActionTimer } from '../utils/slow-action.js';
 import { isTabReorderEnabled } from '../utils/attention-manager.js';
 import { approvePermittedPendingApprovals } from './conversation-tool-actions.js';
 import { isWorkspaceUsable, patchWorkspace, patchWorkspaceSettings, listWorkspaces, reorderWorkspaces } from '../services/workspaces.js';
@@ -1584,6 +1585,9 @@ class Session {
     // remote-load path for our own in-flight create.
     const requestedId = this._generateConversationId();
     this.sync.beginLocalCreate(requestedId);
+    // Times the awaits below: the tab appears once `load` is done, the rename
+    // editor once `initialise` is (see utils/slow-action.js).
+    const timer = startActionTimer('new-conversation', `origin=${origin}`);
 
     let response;
     let conversation;
@@ -1599,16 +1603,21 @@ class Session {
       // undone in every other window, and lost here by the next launch.
       const { where: place, after } = placementForNewConversation(this, workspaceId);
       response = await this._apiService.createConversation(requestedName, requestedId, { origin, focus, focusFrom, place, after, workspaceId });
+      timer.step('create');
       const { id, name: canonicalName } = response;
 
       // WorkerManager returns conversation ONLY when fully ready (worker spawned, Yjs active).
       // The worker spawned for this id will find the existing folder via
       // ensureConvDir on its first save, preserving canonicalName on disk.
       conversation = await workerManager.loader.createNew(id, canonicalName, this, { workspaceId });
+      timer.step('load');
 
       // Settle the order the adoption already put it in: at the top of the bar,
       // or at the top of its workspace's box.
       this._placeNewConversation(conversation.id, conversation, workspaceId, 'createConversation-place');
+    } catch (err) {
+      timer.end('threw');
+      throw err;
     } finally {
       this.sync.endLocalCreate(requestedId, response?.id);
     }
@@ -1622,6 +1631,7 @@ class Session {
     // Seeded here, at creation, where the conversation is nobody's yet and there
     // is nothing of the user's to write over.
     await seedCreationDefaults(this, conversation, { strategyId });
+    timer.step('defaults');
 
     // Bound and seeded now, against the tree it was created for: the project
     // folder, or the workspace whose box it was started in. A conversation is
@@ -1629,6 +1639,8 @@ class Session {
     // with no answer and nothing for a later hop to fill in — it shows what its
     // first turn would carry from the moment it exists.
     await this.initialiseConversation(conversation, { workspaceId }, { atCreation: true });
+    timer.step('initialise');
+    timer.end();
 
     // Ask the UI to open inline rename on the freshly-activated tab. Fired
     // last, once the tab is created, active, and settled, so the editor positions

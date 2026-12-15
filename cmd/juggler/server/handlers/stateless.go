@@ -29,7 +29,7 @@ const engineHostReportMax = 12_000
 // HandleClientReport is the frontend → application-log bridge. The desktop app's
 // WebView console (and the engine's hidden worker WebView console) can't be read
 // in a shipped build, so a fault a real user hits would otherwise vanish — this
-// endpoint lands it in the app log they can send us. Three callers use it:
+// endpoint lands it in the app log they can send us. These callers use it:
 //   - the worker-backed engine runtime (web/js/engine-worker-runtime.js), which
 //     reports its boot outcome; it predates the generic bridge, so an omitted (or
 //     "engine") source keeps its original, descriptive wording.
@@ -44,6 +44,9 @@ const engineHostReportMax = 12_000
 //     reports a worker that stopped answering it, with the fetches and console
 //     lines it had in flight, tagged source "engine-host". That report is the
 //     only one allowed to run long (engineHostReportMax).
+//   - the viewer's slow-action timer (web/js/utils/slow-action.js), which
+//     reports a prompt send or a conversation create that kept the user waiting,
+//     with how long each awaited step took, tagged source "slow-action".
 //
 // Body: {source?, event?, message?, stack?}. event "error" logs at Error,
 // "ready" at Info, anything else at Debug. Callers send only untoward events, so

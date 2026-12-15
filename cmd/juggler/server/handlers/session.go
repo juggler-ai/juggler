@@ -483,7 +483,7 @@ func (api *SessionAPI) HandleGetSession(w http.ResponseWriter, r *http.Request) 
 		"messageHistory":       sess.MessageHistory,
 		"metadata":             sess.Metadata,
 		"workspaces":           workspace.Describe(api.manager().ListWorkspaces()),
-		"binnedCount":          len(api.manager().ListBinnedConversations()),
+		"binnedCount":          api.manager().BinnedCount(),
 		"binSizeBytes":         api.manager().BinSizeBytes(),
 	}
 	// The project has no row, so what it can host rides beside the table rather

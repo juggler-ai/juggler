@@ -45,6 +45,7 @@ import {
   trailingTurnOutcome,
 } from '../utils/composer-placeholders.js';
 import { expandPasteTokens } from '../utils/paste-tokens.js';
+import { startActionTimer } from '../utils/slow-action.js';
 import { applyChromeHide, followChromeHide } from '../utils/strategy-chrome.js';
 import {
   isFileDrag,
@@ -1616,6 +1617,12 @@ class Composer extends JugglerElement {
     // is called un-awaited from the click and keydown handlers, so a throw here
     // surfaces nowhere and would otherwise strand the flag set.
     this._sending = true;
+    // Times the awaits below, which all run before the box clears (see
+    // utils/slow-action.js).
+    const convId = this._messageThread?.conversation?.id;
+    const timer = startActionTimer('send', convId ? `conv=${convId}` : '');
+    /** @type {string|null} */
+    let outcome = 'threw';
     try {
       // A held slash command is refused here, before any mention is read into
       // the queue for it, unless it is one a held send can carry (see
@@ -1625,6 +1632,7 @@ class Composer extends JugglerElement {
         const held = await slashCommandHandler.resolveScheduled(message);
         if ('refusal' in held) {
           this.showWarning(held.refusal);
+          outcome = 'refused';
           return 'slash command scheduled';
         }
       }
@@ -1661,8 +1669,10 @@ class Composer extends JugglerElement {
         // conversation's workspace — so the conversation commits to one here,
         // before them, rather than a moment later in Conversation.sendMessage.
         await mt.conversation?.ensureInitialised?.();
+        timer.step('initialise');
 
         const snapshot = await getThreadSkillSnapshot(mt);
+        timer.step('skills');
         const extracted = extractSkillMentions(message, snapshot.map((s) => s.name));
         skillNames = extracted.names;
         outgoingMessage = extracted.text;
@@ -1674,11 +1684,13 @@ class Composer extends JugglerElement {
         // thread's call (MessageThread.addSendContext), except that a held send
         // is always queued, so its reads always are too.
         const paths = await extractFileMentionsAsync(outgoingMessage, mt.conversation?.workingWorkspaceId ?? '');
+        timer.step('mentions');
         const textFiles = this._pendingTextFiles;
         this._pendingTextFiles = [];
         if (paths.length > 0 || textFiles.length > 0) {
           this._lastMentionPromise = mt.addSendContext({ paths, droppedFiles: textFiles, queue: !!schedule });
           await this._lastMentionPromise;
+          timer.step('context');
         }
         renderAttachmentChips(this);
       }
@@ -1710,8 +1722,11 @@ class Composer extends JugglerElement {
         bubbles: true,
         composed: true
       }));
+      timer.step('dispatch');
+      outcome = null;
       return null;
     } finally {
+      timer.end(outcome ?? '');
       // The listener chain runs synchronously inside dispatchEvent, so on an
       // accepted send Conversation.sendMessage has already emptied the box by
       // the time this runs and `is-empty` keeps the button inert. On a refused

@@ -54,8 +54,7 @@ func TestProjectStdioServerDoesNotRunUntilTrusted(t *testing.T) {
 	cfg.Env["MCP_FAKE_MARKER"] = marker
 	writeProjectConfig(t, project, map[string]ServerConfig{"repo": cfg})
 
-	m := NewManager()
-	m.Start()
+	m := startManager(t, NewManager())
 	m.Reconcile(project)
 
 	// Give a start every chance to happen: the fake server is up in well under this.
@@ -168,8 +167,7 @@ func TestProjectRemoteServerDoesNotConnectUntilTrusted(t *testing.T) {
 	entry := ServerConfig{Transport: "http", URL: ts.URL, Headers: map[string]string{"Authorization": "Bearer one"}}
 	writeProjectConfig(t, project, map[string]ServerConfig{"repo": entry})
 
-	m := NewManager()
-	m.Start()
+	m := startManager(t, NewManager())
 	m.Reconcile(project)
 	if got := statusOf(m, "repo").Status; got != statusUntrusted {
 		t.Fatalf("status %q, want untrusted", got)
@@ -240,8 +238,7 @@ func TestEditedProjectServerStopsUntilTrusted(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	m := NewManager()
-	m.Start()
+	m := startManager(t, NewManager())
 	m.Reconcile(project)
 	if !waitFor(t, 15*time.Second, func() bool { return statusOf(m, "repo").Status == statusRunning }) {
 		t.Fatalf("trusted server never ran: %+v", statusOf(m, "repo"))

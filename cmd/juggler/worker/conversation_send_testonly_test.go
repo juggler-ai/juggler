@@ -23,10 +23,20 @@ import (
 // script and have their engine requests answered.
 func sendManager(t *testing.T, store *heldStore, fc *fakeClock, script ...MockResponse) *Manager {
 	t.Helper()
+	return gatedSendManager(t, store, fc, nil, script...)
+}
+
+// gatedSendManager is sendManager with gate, when non-nil, installed in the
+// first worker's mock before that worker takes its first send.
+func gatedSendManager(t *testing.T, store *heldStore, fc *fakeClock, gate *mockPauseGate, script ...MockResponse) *Manager {
+	t.Helper()
 	stop := make(chan struct{})
 	m := newManager(func(w *ConversationWorker) {
 		fc.install(w)
 		w.setMockResponses(script)
+		if gate != nil {
+			gate.install(w)
+		}
 		feedEngine(w, stop)
 	})
 	store.wire(m)
@@ -89,10 +99,11 @@ func TestSendToABusyConversationIsQueued(t *testing.T) {
 	storedConversation(t, store, id)
 	first := reply("first answer")
 	first.PauseBeforeReturn = true
-	m := sendManager(t, store, newFakeClock(), first, reply("second answer"))
+	gate := newMockPauseGate(t)
+	m := gatedSendManager(t, store, newFakeClock(), gate, first, reply("second answer"))
 
 	w := sendTo(t, m, store, id, SendMessageMessage{Text: "first"})
-	gateNextMockPause(t, w)()
+	gate.reached(t, w)()
 	sendTo(t, m, store, id, SendMessageMessage{Text: "second"})
 	requireLabels(t, "the queue", queuedLabels(t, w, ""), []string{"second"})
 }
@@ -126,11 +137,11 @@ func TestStopInterruptsAConversationsTurn(t *testing.T) {
 	storedConversation(t, store, idle)
 	paused := reply("never finished")
 	paused.PauseBeforeReturn = true
-	m := sendManager(t, store, newFakeClock(), paused)
+	gate := newMockPauseGate(t)
+	m := gatedSendManager(t, store, newFakeClock(), gate, paused)
 
 	w := sendTo(t, m, store, id, SendMessageMessage{Text: "take your time"})
-	release := gateNextMockPause(t, w)
-	release()
+	gate.reached(t, w)()
 	if !w.isActivelyRunning() {
 		t.Fatal("precondition: the turn is not running while its reply is paused")
 	}

@@ -10,11 +10,16 @@
  * and answers one question per surface: which hint, if any, goes here now.
  *
  * The rules, so that guidance helps a newcomer without nagging anyone else:
- * - **Retirement.** An entry whose `retireOn` usage has happened is done with —
- *   someone who uses the thing a hint suggests has learnt it. `slash:*` names
- *   any command at all.
+ * - **Retirement.** An entry whose `feature` is known is done with — someone
+ *   who uses the thing a hint suggests has learnt it. "Known" is the feature
+ *   catalogue's (services/guidance/feature-catalogue.js), the same the help
+ *   guide reads: usage, what the app's state shows (feature-probes.js), or the
+ *   person saying so in the guide (guide-state.js). The app provides that
+ *   judgement ({@link provideFeatureKnowledge}).
  * - **One at a time.** A surface gets at most one hint, the first eligible in
- *   catalogue order, and nothing while a turn is running there.
+ *   catalogue order. While a turn is running there, only a hint about how long
+ *   it has run (`turnLongerThan`) may show, once the turn passes it; the view
+ *   asks again when that moment comes ({@link NudgeEngine} `nextChangeIn`).
  * - **Dismissal is per scope.** `user` (every project), `project` (this one —
  *   stored in the project realm, so "not for this project" means exactly that),
  *   `conversation` (this conversation, this page — a hint about the state in
@@ -30,7 +35,8 @@
  * - **Back-off.** After two teaching hints are dismissed the next thing on a
  *   teaching surface is the offer to switch them off, made once.
  * - **The off switch** (Settings › Appearance) silences tips and teaching, and
- *   leaves situational hints as their bare action buttons.
+ *   leaves situational hints as their bare action buttons — except one marked
+ *   `hiddenWhenOff`, which is silenced too.
  *
  * Persisted state is the `User` preference `juggler-guidance`
  * (`{off?, dismissed, started, teachDismissals, offered?}`) and the `Project`
@@ -92,6 +98,8 @@ const BACK_OFF_AFTER = 2;
 /**
  * @typedef {object} NudgeEngine
  * @property {(surface: string, ctx: NudgeContext) => Nudge|null} nudgeFor - The one hint for a surface now.
+ * @property {(surface: string, ctx: NudgeContext) => number|null} nextChangeIn - Milliseconds until time alone can
+ *   change that answer, or null.
  * @property {(id: string) => void} noteShown - A view drew it: start a teaching hint's clock.
  * @property {(id: string, ctx: NudgeContext) => void} dismiss - The user closed it.
  * @property {(action: NudgeAction) => void} runAction - Carry out a built-in action.
@@ -135,12 +143,18 @@ export function migrateLegacyGuidance(legacyTips) {
  * @param {{count: (e: string) => number, any: (p: string) => boolean, isVeteran: () => boolean}} opts.usage
  * @param {{load: () => any, save: (s: any) => void}} opts.user - The user-realm state.
  * @param {{load: () => any, save: (s: any) => void}} opts.project - The project-realm state.
+ * @param {(featureId: string) => boolean} [opts.known] - Whether a feature is known, which retires the entries teaching it.
  * @param {{get: (name: string, key: string|undefined) => any}} [opts.facts] - What the page has found out.
+ * @param {(action: NudgeAction) => boolean} [opts.canRun] - Whether the app can carry out an action here; one it
+ *   cannot is not drawn.
  * @param {() => number} [opts.now]
  * @param {() => void} [opts.onChange]
  * @returns {NudgeEngine} The engine.
  */
-export function createNudgeEngine({ catalogue, usage: u, user, project, facts = { get: () => undefined }, now = Date.now, onChange = () => {} }) {
+export function createNudgeEngine({
+  catalogue, usage: u, user, project, facts = { get: () => undefined }, known = () => false, canRun = () => true,
+  now = Date.now, onChange = () => {},
+}) {
   /**
    * Conversation- and thread-scoped dismissals, keyed by {@link pageKey} → when.
    * Page-lived.
@@ -170,9 +184,40 @@ export function createNudgeEngine({ catalogue, usage: u, user, project, facts = 
 
   /**
    * @param {NudgeEntry} entry
-   * @returns {boolean} Whether usage has retired it.
+   * @returns {boolean} Whether the feature it teaches is known.
    */
-  const retired = (entry) => (entry.retireOn ?? []).some((e) => (e.endsWith(':*') ? u.any(e.slice(0, -1)) : u.count(e) > 0));
+  const retired = (entry) => {
+    if (!entry.feature) return false;
+    return Array.isArray(entry.feature) ? entry.feature.every((f) => known(f)) : known(entry.feature);
+  };
+
+  /**
+   * @param {NudgeContext} ctx
+   * @returns {number|null} How long the turn running there has run, or null when none is, or its start is unknown.
+   */
+  const turnAge = (ctx) => (ctx.turnActive && typeof ctx.turnStartedAt === 'number' ? now() - ctx.turnStartedAt : null);
+
+  /**
+   * Whether an entry may show at all here, before its timing and its `when`:
+   * not retired, dismissed or silenced by the off switch.
+   * @param {NudgeEntry} entry
+   * @param {NudgeContext} ctx
+   * @param {UserGuidanceState} state
+   * @returns {boolean} True when nothing rules it out.
+   */
+  const open = (entry, ctx, state) => !retired(entry) && !dismissed(entry, ctx, state)
+    && !(entry.hiddenWhenOff && state.off === true)
+    && !(entry.kind === 'teach' && !teachable(entry, state));
+
+  /**
+   * Its actions, less any the app cannot carry out here, and less its links
+   * to the guide when it is drawn as buttons for someone who knows already.
+   * @param {NudgeEntry} entry
+   * @param {boolean} compact
+   * @returns {NudgeAction[]} The buttons to draw.
+   */
+  const actionsOf = (entry, compact) => (entry.actions ?? [])
+    .filter((a) => canRun(a) && !(compact && a.run === 'open-help'));
 
   /**
    * @param {number|undefined} at - When it was dismissed.
@@ -208,7 +253,7 @@ export function createNudgeEngine({ catalogue, usage: u, user, project, facts = 
     ...(entry.title ? { title: entry.title } : {}),
     body: entry.body,
     ...(entry.bodyParams ? { params: entry.bodyParams(ctx) } : {}),
-    actions: entry.actions ?? [],
+    actions: actionsOf(entry, compact),
     compact,
   });
 
@@ -239,21 +284,49 @@ export function createNudgeEngine({ catalogue, usage: u, user, project, facts = 
      * @returns {Nudge|null} The hint to draw.
      */
     nudgeFor(surface, ctx) {
-      if (ctx.turnActive) return null;
       const state = readUser();
+      const age = turnAge(ctx);
       for (const entry of catalogue) {
         if (entry.surface !== surface || entry.kind === 'tip') continue;
+        // While a turn runs only an entry about the turn's length may show, and only once it is due.
+        if (ctx.turnActive) {
+          if (entry.turnLongerThan === undefined || age === null || age < entry.turnLongerThan) continue;
+        } else if (entry.turnLongerThan !== undefined) continue;
         if (entry.kind === 'offer') {
           if (offerDue(state)) return materialise(entry, false, ctx);
           continue;
         }
-        if (retired(entry) || dismissed(entry, ctx, state)) continue;
-        if (entry.kind === 'teach' && !teachable(entry, state)) continue;
+        if (!open(entry, ctx, state)) continue;
         if (!entry.when?.(ctx, /** @type {any} */ (u), facts)) continue;
         const compact = entry.kind === 'situational' && (state.off === true || entry.compactWhen?.(/** @type {any} */ (u)) === true);
+        // A hint that is all buttons, none of which can be carried out here, says nothing worth showing.
+        if (entry.actions?.length && actionsOf(entry, compact).length === 0) continue;
         return materialise(entry, compact, ctx);
       }
       return null;
+    },
+
+    /**
+     * How long until the answer for a surface can change by time alone: until
+     * the running turn reaches the next `turnLongerThan` an entry is waiting
+     * on. The view asks once after each answer and looks again then, so a turn
+     * that only grows longer still brings its hint.
+     * @param {string} surface
+     * @param {NudgeContext} ctx
+     * @returns {number|null} Milliseconds, or null when nothing is waiting on the clock.
+     */
+    nextChangeIn(surface, ctx) {
+      const age = turnAge(ctx);
+      if (age === null) return null;
+      const state = readUser();
+      let soonest = null;
+      for (const entry of catalogue) {
+        if (entry.surface !== surface || entry.turnLongerThan === undefined || age >= entry.turnLongerThan) continue;
+        if (!open(entry, ctx, state) || !entry.when?.(ctx, /** @type {any} */ (u), facts)) continue;
+        const wait = entry.turnLongerThan - age;
+        if (soonest === null || wait < soonest) soonest = wait;
+      }
+      return soonest;
     },
 
     /**
@@ -359,10 +432,51 @@ export function createNudgeEngine({ catalogue, usage: u, user, project, facts = 
   };
 }
 
+/**
+ * Whether a feature is known, as the app works it out: the usage record, the
+ * probes and the guide state, over the feature catalogue. Provided by the app
+ * (app.js) rather than imported here, because the probes read through the
+ * registries, which a page with no import map (the sessions page, whose
+ * Settings reach this module) cannot load. Until it is provided, nothing is
+ * known and no hint is retired.
+ * @type {(featureId: string) => boolean}
+ */
+let featureKnown = () => false;
+
+/**
+ * Give the app's engine its feature knowledge. Called once by the app.
+ * @param {(featureId: string) => boolean} known
+ * @returns {void}
+ */
+export function provideFeatureKnowledge(known) {
+  featureKnown = known;
+  notifyPrefChanged(GUIDANCE_CHANGED_EVENT);
+}
+
+/**
+ * Whether the app can carry out a hint's action here, provided by the app for
+ * the same reason as {@link featureKnown}: it asks the registries (is there a
+ * Help pin to open?). Until provided, every action can run.
+ * @type {(action: NudgeAction) => boolean}
+ */
+let actionSupported = () => true;
+
+/**
+ * Give the app's engine its answer to which actions can run. Called once by the app.
+ * @param {(action: NudgeAction) => boolean} canRun
+ * @returns {void}
+ */
+export function provideActionSupport(canRun) {
+  actionSupported = canRun;
+  notifyPrefChanged(GUIDANCE_CHANGED_EVENT);
+}
+
 const appEngine = createNudgeEngine({
   catalogue: NUDGES,
   usage,
   facts: appFacts,
+  known: (featureId) => featureKnown(featureId),
+  canRun: (action) => actionSupported(action),
   user: {
     load: () => cachedUserPref(PREF_NAME, null) ?? migrateLegacyGuidance(cachedUserPref(LEGACY_TIPS_PREF, null)),
     save: (s) => { void setUserPref(PREF_NAME, s); },
@@ -380,6 +494,13 @@ const appEngine = createNudgeEngine({
  * @returns {Nudge|null} The one hint for that surface now.
  */
 export function nudgeFor(surface, ctx) { return appEngine.nudgeFor(surface, ctx); }
+
+/**
+ * @param {string} surface
+ * @param {NudgeContext} ctx
+ * @returns {number|null} Milliseconds until time alone can change what that surface shows, or null.
+ */
+export function nudgeNextChangeIn(surface, ctx) { return appEngine.nextChangeIn(surface, ctx); }
 
 /**
  * @param {string} id

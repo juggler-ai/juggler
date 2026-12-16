@@ -104,7 +104,10 @@ export class ColumnBuilder {
       col = document.createElement('conversation-area');
       // Before it connects: the first render takes the width stored for its depth.
       col.columnDepth = index;
-      if (index > 0) col.classList.add('thread-column');
+      if (index > 0) {
+        col.classList.add('thread-column');
+        col.setAttribute('data-help-anchor', 'thread-columns');
+      }
       container.appendChild(col);
     }
 

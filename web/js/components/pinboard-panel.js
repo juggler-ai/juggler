@@ -40,7 +40,9 @@ import { setupHeaderOverflowMenu } from '../utils/header-overflow-menu.js';
 import { updateBoardWindowTitle } from '../utils/window-title.js';
 import { openAddPicker } from './pinboard-add-picker.js';
 import { showConfirm } from './modal-dialog.js';
-import { describePin, revealInConversation, composeForThread, showConversation } from './pinboard-content.js';
+import { describePin, revealInConversation, composeForThread, draftForThread, draftBoxFor, showConversation } from './pinboard-content.js';
+import { draftInNewConversation } from '../services/composer-draft.js';
+import { visibleWorkspaceId } from '../services/visible-workspace.js';
 import { closeThisWindow, isDesktopWindow } from '../../sdk/lib/window-control.js';
 import { ownerLink, satelliteLink, canLinkBoards, onLinkAvailability, frameHintOf } from '../services/pinboard-link.js';
 import { isPinboardView, boardConversationId, ownerViewerId } from '../utils/view-mode.js';
@@ -54,6 +56,21 @@ import './pinboard-mobile-bar.js';
 import './pinboard-content.js';
 
 /** @typedef {import('juggler/pinboard-item-type').PinActiveContext} PinActiveContext */
+
+/**
+ * What the status line says when a board's draft could not go in this
+ * window's message box. Said here because this is where the box is; the board
+ * that asked has already told its reader the text went to this window.
+ * @param {import('../services/composer-draft.js').DraftRefusal} reason - Why it didn't.
+ * @returns {string} The status line.
+ */
+function draftRefusalStatus(reason) {
+  switch (reason) {
+    case 'busy': return t("Didn't put that in the message box: a turn is running there, and sending it would join that turn.");
+    case 'not-empty': return t("Didn't put that in the message box: it already has text in it.");
+    default: return t("Couldn't put that in the message box: this window shows no box for it.");
+  }
+}
 
 class PinboardPanel extends JugglerElement {
   constructor() {
@@ -435,6 +452,7 @@ class PinboardPanel extends JugglerElement {
       this._mountTitleBar();
     } else {
       const rail = /** @type {any} */ (document.createElement('pinboard-rail'));
+      rail.setAttribute('data-help-anchor', 'pinboard-rail');
       // On a phone the rail gives way to a bar across the top; CSS decides
       // which shows, at the breakpoint that gives the board the whole width.
       const mobileBar = /** @type {any} */ (document.createElement('pinboard-mobile-bar'));
@@ -553,12 +571,23 @@ class PinboardPanel extends JugglerElement {
    * one for the thread the board was reading — not whatever this window happened
    * to be looking at. {@link composeForThread} then does exactly what it does for
    * a board sharing a window, including sending the message when that thread has
-   * no box on screen, so the feedback is never silently dropped.
-   * @param {{text: string, conversation: string, thread: string|null}} compose - What to put where.
+   * no box on screen, so the feedback is never silently dropped — unless it is
+   * a `draft`, text a link offered rather than the user's own. That goes only
+   * in an empty box on an idle thread ({@link draftForThread}), or a new
+   * conversation's when the board asks for one, and is reported here, not
+   * sent, when it can't go in. The board checked what it could see; this is
+   * the check against the box itself.
+   * @param {{text: string, conversation: string, thread: string|null, draft?: boolean, newConversation?: boolean}} compose - What to put where.
    * @returns {Promise<void>}
    * @private
    */
-  async _composeForBoard({ text, conversation: conversationId, thread: threadItemId }) {
+  async _composeForBoard({ text, conversation: conversationId, thread: threadItemId, draft = false, newConversation = false }) {
+    if (draft && newConversation) {
+      const view = { showConversation, composerFor: draftBoxFor };
+      const reason = await draftInNewConversation(this._session, text, view, visibleWorkspaceId() || '');
+      if (reason) pinboardView.setStatus(draftRefusalStatus(reason));
+      return;
+    }
     if (!(await this._showConversationForBoard(conversationId))) return;
     const conversation = /** @type {any} */ (this._session)?.getConversation?.(conversationId);
     if (!conversation) return;
@@ -571,6 +600,11 @@ class PinboardPanel extends JugglerElement {
       thread = conversation.rootMessageThread;
     }
     if (!thread) return;
+    if (draft) {
+      const reason = draftForThread(thread, text);
+      if (reason) pinboardView.setStatus(draftRefusalStatus(reason));
+      return;
+    }
     try {
       await composeForThread(thread, text);
     } catch (err) {

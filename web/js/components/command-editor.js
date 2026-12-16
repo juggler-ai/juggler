@@ -29,6 +29,7 @@ import { t, markForTranslation, htmlSlots, withHtml, serverText } from '../../sd
 import { escapeHtml } from '../../sdk/lib/html.js';
 import './model-picker/model-chip.js';
 import './model-picker/model-picker.js';
+import { recordUsage } from '../services/guidance/usage-signals.js';
 
 /**
  * Popup id for the editor's model picker, so a second press on the chip
@@ -340,6 +341,7 @@ export function mountCommandEditor(container, options = {}, callbacks = {}) {
     saveBtn.disabled = true;
     const res = await writeUserCommand(savedScope, name, currentBody());
     if (res.ok) {
+      if (!editing) recordUsage('command:define');
       // If editing renamed/rescoped, remove the old file so we don't leave a dup.
       if (editing && def && (def.name !== name || def.scope !== savedScope)) {
         await deleteUserCommand(/** @type {any} */ (def.scope), def.name);

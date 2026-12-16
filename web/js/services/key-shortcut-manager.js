@@ -750,7 +750,7 @@ const SHORTCUT_DEFS = [
   {
     id: 'show-shortcuts',
     label: markForTranslation('Show keyboard shortcuts'),
-    description: markForTranslation('Open Settings to this Keyboard shortcuts tab.'),
+    description: markForTranslation('Open Help on the keyboard shortcuts.'),
     category: markForTranslation('View'),
     // ⌘/ (Ctrl+/) is the near-universal "show shortcuts" chord (Slack, GitHub,
     // Gmail). It fires from the composer (allowInInput) since it is invoked with
@@ -775,7 +775,7 @@ const SHORTCUT_DEFS = [
   {
     id: 'strategy-switch',
     label: markForTranslation('Switch strategy'),
-    description: markForTranslation('Cycle the active strategy; hold to open the strategy menu.'),
+    description: markForTranslation('Open the strategy menu; press again while holding to step to the next strategy, and let go to switch.'),
     category: markForTranslation('Conversations'),
     defaultBinding: { shift: true, key: 'Tab' },
     external: true,
@@ -783,7 +783,7 @@ const SHORTCUT_DEFS = [
   {
     id: 'cycle-model',
     label: markForTranslation('Switch model'),
-    description: markForTranslation('Cycle through recently-used models; hold to open the model menu.'),
+    description: markForTranslation('Open the model menu; press again while holding to step through recent models, and let go to switch.'),
     category: markForTranslation('Conversations'),
     // ⌥⌘M / Ctrl+Alt+M — bare ⌘M is macOS minimize, so the Option is load-bearing.
     // Dispatched externally by the hold-to-cycle model controller.
@@ -798,7 +798,7 @@ const SHORTCUT_DEFS = [
   {
     id: 'cycle-thinking',
     label: markForTranslation('Switch thinking level'),
-    description: markForTranslation('Cycle the current model\u2019s thinking level; hold to open the level popover.'),
+    description: markForTranslation('Open the thinking-level popover; press again while holding to step to the next level, and let go to switch.'),
     category: markForTranslation('Conversations'),
     // ⌥⌘T / Ctrl+Alt+T — bare ⌘T is the browser new-tab key, deliberately avoided.
     // Dispatched externally by the hold-to-cycle thinking controller.

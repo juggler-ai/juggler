@@ -28,9 +28,10 @@
  * repo source using the prompt in ./REGEN-CORPUS.md so it never drifts from
  * reality. Keep it grounded in real repo facts — no speculation.
  *
- * The date below is when the whole corpus was last checked against the source
- * by the REGEN-CORPUS.md procedure. Set it on every full check, even one that
- * changes nothing else; an edit to a single section leaves it alone.
+ * The date below is when the whole corpus, and the help guide's topic bodies
+ * (lib/help-topic-bodies.js), were last checked against the source by the
+ * REGEN-CORPUS.md procedure. Set it on every full check, even one that changes
+ * nothing else; an edit to a single section leaves it alone.
  * Checked against source: 2026-12-15 19:17 UTC
  * @module about-juggler/corpus
  */
@@ -97,15 +98,55 @@ Pop out moves it into a window of its own. Built-in pins:
 - **Memory** — the project facts the assistant keeps.
 - **Running tasks** — every command the project's conversations are running, with Stop
   and a link to the action that started it.
-- **File** — a live file or directory. Edit opens a text file in place (Save, Done);
+- **File** (the + menu's "Add a file to view…") — a live file or directory. Edit opens a text file in place (Save, Done);
   unsaved edits are kept, and closing asks before losing them. **Project files** — the
   project's files as a tree, with folder sizes and Move to Trash.
 - **Environment** — the variables commands get, and approval of the project's env.json.
+- **Help** — the guide to Juggler, opened by the header's ? (Mod+/ opens it on Keyboard
+  shortcuts). Its home leads with links to Keyboard shortcuts, Slash commands, Stop or
+  steer a turn and Fix a problem; then what fits the conversation in front of them, what
+  they have not tried yet, and every topic. Its search finds words in the pages too. The agent opens it with
+  pin_to_pinboard, type help, parameters {"topic": "<id>"} (none for its home page) —
+  after answering a question about Juggler, open it on the matching topic.
 
 An HTML file is shown as its rendered page wherever a file is displayed, in a sandboxed
 frame with a Source button — so the agent can show a report or mock-up by writing an
 HTML file and pinning it. Markdown and HTML pins switch to the source with a toolbar
 button; SVG previews fit the view and zoom by pinch, Ctrl/⌘-scroll or buttons.
+
+### Help guide topics
+
+- first-message — asking for something: the first message and what the agent does
+- approvals — approving, refusing or always allowing what the agent does
+- stop-and-steer — stopping a turn, pausing, steering while it works
+- context — the context meter, compacting and clearing
+- conversations — running several conversations at once
+- strategies — how much the agent may do without asking
+- models — choosing the model for a conversation
+- threads — sub-threads for side tasks
+- pinboard — the Pinboard and its pins
+- workspaces — worktrees, copies, groups and subfolders
+- attachments — pasting screenshots and dropping in files
+- branching — branching a conversation from any message
+- instruction-files — AGENTS.md and teaching the agent the project
+- memory — project facts the agent remembers
+- fast-tests — test commands that run one test, not the whole suite
+- skills — Agent Skills
+- background-tasks — long commands in the background; the Running tasks pin
+- model-tiers — cheap, standard and advanced models for side work
+- hand-off — carrying a task into a fresh conversation
+- permissions — Don't Ask Again and saved permissions
+- slash-commands — the / menu
+- custom-commands — saving a prompt as a command of your own
+- mcp — connecting MCP servers
+- providers — signing in to more model providers
+- hooks — rules around tool calls
+- extensions — adding and managing extensions
+- shortcuts — every keyboard shortcut, and what Enter and Escape do
+- troubleshooting — fixing a problem: no answer, stuck, slow, asking too often, wrong result
+- whats-new — highlights of what Juggler can do, some new and some easy to miss
+- storage — where Juggler keeps things
+- logs — where the logs are and how to read them
 
 ## Tools the agent can use
 
@@ -155,13 +196,14 @@ app's SDK and example-extension source), and MCP server tools plus **McpRestartS
 - **Commit message (sub-agent)** — hidden; the Git pin's Auto-generate run.
 - **Chat** (Chat extension) — plain conversation with web search only, no project access.
 
-Switch with the strategy switcher (Shift+Tab; hold for a menu).
+Switch with the strategy switcher (Shift+Tab opens its menu; press again while holding to
+step through, and let go to switch).
 
 ## Approvals
 
 A call that needs permission shows a card: **Yes** (this call), **Yes + Don't Ask Again
-for <pattern>** (also saves the pattern, e.g. "make *", for this conversation; the pencil
-edits it), and **No** (refuses this and every call waiting with it, and stops the turn).
+for <pattern>** (also saves the pattern, e.g. "make *", at the scope the tool suggests,
+which for every built-in tool is this conversation; the pencil edits it), and **No** (refuses this and every call waiting with it, and stops the turn).
 The permissions button under the message box ("Edits on" / "Edits off") lists saved
 patterns and allowed folders, adds patterns for all conversations and toggles file edits.
 To stop being asked, switch to **Auto-approve** or **YOLO**; the card offers both after
@@ -176,7 +218,7 @@ into a new conversation), **/thread**, **/export** (HTML page), **/commands** (m
 custom commands), **/init** (draft an AGENTS.md), **/doctor** (check configuration,
 providers, MCP servers and instruction files; the agent offers fixes and changes nothing
 you have not agreed to), **/shell**. Juggler MCP adds **/mcp** (list servers;
-/mcp restart <name>).
+/mcp start, stop, restart, reload or logs <name>).
 
 **Run a command yourself** with "!" ("! npm test" = "/shell npm test"): posted as a bash
 call with no approval and no model call; the model sees it with your next message. During
@@ -226,15 +268,17 @@ A workspace is where a conversation's tools run; every project is one. Providers
 
 Create one with "New workspace or group". Several conversations can share one and it can
 outlive them. They sit in a box in the tab strip (a dot means uncommitted work, + adds a
-conversation). Selecting the box opens its panel: path, state and ways to finish (a
-worktree offers commit or discard). Closing a workspace bins its conversations (the Bin
-restores them). Drag a tab to another box to move a conversation. Providers are extension
+conversation). Selecting the box opens its panel: path, state and ways to finish. A worktree can
+commit, or close keeping the worktree and branch on disk, or close deleting them; a Group's
+Ungroup and a Subfolder's Close the workspace return its conversations to the project.
+Every other way of closing bins them (the Bin restores them). Drag a tab to another box to move a conversation. Providers are extension
 files (workspaces/*-workspace-provider.js, no rebuild); every workspace is a tree on the
 machine the server runs on.
 
 ## Keyboard shortcuts
 
-Customisable in Settings → Keyboard shortcuts. Current bindings for this platform:
+Listed in Settings → Keyboard shortcuts, where what Enter and Escape do can be changed;
+the other bindings are fixed. Current bindings for this platform:
 
 {{KEYBOARD_SHORTCUTS}}
 
@@ -270,7 +314,9 @@ costs more than a model you chose); or **Any model**. Commands you write are not
 
 ## Configuration and data locations
 
-Per-user state in ~/.juggler (all durable and worth copying to a new machine, except cache/):
+Per-user state in ~/.juggler on macOS and Windows; on Linux ~/.config/juggler
+($XDG_CONFIG_HOME/juggler when set), with the cache in ~/.cache/juggler. Paths below say
+~/.juggler. All of it is durable and worth copying to a new machine, except cache/:
 settings.json; accounts.json (accounts and custom endpoints, no secrets); credentials.json
 (API keys, owner-only); default-model.json; mcp.json; mcp-trust.json (project MCP servers
 you trusted); mcp-oauth.json (MCP sign-ins, owner-only); env.json; env-approvals.json;
@@ -420,7 +466,7 @@ docs/network.md covers TLS-intercepting and credential-injecting proxies.
 
 - **Logs** — not in ~/.juggler; on this platform they are written to
   {{LOG_LOCATION}}. docs/logging.md covers reading them and reporting issues.
-- **Reset the cache** — deleting ~/.juggler/cache/ is safe.
+- **Reset the cache** — deleting ~/.juggler/cache/ (on Linux ~/.cache/juggler) is safe.
 - **Where the tokens go** — click the context meter in the conversation footer: it splits
   the request by source (tools, MCP servers, instructions, what the provider adds, the
   conversation), and an MCP server's row opens its settings. Before the first request it

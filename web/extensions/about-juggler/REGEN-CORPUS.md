@@ -99,6 +99,10 @@ Paths are relative to the `juggler/` repo root.
   format and the four discovery roots (project and user scope, each with a
   `.juggler` native path and a `.agents` cross-agent alias). The `skill` tool
   loads one body on demand; the list is metadata only.
+- **Help guide topics** (the "### Help guide topics" list under Pinboard) — one
+  line per topic, "- <id> — <what it covers>", every id from `allTopics` in
+  `lib/help-topics.js` and no other; the model passes the id to pin_to_pinboard.
+  `unit:help-links` fails when the list and the topics differ.
 - **Keyboard shortcuts** — do NOT transcribe these into the base. The tool
   generates the table live from `SHORTCUT_DEFS` in
   `web/js/services/key-shortcut-manager.js` and drops it in at the
@@ -197,12 +201,14 @@ the corpus and finding it plausible. Each of these has been wrong before:
 | workspace providers | `*-workspace-provider.js` in `juggler-core/workspaces/` |
 | `web/sdk/` files cited | one per capability type |
 
+- Check the help guide too (next section) before setting the stamp.
 - Set the "Checked against source:" date in the header comment of `corpus.js`
   to now in UTC (`YYYY-MM-DD HH:MM UTC`, e.g. from `date -u '+%Y-%m-%d %H:%M UTC'`),
-  once the counts above all match. Set it even when the check changed nothing
-  else: the stamp records that the whole corpus was checked, and nothing else in
-  the file shows that. The time tells a check made after a release from one
-  made earlier the same day; a bare `YYYY-MM-DD` is still read.
+  once the counts above all match and the guide is checked. Set it even when
+  the check changed nothing else: the stamp records that the whole corpus and
+  every guide body were checked, and nothing else in either file shows that.
+  The time tells a check made after a release from one made earlier the same
+  day; a bare `YYYY-MM-DD` is still read.
 - Verify the string still parses (no stray backticks; balanced template literal).
 - Build the app so the new extension asset is embedded and served — from the
   parent repo run `make build` (per the parent's build convention), or build the
@@ -210,3 +216,85 @@ the corpus and finding it plausible. Each of these has been wrong before:
 - Sanity-check by asking a running Juggler a question like "what keyboard
   shortcuts do you have?" and confirming the AboutJuggler tool fires and answers
   from the refreshed corpus.
+
+## The help guide
+
+The Help pin (`pins/help-pin.js`) shows a page per topic, and each page's text
+is a markdown body in `lib/help-topic-bodies.js`. The guide is written for
+people, the corpus for the model; the same release review checks both, and
+the stamp above covers both. Unlike the corpus, the guide is **not
+regenerated**: each body is reviewed where it stands, and only the sentences
+the source contradicts change.
+
+### Rules for the bodies
+
+1. **Every claim matches the code as it stands**: control labels, Settings
+   tabs and their rows, menu items, shortcuts, file locations, and how each
+   feature behaves. Use the label the UI shows, from its `t()` or
+   `markForTranslation()` source string. Never claim more privacy than the code
+   delivers, and never "no telemetry".
+2. **The corpus is not a source.** It points at what to check; a body whose
+   only support is the corpus is unchecked.
+3. **The same characters as the corpus.** Bodies are template literals: no
+   backtick characters (paths and commands are plain text, a code sample a
+   4-space-indented block), a backslash the page shows is doubled, and a
+   literal `${` is written `\${`.
+4. **The shape** (`lib/help-topics.js` documents it): a body opens with what
+   you would use the feature for, then the how. A `### More` heading starts the
+   part for someone who has tried the feature. HTML comments such as
+   `<!-- action: settings/providers -->` are markers the pin does not show;
+   keep them pointing at a real tab, pin or command.
+5. **The voice** is plain and second person, for people who may not be
+   programmers: short sentences, no questions, no exclamation marks, no
+   marketing adjectives, no "really", "simply" or "finally". Roughly 80–250
+   words a topic.
+6. **Paths differ by platform.** The config folder is ~/.juggler on macOS and
+   Windows but ~/.config/juggler on Linux (`internal/userpaths`); logs live in
+   the platform log folder (`internal/logpaths`). Say so wherever a body names
+   one.
+7. **English only.** Bodies are data, not messages: never wrap them in `t()` or
+   `markForTranslation()`, so the extractor never collects them.
+
+### What's new
+
+The `whats-new` body is the one page revised, not just checked, at every
+release. Before the other topics, read `CHANGELOG.md`'s `[Unreleased]` section
+and the last few releases, and rewrite the list by hand:
+
+- **Curate, don't copy.** It is a list of highlights a user would want to
+  hear about, not the latest entries: keep an older item while it is still
+  worth knowing, and drop one that has become ordinary. Fixes and internal
+  changes never go in.
+- **Short and scannable**: about a dozen items, a bold lead and one sentence
+  each, under a few headings.
+- **No version numbers or dates.** The page is read for a whole release cycle;
+  "new" is relative.
+- **Link each item** to the topic that covers it, or the Settings tab, pin or
+  command it names, where there is one.
+- The rules above apply as to any body.
+
+### Where to check each topic
+
+The catalogue (`web/js/services/guidance/feature-catalogue.js`) names each
+feature's topic; `unit:help-pin` fails when a topic it names has no body, or a
+body names no topic. For each body, read the source the corpus section on the
+same subject lists above, plus:
+
+| Topic | Check against |
+|---|---|
+| first-message, stop-and-steer | `web/js/services/enter-key.js`, `escape-behaviour.js`; `components/conversation-footer.js` (Pause, Stop, Resume); `components/conversation-area-rendering.js` (Queued) |
+| approvals, permissions | `services/approval-options.js`, `services/approval-hint.js`, `components/permission-controls.js`, `model/conversation-tool-actions.js` (where a rule is saved) |
+| context, hand-off | `components/token-display.js`; the compact, clear and handoff commands; `components/settings/conversations-tab.js` |
+| conversations, branching | `components/conversation-bar.js` (tab menu, Bin), `components/properties-panel.js` (Fork, Rewind) |
+| strategies, models, model-tiers | the strategy files; `services/strategy-switcher.js`, `services/model-cycler.js`; `components/settings/models-tab.js`, `subagents-tab.js`; `cmd/juggler/server/model_policy.go` |
+| threads, background-tasks | `juggler-core/context-items/thread-context-item.js`, the thread command; `juggler-core/pins/tasks-pin.js` |
+| pinboard, workspaces, attachments | `components/pinboard-rail.js`, `pinboard-add-picker.js`; the workspace providers; `components/composer-attachments.js`, `cmd/juggler/core/drops.go` |
+| instruction-files, fast-tests | `internal/instructionfiles/`, `web/js/model/conversation-seeder.js`, `web/js/services/instruction-files.js` (which files, when they are read, that a conversation keeps its snapshot) |
+| memory, skills | `juggler-core/context-items/memory-context-item.js`, `pins/memory-pin.js`; `cmd/juggler/core/skills.go`, `components/settings/skills-tab.js` |
+| slash-commands, custom-commands | the command files; `docs/custom-commands.md`, `cmd/juggler/core/user_commands.go` |
+| mcp, providers, hooks, extensions | `components/config-tab.js`, `settings/subprocess-tabs.js`; `settings/providers-tab.js`, `account-add-panel.js`, `cmd/juggler/providers/builtin/builtin.go`; `docs/hooks.md`, `cmd/juggler/core/user_hooks.go`; `components/plugin-catalog.js`, `cmd/juggler/app/ext.go` |
+| troubleshooting | every topic it links to, read again: it repeats their claims in brief |
+| whats-new | `CHANGELOG.md`, revised first (see [What's new](#whats-new)); then each item against the source of the topic it links to, or the control it names |
+| shortcuts, storage, logs | `components/settings/shortcuts-tab.js`; `docs/config-directory.md`, `internal/userpaths`, `internal/projectpaths`; `docs/logging.md`, `components/settings/logs-tab.js` |
+
+A topic the catalogue adds later gets a row here when it gets a body.

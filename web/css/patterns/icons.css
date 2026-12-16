@@ -35,6 +35,30 @@
     mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M440-800v487L216-537l-56 57 264 264 56 56 320-320-56-57-224 224v-487h-80Z'/%3E%3C/svg%3E") center/contain no-repeat;
 }
 
+/* Back, forward and home - a guide's page history (the Help pin). Heavy
+   strokes, so they read at a glance in a small square button. */
+.icon-arrow-back,
+.icon-arrow-forward,
+.icon-home {
+    display: inline-block;
+    width: 1rem;
+    height: 1rem;
+    flex-shrink: 0;
+    background-color: currentcolor;
+}
+
+.icon-arrow-back {
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 12H5M12 5l-7 7 7 7'/%3E%3C/svg%3E") center/contain no-repeat;
+}
+
+.icon-arrow-forward {
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 12h15M12 5l7 7-7 7'/%3E%3C/svg%3E") center/contain no-repeat;
+}
+
+.icon-home {
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 11 12 3.5 21 11M5.5 9v11.5h5v-6h3v6h5V9'/%3E%3C/svg%3E") center/contain no-repeat;
+}
+
 /* Language ("文A", Material Symbols "translate") - the Settings Language tab,
    recognisable to someone who cannot read the language the app is in */
 .icon-language {

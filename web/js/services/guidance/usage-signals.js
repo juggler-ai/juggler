@@ -8,8 +8,9 @@
  * usage is counted: feature code reports an event with {@link recordUsage} at a
  * choke point (the shortcut dispatcher, the slash-command handler, the composer's
  * send path) and never decides anything about guidance itself.
- * What the counts mean is the nudge catalogue's business
- * ({@link module:services/guidance/nudge-catalogue}).
+ * What the counts mean is the feature catalogue's business
+ * ({@link module:services/guidance/feature-catalogue}), which the nudges and
+ * the help guide both read.
  *
  * The record stays on this machine's settings file, in the `User` realm of
  * services/prefs.js (it is a fact about the person, shared by their windows).
@@ -18,7 +19,8 @@
  * It is deliberately small, because a `ui` preference has a size cap and every
  * change is a settings write:
  * - event names are a closed set ({@link isUsageEvent}): a fixed list plus
- *   `shortcut:<id>` and `slash:<id>`;
+ *   `shortcut:<id>`, `slash:<id>` and `pin:<type>`, the last three added only
+ *   while the record is under {@link ID_EVENTS_BUDGET_BYTES};
  * - a count saturates at {@link COUNT_CAP}, and distinct days at
  *   {@link DAY_CAP} — no guidance needs a larger number, and a saturated
  *   counter on a day already known writes nothing;
@@ -50,14 +52,43 @@ const COUNT_CAP = 50;
 const DAY_CAP = 14;
 
 /**
- * Events with no id part. `shortcut:<id>` (a key shortcut that acted) and
- * `slash:<id>` (a slash command that ran) complete the set.
+ * Events with no id part, each recorded at the one place the user's action is
+ * committed. `shortcut:<id>` (a key shortcut that acted), `slash:<id>` (a
+ * slash command that ran) and `pin:<type>` (a pin the user added) complete the
+ * set. Work the agent does (a sub-thread it starts, a skill or memory tool it
+ * calls) runs in the engine, which keeps no record; what the user sees of it
+ * is recorded instead (`thread:open`).
  */
 const FIXED_EVENTS = new Set([
-  'composer:send',     // a message the user wrote in a composer and sent (not a slash command)
+  'composer:send',      // a message the user wrote in a composer and sent (not a slash command)
+  'composer:steer',     // such a message sent to a thread whose turn was running, so it is queued into it
+  'composer:skill',     // a send that asked for a skill by `$name`
+  'attach:image',       // an image pasted, dropped or picked into a composer
+  'attach:file',        // a non-image file dropped or picked into a composer
+  'conversation:new',   // a conversation started from the conversation bar or its shortcut
+  'conversation:fork',  // a conversation branched from one of its messages
+  'conversation:bin',   // a conversation moved to the Bin
+  'thread:open',        // a sub-thread opened to look at
+  'strategy:switch',    // a conversation's strategy changed by the user
+  'model:pick',         // a model chosen in the model picker, or by cycling
+  'workspace:create',   // a workspace made from the conversation bar
+  'command:define',     // a new slash command saved in the command editor
+  'tool:approve',       // a tool call approved at its prompt
+  'tool:always',        // a tool call approved with "don't ask again"
+  'task:stop',          // a background task stopped from the tasks pin
+  'turn:stop',          // a running turn or its tools stopped
 ]);
 
-const ID_PREFIXES = ['shortcut:', 'slash:'];
+const ID_PREFIXES = ['shortcut:', 'slash:', 'pin:'];
+
+/**
+ * The size the record may reach by adding an `<prefix>:<id>` event: past it a
+ * new one is not added (counters already kept go on counting). The ids are
+ * open-ended — a person may define any number of commands — while the fixed
+ * events are not, so this leaves room for every fixed event saturated under
+ * the 8 KB cap on a `ui` preference (cmd/juggler/core/ui_prefs.go).
+ */
+const ID_EVENTS_BUDGET_BYTES = 6 * 1024;
 
 /**
  * @param {string} name
@@ -68,6 +99,7 @@ export function isUsageEvent(name) {
   if (FIXED_EVENTS.has(name)) return true;
   return ID_PREFIXES.some((p) => name.startsWith(p) && /^[a-z0-9][a-z0-9-]*$/i.test(name.slice(p.length)));
 }
+
 
 /**
  * One event's counter: `n` the count, `f` first use (epoch ms), `d` distinct
@@ -171,6 +203,7 @@ export function migrateLegacyUsage({ tips, wordOfMouth }, now) {
  *   days: (event: string) => number,
  *   any: (prefix: string) => boolean,
  *   isVeteran: () => boolean,
+ *   ledger: () => UsageState,
  *   hydrate: (stored: any, legacy?: {tips: any, wordOfMouth: any}) => void,
  *   reload: (stored: any) => void,
  * }} The store.
@@ -192,7 +225,10 @@ export function createUsageStore({ save, now = Date.now, strict = false, onChang
     const day = localDay(at);
     const c = state.e[event];
     if (!c) {
-      state.e[event] = { n: 1, f: at, d: 1, ld: day };
+      const fresh = { n: 1, f: at, d: 1, ld: day };
+      if (!FIXED_EVENTS.has(event)
+        && JSON.stringify(state).length + JSON.stringify({ [event]: fresh }).length > ID_EVENTS_BUDGET_BYTES) return false;
+      state.e[event] = fresh;
       return true;
     }
     let changed = false;
@@ -243,6 +279,8 @@ export function createUsageStore({ save, now = Date.now, strict = false, onChang
     any(prefix) { return Object.entries(state.e).some(([k, c]) => k.startsWith(prefix) && c.n > 0); },
     /** @returns {boolean} Whether this record began for someone who already used the app. */
     isVeteran() { return state.veteran === true; },
+    /** @returns {UsageState} The whole record, as kept; read it, never change it. */
+    ledger() { return state; },
     /**
      * Adopt the stored state (or, when nothing is stored, the one seeded from
      * the legacy preferences), replay what was recorded meanwhile, and write.
@@ -312,6 +350,13 @@ function anyUsage(prefix) { return appStore.any(prefix); }
 
 /** @returns {boolean} Whether this person used the app before usage was recorded. */
 function isVeteranUser() { return appStore.isVeteran(); }
+
+/**
+ * The app's whole record, for reading signals over it (feature-ranker.js).
+ * Read it; never change it.
+ * @returns {UsageState} The record.
+ */
+export function usageLedger() { return appStore.ledger(); }
 
 /** The read-only view of the app's record that guidance rules are given. */
 export const usage = Object.freeze({

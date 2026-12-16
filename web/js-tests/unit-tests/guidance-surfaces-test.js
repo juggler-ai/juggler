@@ -8,6 +8,8 @@
  *      long-conversation hint, and its Compact button sends /compact on that
  *      thread — the same path as typing it.
  *   2. A running turn takes the hint away; the turn ending brings it back.
+ *  2b. A turn running past LONG_TURN_MS brings the long-turn hint, from the
+ *      footer's own record of when the turn began.
  *   3. /init sends its prompt as an ordinary user turn on the thread it was
  *      run from.
  *
@@ -24,6 +26,7 @@ import {
   waitFor,
 } from '../utilities/test-helpers.js';
 import '../../js/components/conversation-footer.js';
+import { LONG_TURN_MS } from '../../js/services/guidance/feature-catalogue.js';
 
 /**
  * @returns {Promise<{passed: number, failed: number, errors: string[]}>} Aggregated test results.
@@ -74,7 +77,7 @@ export async function runTests() {
         footer._setNudgeReading({ total: 75_000, budget: 100_000 });
         check(nudge.nudgeId === 'long-conversation', `the long-conversation hint, got ${nudge.nudgeId}`);
         const buttons = [...nudge.querySelectorAll('.juggler-nudge__action')];
-        check(buttons.length === 2, `two buttons, got ${buttons.length}`);
+        check(buttons.length === 3, `Compact, Hand off and Learn more, got ${buttons.length}`);
         /** @type {HTMLElement} */ (buttons[0]).click();
         await waitFor(() => sent.length > 0, { description: 'Compact to send its command' });
         check(sent[0][0] === '/compact', `sent ${JSON.stringify(sent[0][0])}`);
@@ -90,6 +93,19 @@ export async function runTests() {
         check(nudge.hidden === true, 'gone while a turn runs');
         footer.update({ isProcessing: false, canContinue: true });
         check(nudge.hidden === false, 'back when it ends');
+      });
+
+      await run('2b: a turn running long brings "While you wait" in the footer', () => {
+        footer._setNudgeReading({ total: 10_000, budget: 100_000 });
+        footer.update({ isProcessing: true, canContinue: true });
+        check(typeof nudge.context.turnStartedAt === 'number', `the footer says when the turn began: ${JSON.stringify(nudge.context.turnStartedAt)}`);
+        check(nudge.hidden === true, 'nothing as it starts');
+        // As if the footer had seen it begin three minutes ago.
+        footer._turnSeenAt = Date.now() - LONG_TURN_MS;
+        footer._syncNudge();
+        check(nudge.nudgeId === 'long-turn', `the long-turn hint, got ${nudge.nudgeId}`);
+        footer.update({ isProcessing: false, canContinue: true });
+        check(nudge.nudgeId !== 'long-turn', 'gone when the turn ends');
       });
 
       await run('3: /init sends its prompt as a user turn', async () => {

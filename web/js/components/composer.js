@@ -92,6 +92,7 @@ import {
   unbindComposerNotes,
   withNotes,
 } from './composer-notes.js';
+import { recordUsage } from '../services/guidance/usage-signals.js';
 
 /**
  * Composer component for sending messages.
@@ -2181,6 +2182,7 @@ class Composer extends JugglerElement {
    * @param {FileList|File[]} fileList
    */
   _handleFiles(fileList) {
+    if (fileList?.length) recordUsage('attach:image');
     handleFiles(this, fileList);
   }
 
@@ -2189,6 +2191,7 @@ class Composer extends JugglerElement {
    * @param {FileList|File[]} fileList
    */
   _handleTextFiles(fileList) {
+    if (fileList?.length) recordUsage('attach:file');
     handleTextFiles(this, fileList);
   }
 
@@ -2501,7 +2504,7 @@ class Composer extends JugglerElement {
   render() {
     this.innerHTML = `
             <composer-notes hidden></composer-notes>
-            <composer-box-wrapper>
+            <composer-box-wrapper data-help-anchor="composer">
                 <composer-box-attachments></composer-box-attachments>
                 <div class="paste-mirror" aria-hidden="true" hidden></div>
                 <textarea
@@ -2572,9 +2575,9 @@ class Composer extends JugglerElement {
                 </input-controls>
             </composer-box-wrapper>
             <composer-status-line>
-                <strategy-selector></strategy-selector>
+                <strategy-selector data-help-anchor="strategy-picker"></strategy-selector>
                 <permission-controls></permission-controls>
-                <model-selector id="conversation-model-selector"></model-selector>
+                <model-selector id="conversation-model-selector" data-help-anchor="model-picker"></model-selector>
             </composer-status-line>
         `;
     // Apply the touch layout synchronously, in the same frame as the DOM it

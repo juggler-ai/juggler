@@ -654,6 +654,13 @@
 			]
 		},
 		{
+			"file": "components/help-spotlight.css",
+			"layer": "components",
+			"owns": [
+				"help-spotlight"
+			]
+		},
+		{
 			"file": "components/find-bar.css",
 			"layer": "components",
 			"owns": [

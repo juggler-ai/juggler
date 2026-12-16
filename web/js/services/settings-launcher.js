@@ -45,8 +45,10 @@ export function registerSettingsOpener(fn) {
  * assembling and there is nothing to show.
  * @param {string} [tab] - Tab id (e.g. `providers`, `shortcuts`)
  * @param {OpenSettingsOptions} [options] - What to reveal once open
- * @returns {void}
+ * @returns {boolean} Whether there was a panel to open.
  */
 export function openSettings(tab, options) {
-  if (opener) opener(tab, options);
+  if (!opener) return false;
+  opener(tab, options);
+  return true;
 }

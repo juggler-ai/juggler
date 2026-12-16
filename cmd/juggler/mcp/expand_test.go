@@ -25,8 +25,7 @@ func TestHeaderTokenComesFromProjectEnv(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	m := NewManager()
-	m.Start()
+	m := startManager(t, NewManager())
 	m.Reconcile(project)
 	if !waitFor(t, 15*time.Second, func() bool { return statusOf(m, "remote").Status == statusRunning }) {
 		t.Fatalf("server with a ${VAR} token never connected: %+v", statusOf(m, "remote"))
@@ -41,8 +40,7 @@ func TestUnsetVariableFailsTheStart(t *testing.T) {
 	writeGlobalConfig(t, map[string]ServerConfig{
 		"remote": {Transport: "http", URL: ts.URL, Headers: map[string]string{"Authorization": "Bearer ${MCP_TEST_UNSET_TOKEN}"}},
 	})
-	m := NewManager()
-	m.Start()
+	m := startManager(t, NewManager())
 	m.Reconcile(t.TempDir())
 	if !waitFor(t, 15*time.Second, func() bool {
 		s := statusOf(m, "remote")

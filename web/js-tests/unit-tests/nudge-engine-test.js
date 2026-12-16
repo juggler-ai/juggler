@@ -7,7 +7,7 @@
  * whether a hint is shown, driven here over a fake catalogue, a fake clock and
  * fake usage counts so each rule is seen on its own.
  *
- *   1. Retirement: an entry whose `retireOn` usage has happened never shows.
+ *   1. Retirement: an entry whose `feature` is known never shows.
  *   2. One at a time: a surface gets the first eligible entry, nothing during a
  *      running turn, and only entries for that surface.
  *   3. Dismissal, by scope: user (everywhere), project (this project only),
@@ -20,25 +20,37 @@
  *   7. The off switch silences tips and teaching, and leaves situational hints
  *      as their bare actions.
  *   8. The off state migrates from the legacy tips preference.
- *   9. The real catalogue is well-formed: unique ids, usage events the record
- *      accepts, commands that exist. (Its kinds and surfaces are `NudgeEntry`'s
+ *   9. The real catalogue is well-formed: unique ids, features the feature
+ *      catalogue has, commands that exist.
+ *  14. long-turn: due once a running turn passes LONG_TURN_MS, with the engine
+ *      saying when; never with guidance off; snoozed by ×; retired once the
+ *      guide's long-turn features are known; absent when Help cannot open.
+ *  15. "Learn more" links a hint's feature topic, but not in its buttons-only form.
+ *  13. The real catalogue retires through the feature catalogue: usage, a
+ *      probe or "I know this" in the guide each retire the hints teaching it. (Its kinds and surfaces are `NudgeEntry`'s
  *      types, so the type checker holds those.)
  * @module unit-tests/nudge-engine-test
  */
 
 import { createNudgeEngine, migrateLegacyGuidance, TEACH_GAP_MS, TEACH_LIFETIME_MS } from '../../js/services/guidance/nudge-engine.js';
 import { NUDGES } from '../../js/services/guidance/nudge-catalogue.js';
-import { isUsageEvent } from '../../js/services/guidance/usage-signals.js';
+import { FEATURES, FEATURE_BY_ID, LONG_TURN_MS } from '../../js/services/guidance/feature-catalogue.js';
+import { isFeatureKnown } from '../../js/services/guidance/feature-ranker.js';
 
 /**
- * What a nudge's `retireOn` may name: an event the usage record keeps, or
- * `prefix:*` for any event under a prefix it keeps — the form the engine
- * reads as "any of them".
- * @param {string} pattern - One `retireOn` entry
- * @returns {boolean} Whether the record could ever retire it
+ * A usage record, as the ledger keeps it, from counts and day counts.
+ * @param {Record<string, number>} counts
+ * @param {Record<string, number>} days - Distinct days; an event counted but not listed here was used on one day.
+ * @returns {{e: Record<string, {n: number, d: number}>}} The ledger.
  */
-function isUsagePattern(pattern) {
-  return pattern.endsWith(':*') ? isUsageEvent(`${pattern.slice(0, -1)}any`) : isUsageEvent(pattern);
+function ledgerOf(counts, days) {
+  /** @type {Record<string, {n: number, d: number}>} */
+  const e = {};
+  for (const name of new Set([...Object.keys(counts), ...Object.keys(days)])) {
+    const n = counts[name] ?? 0;
+    e[name] = { n, d: days[name] ?? (n > 0 ? 1 : 0) };
+  }
+  return { e };
 }
 
 /**
@@ -73,15 +85,15 @@ export async function runTests() {
 
   /** @type {any[]} */
   const CATALOGUE = [
-    { id: 'tip-a', kind: 'tip', surface: 'empty-hint', title: 'A', body: 'a', retireOn: ['shortcut:a'] },
+    { id: 'tip-a', kind: 'tip', surface: 'empty-hint', title: 'A', body: 'a', feature: 'fa' },
     { id: 'situ', kind: 'situational', surface: 'footer', title: 'Long', body: 'long', scope: 'conversation',
       when: (/** @type {any} */ ctx) => ctx.long === true, compactWhen: (/** @type {any} */ u) => u.any('slash:compact'),
       actions: [{ label: 'Compact', command: 'compact' }] },
     { id: 'proj', kind: 'situational', surface: 'empty-hint', title: 'P', body: 'p', scope: 'project',
       when: () => true, actions: [{ label: 'Do', command: 'compact' }] },
-    { id: 'teach-1', kind: 'teach', surface: 'footer', title: 'T1', body: 't1', retireOn: ['slash:x'],
+    { id: 'teach-1', kind: 'teach', surface: 'footer', title: 'T1', body: 't1', feature: 'fx',
       when: () => true, actions: [] },
-    { id: 'teach-2', kind: 'teach', surface: 'footer', title: 'T2', body: 't2', retireOn: ['slash:y'],
+    { id: 'teach-2', kind: 'teach', surface: 'footer', title: 'T2', body: 't2', feature: 'fy',
       when: () => true, actions: [] },
     { id: 'offer', kind: 'offer', surface: 'footer', title: 'Off?', body: 'off?',
       actions: [{ label: 'Turn off', run: 'turn-off-guidance' }, { label: 'Keep', run: 'keep-guidance' }] },
@@ -102,9 +114,12 @@ export async function runTests() {
       any: (/** @type {string} */ p) => Object.entries(counts).some(([k, n]) => k.startsWith(p) && n > 0),
       isVeteran: () => veteran,
     };
+    /** @type {Record<string, string>} */
+    const featureEvent = { fa: 'shortcut:a', fx: 'slash:x', fy: 'slash:y' };
     const engine = createNudgeEngine({
       catalogue: CATALOGUE,
       usage,
+      known: (featureId) => (counts[featureEvent[featureId]] ?? 0) > 0,
       now: () => clock.t,
       user: { load: () => store.user, save: (/** @type {any} */ s) => { store.user = JSON.parse(JSON.stringify(s)); } },
       project: { load: () => store.project, save: (/** @type {any} */ s) => { store.project = JSON.parse(JSON.stringify(s)); } },
@@ -214,10 +229,10 @@ export async function runTests() {
 
   /**
    * An engine over the real catalogue.
-   * @param {{counts?: Record<string, number>, days?: Record<string, number>, veteran?: boolean, facts?: Record<string, Record<string, any>>}} [opts]
+   * @param {{counts?: Record<string, number>, days?: Record<string, number>, veteran?: boolean, facts?: Record<string, Record<string, any>>, probes?: Record<string, number>, guide?: any}} [opts]
    * @returns {ReturnType<typeof createNudgeEngine>} The engine.
    */
-  const real = ({ counts = {}, days = {}, veteran = false, facts = {} } = {}) => {
+  const real = ({ counts = {}, days = {}, veteran = false, facts = {}, probes = {}, guide = null, now = Date.now, canRun = undefined } = {}) => {
     /** @type {any} */
     let user = null;
     /** @type {any} */
@@ -231,8 +246,11 @@ export async function runTests() {
         days: (/** @type {string} */ e) => days[e] ?? 0,
       },
       facts: { get: (name, key) => (key === undefined ? undefined : facts[name]?.[key]) },
+      known: (featureId) => isFeatureKnown(FEATURES, featureId, { ledger: ledgerOf(counts, days), probes, facts: {}, guide }),
       user: { load: () => user, save: (s) => { user = s; } },
       project: { load: () => project, save: (s) => { project = s; } },
+      now,
+      ...(canRun ? { canRun } : {}),
     });
   };
   const root = { threadItemId: null, conversation: { id: 'c1' } };
@@ -249,7 +267,7 @@ export async function runTests() {
     eq(id(e.nudgeFor('footer', { conversationId: 'c1', thread: sub, tokens: { total: 75_000, budget: 100_000 } })), 'long-subthread', 'its sub-thread twin on a sub-thread');
     eq(id(e.nudgeFor('footer', { conversationId: 'c1', thread: root, turnActive: true, tokens: { total: 75_000, budget: 100_000 } })), null, 'not mid-turn');
     const n = e.nudgeFor('footer', { conversationId: 'c1', thread: root, tokens: { total: 75_000, budget: 100_000 } });
-    eq(n?.actions.map((a) => a.command), ['compact', 'handoff'], 'compact and hand off');
+    eq(n?.actions.map((a) => a.command ?? a.run), ['compact', 'handoff', 'open-help'], 'compact, hand off, and learn more');
     eq(n?.compact, false, 'with its copy, for someone who has not compacted');
     eq(real({ counts: { 'slash:handoff': 1 } }).nudgeFor('footer', { conversationId: 'c1', thread: root, tokens: { total: 75_000, budget: 100_000 } })?.compact,
       true, 'buttons only once they have');
@@ -368,9 +386,15 @@ export async function runTests() {
     for (const entry of NUDGES) {
       if (ids.has(entry.id)) throw new Error(`duplicate id ${entry.id}`);
       ids.add(entry.id);
-      for (const ev of entry.retireOn ?? []) {
-        if (!isUsagePattern(ev)) throw new Error(`${entry.id}: retireOn ${ev} is not a usage event`);
+      for (const f of [entry.feature ?? []].flat()) {
+        if (!FEATURE_BY_ID.has(f)) throw new Error(`${entry.id}: feature ${f} is not in the feature catalogue`);
       }
+      for (const action of entry.actions ?? []) {
+        if (action.run === 'open-help' && action.topic !== '' && !FEATURES.some((f) => f.topic === action.topic)) {
+          throw new Error(`${entry.id}: opens Help on ${action.topic}, which is no topic`);
+        }
+      }
+      if (entry.kind === 'tip' && !entry.lead && !entry.feature) throw new Error(`${entry.id}: a tip needs the feature it teaches`);
       if (entry.kind !== 'tip' && entry.kind !== 'offer' && typeof entry.when !== 'function') {
         throw new Error(`${entry.id}: a nudge needs a when()`);
       }
@@ -381,6 +405,76 @@ export async function runTests() {
       }
     }
     if (!NUDGES.some((e) => e.kind === 'offer')) throw new Error('the catalogue needs the off-switch offer');
+  });
+
+  await run('13: retirement through the feature catalogue', () => {
+    eq(real().isTipLearnt('cycle-model'), false, 'a shortcut tip, never pressed');
+    eq(real({ counts: { 'shortcut:cycle-model': 1 } }).isTipLearnt('cycle-model'), true, 'pressed once: its key feature is known');
+    eq(real().isTipLearnt('workspaces'), false, 'workspaces, never used');
+    eq(real({ counts: { 'workspace:create': 1 } }).isTipLearnt('workspaces'), true, 'one workspace made retires it');
+    eq(real({ probes: { workspaces: 2 } }).isTipLearnt('workspaces'), true, 'so does a project that has workspaces');
+    eq(real().isTipLearnt('paste-images'), false, 'paste-images, never used');
+    eq(real({ counts: { 'attach:image': 1 } }).isTipLearnt('paste-images'), true, 'one image attached retires it');
+    const regular = { counts: { 'composer:send': 12 }, days: { 'composer:send': 3 } };
+    eq(id(real(regular).nudgeFor('footer', { conversationId: 'c1', thread: root })), 'slash-commands', 'the slash-commands hint is up');
+    eq(id(real({ ...regular, guide: { known: { 'slash-commands': 1 } } }).nudgeFor('footer', { conversationId: 'c1', thread: root })), null,
+      '"I know this" in the guide retires it');
+    eq(id(real({ ...regular, probes: { 'user-commands': 1 } }).nudgeFor('footer', { conversationId: 'c1', thread: root })), 'slash-commands',
+      'a command of their own proves custom commands, not that they found the menu');
+  });
+
+  // A turn running past the threshold, with nothing else changing: the engine
+  // says when to ask again, and at that moment the hint is due.
+  await run('14: long-turn', () => {
+    const clock = { t: Date.UTC(2026, 9, 1, 9) };
+    const started = clock.t;
+    const e = real({ now: () => clock.t });
+    const running = { conversationId: 'c1', thread: root, turnActive: true, turnStartedAt: started };
+    eq(id(e.nudgeFor('footer', running)), null, 'not as the turn starts');
+    eq(e.nextChangeIn('footer', running), LONG_TURN_MS, 'due when the turn passes the threshold');
+    clock.t = started + LONG_TURN_MS - 1;
+    eq(id(e.nudgeFor('footer', running)), null, 'not just before it');
+    eq(e.nextChangeIn('footer', running), 1, 'a millisecond to go');
+    clock.t = started + LONG_TURN_MS;
+    const n = e.nudgeFor('footer', running);
+    eq(id(n), 'long-turn', 'at the threshold, with nothing else changed');
+    eq(n?.actions.map((a) => ({ run: a.run, topic: a.topic, dismisses: a.dismisses })),
+      [{ run: 'open-help', topic: '', dismisses: true }], 'opens the guide on its home, and following it closes the hint');
+    eq(e.nextChangeIn('footer', running), null, 'nothing more to wait for');
+    eq(id(e.nudgeFor('footer', { ...running, turnActive: false })), null, 'gone once the turn ends');
+    eq(id(e.nudgeFor('footer', { ...running, thread: sub })), null, 'on the root thread only');
+    eq(id(e.nudgeFor('footer', { ...running, turnStartedAt: undefined })), null, 'not when the start is unknown');
+    eq(e.nextChangeIn('footer', { ...running, turnActive: false }), null, 'nothing to wait for between turns');
+
+    e.setShown(false);
+    eq(e.nudgeFor('footer', running), null, 'never with guidance off, not even as a bare button');
+    eq(e.nextChangeIn('footer', { ...running, turnStartedAt: clock.t }), null, 'nor waited for');
+    e.setShown(true);
+
+    e.dismiss('long-turn', running);
+    eq(id(e.nudgeFor('footer', { ...running, conversationId: 'c2' })), null, 'dismissed: snoozed everywhere');
+    clock.t += 8 * 24 * HOUR;
+    eq(id(e.nudgeFor('footer', { ...running, turnStartedAt: clock.t - LONG_TURN_MS })), 'long-turn', 'back a week later');
+
+    const slow = FEATURES.filter((f) => f.relevantWhen.some((r) => r.fact === 'turn-running-ms')).map((f) => f.id);
+    const allKnown = { known: Object.fromEntries(slow.map((f) => [f, 1])) };
+    eq(id(real({ now: () => clock.t, guide: allKnown }).nudgeFor('footer', { ...running, turnStartedAt: clock.t - LONG_TURN_MS })), null,
+      'retired once every feature the guide suggests for a long turn is known');
+    eq(id(real({ now: () => clock.t, canRun: (a) => a.run !== 'open-help' }).nudgeFor('footer', { ...running, turnStartedAt: clock.t - LONG_TURN_MS })),
+      null, 'not when Help cannot be opened');
+  });
+
+  await run('15: "Learn more" opens the feature\'s topic, and not for someone who knows', () => {
+    const regular = { counts: { 'composer:send': 12 }, days: { 'composer:send': 3 } };
+    const n = real(regular).nudgeFor('footer', { conversationId: 'c1', thread: root });
+    const learn = n?.actions.find((a) => a.run === 'open-help');
+    eq(learn?.topic, FEATURE_BY_ID.get('slash-commands')?.topic, 'slash-commands links its topic');
+    const long = { conversationId: 'c1', thread: root, tokens: { total: 75_000, budget: 100_000 } };
+    eq(real().nudgeFor('footer', long)?.actions.some((a) => a.run === 'open-help'), true, 'long-conversation links its topic');
+    eq(real({ counts: { 'slash:compact': 1 } }).nudgeFor('footer', long)?.actions.some((a) => a.run === 'open-help'), false,
+      'buttons-only form drops it');
+    eq(real({ canRun: (a) => a.run !== 'open-help' }).nudgeFor('footer', long)?.actions.map((a) => a.command), ['compact', 'handoff'],
+      'without Help, the hint keeps its other buttons');
   });
 
   return { passed, failed, errors };

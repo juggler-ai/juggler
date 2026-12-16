@@ -27,6 +27,7 @@ import { ColumnBuilder, asArea, asPanel } from './column-builder.js';
 import { THREAD_FOCUS_CHANGED } from '../services/nearest-context-item.js';
 import { MAX_CONVERSATIONS } from '../model/session.js';
 import { showConversationLimitAlert } from '../services/app-notices.js';
+import { recordUsage } from '../services/guidance/usage-signals.js';
 
 // Dispatched from here, defined beside the other questions about the reader's
 // thread so a surface can follow it without importing this component.
@@ -1642,6 +1643,7 @@ class ConversationTab extends JugglerElement {
     this._selection.activeColumnIndex = chain.length;
     this._selection.markManualInteraction();
     this._rebuildColumns(true);
+    recordUsage('thread:open');
     // Rules 6-7: _rebuildColumns applies the selection visually but
     // doesn't scroll items (most rebuilds are data-driven).  This is
     // a genuinely new selection, so scroll the thread item into view
@@ -2210,6 +2212,9 @@ class ConversationTab extends JugglerElement {
     for (let i = 0; i < this._columns.length; i++) {
       const col = /** @type {HTMLElement} */ (this._columns[i]); // bounded by i < this._columns.length
       col.classList.toggle('thread-column', i > 0 && col.tagName === 'CONVERSATION-AREA');
+      // What the help guide's spotlight rings when it points at "a sub-thread's column".
+      if (col.classList.contains('thread-column')) col.setAttribute('data-help-anchor', 'thread-columns');
+      else col.removeAttribute('data-help-anchor');
       // Mark the rightmost column from the logical column order — `this._columns`
       // is the single source of truth. A structural `:last-child` in CSS silently
       // breaks if the DOM child order ever diverges from the logical order (the

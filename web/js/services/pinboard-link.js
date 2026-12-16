@@ -32,7 +32,9 @@
  *   back and send. A board window has no composer, so this is the only way text
  *   written on one reaches a box; the owner decides what becomes of it, exactly as
  *   it does for a reveal, and sends it rather than dropping it when that thread
- *   has no box on screen.
+ *   has no box on screen. A compose marked `draft` — text a link offered, not
+ *   the user's own — is only ever put in an empty box on an idle thread, or in
+ *   a new conversation's when the board asks, and never sent.
  *
  * All of them travel over the addressed viewer relay ({@link module:services/websocket}'s
  * `relayTo`), which is best-effort and unqueued: a viewer that is not connected
@@ -249,7 +251,7 @@ export const ownerLink = {
   /** @type {((conversationId: string) => void)|null} @private */
   _onSelect: null,
 
-  /** @type {((compose: {text: string, conversation: string, thread: string|null}) => void)|null} @private */
+  /** @type {((compose: {text: string, conversation: string, thread: string|null, draft: boolean, newConversation: boolean}) => void)|null} @private */
   _onCompose: null,
 
   /** @type {(() => void)|null} @private Unsubscribe from boards' relayed messages. */
@@ -263,8 +265,9 @@ export const ownerLink = {
    *   Carry out a board's reveal in this window, in the conversation it names.
    * @param {(conversationId: string) => void} [handlers.onSelect] - Show the
    *   conversation a board names, without pointing at anything inside it.
-   * @param {(compose: {text: string, conversation: string, thread: string|null}) => void} [handlers.onCompose] -
-   *   Put a board's text in the prompt of the thread it names.
+   * @param {(compose: {text: string, conversation: string, thread: string|null, draft: boolean, newConversation: boolean}) => void} [handlers.onCompose] -
+   *   Put a board's text in the prompt of the thread it names; a `draft` is never
+   *   sent, and one marked `newConversation` goes to a new conversation's box instead.
    * @returns {void}
    */
   serve({ onReveal, onSelect, onCompose }) {
@@ -307,7 +310,11 @@ export const ownerLink = {
           const text = typeof message.body?.text === 'string' ? message.body.text : '';
           const conversation = String(message.body?.conversation || '');
           if (text && conversation) {
-            this._onCompose?.({ text, conversation, thread: message.body?.thread ?? null });
+            const draft = message.body?.draft === true;
+            this._onCompose?.({
+              text, conversation, thread: message.body?.thread ?? null, draft,
+              newConversation: draft && message.body?.newConversation === true,
+            });
           }
           break;
         }
@@ -607,14 +614,20 @@ export const satelliteLink = {
    * @param {string} text - What to put in the prompt.
    * @param {string} conversationId - The conversation it belongs to.
    * @param {string|null} threadItemId - The thread within it, null for the root.
+   * @param {{draft?: boolean, newConversation?: boolean}} [options] - `draft`: only
+   *   put it in a box, never send it. `newConversation`, with `draft`: put it in
+   *   the box of a new conversation the owner opens, not of this one.
    * @returns {boolean} True when an owner was there and the relay took it.
    */
-  compose(text, conversationId, threadItemId) {
+  compose(text, conversationId, threadItemId, options = {}) {
     if (!this._owner || !this._present || !text || !conversationId) return false;
+    const draft = options.draft === true;
     return send(this._owner, COMPOSE, {
       text,
       conversation: conversationId,
       thread: threadItemId ?? null,
+      draft,
+      newConversation: draft && options.newConversation === true,
     });
   },
 

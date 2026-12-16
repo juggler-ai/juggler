@@ -195,8 +195,7 @@ func TestOAuthSignInLifecycle(t *testing.T) {
 	f := newFakeOAuth(t)
 	writeGlobalConfig(t, map[string]ServerConfig{"remote": {Transport: "http", URL: f.rs.URL}})
 
-	m := NewManager()
-	m.Start()
+	m := startManager(t, NewManager())
 	m.Reconcile("")
 	if s := waitStatus(t, m, "remote", statusUnauthorized); s.SignedIn || !s.CanSignIn || !strings.Contains(s.Error, "sign-in required") {
 		t.Fatalf("before any sign-in: want not signed in, sign-in offered and said so; got %+v", s)
@@ -237,8 +236,7 @@ func TestOAuthSignInLifecycle(t *testing.T) {
 
 	// Another process starting the server reuses the saved sign-in, refreshing
 	// its expired token and saving the new one for the next.
-	m2 := NewManager()
-	m2.Start()
+	m2 := startManager(t, NewManager())
 	m2.Reconcile("")
 	waitStatus(t, m2, "remote", statusRunning)
 	if _, refreshes := f.counts(); refreshes == 0 {
@@ -252,8 +250,7 @@ func TestOAuthSignInLifecycle(t *testing.T) {
 	// Revoked: the server waits for a sign-in, without starting one.
 	f.revokeAll()
 	registered, _ := f.counts()
-	m3 := NewManager()
-	m3.Start()
+	m3 := startManager(t, NewManager())
 	m3.Reconcile("")
 	waitStatus(t, m3, "remote", statusUnauthorized)
 	if reg, _ := f.counts(); reg != registered {
@@ -356,8 +353,7 @@ func TestOAuthRefreshWaitsForAnotherProcess(t *testing.T) {
 func TestOAuthSignInByPastedAddress(t *testing.T) {
 	f := newFakeOAuth(t)
 	writeGlobalConfig(t, map[string]ServerConfig{"remote": {Transport: "http", URL: f.rs.URL}})
-	m := NewManager()
-	m.Start()
+	m := startManager(t, NewManager())
 	m.Reconcile("")
 	waitStatus(t, m, "remote", statusUnauthorized)
 
@@ -380,8 +376,7 @@ func TestOAuthSignInByPastedAddress(t *testing.T) {
 func TestOAuthSignInCancel(t *testing.T) {
 	f := newFakeOAuth(t)
 	writeGlobalConfig(t, map[string]ServerConfig{"remote": {Transport: "http", URL: f.rs.URL}})
-	m := NewManager()
-	m.Start()
+	m := startManager(t, NewManager())
 	m.Reconcile("")
 	waitStatus(t, m, "remote", statusUnauthorized)
 	if _, err := m.SignIn(t.Context(), "remote"); err != nil {

@@ -22,7 +22,7 @@ var guidanceLeaks = []struct {
 	pattern *regexp.Regexp
 	why     string
 }{
-	{regexp.MustCompile(`['"]juggler-(usage|guidance)['"]`), "guidance preferences are read and written only by services/guidance/"},
+	{regexp.MustCompile(`['"]juggler-(usage|guidance|guide)['"]`), "guidance preferences are read and written only by services/guidance/"},
 	{regexp.MustCompile(`\bmarkSeen\(`), "a tip is retired by the usage it names in the nudge catalogue, not by its call site"},
 	{regexp.MustCompile(`tips-manager\.js`), "tips are entries in services/guidance/nudge-catalogue.js"},
 }

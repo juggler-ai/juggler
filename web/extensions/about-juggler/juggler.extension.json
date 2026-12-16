@@ -10,6 +10,8 @@
   "provides": {
     "i18n": "i18n",
     "contextItems": ["context-items/*-context-item.js"],
+    "pinboardItems": ["pins/*-pin.js"],
+    "pinboardItemMeta": ["pins/*-pin.meta.js"],
     "tests": ["_tests/*-test.js"]
   }
 }

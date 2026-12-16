@@ -32,6 +32,7 @@ import { displayOrder } from './pin-look.js';
 import { errorText } from '../../sdk/lib/error-utils.js';
 import { t } from '../../sdk/lib/i18n.js';
 import { createSubscribers } from '../utils/subscribers.js';
+import { recordUsage } from './guidance/usage-signals.js';
 
 /** @typedef {import('./pinboard-store.js').Pin} Pin */
 
@@ -585,7 +586,10 @@ const pinboardView = {
     }
     const pin = await attempt((error) => t("Couldn't add that pin. {error}", { error }),
       () => pinboardStore.add(typeId, normalized));
-    if (pin) this.reveal(pin.id);
+    if (pin) {
+      recordUsage(`pin:${typeId}`);
+      this.reveal(pin.id);
+    }
     return pin;
   },
 

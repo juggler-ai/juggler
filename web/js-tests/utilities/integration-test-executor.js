@@ -360,6 +360,8 @@ import { runTests as runEmptyConversationHintTests } from '../unit-tests/empty-c
 import { runTests as runEmptyHintTipsTests } from '../unit-tests/empty-hint-tips-test.js';
 import { runTests as runUsageSignalsTests } from '../unit-tests/usage-signals-test.js';
 import { runTests as runNudgeEngineTests } from '../unit-tests/nudge-engine-test.js';
+import { runTests as runFeatureRankerTests } from '../unit-tests/feature-ranker-test.js';
+import { runTests as runAppServicesTests } from '../unit-tests/app-services-test.js';
 import { runTests as runJugglerNudgeTests } from '../unit-tests/juggler-nudge-test.js';
 import { runTests as runGuidanceSurfacesTests } from '../unit-tests/guidance-surfaces-test.js';
 import { runTests as runNoConversationsOnboardingTests } from '../unit-tests/no-conversations-onboarding-test.js';
@@ -1031,6 +1033,8 @@ const UNIT_TEST_SUITES = [
   { name: 'unit:empty-hint-tips', run: runEmptyHintTipsTests },
   { name: 'unit:usage-signals', run: runUsageSignalsTests },
   { name: 'unit:nudge-engine', run: runNudgeEngineTests },
+  { name: 'unit:feature-ranker', run: runFeatureRankerTests },
+  { name: 'unit:app-services', run: runAppServicesTests },
   { name: 'unit:juggler-nudge', run: runJugglerNudgeTests },
   { name: 'unit:guidance-surfaces', run: runGuidanceSurfacesTests },
   { name: 'unit:no-conversations-onboarding', run: runNoConversationsOnboardingTests },

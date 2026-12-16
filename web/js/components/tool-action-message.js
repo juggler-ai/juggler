@@ -20,6 +20,7 @@ import JugglerElement from './juggler-element.js';
 import { capabilityLabel } from '../utils/capability-label.js';
 import { decorateTextFileRefs, fileRefContext } from '../utils/file-refs.js';
 import { t, htmlSlots, withHtml, formatList } from '../../sdk/lib/i18n.js';
+import { recordUsage } from '../services/guidance/usage-signals.js';
 
 /**
  * @typedef {import('../../sdk/lib/message.js').Message} Message
@@ -927,6 +928,7 @@ class ToolActionMessage extends JugglerElement {
       // click wrote nothing at all — including any "don't ask again" grant it
       // promised. Surface it rather than letting the permission silently not
       // stick.
+      if (resolved) recordUsage(chosen && (chosen.rules || chosen.allowedPaths) ? 'tool:always' : 'tool:approve');
       if (!resolved) {
         console.warn(
           '[ToolActionMessage] approval ignored — tool-action was no longer pending; ' +

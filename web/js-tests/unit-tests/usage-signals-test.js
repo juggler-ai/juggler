@@ -15,6 +15,9 @@
  *   5. A store's state survives a JSON round trip (it lives in a preference).
  *   6. The legacy tips and word-of-mouth preferences seed the first state, and
  *      their existence marks the person as a returning user.
+ *   8. With every event saturated, and far more command ids than anyone
+ *      defines, the record stays under the 8 KB cap on a `ui` preference.
+ *   9. A strategy the user switches to is reported by strategy-switch.js.
  * @module unit-tests/usage-signals-test
  */
 
@@ -193,6 +196,41 @@ export async function runTests() {
     } finally {
       commandRegistry.getByNameOrAlias = realLookup;
     }
+  });
+
+  // Every fixed event the record keeps (usage-signals.js FIXED_EVENTS).
+  const FIXED = ['composer:send', 'composer:steer', 'composer:skill', 'attach:image', 'attach:file', 'conversation:new',
+    'conversation:fork', 'conversation:bin', 'thread:open', 'strategy:switch', 'model:pick', 'workspace:create',
+    'command:define', 'tool:approve', 'tool:always', 'task:stop', 'turn:stop'];
+
+  await run('8: saturated, the record stays under the preference cap', () => {
+    for (const e of FIXED) eq(isUsageEvent(e), true, `${e} is a fixed event`);
+    const { store, saved, clock } = make();
+    // Ids first, so the fixed events arrive at a record the ids have already filled.
+    const ids = [];
+    for (let i = 0; i < 400; i++) ids.push(`slash:a-custom-command-with-a-long-name-${i}`, `shortcut:some-shortcut-${i}`, `pin:pin-type-${i}`);
+    for (let day = 0; day < 20; day++) {
+      for (const e of [...ids, ...FIXED]) for (let k = 0; k < 3; k++) store.record(e);
+      clock.t += 24 * 3600_000;
+    }
+    for (let k = 0; k < 60; k++) for (const e of FIXED) store.record(e);
+    const bytes = new TextEncoder().encode(JSON.stringify(saved[saved.length - 1])).length;
+    if (bytes >= 8 * 1024) throw new Error(`saturated record is ${bytes} bytes, at or over the 8 KB cap`);
+    for (const e of FIXED) eq(store.count(e), 50, `${e} kept and saturated`);
+    eq(store.count(ids[0]), 50, 'ids kept up to the budget still count');
+    eq(store.count(ids[ids.length - 1]), 0, 'ids past the budget are not added');
+  });
+
+  await run('9: a strategy switch is reported', async () => {
+    const { usageCount } = await import('../../js/services/guidance/usage-signals.js');
+    const { switchStrategy } = await import('../../js/services/strategy-switch.js');
+    const before = usageCount('strategy:switch');
+    /** @type {string[]} */
+    const set = [];
+    const thread = { threadItemId: 'msg_sub', setStrategy: (/** @type {string} */ id) => { set.push(id); } };
+    eq(await switchStrategy(thread, 'plan', { costly: false }), true, 'switched');
+    eq(set, ['plan'], 'written');
+    eq(usageCount('strategy:switch'), Math.min(before + 1, 50), 'and counted');
   });
 
   return { passed, failed, errors };

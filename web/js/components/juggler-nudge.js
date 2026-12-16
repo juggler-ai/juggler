@@ -16,8 +16,11 @@
  * and a surface decides nothing either: it only says where it is. Actions run
  * the way the user would run them: a command is sent as if typed (so it records
  * its own use, and the hint that suggested it retires), the
- * command menu by asking the column's composer to open it, and the engine's own
- * actions through the engine.
+ * command menu by asking the column's composer to open it, the help guide by
+ * revealing its pin on the topic (`open-help`), and the engine's own
+ * actions through the engine. When the engine says time alone will change the
+ * answer (a running turn reaching a length a hint waits for), the element looks
+ * again at that moment.
  *
  * The context is set often (the footer re-sets it on every status tick), so the
  * element only rebuilds when the hint it shows changes: a button the user is
@@ -31,8 +34,9 @@
 
 import JugglerElement from './juggler-element.js';
 import {
-  nudgeFor, noteNudgeShown, dismissNudge, runGuidanceAction, GUIDANCE_CHANGED_EVENT,
+  nudgeFor, nudgeNextChangeIn, noteNudgeShown, dismissNudge, runGuidanceAction, GUIDANCE_CHANGED_EVENT,
 } from '../services/guidance/nudge-engine.js';
+import pinboardView from '../services/pinboard-view.js';
 import { USAGE_CHANGED_EVENT } from '../services/guidance/usage-signals.js';
 import { FACTS_CHANGED_EVENT } from '../services/guidance/facts.js';
 import { t } from '../../sdk/lib/i18n.js';
@@ -58,6 +62,7 @@ export const CONTEXT_BREAKDOWN_REQUESTED_EVENT = 'context-breakdown-requested';
  * The part of the engine this view talks to.
  * @typedef {object} NudgeEngineView
  * @property {(surface: string, ctx: NudgeContext) => Nudge|null} nudgeFor - The hint for a surface.
+ * @property {(surface: string, ctx: NudgeContext) => number|null} [nextChangeIn] - When to ask again, by time alone.
  * @property {(id: string) => void} noteShown - A hint was drawn.
  * @property {(id: string, ctx: NudgeContext) => void} dismiss - The user closed it.
  * @property {(action: NudgeAction) => void} runAction - A built-in action.
@@ -66,6 +71,7 @@ export const CONTEXT_BREAKDOWN_REQUESTED_EVENT = 'context-breakdown-requested';
 /** @type {NudgeEngineView} */
 const APP_ENGINE = Object.freeze({
   nudgeFor,
+  nextChangeIn: nudgeNextChangeIn,
   noteShown: noteNudgeShown,
   dismiss: dismissNudge,
   runAction: runGuidanceAction,
@@ -86,6 +92,12 @@ class JugglerNudge extends JugglerElement {
     /** @type {Nudge|null} @private */
     this._nudge = null;
     /**
+     * The one pending look-again timer (see _scheduleRecheck), or null.
+     * @type {number|null}
+     * @private
+     */
+    this._recheck = null;
+    /**
      * The engine asked. The app's own, unless a test hands over one built by
      * createNudgeEngine over a catalogue and state of its own.
      * @type {NudgeEngineView}
@@ -98,6 +110,10 @@ class JugglerNudge extends JugglerElement {
     this.onWindow(GUIDANCE_CHANGED_EVENT, () => this.refresh());
     this.onWindow(USAGE_CHANGED_EVENT, () => this.refresh());
     this.onWindow(FACTS_CHANGED_EVENT, () => this.refresh());
+    this.addCleanup(() => {
+      if (this._recheck !== null) window.clearTimeout(this._recheck);
+      this._recheck = null;
+    });
     this.refresh();
   }
 
@@ -123,7 +139,8 @@ class JugglerNudge extends JugglerElement {
   refresh() {
     if (!this.isConnected) return;
     const nudge = this.engine.nudgeFor(this.surface, this._context);
-    const key = nudge ? `${nudge.id}|${nudge.compact}` : '';
+    this._scheduleRecheck();
+    const key = nudge ? `${nudge.id}|${nudge.compact}|${nudge.actions.length}` : '';
     if (key === this._drawn) return;
     this._drawn = key;
     this._nudge = nudge;
@@ -211,12 +228,42 @@ class JugglerNudge extends JugglerElement {
       case 'show-context-breakdown':
         this.dispatchEvent(new CustomEvent(CONTEXT_BREAKDOWN_REQUESTED_EVENT, { bubbles: true }));
         return;
+      case 'open-help':
+        this._followed(action);
+        await pinboardView.add('help', { topic: action.topic ?? '' });
+        return;
       case 'dismiss':
         if (this._nudge) this.engine.dismiss(this._nudge.id, this._context);
         return;
       default:
         this.engine.runAction(action);
     }
+  }
+
+  /**
+   * An action marked `dismisses` closes its hint once followed, as × would.
+   * @param {NudgeAction} action
+   * @private
+   */
+  _followed(action) {
+    if (action.dismisses && this._nudge) this.engine.dismiss(this._nudge.id, this._context);
+  }
+
+  /**
+   * Look again when the engine says time alone will change the answer — a
+   * running turn reaching the length a hint waits for. One timer at a time,
+   * set for that moment and replaced by each answer: a wake, not a poll.
+   * @private
+   */
+  _scheduleRecheck() {
+    if (this._recheck !== null) window.clearTimeout(this._recheck);
+    this._recheck = null;
+    const wait = this.engine.nextChangeIn?.(this.surface, this._context) ?? null;
+    if (wait === null) return;
+    this._recheck = window.setTimeout(() => {
+      this._recheck = null;
+      this.refresh();
+    }, Math.max(0, wait));
   }
 }
 

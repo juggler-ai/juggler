@@ -110,6 +110,20 @@ func waitFor(t *testing.T, timeout time.Duration, cond func() bool) bool {
 	return cond()
 }
 
+// startManager starts m and closes it when the test ends. Close ends m's
+// servers and waits for every goroutine and timer their lives started, so none
+// of them is still running when the next test begins.
+func startManager(t *testing.T, m *Manager) *Manager {
+	t.Helper()
+	m.Start()
+	t.Cleanup(func() {
+		if err := m.Close(context.Background()); err != nil {
+			t.Errorf("Close: %v", err)
+		}
+	})
+	return m
+}
+
 func fakeServerConfig(mode string) ServerConfig {
 	return ServerConfig{
 		Command: os.Args[0],
@@ -126,8 +140,7 @@ func TestManagerCloseEndsStdioServers(t *testing.T) {
 	cfg.Env["MCP_FAKE_EXITED"] = exited
 	writeGlobalConfig(t, map[string]ServerConfig{"fake": cfg})
 
-	m := NewManager()
-	m.Start()
+	m := startManager(t, NewManager())
 	m.Reconcile("")
 	if !waitFor(t, 15*time.Second, func() bool {
 		s := m.ListServers()
@@ -152,8 +165,7 @@ func TestManagerCloseEndsStdioServers(t *testing.T) {
 func TestManagerDiscoveryAndCall(t *testing.T) {
 	writeGlobalConfig(t, map[string]ServerConfig{"fake": fakeServerConfig("serve")})
 
-	m := NewManager()
-	m.Start()
+	m := startManager(t, NewManager())
 	m.Reconcile("")
 
 	if !waitFor(t, 15*time.Second, func() bool {
@@ -237,8 +249,7 @@ func TestManagerDiscoveryAndCall(t *testing.T) {
 func TestSnapshotWaitsForFirstConnect(t *testing.T) {
 	writeGlobalConfig(t, map[string]ServerConfig{"slowpoke": fakeServerConfig("slow")})
 
-	m := NewManager()
-	m.Start()
+	m := startManager(t, NewManager())
 	m.Reconcile("") // starts the server; it is still connecting when we ask
 
 	tools, complete := m.Snapshot(context.Background())
@@ -258,18 +269,14 @@ func TestSnapshotWaitsForFirstConnect(t *testing.T) {
 // TestSnapshotWaitIsBounded covers the other half: a server that will never
 // answer must cost the caller settleTimeout, not the turn.
 func TestSnapshotWaitIsBounded(t *testing.T) {
-	old := settleTimeout
-	settleTimeout = 200 * time.Millisecond
-	oldBackoff := restartBackoff
-	restartBackoff = 10 * time.Millisecond
-	t.Cleanup(func() { settleTimeout = old; restartBackoff = oldBackoff })
-
 	// A command that exists but never speaks MCP: connect blocks until the
 	// handshake times out, well past the settle wait.
 	writeGlobalConfig(t, map[string]ServerConfig{"mute": {Command: os.Args[0], Env: map[string]string{"MCP_FAKE_MODE": "mute"}}})
 
 	m := NewManager()
-	m.Start()
+	m.settleTimeout = 200 * time.Millisecond
+	m.restartBackoff = 10 * time.Millisecond
+	startManager(t, m)
 	m.Reconcile("")
 
 	start := time.Now()
@@ -294,8 +301,7 @@ func TestSnapshotWaitIsBounded(t *testing.T) {
 func TestSnapshotCancelledCallerGetsWhatThereIs(t *testing.T) {
 	writeGlobalConfig(t, map[string]ServerConfig{"slowpoke": fakeServerConfig("slow")})
 
-	m := NewManager()
-	m.Start()
+	m := startManager(t, NewManager())
 	m.Reconcile("")
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -315,8 +321,7 @@ func TestManagerToolFilterAndDefaultArgs(t *testing.T) {
 	cfg.DefaultArguments = map[string]any{"msg": "fixed"}
 	writeGlobalConfig(t, map[string]ServerConfig{"fake": cfg})
 
-	m := NewManager()
-	m.Start()
+	m := startManager(t, NewManager())
 	m.Reconcile("")
 
 	if !waitFor(t, 15*time.Second, func() bool {
@@ -373,8 +378,7 @@ func TestReconcileRestartsOnSpawnConfigChange(t *testing.T) {
 	cfg.Env["MCP_FAKE_VERSION"] = "1.0.0"
 	writeGlobalConfig(t, map[string]ServerConfig{"fake": cfg})
 
-	m := NewManager()
-	m.Start()
+	m := startManager(t, NewManager())
 	m.Reconcile("")
 	if !waitFor(t, 15*time.Second, func() bool {
 		s := statusOf(m, "fake")
@@ -400,8 +404,7 @@ func TestReconcileRestartsOnSpawnConfigChange(t *testing.T) {
 func TestReconcileKeepsServerOnFilterOnlyChange(t *testing.T) {
 	writeGlobalConfig(t, map[string]ServerConfig{"fake": fakeServerConfig("serve")})
 
-	m := NewManager()
-	m.Start()
+	m := startManager(t, NewManager())
 	m.Reconcile("")
 	if !waitFor(t, 15*time.Second, func() bool { return statusOf(m, "fake").Status == statusRunning }) {
 		t.Fatalf("fake server never reached running: %+v", statusOf(m, "fake"))
@@ -425,16 +428,13 @@ func TestReconcileKeepsServerOnFilterOnlyChange(t *testing.T) {
 // A restart's caller needs its outcome, not "starting": AwaitSettled returns
 // once the server is running or has given up, with the reason it gave up.
 func TestAwaitSettledReportsRestartOutcome(t *testing.T) {
-	old := restartBackoff
-	restartBackoff = 10 * time.Millisecond
-	t.Cleanup(func() { restartBackoff = old })
-
 	writeGlobalConfig(t, map[string]ServerConfig{
 		"fake": fakeServerConfig("serve"),
 		"boom": fakeServerConfig("crash"),
 	})
 	m := NewManager()
-	m.Start()
+	m.restartBackoff = 10 * time.Millisecond
+	startManager(t, m)
 	m.Reconcile("")
 
 	for name, want := range map[string]string{"fake": statusRunning, "boom": statusFailed} {
@@ -452,14 +452,11 @@ func TestAwaitSettledReportsRestartOutcome(t *testing.T) {
 }
 
 func TestManagerCrashMarksFailed(t *testing.T) {
-	old := restartBackoff
-	restartBackoff = 10 * time.Millisecond
-	t.Cleanup(func() { restartBackoff = old })
-
 	writeGlobalConfig(t, map[string]ServerConfig{"boom": fakeServerConfig("crash")})
 
 	m := NewManager()
-	m.Start()
+	m.restartBackoff = 10 * time.Millisecond
+	startManager(t, m)
 	m.Reconcile("")
 
 	if !waitFor(t, 15*time.Second, func() bool {
@@ -521,8 +518,7 @@ func TestManagerHTTPTransport(t *testing.T) {
 		"remote": {Transport: "http", URL: ts.URL},
 	})
 
-	m := NewManager()
-	m.Start()
+	m := startManager(t, NewManager())
 	m.Reconcile("")
 
 	if !waitFor(t, 15*time.Second, func() bool {
@@ -579,8 +575,7 @@ func TestManagerHTTPHeaders(t *testing.T) {
 	// reported as missing credentials at once: a 401 is not a crash, so it is
 	// never retried (handleCrashed schedules no restart for it).
 	writeGlobalConfig(t, map[string]ServerConfig{"noauth": {Transport: "http", URL: ts.URL}})
-	m := NewManager()
-	m.Start()
+	m := startManager(t, NewManager())
 	m.Reconcile("")
 	if !waitFor(t, 15*time.Second, func() bool {
 		for _, s := range m.ListServers() {
@@ -603,8 +598,7 @@ func TestManagerHTTPHeaders(t *testing.T) {
 	writeGlobalConfig(t, map[string]ServerConfig{
 		"auth": {Transport: "http", URL: ts.URL, Headers: map[string]string{"Authorization": "Bearer sekret"}},
 	})
-	m2 := NewManager()
-	m2.Start()
+	m2 := startManager(t, NewManager())
 	m2.Reconcile("")
 	if !waitFor(t, 15*time.Second, func() bool {
 		for _, s := range m2.ListServers() {
@@ -630,8 +624,7 @@ func TestManagerTransportValidation(t *testing.T) {
 		// is dropped: a url and nothing else, which defaults to stdio.
 		"url-only": {URL: "http://example.invalid"},
 	})
-	m := NewManager()
-	m.Start()
+	m := startManager(t, NewManager())
 	m.Reconcile("")
 
 	check := func(name, wantSubstr string) {
@@ -821,8 +814,7 @@ func TestManagerAutoApproveRidesSnapshot(t *testing.T) {
 	cfg.AutoApprove = true
 	writeGlobalConfig(t, map[string]ServerConfig{"fake": cfg})
 
-	m := NewManager()
-	m.Start()
+	m := startManager(t, NewManager())
 	m.Reconcile("")
 
 	tools, _ := m.Snapshot(context.Background())

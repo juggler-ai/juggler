@@ -9,7 +9,7 @@
  * ({@link module:services/guidance/nudge-engine}) applies:
  * - `tip` — a feature someone is unlikely to stumble on, in the rolling strip
  *   under a new conversation's starting hint. Every tip stays in the rotation;
- *   one whose `retireOn` usage has happened is just not opened on. A tip with a
+ *   one whose `feature` is known is just not opened on. A tip with a
  *   `when` is in the rotation only while that holds, and a `lead` tip opens the
  *   strip whenever it is in it. A tip may carry `actions` (a `command`
  *   only); it never has a ×.
@@ -33,13 +33,15 @@
  *    facts (services/guidance/facts.js) — never a fetch, a DOM query or a timer
  *    of its own. A fact nothing reports yet is reported, once, by the code that
  *    already knows it, with `reportFact`.
- * 3. Name the usage that makes the hint redundant in `retireOn` — normally the
- *    very command or shortcut it suggests, so taking the hint's advice retires
- *    it with no code at all. If the usage you need is not recorded yet, add it at
- *    its choke point with `recordUsage` (services/guidance/usage-signals.js).
+ * 3. Name the feature it teaches in `feature` (services/guidance/feature-catalogue.js):
+ *    once that feature is known the hint retires, with no code at all, and the
+ *    help guide agrees about it. A feature knows how it is recognised; if the
+ *    usage it needs is not recorded yet, add it at its choke point with
+ *    `recordUsage` (services/guidance/usage-signals.js).
  * 4. Give it actions that do the thing: a `command` (run exactly as if typed,
  *    so it records its own use) or a `run` the view knows (see
- *    components/juggler-nudge.js).
+ *    components/juggler-nudge.js). {@link learnMore} adds a link to the help
+ *    guide's page on a feature; the buttons-only form of a hint drops it.
  *
  * Feature code never shows, hides or retires guidance itself;
  * `TestGuidanceStaysCentral` (cmd/juggler/server) fails if it starts to.
@@ -51,6 +53,18 @@
 import { markForTranslation } from '../../../sdk/lib/i18n.js';
 import { notableFixedCost, dominantSource } from '../context-breakdown.js';
 import { formatTokens } from '../../utils/format.js';
+import { FEATURES, FEATURE_BY_ID, LONG_TURN_MS } from './feature-catalogue.js';
+
+/** How long closing the long-turn hint keeps it away: time for what the guide suggests to change. */
+const LONG_TURN_SNOOZE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * The features the guide puts first while a turn runs long. Once every one is
+ * known the guide has nothing new for a slow turn, and the long-turn hint retires.
+ */
+const LONG_TURN_FEATURES = FEATURES
+  .filter((f) => f.relevantWhen.some((r) => r.fact === 'turn-running-ms'))
+  .map((f) => f.id);
 
 /**
  * A conversation counts as long at this fraction of its context window, or at
@@ -93,7 +107,8 @@ function heavySource(ctx) {
  * @typedef {object} NudgeContext
  * @property {string} [conversationId] - The conversation on screen.
  * @property {any} [thread] - Its MessageThread, which actions run against.
- * @property {boolean} [turnActive] - A turn is running there; nothing is shown.
+ * @property {boolean} [turnActive] - A turn is running there; only entries with `turnLongerThan` are shown.
+ * @property {number} [turnStartedAt] - When that turn started (services/guidance/turn-clock.js), epoch ms.
  * @property {{total: number, budget: number}} [tokens] - The context meter's reading (footer).
  * @property {{breakdown: import('../context-breakdown.js').ContextBreakdown, ownContextBy: string, atStart?: boolean}} [contextBreakdown] - Where
  *   the meter's reading went, by source, and who adds the provider's own context (footer). `atStart`: the
@@ -107,7 +122,9 @@ function heavySource(ctx) {
  * @typedef {object} NudgeAction
  * @property {string} label - English; the view translates it.
  * @property {string} [command] - A slash command id, run against `ctx.thread`.
- * @property {'turn-off-guidance'|'keep-guidance'|'dismiss'|'open-slash-menu'|'open-mcp-settings'|'show-context-breakdown'} [run] - A built-in action.
+ * @property {'turn-off-guidance'|'keep-guidance'|'dismiss'|'open-slash-menu'|'open-mcp-settings'|'show-context-breakdown'|'open-help'} [run] - A built-in action.
+ * @property {string} [topic] - For `open-help`: the help guide's topic to open, '' for its home.
+ * @property {boolean} [dismisses] - Following it also closes the hint, as × would: the hint only pointed at it.
  */
 
 /**
@@ -124,7 +141,12 @@ function heavySource(ctx) {
  *   placeholders, read off the context it was shown for.
  * @property {string} [shortcutId] - For a tip teaching a key: the KeyShortcutManager id.
  * @property {boolean} [lead] - For a tip: open the strip on it whenever it applies.
- * @property {string[]} [retireOn] - Usage events any of which retire it for good (`slash:*`: any command).
+ * @property {string|string[]} [feature] - The feature-catalogue id it teaches; once that is known (every one, for a
+ *   list) it retires for good.
+ * @property {number} [turnLongerThan] - Shown only while a turn is running there and has run this long (ms);
+ *   every other entry waits for the turn to end. The engine says when one becomes due (`nextChangeIn`).
+ * @property {boolean} [hiddenWhenOff] - For a situational hint: with guidance off it is not shown at all, rather
+ *   than as its buttons, because it has nothing to offer but a pointer.
  * @property {(ctx: NudgeContext, usage: import('./usage-signals.js').UsageView, facts: import('./facts.js').FactsView) => boolean} [when] - Whether it applies now.
  * @property {(usage: import('./usage-signals.js').UsageView) => boolean} [compactWhen] - Show only the actions.
  * @property {'user'|'project'|'conversation'|'thread'} [scope] - What a dismissal covers (default `user`).
@@ -133,14 +155,37 @@ function heavySource(ctx) {
  */
 
 /**
+ * The pitch of a feature, which a tip teaching it says as its body.
+ * @param {string} featureId
+ * @returns {string} English.
+ */
+function pitchOf(featureId) {
+  const feature = FEATURE_BY_ID.get(featureId);
+  if (!feature) throw new Error(`nudge names unknown feature ${featureId}`);
+  return feature.pitch;
+}
+
+/**
+ * A link to the help guide's page on a feature.
+ * @param {string} featureId
+ * @returns {NudgeAction} The action.
+ */
+function learnMore(featureId) {
+  const feature = FEATURE_BY_ID.get(featureId);
+  if (!feature) throw new Error(`nudge names unknown feature ${featureId}`);
+  return { label: markForTranslation('Learn more'), run: 'open-help', topic: feature.topic };
+}
+
+/**
  * A shortcut tip: title and key glyph come from the shortcut table, so they
- * cannot drift from the real (rebindable) binding; it is learnt by using it.
+ * cannot drift from the real (rebindable) binding; its body is the shortcut's
+ * feature's pitch, and using the shortcut retires it.
  * @param {string} id - The KeyShortcutManager id.
- * @param {string} body
  * @returns {NudgeEntry} The tip.
  */
-function shortcutTip(id, body) {
-  return { id, kind: 'tip', surface: 'empty-hint', shortcutId: id, body, retireOn: [`shortcut:${id}`] };
+function shortcutTip(id) {
+  const feature = `key-${id}`;
+  return { id, kind: 'tip', surface: 'empty-hint', shortcutId: id, body: pitchOf(feature), feature };
 }
 
 /**
@@ -170,32 +215,32 @@ export const NUDGES = Object.freeze([
     when: (ctx, usage, facts) => facts.get('instruction-files', ctx.conversationId) === 0,
     actions: [{ label: markForTranslation('Draft one'), command: 'init' }],
   },
-  shortcutTip('new-conversation', markForTranslation('Spin up another conversation and switch to it — run several in parallel.')),
-  shortcutTip('jump-to-attention', markForTranslation('Jump straight to whichever conversation is waiting on you, landing on its pending approval.')),
-  shortcutTip('strategy-switch', markForTranslation('Flip the active strategy from the composer; hold to open the full strategy menu.')),
-  shortcutTip('cycle-model', markForTranslation('Tap to flip back to your previous model; hold to open the full model menu — no mouse needed.')),
+  shortcutTip('new-conversation'),
+  shortcutTip('jump-to-attention'),
+  shortcutTip('strategy-switch'),
+  shortcutTip('cycle-model'),
   {
     id: 'workspaces',
     kind: 'tip',
     surface: 'empty-hint',
     title: markForTranslation('Workspaces'),
-    body: markForTranslation('A workspace is a custom environment for the LLM to work in — e.g. a git worktree, or a copy to try '
-      + 'something risky in. Make one at the foot of the conversation list, then start '
-      + 'conversations in it or drag them across.'),
+    body: pitchOf('workspaces'),
+    feature: 'workspaces',
   },
-  shortcutTip('toggle-file-editing', markForTranslation('Flip between letting the agent edit files freely and asking you first.')),
-  shortcutTip('pause-conversation', markForTranslation('Pause after the current step finishes — a non-destructive stop, instead of a hard cancel.')),
-  shortcutTip('cycle-thinking', markForTranslation('Nudge the current model\u2019s thinking level up or down; hold to open the level popover.')),
-  shortcutTip('find-in-conversation', markForTranslation('Search the text of whatever you\u2019re reading — the conversation, a properties panel, a pin.')),
+  shortcutTip('toggle-file-editing'),
+  shortcutTip('pause-conversation'),
+  shortcutTip('cycle-thinking'),
+  shortcutTip('find-in-conversation'),
   {
     id: 'paste-images',
     kind: 'tip',
     surface: 'empty-hint',
     title: markForTranslation('Paste a screenshot'),
-    body: markForTranslation('Paste an image straight into the composer to attach it to your prompt.'),
+    body: pitchOf('paste-images'),
+    feature: 'paste-images',
   },
-  shortcutTip('rename-conversation', markForTranslation('Give the current conversation a memorable name, straight from the keyboard.')),
-  shortcutTip('bin-conversation', markForTranslation('Clear a conversation out of the way — you can restore it from the Bin anytime.')),
+  shortcutTip('rename-conversation'),
+  shortcutTip('bin-conversation'),
 
   // A long conversation costs more every turn and the model reads it less
   // well, auto-compaction or not. About this conversation, so its dismissal is
@@ -214,6 +259,7 @@ export const NUDGES = Object.freeze([
     actions: [
       { label: markForTranslation('Compact'), command: 'compact' },
       { label: markForTranslation('Hand off'), command: 'handoff' },
+      learnMore('context-meter'),
     ],
   },
 
@@ -275,17 +321,37 @@ export const NUDGES = Object.freeze([
   },
 
   // Someone who has been using the app for a while and has never once run a
-  // command has not found the / menu. Any command at all retires it.
+  // command has not found the / menu. Any command at all makes the feature known.
   {
     id: 'slash-commands',
     kind: 'teach',
     surface: 'footer',
     title: markForTranslation('Slash commands'),
-    body: markForTranslation('Type / in the composer for commands: compact a long conversation, hand it off, start a sub-thread \u2014 or save a prompt you repeat as a command of your own.'),
-    retireOn: ['slash:*'],
+    body: pitchOf('slash-commands'),
+    feature: 'slash-commands',
     when: (ctx, usage) => !ctx.thread?.threadItemId
       && usage.count('composer:send') >= 10 && usage.days('composer:send') >= 2,
-    actions: [{ label: markForTranslation('Show commands'), run: 'open-slash-menu' }],
+    actions: [{ label: markForTranslation('Show commands'), run: 'open-slash-menu' }, learnMore('slash-commands')],
+  },
+
+  // A turn has run long enough that the guide's "Right now" leans towards
+  // making slow work faster (the same LONG_TURN_MS). Said while the person is
+  // waiting with nothing else to do, on the root thread's footer; with guidance
+  // off, not at all. Closing it, or following it, snoozes it everywhere for a
+  // week; it retires once the guide has nothing new to say about a slow turn.
+  {
+    id: 'long-turn',
+    kind: 'situational',
+    surface: 'footer',
+    scope: 'user',
+    cooldownMs: LONG_TURN_SNOOZE_MS,
+    turnLongerThan: LONG_TURN_MS,
+    hiddenWhenOff: true,
+    feature: LONG_TURN_FEATURES,
+    title: markForTranslation('While you wait\u2026'),
+    body: markForTranslation('See what Help suggests for long runs.'),
+    when: (ctx) => !ctx.thread?.threadItemId,
+    actions: [{ label: markForTranslation('Open Help'), run: 'open-help', topic: '', dismisses: true }],
   },
 
   {

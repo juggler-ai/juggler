@@ -26,7 +26,7 @@ import { resolveAssetUrl, importModuleUrl } from '../js/utils/asset-url.js';
  * @param {string} type - Its item-type id.
  * @param {(config: Record<string, unknown>) => boolean} isSame - The type's test.
  * @param {AbortSignal} [signal] - Cancels the read.
- * @returns {Promise<string|null>} The existing pin's id, or null.
+ * @returns {Promise<{id: string, config: Record<string, unknown>}|null>} The existing pin, or null.
  */
 async function samePinUnderAnotherId(id, type, isSame, signal) {
   const pins = /** @type {Pin[]} */ (await readPinboardPins('main', signal));
@@ -35,7 +35,7 @@ async function samePinUnderAnotherId(id, type, isSame, signal) {
   for (const pin of pins) {
     if (pin?.type !== type || !pin.config || typeof pin.config !== 'object') continue;
     try {
-      if (isSame(pin.config)) return pin.id;
+      if (isSame(pin.config)) return { id: pin.id, config: pin.config };
     } catch (err) {
       console.error(`[Pinboard] Item type "${type}" failed to compare a pin:`, err);
     }
@@ -49,20 +49,24 @@ async function samePinUnderAnotherId(id, type, isSame, signal) {
  * the add also restores the expected config if that id was already present.
  *
  * `isSame`, when given, is how a pin the user put there under an id of their own
- * is recognised: if one answers yes, that pin is revealed and nothing is written.
+ * is recognised: if one answers yes, that pin is revealed, and nothing is
+ * written unless `revise` returns a config for it (the descriptor's `revisit`).
  * @param {{id: string, type: string, config: Record<string, unknown>, from: string, signal?: AbortSignal,
- *   isSame?: (config: Record<string, unknown>) => boolean}} request - Pin request.
+ *   isSame?: (config: Record<string, unknown>) => boolean,
+ *   revise?: (config: Record<string, unknown>) => Record<string, unknown>|null}} request - Pin request.
  * @returns {Promise<{board?: string, pins?: Pin[], pin: string}>} Resulting board,
  *   and the id of the pin it was asked to reveal.
  */
 export async function pinToPinboard(request) {
-  const { id, type, config, from, signal, isSame } = request;
+  const { id, type, config, from, signal, isSame, revise } = request;
   if (!id || !type || !from) throw new Error('id, type and from are required');
   const existing = isSame ? await samePinUnderAnotherId(id, type, isSame, signal) : null;
   if (existing) {
-    const data = await applyPinboardOperations('main', [], { pin: existing, from }, signal);
+    const revised = revise ? revise(existing.config) : null;
+    const ops = revised ? [{ op: 'update', id: existing.id, config: revised }] : [];
+    const data = await applyPinboardOperations('main', ops, { pin: existing.id, from }, signal);
     // Removed between the read and the reveal: fall through and add this one.
-    if (data?.pins?.some((/** @type {Pin} */ pin) => pin.id === existing)) return { ...data, pin: existing };
+    if (data?.pins?.some((/** @type {Pin} */ pin) => pin.id === existing.id)) return { ...data, pin: existing.id };
   }
   const data = await applyPinboardOperations('main', [
     { op: 'add', id, type, config },

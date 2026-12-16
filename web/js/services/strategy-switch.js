@@ -30,6 +30,7 @@ import { reseedIdentityForStrategy, reseedInstructionsForStrategy } from '../mod
 import { capabilityLabel } from '../utils/capability-label.js';
 import { isConversationalItemType, itemField } from '../../sdk/lib/message.js';
 import { t } from '../../sdk/lib/i18n.js';
+import { recordUsage } from './guidance/usage-signals.js';
 
 /**
  * A stable, order-independent signature of the tool set a strategy exposes:
@@ -158,6 +159,7 @@ async function confirmCostlySwitch(strategyId) {
 async function applySwitch(thread, strategyId) {
   const from = thread.getEffectiveStrategyId?.() || thread.currentStrategyId || 'default';
   thread.setStrategy(strategyId);
+  recordUsage('strategy:switch');
   if (thread.threadItemId || !thread.conversation) return;
   await reseedIdentityForStrategy(thread.conversation);
   await reseedInstructionsForStrategy(thread.conversation, from);

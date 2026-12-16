@@ -16,6 +16,9 @@
  *   6. A compact hint is its buttons alone.
  *   7. The command-menu button asks the column for it, by a bubbling event.
  *   8. Under en-XA a real catalogue hint shows no English.
+ *   9. open-help opens the Help pin on its topic; one marked `dismisses` closes its hint.
+ *  10. A running turn that passes an entry's `turnLongerThan` brings it with no
+ *      other event: the element looks again when the engine says to.
  * @module unit-tests/juggler-nudge-test
  */
 
@@ -24,6 +27,7 @@ import { createNudgeEngine } from '../../js/services/guidance/nudge-engine.js';
 import { NUDGES } from '../../js/services/guidance/nudge-catalogue.js';
 import { underPseudoLocale, assertPseudoLocalized } from '../utilities/pseudo-locale.js';
 import { waitFor } from '../utilities/test-helpers.js';
+import pinboardView from '../../js/services/pinboard-view.js';
 
 /**
  * @returns {Promise<{passed: number, failed: number, errors: string[]}>} Aggregated test results.
@@ -82,6 +86,7 @@ export async function runTests() {
     el.setAttribute('surface', surface);
     el.engine = {
       nudgeFor: engine.nudgeFor,
+      nextChangeIn: engine.nextChangeIn,
       noteShown: engine.noteShown,
       dismiss: (/** @type {string} */ id, /** @type {any} */ ctx) => { engine.dismiss(id, ctx); el.refresh(); },
       runAction: engine.runAction,
@@ -163,6 +168,48 @@ export async function runTests() {
         host.removeEventListener(COMMAND_MENU_REQUESTED_EVENT, onAsk);
       }
       check(asked === 1, 'one request reached the host');
+    });
+
+    await run('9: open-help opens the guide on its topic, and closes a hint that only pointed there', async () => {
+      const catalogue = [
+        { id: 'learn', kind: 'situational', surface: 'test', title: 'L', body: 'l', scope: 'user', when: () => true,
+          actions: [{ label: 'Learn more', run: 'open-help', topic: 'threads' }] },
+        { id: 'wait', kind: 'situational', surface: 'other', title: 'W', body: 'w', scope: 'user', when: () => true,
+          actions: [{ label: 'Open Help', run: 'open-help', topic: '', dismisses: true }] },
+      ];
+      /** @type {any[][]} */
+      const added = [];
+      const original = pinboardView.add;
+      pinboardView.add = /** @type {any} */ (async (/** @type {any[]} */ ...args) => { added.push(args); return null; });
+      try {
+        const { el } = mount({ catalogue });
+        el.context = {};
+        /** @type {HTMLElement} */ (el.querySelector('.juggler-nudge__action')).click();
+        await waitFor(() => added.length > 0, { description: 'the guide to be opened' });
+        check(JSON.stringify(added[0]) === JSON.stringify(['help', { topic: 'threads' }]), `opened ${JSON.stringify(added[0])}`);
+        check(el.hidden === false, 'a "Learn more" leaves its hint up');
+
+        const other = mount({ catalogue, surface: 'other' }).el;
+        other.context = {};
+        /** @type {HTMLElement} */ (other.querySelector('.juggler-nudge__action')).click();
+        await waitFor(() => added.length > 1, { description: 'the guide to be opened on its home' });
+        check(JSON.stringify(added[1]) === JSON.stringify(['help', { topic: '' }]), `opened ${JSON.stringify(added[1])}`);
+        check(other.hidden === true, 'a hint that only pointed at the guide is closed by following it');
+      } finally {
+        pinboardView.add = original;
+      }
+    });
+
+    await run('10: a turn growing past its threshold brings the hint with nothing else happening', async () => {
+      const catalogue = [
+        { id: 'slow', kind: 'situational', surface: 'test', title: 'S', body: 's', scope: 'user', turnLongerThan: 150,
+          when: () => true, actions: [{ label: 'Open Help', run: 'open-help', topic: '' }] },
+      ];
+      const { el } = mount({ catalogue });
+      el.context = { turnActive: true, turnStartedAt: Date.now() };
+      check(el.hidden === true, 'not as the turn starts');
+      await waitFor(() => el.hidden === false, { description: 'the hint once the turn has run past its threshold' });
+      check(el.dataset.nudgeId === 'slow', `the long-turn hint, got ${el.dataset.nudgeId}`);
     });
 
     await run('8: en-XA', async () => {

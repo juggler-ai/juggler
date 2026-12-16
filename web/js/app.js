@@ -53,7 +53,7 @@ import wsService from './services/websocket.js';
 import { openSettings } from './services/settings-launcher.js';
 import { COMMANDS_SETTINGS_TAB } from './services/command-manager-entry.js';
 import { startSetupWizard, ONBOARDING_DISMISSED_PREF } from './components/onboarding/setup-wizard.js';
-import { getUserPref, setUserPref } from './services/prefs.js';
+import { getUserPref, setUserPref, notifyPrefChanged } from './services/prefs.js';
 import {
   reloadRegistries,
   initAllRegistries,
@@ -71,6 +71,14 @@ import { createSessionPopover } from './components/session-popover.js';
 import { bindProjectNavigation, listenForOpenConversation } from './services/project-navigation.js';
 import { registerConversationShortcuts } from './components/shortcut-bindings.js';
 import { recordUsage } from './services/guidance/usage-signals.js';
+import { provideFeatureKnowledge, provideActionSupport, GUIDANCE_CHANGED_EVENT } from './services/guidance/nudge-engine.js';
+import pinboardItemRegistry from './registries/pinboard-item-registry.js';
+import { whenRegistriesReady } from './registries/registry-ready.js';
+import { FEATURES } from './services/guidance/feature-catalogue.js';
+import { isFeatureKnown } from './services/guidance/feature-ranker.js';
+import { FEATURE_PROBES_CHANGED_EVENT } from './services/guidance/feature-probes.js';
+import { GUIDE_CHANGED_EVENT } from './services/guidance/guide-state.js';
+import { appHelpGuide } from './services/guidance/help-guide.js';
 import { updateWindowTitle } from './utils/window-title.js';
 import { initAttention } from './utils/attention-manager.js';
 import { watchTurnsForEscape, provideEscapeApp } from './services/escape-behaviour.js';
@@ -759,10 +767,17 @@ class JugglerApp {
 
     // The conversation owns its own handlers and manages everything;
     // validation (including model selection) happens inside sendMessage().
+    // A message sent while its thread's turn runs is queued into that turn:
+    // read before the send, which may start a turn of its own.
+    const steering = !schedule && conversation.isThreadProcessing(messageThread?.threadItemId ?? threadItemId ?? null);
     const refusal = await conversation.sendMessage(message, threadItemId, messageThread, { attachments: attachments || [], skills: skills || [], schedule: schedule || undefined, reviewNotes: reviewNotes || [] });
     // This is the composer's send path — a message the user wrote — so an
     // accepted one that is not a slash command is a use of the app.
-    if (refusal === null && !String(message || '').startsWith('/')) recordUsage('composer:send');
+    if (refusal === null && !String(message || '').startsWith('/')) {
+      recordUsage('composer:send');
+      if (steering) recordUsage('composer:steer');
+      if (skills?.length) recordUsage('composer:skill');
+    }
   }
 
   /**
@@ -969,6 +984,7 @@ class JugglerApp {
     if (!newConvId) {
       return;
     }
+    recordUsage('conversation:fork');
 
     // Switch to the new conversation
     session.switchConversation(newConvId);
@@ -1175,6 +1191,11 @@ class JugglerApp {
       return;
     }
 
+    // A stop that finds something to stop is a use of it, whichever branch
+    // below does the stopping.
+    if ((this._llmState?.isConversationProcessing(conversation.id) ?? false)
+      || actionExecutor.hasRunningActionsFor(conversation.id)) recordUsage('turn:stop');
+
     // Sub-thread vantage → interrupt (leave open). Checked FIRST because the
     // unknown-vantage fallback reads the live status threadId, which the stops
     // below would clear.
@@ -1268,6 +1289,23 @@ const app = new JugglerApp();
 // handed it (utils/app-session.js, services/escape-behaviour.js).
 provideAppSession(() => app.getSession());
 provideEscapeApp(app);
+
+// What retires a hint: the feature catalogue's judgement over the same inputs
+// the help guide reads (services/guidance/help-guide.js). Wired here, not in
+// the nudge engine, because the probes read through the registries, which a
+// page with no import map (the sessions page) cannot load. Facts are per
+// conversation and the nudges' own `when`, so none are passed: a feature known
+// only by a fact retires nothing.
+provideFeatureKnowledge((featureId) => isFeatureKnown(FEATURES, featureId, appHelpGuide.inputs(null)));
+// A hint's link to the help guide needs the Help pin, which the About Juggler
+// extension provides and the person can switch off. Asked again once the
+// registries have loaded.
+provideActionSupport((action) => action.run !== 'open-help' || !!pinboardItemRegistry.getType('help'));
+void whenRegistriesReady().then(() => notifyPrefChanged(GUIDANCE_CHANGED_EVENT));
+// It can change without the usage record changing.
+for (const name of [FEATURE_PROBES_CHANGED_EVENT, GUIDE_CHANGED_EVENT]) {
+  window.addEventListener(name, () => notifyPrefChanged(GUIDANCE_CHANGED_EVENT));
+}
 
 // Export for debugging, and for extensions and the hosted-shell tests
 window.jugglerApp = app;

@@ -56,6 +56,7 @@ import { escapeHtml } from '../../sdk/lib/html.js';
 import './bin-modal.js';
 import './info-rail.js';
 import './workspace-box-header.js';
+import { recordUsage } from '../services/guidance/usage-signals.js';
 
 // What a tab says while the model is naming it, in place of its name.
 const AUTO_NAMING_LABEL = markForTranslation('Auto-naming…');
@@ -2159,6 +2160,7 @@ class ConversationBar extends JugglerElement {
       this._flyTabToBin(conversationId);
       const binned = await this._session.binConversation(conversationId);
       if (binned) {
+        recordUsage('conversation:bin');
         this._showBinUndo(conversationId);
       }
     } finally {
@@ -2396,6 +2398,7 @@ class ConversationBar extends JugglerElement {
     if (!this._session) return;
     const outcome = await openWorkspaceCreate(this._session);
     if (!outcome.created || !outcome.workspaceId) return;
+    recordUsage('workspace:create');
     // Selected, so that the panel for the thing just made is the thing on
     // screen. A workspace created and then left unselected is a box that
     // appeared in the corner of the eye.
@@ -2443,11 +2446,12 @@ class ConversationBar extends JugglerElement {
     // creates the same way, so both share one "name it now" behaviour.
     // Where it works is known before it exists: the workspace whose box it was
     // started in, or the project folder for the "+" at the top of the strip.
-    await this._session.createConversation('', {
+    const created = await this._session.createConversation('', {
       activate: true,
       origin: workspaceId ? 'workspace-box' : 'plus-button',
       workspaceId
     });
+    if (created) recordUsage('conversation:new');
   }
 
   /**

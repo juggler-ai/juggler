@@ -20,7 +20,7 @@ import { settingsAreMachines, machineSettingsInfo } from '../services/settings-e
 import { showAlert } from './modal-dialog.js';
 import providersCache from '../services/providers-cache.js';
 import { escapeHtml } from '../../sdk/lib/html.js';
-import { t, markUntranslated, htmlSlots, withHtml } from '../../sdk/lib/i18n.js';
+import { t, markUntranslated, markForTranslation, htmlSlots, withHtml } from '../../sdk/lib/i18n.js';
 
 /**
  * Longest the first load will wait for the server's provider list to settle
@@ -41,6 +41,47 @@ const PROVIDERS_READY_TIMEOUT_MS = 5000;
  * Settings.
  */
 const MACHINE_TABS = ['language', 'appearance', 'connectivity', 'project-files', 'updates', 'shortcuts'];
+
+/**
+ * Every tab of a session's Settings, in strip order: the id `openSettings`
+ * takes and the strip's label. The strip is drawn from this, so anything that
+ * names a tab — the help guide's links among them — can check the name here.
+ * @type {ReadonlyArray<{id: string, label: string}>}
+ */
+export const SETTINGS_TABS = Object.freeze([
+  { id: 'language', label: markForTranslation('Language') },
+  { id: 'providers', label: markForTranslation('Providers') },
+  { id: 'models', label: markForTranslation('Models') },
+  { id: 'conversations', label: markForTranslation('Conversations') },
+  { id: 'sub-agents', label: markForTranslation('Sub-agents') },
+  { id: 'connectivity', label: markForTranslation('Connectivity') },
+  { id: 'web-search', label: markForTranslation('Web search') },
+  { id: 'extensions', label: markForTranslation('Extensions') },
+  { id: 'commands', label: markForTranslation('Slash commands') },
+  { id: 'skills', label: markForTranslation('Skills') },
+  { id: 'mcp', label: markForTranslation('MCP servers') },
+  { id: 'acp', label: markForTranslation('ACP agents') },
+  { id: 'appearance', label: markForTranslation('Appearance') },
+  { id: 'notifications', label: markForTranslation('Notifications') },
+  { id: 'shortcuts', label: markForTranslation('Keyboard shortcuts') },
+  { id: 'project-files', label: markForTranslation('Project files') },
+  { id: 'logs', label: markForTranslation('Logs') },
+  { id: 'updates', label: markForTranslation('Updates') },
+]);
+
+/**
+ * One tab's button in the strip. Language comes first and is marked by its
+ * icon: whoever needs it may not read the language the rest are in.
+ * @param {{id: string, label: string}} tab
+ * @returns {string} Its markup.
+ */
+function stripButton({ id, label }) {
+  const text = escapeHtml(t(label));
+  if (id === 'language') {
+    return `<button class="settings-tab settings-tab-language" data-tab="language"><span class="icon-language" aria-hidden="true"></span><span>${text}</span></button>`;
+  }
+  return `<button class="settings-tab${id === 'providers' ? ' is-active' : ''}" data-tab="${id}">${text}</button>`;
+}
 
 /**
  * The shared payload the shell's loadConfig() fans out to every tab.
@@ -196,6 +237,7 @@ class SettingsPanel extends JugglerElement {
     // Parsed into an inert template and pruned there before it goes in: a
     // custom element in a session's tab (the Extensions tab's <plugin-catalog>)
     // that is connected even for a moment starts that session's reads.
+    const tabStripHtml = SETTINGS_TABS.map(stripButton).join('');
     const shell = document.createElement('template');
     shell.innerHTML = `
             <modal-backdrop class="settings-backdrop" id="settings-backdrop"></modal-backdrop>
@@ -203,25 +245,7 @@ class SettingsPanel extends JugglerElement {
                 <button class="btn btn-icon btn-icon-lg btn-ghost settings-close" id="settings-close" title="${escapeHtml(t('Close'))}" aria-label="${escapeHtml(t('Close'))}"><span class="icon-close"></span></button>
                 <nav class="settings-tabs">
                     <div class="settings-tabs-scroll">
-                        <!-- First, and marked by its icon: whoever needs this tab may not read the language the rest are in. -->
-                        <button class="settings-tab settings-tab-language" data-tab="language"><span class="icon-language" aria-hidden="true"></span><span>${escapeHtml(t('Language'))}</span></button>
-                        <button class="settings-tab is-active" data-tab="providers">${escapeHtml(t('Providers'))}</button>
-                        <button class="settings-tab" data-tab="models">${escapeHtml(t('Models'))}</button>
-                        <button class="settings-tab" data-tab="conversations">${escapeHtml(t('Conversations'))}</button>
-                        <button class="settings-tab" data-tab="sub-agents">${escapeHtml(t('Sub-agents'))}</button>
-                        <button class="settings-tab" data-tab="connectivity">${escapeHtml(t('Connectivity'))}</button>
-                        <button class="settings-tab" data-tab="web-search">${escapeHtml(t('Web search'))}</button>
-                        <button class="settings-tab" data-tab="extensions">${escapeHtml(t('Extensions'))}</button>
-                        <button class="settings-tab" data-tab="commands">${escapeHtml(t('Slash commands'))}</button>
-                        <button class="settings-tab" data-tab="skills">${escapeHtml(t('Skills'))}</button>
-                        <button class="settings-tab" data-tab="mcp">${escapeHtml(t('MCP servers'))}</button>
-                        <button class="settings-tab" data-tab="acp">${escapeHtml(t('ACP agents'))}</button>
-                        <button class="settings-tab" data-tab="appearance">${escapeHtml(t('Appearance'))}</button>
-                        <button class="settings-tab" data-tab="notifications">${escapeHtml(t('Notifications'))}</button>
-                        <button class="settings-tab" data-tab="shortcuts">${escapeHtml(t('Keyboard shortcuts'))}</button>
-                        <button class="settings-tab" data-tab="project-files">${escapeHtml(t('Project files'))}</button>
-                        <button class="settings-tab" data-tab="logs">${escapeHtml(t('Logs'))}</button>
-                        <button class="settings-tab" data-tab="updates">${escapeHtml(t('Updates'))}</button>
+                        ${tabStripHtml}
                     </div>
                 </nav>
 

@@ -158,6 +158,13 @@ import { validateManifest } from './lib/manifest.js';
  *   two requests the same pin. The tool hashes it into a stable id, so a repeated
  *   request reveals the existing pin instead of stacking a copy. Defaults to the
  *   whole parameter object.
+ * @property {(existing: Record<string, unknown>, requested: Record<string, unknown>) => Record<string, unknown>|null} [revisit] -
+ *   What a request carries onto a pin already on the board that `identity` says
+ *   is the same one — the agent-side twin of the type's own `revisit`, for a
+ *   type whose one pin can be asked to show something else (a guide asked for
+ *   another page). Gets the stored config and the normalized request; returns
+ *   the config to store, or null to leave the pin as it is and only reveal it.
+ *   Absent, a matching pin is only revealed.
  * @property {boolean} [fallback] - Whether this type is the general case rather
  *   than a claim on anything in particular — the manifest's `sourceFallback`, said
  *   to the model. It is listed last and named as the answer for what nothing else

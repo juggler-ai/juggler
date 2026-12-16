@@ -64,6 +64,8 @@ import { contextBreakdown } from '../services/context-breakdown.js';
 import { toggleContextBreakdown } from './context-breakdown-popover.js';
 import { estimateStartCost } from '../services/start-cost.js';
 import providersCache from '../services/providers-cache.js';
+import { reportFact } from '../services/guidance/facts.js';
+import { runningSince } from '../services/guidance/turn-clock.js';
 
 const TOKEN_UPDATE_DEBOUNCE_MS = 2000;
 
@@ -276,6 +278,13 @@ class ConversationFooter extends JugglerElement {
    * @private
    */
   _nudgeBusy = false;
+
+  /**
+   * When this footer saw the running turn begin, or null between turns.
+   * @type {number|null}
+   * @private
+   */
+  _turnSeenAt = null;
 
   /**
    * Metadata observer watching `undoState` while the Undo offer is showing,
@@ -1207,6 +1216,14 @@ class ConversationFooter extends JugglerElement {
     this._nudgeTokens = tokens;
     this._syncNudge();
     this._syncSpinnerContext();
+    // The root thread's meter is the conversation's, for guidance that
+    // depends on how full it is (the help guide's "Right now"). Rounded, so a
+    // reading that creeps up a token at a time reports nothing new.
+    const thread = this._messageThread;
+    const conversation = thread?.conversation;
+    if (!this._statusOnly && conversation?.id && thread.threadItemId === null && tokens.budget > 0) {
+      reportFact('context-fraction', conversation.id, Math.round((tokens.total / tokens.budget) * 100) / 100);
+    }
   }
 
   /**
@@ -1243,10 +1260,14 @@ class ConversationFooter extends JugglerElement {
     const breakdown = findRoundTripTxnIds(thread.items, 1).length === 0
       ? (this._startCost ? { ...this._startCost, atStart: true } : null)
       : (measured ? { ...measured, atStart: !!measured.breakdown.overheadMeasured } : null);
+    // When the turn started, for a hint about how long it has run: the
+    // conversation's own record, else the moment this footer saw it begin.
+    const turnStartedAt = this._nudgeBusy ? (runningSince(thread.conversation) ?? this._turnSeenAt) : null;
     nudge.context = {
       conversationId: thread.conversation?.id,
       thread,
       turnActive: this._nudgeBusy === true,
+      ...(typeof turnStartedAt === 'number' ? { turnStartedAt } : {}),
       ...(this._nudgeTokens ? { tokens: this._nudgeTokens } : {}),
       ...(breakdown ? { contextBreakdown: breakdown } : {}),
     };
@@ -1282,7 +1303,7 @@ class ConversationFooter extends JugglerElement {
                     <juggler-spinner class="footer-pause-spinner" style="--spinner-size: 1rem"></juggler-spinner>
                     <span class="footer-pause-label">${escapeHtml(t('Pause'))}</span>
                 </button>
-                <button class="btn btn-sm btn-secondary message-action-btn footer-stop-btn" type="button" data-tap-confirm="${escapeHtml(t('Tap again to stop'))}" title="${escapeHtml(t('Cancel all pending operations and stop'))}">
+                <button class="btn btn-sm btn-secondary message-action-btn footer-stop-btn" type="button" data-help-anchor="stop-button" data-tap-confirm="${escapeHtml(t('Tap again to stop'))}" title="${escapeHtml(t('Cancel all pending operations and stop'))}">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960"><path d="m336-280-56-56 144-144-144-143 56-56 144 144 143-144 56 56-144 143 144 144-56 56-143-144-144 144Z"/></svg>
                     <span class="footer-stop-label">${escapeHtml(t('Stop'))}</span>
                     <span class="footer-confirm-label">${escapeHtml(t('Tap again to stop'))}</span>
@@ -1298,7 +1319,7 @@ class ConversationFooter extends JugglerElement {
             </div>
             <juggler-nudge surface="footer" class="juggler-nudge footer-nudge" hidden></juggler-nudge>
             <div class="footer-meta">
-                <token-display></token-display>
+                <token-display data-help-anchor="context-meter"></token-display>
                 <div class="footer-activity hidden">
                     <span class="footer-last-activity"></span>
                     <button class="btn btn-icon btn-secondary footer-log-btn" type="button" title="${escapeHtml(t("Open this conversation's log"))}" aria-label="${escapeHtml(t('Open conversation log'))}">${LOG_ICON_SVG}</button>
@@ -1551,6 +1572,7 @@ class ConversationFooter extends JugglerElement {
     if (state.isProcessing && this._undoObserver) this._hideUndoOffer();
     if (this._nudgeBusy !== state.isProcessing) {
       this._nudgeBusy = state.isProcessing;
+      this._turnSeenAt = state.isProcessing ? Date.now() : null;
       this._syncNudge();
     }
 

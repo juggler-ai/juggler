@@ -57,19 +57,21 @@ const (
 	connectTimeout = 30 * time.Second
 )
 
-// restartBackoff is the fixed delay before a crash restart. Kept simple in
-// phase 1 (no exponential curve); the attempt cap is the real safety valve. A
-// var (not const) so tests can shrink it.
-var restartBackoff = 2 * time.Second
+const (
+	// defaultRestartBackoff is the fixed delay before a crash restart. Kept
+	// simple in phase 1 (no exponential curve); the attempt cap is the real
+	// safety valve.
+	defaultRestartBackoff = 2 * time.Second
 
-// settleTimeout bounds how long a snapshot caller waits for servers that are
-// still on their first connect attempt. A turn's tool list is built from a
-// snapshot, so answering early with a half-discovered set is how a model ends up
-// unable to see a tool the UI is happily listing; waiting is the lesser cost. It
-// must stay well inside the worker's context/tool request timeout, so a server
-// that never answers delays the first turn rather than failing it. A var (not
-// const) so tests can shrink it.
-var settleTimeout = 5 * time.Second
+	// defaultSettleTimeout bounds how long a snapshot caller waits for servers
+	// that are still on their first connect attempt. A turn's tool list is built
+	// from a snapshot, so answering early with a half-discovered set is how a
+	// model ends up unable to see a tool the UI is happily listing; waiting is
+	// the lesser cost. It must stay well inside the worker's context/tool request
+	// timeout, so a server that never answers delays the first turn rather than
+	// failing it.
+	defaultSettleTimeout = 5 * time.Second
+)
 
 // ToolInfo is a discovered tool, flattened for the engine. It intentionally
 // mirrors the fields the JS context item needs to build a tool definition.
@@ -126,6 +128,9 @@ type serverState struct {
 	// generation increments on every stop/reconfigure so stale connect/crash
 	// events from a superseded process are ignored.
 	generation int
+	// restartTimer is the pending crash restart (handleCrashed), if any. Any
+	// start or stop cancels it.
+	restartTimer *time.Timer
 	// waiters are callTool callers parked until this server reaches a terminal
 	// start outcome (running or failed).
 	waiters []chan ensureResult
@@ -212,6 +217,11 @@ type mcpResp struct {
 // Start once; all state lives behind reqCh and is owned by the run goroutine.
 type Manager struct {
 	reqCh chan mcpReq
+	// restartBackoff and settleTimeout are read by the run goroutine. NewManager
+	// sets them to their defaults; a test may change them before Start, and
+	// nothing may change them after.
+	restartBackoff time.Duration
+	settleTimeout  time.Duration
 	// onChange is owned by the run goroutine: it is invoked whenever the
 	// discovered tool snapshot changes, so the engine can reload registries.
 	// Installed via the reqSetHook message (never written from another
@@ -220,6 +230,9 @@ type Manager struct {
 	// settleWaiters are snapshot callers parked until no server is still on its
 	// first connect attempt. Owned by the run goroutine, like onChange.
 	settleWaiters []chan mcpResp
+	// settleTimers are the settleTimeout timers of the parked settleWaiters,
+	// cancelled when the waiters are released. Owned by the run goroutine.
+	settleTimers []*time.Timer
 	// closed is set by Close, after which no server starts. Owned by the run
 	// goroutine, like onChange.
 	closed bool
@@ -228,6 +241,11 @@ type Manager struct {
 	// for both. Each Add is made on the run goroutine.
 	connects      sync.WaitGroup
 	sessionCloses sync.WaitGroup
+	// background counts the other goroutines a server's life starts — session
+	// monitors, re-lists, and timers that have fired or are pending — so Close
+	// can wait for them too. Each Add is made on the run goroutine, or on a
+	// connect goroutine that connects still counts.
+	background sync.WaitGroup
 }
 
 // pkg-global manager instance, wired by Register (ops.go).
@@ -235,15 +253,20 @@ var manager *Manager
 
 // NewManager creates a manager. Start must be called to run its goroutine.
 func NewManager() *Manager {
-	return &Manager{reqCh: make(chan mcpReq, 32)}
+	return &Manager{
+		reqCh:          make(chan mcpReq, 32),
+		restartBackoff: defaultRestartBackoff,
+		settleTimeout:  defaultSettleTimeout,
+	}
 }
 
 // Start launches the manager goroutine. Call once at process startup.
 func (m *Manager) Start() { go m.run() }
 
 // Close stops every server — closing a stdio server's session ends its
-// process — and waits until they have stopped or ctx ends, whichever is first.
-// No server starts after it: a tool call made later fails. The manager goroutine
+// process — and waits until they have stopped, and every goroutine and timer
+// their lives started has finished, or ctx ends, whichever is first. No server
+// starts after it: a tool call made later fails. The manager goroutine itself
 // keeps answering, so nothing that asks of it afterwards hangs.
 func (m *Manager) Close(ctx context.Context) error {
 	if err := m.roundTrip(ctx, reqClose); err != nil {
@@ -258,7 +281,41 @@ func (m *Manager) Close(ctx context.Context) error {
 	if err := m.roundTrip(ctx, reqSync); err != nil {
 		return err
 	}
-	return waitGroupCtx(ctx, &m.sessionCloses)
+	if err := waitGroupCtx(ctx, &m.sessionCloses); err != nil {
+		return err
+	}
+	// Every session is closed, so each monitor's Wait has returned; the stops
+	// cancelled the restart timers, and releasing the settle waiters theirs.
+	return waitGroupCtx(ctx, &m.background)
+}
+
+// goBackground runs fn on a goroutine counted by background. Must run on the
+// manager goroutine, or on a connect goroutine.
+func (m *Manager) goBackground(fn func()) {
+	m.background.Add(1)
+	go func() {
+		defer m.background.Done()
+		fn()
+	}()
+}
+
+// after posts req to the manager goroutine once d has passed, counted by
+// background until it is posted or cancelled (cancelTimer). Must run on the
+// manager goroutine.
+func (m *Manager) after(d time.Duration, req mcpReq) *time.Timer {
+	m.background.Add(1)
+	return time.AfterFunc(d, func() {
+		defer m.background.Done()
+		m.reqCh <- req
+	})
+}
+
+// cancelTimer stops a timer made by after. A nil timer, or one that has already
+// fired, is left alone: its callback accounts for itself.
+func (m *Manager) cancelTimer(t *time.Timer) {
+	if t != nil && t.Stop() {
+		m.background.Done()
+	}
 }
 
 // roundTrip sends one request to the manager goroutine and waits for its
@@ -328,7 +385,7 @@ func (m *Manager) run() {
 		case reqSnapshotSettled:
 			if firstStartPending(servers) {
 				m.settleWaiters = append(m.settleWaiters, req.resp)
-				time.AfterFunc(settleTimeout, func() { m.reqCh <- mcpReq{kind: evSettleTimeout} })
+				m.settleTimers = append(m.settleTimers, m.after(m.settleTimeout, mcpReq{kind: evSettleTimeout}))
 			} else {
 				req.resp <- mcpResp{tools: flattenTools(servers), complete: discoveryComplete(servers)}
 			}
@@ -409,7 +466,8 @@ func (m *Manager) run() {
 		case evToolsChanged:
 			// The server announced tools/list_changed; re-list off-goroutine.
 			if s := servers[req.server]; s != nil && s.session != nil && s.generation == req.generation {
-				go m.relist(req.server, req.generation, s.session)
+				name, gen, sess := req.server, req.generation, s.session
+				m.goBackground(func() { m.relist(name, gen, sess) })
 			}
 
 		case evSetTools:
@@ -432,7 +490,7 @@ func (m *Manager) run() {
 			// the turn that asked.
 			if len(m.settleWaiters) > 0 {
 				jlog.Info("[mcp] still starting after %v — answering with %d tool(s) discovered so far",
-					settleTimeout, len(flattenTools(servers)))
+					m.settleTimeout, len(flattenTools(servers)))
 				m.releaseSettleWaiters(servers)
 			}
 		}
@@ -466,6 +524,10 @@ func (m *Manager) releaseSettleWaiters(servers map[string]*serverState) {
 		w <- mcpResp{tools: tools, complete: complete}
 	}
 	m.settleWaiters = nil
+	for _, t := range m.settleTimers {
+		m.cancelTimer(t)
+	}
+	m.settleTimers = nil
 }
 
 // discoveryComplete reports whether every enabled server has published its tool
@@ -567,7 +629,10 @@ func (m *Manager) failStart(s *serverState, msg string) {
 func (m *Manager) startServer(s *serverState) {
 	// Every start — reconcile, a tool call, Start/Restart, a crash restart —
 	// comes through here, so this is the one gate on running a command, or
-	// contacting a server, that a repository supplied.
+	// contacting a server, that a repository supplied. Whatever this start
+	// becomes, it supersedes a crash restart still waiting out its backoff.
+	m.cancelTimer(s.restartTimer)
+	s.restartTimer = nil
 	if m.closed {
 		m.failStart(s, "MCP has shut down")
 		return
@@ -640,6 +705,8 @@ func (m *Manager) startServer(s *serverState) {
 // no-ops. Must run on the manager goroutine.
 func (m *Manager) stopServer(s *serverState) {
 	s.generation++
+	m.cancelTimer(s.restartTimer)
+	s.restartTimer = nil
 	if s.session != nil {
 		m.closeSession(s.session)
 		s.session = nil
@@ -729,10 +796,10 @@ func (m *Manager) connect(name string, gen int, cfg ServerConfig, si *signInFlow
 
 	// Monitor the session; when it ends, report a crash so the manager can
 	// restart or mark it failed.
-	go func() {
+	m.goBackground(func() {
 		werr := session.Wait()
 		m.reqCh <- mcpReq{kind: evCrashed, server: name, generation: gen, err: rec.classify(waitErr(werr))}
-	}()
+	})
 }
 
 // buildTransport constructs the SDK transport for a server from its configured
@@ -941,9 +1008,8 @@ func (m *Manager) handleCrashed(servers map[string]*serverState, req mcpReq) {
 		s.lastErr = errMsg
 		name := s.name
 		jlog.Info("[mcp] server %q crashed (attempt %d/%d): %s", name, s.attempts, maxRestartAttempts, errMsg)
-		time.AfterFunc(restartBackoff, func() {
-			m.reqCh <- mcpReq{kind: evRestart, server: name}
-		})
+		m.cancelTimer(s.restartTimer)
+		s.restartTimer = m.after(m.restartBackoff, mcpReq{kind: evRestart, server: name})
 		m.notifyChange()
 		return
 	}

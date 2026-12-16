@@ -1,0 +1,37 @@
+/*
+ *     ▄▄ ▄▄ ▄▄  ▄▄▄▄  ▄▄▄▄ ▄▄    ▄▄▄▄▄ ▄▄▄▄
+ *     ██ ██ ██ ██ ▄▄ ██ ▄▄ ██    ██▄▄  ██▄█▄   Copyright (c) 2026 Julian Storer
+ *   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   AGPL-3.0-or-later - see LICENSE
+ */
+
+@layer components {
+/* ============================================================================
+   HELP SPOTLIGHT (web/js/services/spotlight.js)
+
+   A ring drawn over one control the help guide points at ("the strategy picker
+   is here"). Appended straight to <body>, positioned over the control's box,
+   and inert to the pointer: a click anywhere — the control included — goes
+   where it was going and puts the ring away.
+   ========================================================================== */
+
+.help-spotlight {
+    position: fixed;
+    z-index: var(--z-toast);
+    border: 0.125rem solid var(--accent-blue);
+    border-radius: var(--radius-lg);
+    box-shadow: 0 0 0 0.25rem color-mix(in srgb, var(--accent-blue) 30%, transparent);
+    pointer-events: none;
+    animation: help-spotlight-pulse 1.2s var(--ease-out) 2;
+}
+
+@keyframes help-spotlight-pulse {
+    0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-blue) 55%, transparent); }
+    100% { box-shadow: 0 0 0 0.75rem color-mix(in srgb, var(--accent-blue) 0%, transparent); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .help-spotlight {
+        animation: none;
+    }
+}
+}

@@ -57,6 +57,8 @@ in `tooling/sdk-boundary.json`. The lists below are rendered from that file.
   `extensions/` reaches the host only through `juggler/*` specifiers, as a
   third-party extension must. These are the exceptions — mostly built-ins that
   are part of the app's own features — and are not templates for those parts:
+  - `extensions/about-juggler/pins/help-pin.js` → `js/services/guidance/feature-catalogue.js`, `js/services/guidance/feature-ranker.js`, `js/services/guidance/help-guide.js` — the help guide is a host feature: it reads the host's guidance services (the feature catalogue, the ranker and the guide store)
+  - `extensions/about-juggler/pins/help-pin.meta.js` → `js/services/guidance/feature-catalogue.js` — the agent may open the guide only on a topic it has, and the topics come from the host's feature catalogue
   - `extensions/juggler-core/cards/usage-card.js` → `js/services/default-model-cache.js`, `js/services/providers-cache.js`, `js/services/usage-stats-cache.js`, `js/services/worker-manager.js`, `js/utils/response-speed.js`, `js/utils/transaction-anchor.js`, `js/utils/usage-renderer.js` — shows the host's provider, model and usage caches, and the last reply's speed from the host's transaction blobs
   - `extensions/juggler-core/context-items/define-command-context-item.js` → `js/services/user-commands.js` — writes to the host's user-command store
   - `extensions/juggler-core/context-items/edit/permission-section.js` → `js/services/file-editing-permission.js` — the host's file-editing permission toggle

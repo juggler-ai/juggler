@@ -24,6 +24,9 @@ const FACTS = Object.freeze({
   // Key: conversation id. Value: how many agent instruction files
   // (AGENTS.md, CLAUDE.md, …) the conversation seeder found for it.
   'instruction-files': 'conversation id → instruction files found',
+  // Key: conversation id. Value: how full the root thread's context is, 0 to
+  // 1, as its context meter last read it.
+  'context-fraction': 'conversation id → context used, 0 to 1',
 });
 
 /** Fired on `window` when a fact is reported. */

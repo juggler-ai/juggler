@@ -43,6 +43,11 @@ import { errorText } from '../../sdk/lib/error-utils.js';
 import { t } from '../../sdk/lib/i18n.js';
 import { displayConversationName } from '../model/conversation-naming.js';
 import { itemGoal } from '../model/thread-alias.js';
+import { recordUsage } from './guidance/usage-signals.js';
+import { openSettings } from './settings-launcher.js';
+import { spotlight } from './spotlight.js';
+import { draftInto, draftInNewConversation, savedDraftIsEmpty } from './composer-draft.js';
+import pinboardView from './pinboard-view.js';
 
 /** @typedef {import('juggler/services').Services} Services */
 /** @typedef {import('juggler/services').Task} Task */
@@ -87,7 +92,8 @@ import { itemGoal } from '../model/thread-alias.js';
  * @property {(target: {kind: string, id: string|null, thread?: string|null}) => void} revealInConversation - Point the columns at a thread, an item or a tool call
  * @property {(conversation: any, target: {kind: string, id: string|null, thread?: string|null}) => {kind: string, id: string|null}} resolveToolTarget - A tool-call reveal as the row or thread it lands on
  * @property {(session: any, conversationId: string) => Promise<boolean>} showConversation - Bring a conversation forward, switching to it
- * @property {(thread: any, text: string) => boolean} pasteIntoThreadComposer - Insert text into a thread's composer; false when there is none
+ * @property {(thread: any, text: string) => boolean} pasteIntoThreadComposer - Insert text into a thread's composer; false when there is none. Never sends.
+ * @property {(thread: any) => import('./composer-draft.js').DraftBox|null} composerFor - A thread's composer as a draft sees it; null when there is none on screen
  * @property {(thread: any, text: string) => Promise<'pasted'|'sent'|void>} composeForThread - Hand text to a thread: its composer, or sent as a message
  * @property {(session: any, options: {providerId?: string, values?: Record<string, unknown>}) => Promise<any>} openWorkspaceCreate - Open the workspace create dialog
  * @property {(session: any, workspace: any, option: any) => Promise<any>} carryOutWorkspaceFinish - Carry out one of a workspace's endings, asking as the panel would
@@ -553,6 +559,7 @@ export function createExtensionServices(host) {
         })();
       },
       stop: async (taskId) => {
+        recordUsage('task:stop');
         // A Monitor's task is owned by its delivery binding, and cancelling that
         // is what stops it; anything else the server stops.
         const process = (taskInventory.processes || []).find((candidate) => candidate.id === taskId);
@@ -696,6 +703,53 @@ export function createExtensionServices(host) {
         await s.getConversation(id)?.sendMessage(request?.message || '');
         return id;
       },
+    },
+
+    // Each opens, shows or drafts, and none acts for the user: nothing here
+    // sends, approves or changes a setting. Each says whether it happened.
+    app: {
+      openSettings: (tab, options) => openSettings(tab, options),
+      // Into the box of the thread being read, by the rule of draftInto: only
+      // an empty box, on a thread with no turn running. From a detached board,
+      // which has no box, it is relayed to that thread's box in the window it
+      // came from, marked a draft so the owner never sends it; the board checks
+      // the rule against what the thread has saved, and the owner again against
+      // the box itself.
+      draft: async (text, options = {}) => {
+        if (typeof text !== 'string' || !text) throw new TypeError('app.draft needs text to put in the box');
+        /** @type {(reason: import('./composer-draft.js').DraftRefusal) => import('juggler/services').DraftResult} */
+        const refused = (reason) => ({ drafted: false, reason });
+        const fresh = options.newConversation === true;
+        if (isPinboardView()) {
+          const conversationId = host.view().conversationId;
+          if (!conversationId) return refused('no-box');
+          const threadId = host.view().threadId ?? null;
+          if (fresh) {
+            return satelliteLink.compose(text, conversationId, null, { draft: true, newConversation: true })
+              ? { drafted: true, newConversation: true, relayed: true } : refused('no-box');
+          }
+          const thread = reviewThread();
+          let relayed = false;
+          const reason = draftInto(thread ?? { sendWillQueue: false }, text, {
+            isEmpty: () => !thread || savedDraftIsEmpty(thread),
+            put: (t) => { relayed = satelliteLink.compose(t, conversationId, threadId, { draft: true }); },
+          });
+          if (reason) return refused(reason);
+          return relayed ? { drafted: true, newConversation: false, relayed: true } : refused('no-box');
+        }
+        if (!viewPort) return refused('no-box');
+        const thread = fresh ? null : reviewThread();
+        if (thread) {
+          const reason = draftInto(thread, text, viewPort.composerFor(thread));
+          return reason ? refused(reason) : { drafted: true, newConversation: false, relayed: false };
+        }
+        // No conversation to draft in, or a fresh one asked for: open one,
+        // empty, and put the draft in its box.
+        const reason = await draftInNewConversation(session(), text, viewPort, visibleWorkspaceId() || '');
+        return reason ? refused(reason) : { drafted: true, newConversation: true, relayed: false };
+      },
+      spotlight: (anchor) => spotlight(String(anchor ?? '')),
+      openPin: async (type, config) => !!(await pinboardView.add(type, config ?? {})),
     },
 
     topics: createTopicsService(signal, { notify }),

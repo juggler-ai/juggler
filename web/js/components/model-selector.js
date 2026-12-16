@@ -37,6 +37,7 @@ import { providerAuthHint } from '../utils/provider-text.js';
 import './model-picker/model-chip.js';
 import './model-picker/model-picker.js';
 import { settingsWordsFor } from '../services/workspace-settings-words.js';
+import { recordUsage } from '../services/guidance/usage-signals.js';
 
 /**
  * @typedef {import('./model-picker/model-picker.js').PickerProvider} Provider
@@ -740,6 +741,7 @@ class ModelSelector extends JugglerElement {
     } else {
       this.conversation.setModelConfig(nextConfig);
     }
+    recordUsage('model:pick');
 
     this._currentConfig = nextConfig;
     this.provider = providerName;
@@ -871,6 +873,7 @@ class ModelSelector extends JugglerElement {
     if (changed && landing) {
       this._cycle.pin(landing);
       this._writeConfigToDoc(landing);
+      recordUsage('model:pick');
     } else {
       this._cycle.end();
     }

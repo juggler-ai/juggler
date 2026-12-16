@@ -145,7 +145,8 @@ class AboutJugglerContextItem extends ContextItem {
       + 'configuration and data locations, and extensions — whole, in one call. '
       + 'Call it ONLY when the user asks about Juggler itself (the application, its '
       + 'features, UI, config); NOT for questions about their own code, project, or '
-      + 'general programming.');
+      + 'general programming. It lists the Help guide\'s topics: after answering, '
+      + 'open the guide on the matching one with pin_to_pinboard (type help).');
 
     return [
       {

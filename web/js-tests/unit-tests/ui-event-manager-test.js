@@ -20,6 +20,8 @@ import { underPseudoLocale, shownStrings } from '../utilities/pseudo-locale.js';
 import * as uiEventManagerModule from '../../js/services/ui-event-manager.js';
 import contextItemRegistry from '../../js/registries/context-item-registry.js';
 import keyShortcutManager from '../../js/services/key-shortcut-manager.js';
+import pinboardView from '../../js/services/pinboard-view.js';
+import pinboardItemRegistry from '../../js/registries/pinboard-item-registry.js';
 import { isToolGroupingEnabled } from '../../js/utils/tool-grouping-pref.js';
 import { isPseudoLocalized } from '../../sdk/lib/i18n.js';
 
@@ -179,6 +181,44 @@ export async function runTests() {
     assert(raw.length === 0, `plain English under en-XA: ${JSON.stringify(raw)}`);
     const added = shown.find(([where]) => where === 'notice, 3 files');
     assert(!!added && added[1].includes('3'), `the added count must be in the notice, got ${JSON.stringify(added)}`);
+  });
+
+  await run('? opens the Help pin where it was left, and Mod+/ opens it on the shortcuts', async () => {
+    const host = document.createElement('div');
+    host.innerHTML = '<button id="help-button"></button>';
+    document.body.appendChild(host);
+    const original = { add: pinboardView.add, getType: pinboardItemRegistry.getType, register: keyShortcutManager.register };
+    /** @type {Array<[string, any]>} */
+    const added = [];
+    /** @type {Record<string, () => unknown>} */
+    const handlers = {};
+    pinboardView.add = /** @type {any} */ (async (/** @type {string} */ type, /** @type {any} */ config) => { added.push([type, config]); return null; });
+    pinboardItemRegistry.getType = /** @type {any} */ ((/** @type {string} */ id) => (id === 'help' ? {} : original.getType.call(pinboardItemRegistry, id)));
+    keyShortcutManager.register = /** @type {any} */ ((/** @type {string} */ id, /** @type {() => unknown} */ handler) => {
+      handlers[id] = handler;
+      return () => {};
+    });
+    const manager = /** @type {any} */ (
+      new UIEventManager({ onSendMessage: () => {}, onContextItemAction: async () => {} })
+    );
+    try {
+      manager._setupHelpButton();
+      manager._setupZoomButtons();
+      /** @type {HTMLElement} */ (host.querySelector('#help-button')).click();
+      assert(JSON.stringify(added) === JSON.stringify([['help', {}]]),
+        `? should reveal the Help pin as it was, got ${JSON.stringify(added)}`);
+      const showShortcuts = handlers['show-shortcuts'];
+      if (!showShortcuts) throw new Error('Mod+/ has no handler');
+      showShortcuts();
+      assert(JSON.stringify(added[1]) === JSON.stringify(['help', { topic: 'shortcuts' }]),
+        `Mod+/ should open Help on the shortcuts, got ${JSON.stringify(added[1])}`);
+    } finally {
+      manager.destroy();
+      host.remove();
+      pinboardView.add = original.add;
+      pinboardItemRegistry.getType = original.getType;
+      keyShortcutManager.register = original.register;
+    }
   });
 
   return { passed, failed, errors };

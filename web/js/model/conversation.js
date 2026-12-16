@@ -46,6 +46,7 @@ import {
   continueThread as orchestrationContinueThread,
   retryTruncatedTurn as orchestrationRetryTruncatedTurn,
 } from './conversation-orchestration.js';
+import { recordUsage } from '../services/guidance/usage-signals.js';
 
 /**
  * The validation-error codes for a send the worker refused before writing the
@@ -2046,6 +2047,9 @@ class Conversation {
     let outgoingMessage = userMessage;
     let shellCommand = options.shellCommand;
     let slashCommand = options.slashCommand ?? null;
+    // The command a held send resolved from, reported as a use of it once the
+    // send commits: it is held rather than run, so the handler never sees it.
+    let heldCommandId = '';
     // `! cmd` is how `/shell cmd` is typed: from here on it is that command, so
     // both spellings run, schedule and report alike. `typed` is still what the
     // box holds, and is what up-arrow history keeps.
@@ -2069,6 +2073,7 @@ class Conversation {
       outgoingMessage = held.text;
       if (held.shellCommand) shellCommand = held.shellCommand;
       if (held.slashCommand) slashCommand = held.slashCommand;
+      heldCommandId = held.slashCommand?.name ?? (held.shellCommand ? 'shell' : '');
       interpretCommands = false;
     }
 
@@ -2234,6 +2239,7 @@ class Conversation {
     // after the refusals — a message that was turned away has put nothing into
     // the conversation, and must not make a choice on the user's behalf.
     await this.ensureInitialised();
+    if (heldCommandId) recordUsage(`slash:${heldCommandId}`);
 
     // Save the message before clearing, so a refusal can hand it back or resend
     // it. The WHOLE message: the box is about to be emptied and the worker has

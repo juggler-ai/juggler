@@ -8,6 +8,8 @@ import { markPopupOpen } from '../utils/popup-manager.js';
 import { attachSwipeDismiss } from '../utils/swipe-dismiss.js';
 import { holdLifted } from '../utils/reorder-drag.js';
 import { openSettings } from './settings-launcher.js';
+import pinboardView from './pinboard-view.js';
+import pinboardItemRegistry from '../registries/pinboard-item-registry.js';
 import { uiPort } from './ui-port.js';
 import { capabilityLabel } from '../utils/capability-label.js';
 import { t } from '../../sdk/lib/i18n.js';
@@ -223,7 +225,7 @@ class UIEventManager {
     this._unregisterZoomIn = keyShortcutManager.register('zoom-in', () => { zoomIn(); return true; });
     this._unregisterZoomOut = keyShortcutManager.register('zoom-out', () => { zoomOut(); return true; });
     this._unregisterShowShortcuts = keyShortcutManager.register('show-shortcuts', () => {
-      openSettings('shortcuts');
+      this._openHelp('shortcuts');
       return true;
     });
     this._unregisterOpenSettings = keyShortcutManager.register('open-settings', () => {
@@ -397,8 +399,23 @@ class UIEventManager {
   }
 
   /**
-   * Setup help button handler — opens the Settings panel on its Keyboard
-   * shortcuts tab, the passive reference surface for the onboarding tips.
+   * Open the Help pin: revealed where the reader left it, or moved to `topic`.
+   * With the guide's extension disabled there is no such pin, and the
+   * keyboard shortcuts in Settings are the help there is.
+   * @param {string} [topic] - A Help topic id.
+   * @returns {void}
+   */
+  _openHelp(topic) {
+    if (!pinboardItemRegistry.getType('help')) {
+      openSettings('shortcuts');
+      return;
+    }
+    void pinboardView.add('help', topic ? { topic } : {});
+  }
+
+  /**
+   * Setup help button handler — reveals the Help pin, the guide to the app,
+   * where the reader left it (a new one opens on its home page).
    * @private
    */
   _setupHelpButton() {
@@ -409,9 +426,7 @@ class UIEventManager {
       return;
     }
 
-    const handler = () => {
-      openSettings('shortcuts');
-    };
+    const handler = () => this._openHelp();
     helpButton.addEventListener('click', handler);
     this._listeners.push({
       element: helpButton,

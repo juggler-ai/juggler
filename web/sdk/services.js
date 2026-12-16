@@ -414,6 +414,64 @@
  */
 
 /**
+ * What became of a draft ({@link AppService}'s `draft`).
+ *
+ * Put in a box: `drafted`, with `newConversation` when it went to a new
+ * conversation's box, and `relayed` when a detached board handed it to the
+ * window it was opened from. That window checks the box again before putting
+ * anything in it, and says so there if it finds the box no longer empty.
+ *
+ * Not put anywhere: `reason` says why. `busy`: a turn is running on the
+ * thread, so sending it would join that turn. `not-empty`: the box already
+ * has something in it. `no-box`: there is no box for the thread on screen.
+ * @typedef {object} DraftResult
+ * @property {boolean} drafted - Whether the text was put in a box.
+ * @property {'busy'|'not-empty'|'no-box'} [reason] - Why not, when it was not.
+ * @property {boolean} [newConversation] - It went to a new conversation's box.
+ * @property {boolean} [relayed] - It went to the box in the window a detached board was opened from.
+ */
+
+/**
+ * The app itself, for a surface that guides the user through it: open a
+ * Settings tab, offer a message, point at a control, open a pin.
+ *
+ * **Nothing here acts for the user.** Each call opens, shows or drafts, and
+ * leaves the next step to them: none sends a message, approves a call or
+ * changes a setting. A draft goes only into an empty message box, on a thread
+ * with no turn running: never mixed into a message the user is writing, and
+ * never where sending it would join a running turn instead of starting one.
+ * It is never sent, not even when there is no box to put it in.
+ *
+ * Each says whether it happened, and a draft says why not, so the surface can
+ * tell the user when it could not ("the strategy picker isn't on screen") and
+ * offer something else, rather than appear to do nothing.
+ *
+ * From a board detached into a window of its own, a draft goes to the window
+ * that board was opened from, into the box of the thread the board reads; the
+ * rest happen in the board's own window, where a control not drawn there is
+ * not on screen.
+ * @typedef {object} AppService
+ * @property {(tab: string, options?: Record<string, unknown>) => boolean} openSettings -
+ *   Open Settings on a tab (`providers`, `models`, `mcp`, …); false when
+ *   this window has no Settings to open. An unknown tab opens Settings where
+ *   it was left.
+ * @property {(text: string, options?: {newConversation?: boolean}) => Promise<DraftResult>} draft -
+ *   Put text in the message box of the thread being read, for the user to
+ *   edit and send, and focus and ring that box. With no conversation open, or
+ *   with `newConversation`, it opens a new empty conversation and puts the
+ *   text in its box: the way on when the thread being read is `busy` or its
+ *   box `not-empty`.
+ * @property {(anchor: string) => boolean} spotlight - Ring one of the app's
+ *   controls, named by its `data-help-anchor`, and scroll it into view, until
+ *   the next click or key. False, and nothing ringed, when no such control is
+ *   on screen in this window: folded into a menu, hidden by a narrow layout,
+ *   or not drawn here at all.
+ * @property {(type: string, config?: Record<string, unknown>) => Promise<boolean>} openPin -
+ *   Open a pin of a type on this window's board, or reveal the one already
+ *   showing the same thing; false when it could not be added.
+ */
+
+/**
  * Host services, the same object for a pin, an info card and a workspace
  * provider. An extension
  * surface is a view: it never gets a mutable handle on model state, and it asks the host
@@ -438,6 +496,10 @@
  * clear it, send what is in it, edit the transcript, or reach another thread's
  * draft.
  *
+ * `app` opens, shows and drafts, and by the rule on {@link AppService} never
+ * does more: a draft goes only into an empty box on an idle thread, and
+ * nothing sends it.
+ *
  * Services are added one at a time, as the provider that needs one lands. Write
  * against what is here rather than what you expect to be.
  * @typedef {object} Services
@@ -450,5 +512,6 @@
  * @property {TopicsService} topics - Events the server pushes, by topic and key
  * @property {OpsService} ops - Registered tools' operations, called as the user's client
  * @property {WorkspacesService} workspaces - The session's workspaces, and what makes and finishes them
+ * @property {AppService} app - Open Settings, draft a message, point at a control, open a pin
  */
 export {};

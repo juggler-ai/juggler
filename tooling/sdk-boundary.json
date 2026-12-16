@@ -60,6 +60,14 @@
     }
   },
   "extensions": {
+    "web/extensions/about-juggler/pins/help-pin.js": {
+      "why": "the help guide is a host feature: it reads the host's guidance services (the feature catalogue, the ranker and the guide store)",
+      "imports": ["web/js/services/guidance/feature-catalogue.js", "web/js/services/guidance/feature-ranker.js", "web/js/services/guidance/help-guide.js"]
+    },
+    "web/extensions/about-juggler/pins/help-pin.meta.js": {
+      "why": "the agent may open the guide only on a topic it has, and the topics come from the host's feature catalogue",
+      "imports": ["web/js/services/guidance/feature-catalogue.js"]
+    },
     "web/extensions/juggler-core/cards/usage-card.js": {
       "why": "shows the host's provider, model and usage caches, and the last reply's speed from the host's transaction blobs",
       "imports": ["web/js/services/default-model-cache.js", "web/js/services/providers-cache.js", "web/js/services/usage-stats-cache.js", "web/js/services/worker-manager.js", "web/js/utils/response-speed.js", "web/js/utils/transaction-anchor.js", "web/js/utils/usage-renderer.js"]

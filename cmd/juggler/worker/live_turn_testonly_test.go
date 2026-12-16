@@ -85,33 +85,73 @@ func startDelegatingWorker(t *testing.T, mc *msgChan, tools []ToolDefinition, sp
 	return w
 }
 
-// gateNextMockPause holds the mock's delivery goroutine just before it
-// announces the next paused response, and returns the release. Waiting for the
-// returned function to be called is the goroutine's only ordering with the test,
-// so whatever the test does between the two calls is concurrent with everything
-// the announcement goes on to do.
-func gateNextMockPause(t *testing.T, w *ConversationWorker) (release func()) {
+// mockPauseGate holds the mock's delivery goroutine just before it announces
+// the next paused response. Being released is the goroutine's only ordering
+// with the test, so whatever the test does between reached and the release is
+// concurrent with everything the announcement goes on to do.
+//
+// It must be installed before the send that starts the turn: the mock takes the
+// gate as it passes, so a gate installed afterwards misses a turn that got
+// there first, which then parks on its paused reply unheld and unannounced.
+type mockPauseGate struct {
+	gate      *announceGate
+	installed sync.Once
+	opened    sync.Once
+}
+
+// newMockPauseGate returns a gate not yet installed in any mock. One that is
+// never opened is opened at cleanup, so a failing test leaves no goroutine
+// parked on it.
+func newMockPauseGate(t *testing.T) *mockPauseGate {
 	t.Helper()
-	gate := &announceGate{arrived: make(chan struct{}), release: make(chan struct{})}
-	w.mock().gate.Store(gate)
-	t.Cleanup(func() {
-		// A test that never got there must not leave the goroutine parked.
-		if w.mock().gate.Swap(nil) != nil {
-			return
+	g := &mockPauseGate{gate: &announceGate{arrived: make(chan struct{}), release: make(chan struct{})}}
+	t.Cleanup(g.open)
+	return g
+}
+
+// armMockPause installs a gate in w's mock, ahead of the send that starts the
+// turn it is to hold.
+func armMockPause(t *testing.T, w *ConversationWorker) *mockPauseGate {
+	t.Helper()
+	g := newMockPauseGate(t)
+	g.install(w)
+	return g
+}
+
+// install puts the gate in w's mock. Only the first worker it is offered gets
+// it: the gate is one-shot, and a second delivery goroutine taking it would
+// close arrived twice.
+func (g *mockPauseGate) install(w *ConversationWorker) {
+	g.installed.Do(func() { w.mock().gate.Store(g.gate) })
+}
+
+func (g *mockPauseGate) open() {
+	g.opened.Do(func() { close(g.gate.release) })
+}
+
+// reached waits for the delivery goroutine to arrive at the gate, and returns
+// the release. The send that starts the turn must have been handled already
+// (SendAndWait, or the Manager's send routes), so from the first look w is
+// holding a turn; the wait lasts as long as it does, and fails once the turn
+// is over without having arrived.
+func (g *mockPauseGate) reached(t *testing.T, w *ConversationWorker) (release func()) {
+	t.Helper()
+	for {
+		select {
+		case <-g.gate.arrived:
+			return g.open
+		case <-time.After(5 * time.Millisecond):
+		}
+		if w.sessionHeld() {
+			continue
 		}
 		select {
-		case <-gate.release:
+		case <-g.gate.arrived:
+			return g.open
 		default:
-			close(gate.release)
 		}
-	})
-
-	select {
-	case <-gate.arrived:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the mock's delivery goroutine never reached the pause announcement")
+		t.Fatalf("the turn ended without its mock reaching the pause announcement (%d scripted replies left)", w.mock().remaining())
 	}
-	return func() { close(gate.release) }
 }
 
 // TestSettledRunFilesItsBoundaryUnderItsOwnThread drives a sub-thread run to
@@ -385,8 +425,15 @@ func TestAPausedMockOutlivingItsTurnReadsNoTurnState(t *testing.T) {
 	mc := newMsgChan()
 	w := startTurningWorker(t, mc)
 
-	sendUserMessage(t, w, "hello")
-	releaseAnnouncement := gateNextMockPause(t, w)
+	gate := armMockPause(t, w)
+	payload, err := json.Marshal(SendMessageMessage{Type: "send-message", Text: "hello"})
+	if err != nil {
+		t.Fatalf("marshalling send-message: %v", err)
+	}
+	if err := w.SendAndWait(context.Background(), "send-message", payload); err != nil {
+		t.Fatalf("sending: %v", err)
+	}
+	releaseAnnouncement := gate.reached(t, w)
 
 	// Cancel, never release the response: the turn unwinds while the mock's
 	// goroutine is held one statement short of the announcement.

@@ -46,8 +46,12 @@ import { buildPickerCards } from './pinboard-add-picker.js';
 import { t } from '../../sdk/lib/i18n.js';
 import { openWorkspaceCreate } from './workspace-create-dialog.js';
 import { carryOutWorkspaceFinish } from './workspace-finish-dialog.js';
+import { draftInto } from '../services/composer-draft.js';
+import { spotlightElement } from '../services/spotlight.js';
 
 /** @typedef {import('../services/pinboard-store.js').Pin} Pin */
+/** @typedef {import('../services/composer-draft.js').DraftBox} DraftBox */
+/** @typedef {import('../services/composer-draft.js').DraftRefusal} DraftRefusal */
 /** @typedef {import('juggler/pinboard-item-type').PinActiveContext} PinActiveContext */
 /** @typedef {import('juggler/pinboard-item-type').PinAction} PinAction */
 
@@ -148,6 +152,40 @@ function composerForThread(thread) {
   const wanted = thread.threadItemId ?? null;
   return [...tab.querySelectorAll('composer-box')]
     .find((box) => (/** @type {any} */ (box).threadItemId ?? null) === wanted) || null;
+}
+
+/**
+ * One thread's composer as a draft sees it ({@link DraftBox}), or null when
+ * this window shows no box for it. Putting text in focuses the box and rings
+ * it, so the user sees where it went.
+ * @param {any} thread - The thread whose box is wanted.
+ * @returns {DraftBox|null} The box, or null.
+ */
+export function draftBoxFor(thread) {
+  const composer = composerForThread(thread);
+  const textarea = /** @type {HTMLTextAreaElement|null} */ (composer?.querySelector?.('textarea'));
+  if (!composer || !textarea) return null;
+  return {
+    isEmpty: () => (typeof composer.isEmpty === 'function' ? composer.isEmpty() : !textarea.value.trim()),
+    put: (text) => {
+      pasteIntoComposer(composer, text);
+      textarea.focus({ preventScroll: true });
+      spotlightElement(composer.querySelector('[data-help-anchor="composer"]') ?? composer);
+    },
+  };
+}
+
+/**
+ * Put text the app offers in one thread's composer, by the rule of
+ * {@link draftInto}: only an empty box, on a thread with no turn running, and
+ * no box on screen is a refusal, never a send. What a link offers relayed from
+ * a detached board goes through here.
+ * @param {any} thread - The thread the text belongs to.
+ * @param {string} text - What to put in its box.
+ * @returns {DraftRefusal|null} Why it was not put there, or null when it was.
+ */
+export function draftForThread(thread, text) {
+  return draftInto(thread, text, draftBoxFor(thread));
 }
 
 /**
@@ -1711,6 +1749,7 @@ registerServicesView({
   resolveToolTarget,
   showConversation,
   pasteIntoThreadComposer: (thread, text) => pasteIntoComposer(composerForThread(thread), text),
+  composerFor: draftBoxFor,
   composeForThread,
   openWorkspaceCreate,
   carryOutWorkspaceFinish,

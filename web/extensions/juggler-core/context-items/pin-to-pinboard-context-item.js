@@ -286,6 +286,13 @@ class PinToPinboardContextItem extends ContextItem {
         const theirs = normalizeParameters(descriptor, request, origin);
         return !!theirs && identityOf(descriptor, theirs) === identity;
       },
+      // A type whose one pin can be asked to show something else moves it there.
+      ...(descriptor?.revisit ? {
+        revise: (stored) => {
+          const { agentRequested: _agentRequested, ...current } = stored;
+          return descriptor.revisit?.(current, parameters) ?? null;
+        },
+      } : {}),
     });
     const shown = data.pin;
     const kept = Array.isArray(data?.pins)

@@ -4,20 +4,18 @@
 
 /**
  * Unit tests: what a project's page knows of the machine's other sessions
- * (services/machine-feed.js), from the machine server's events stream as its
- * own session relays it (GET /api/machine/events).
+ * (services/machine-feed.js), from the machine topic its own session sends
+ * over the page's socket.
  *
  * The feed tells this project's session from the others by its link, lists
  * what needs the user across all of them in the sessions page's order, and
- * says whether it is available at all: not before the first snapshot, not
- * while the stream is down, and never on a server with no machine server to
- * relay, which it then stops asking.
+ * says whether it is available at all: not before the first snapshot, and not
+ * while the session's stream or the page's socket is down.
  * @module unit-tests/machine-feed-test
  */
 
-import { assert, waitFor } from '../utilities/test-helpers.js';
+import { assert } from '../utilities/test-helpers.js';
 import { createMachineFeed } from '../../js/services/machine-feed.js';
-import { apiUrl } from '../../js/utils/api-url.js';
 
 const NOW = Date.parse('2026-11-06T12:00:00Z');
 
@@ -48,35 +46,49 @@ function need(id, state, minutesAgo) {
 }
 
 /**
- * A stand-in for opening the relayed stream: each open is recorded, and the
- * test pushes snapshots into the latest and ends it.
+ * A stand-in for the machine topic and the page's socket: the test sends
+ * events as the session would, and closes the socket.
  * @returns {any} The stand-in.
  */
-function stubOpen() {
+function stubTopic() {
   const stub = {
-    opens: 0,
-    /** @type {((snap: any) => void)|null} */
-    push: null,
+    /** @type {string[]} - Each topic and key subscribed to, as "topic key". */
+    subscribed: [],
+    unsubscribed: 0,
+    /** @type {((event: unknown) => void)|null} */
+    send: null,
     /** @type {(() => void)|null} */
-    end: null,
-    /** @type {Error|null} - What the next open fails with. */
-    failWith: null,
+    close: null,
     /**
-     * @param {(snap: any) => void} onSnapshot
-     * @param {AbortSignal} signal
-     * @returns {Promise<void>} Settles when the stream ends.
+     * @param {string} topic
+     * @param {string} key
+     * @param {(event: unknown) => void} listener
+     * @returns {() => void} Unsubscribe.
      */
-    open: async (onSnapshot, signal) => {
-      stub.opens++;
-      if (stub.failWith) throw stub.failWith;
-      stub.push = onSnapshot;
-      await new Promise((resolve) => {
-        stub.end = () => resolve(undefined);
-        signal.addEventListener('abort', () => resolve(undefined));
-      });
+    subscribe: (topic, key, listener) => {
+      stub.subscribed.push(`${topic} ${key}`);
+      stub.send = listener;
+      return () => { stub.unsubscribed++; stub.send = null; };
+    },
+    /**
+     * @param {() => void} onLost
+     * @returns {() => void} Unsubscribe.
+     */
+    onConnectionLost: (onLost) => {
+      stub.close = onLost;
+      return () => { stub.close = null; };
     },
   };
   return stub;
+}
+
+/**
+ * A machine-snapshot event.
+ * @param {any} snapshot
+ * @returns {any} The event.
+ */
+function snapshotEvent(snapshot) {
+  return { type: 'machine-snapshot', snapshot };
 }
 
 /**
@@ -110,16 +122,16 @@ export async function runTests() {
   const recents = { paths: ['/work/old'], links: { '/work/old': '/p/old-0123abcd/' }, waiting: { '/work/old': 1 } };
 
   await test('a snapshot tells this project from the others, and what needs the user across all', async () => {
-    const stub = stubOpen();
-    const feed = createMachineFeed({ link: '/p/beta-0123abcd/', open: stub.open, sleep: () => new Promise(() => {}) });
+    const stub = stubTopic();
+    const feed = createMachineFeed({ link: '/p/beta-0123abcd/', key: '', subscribe: stub.subscribe, onConnectionLost: stub.onConnectionLost });
     /** @type {number} */
     let heard = 0;
     const unsubscribe = feed.subscribe(() => { heard++; });
     feed.start();
     try {
       assert(!feed.available, 'available before any snapshot');
-      await waitFor(() => !!stub.push, { description: 'the feed opening the stream' });
-      /** @type {(snap: any) => void} */ (stub.push)({ sessions, recents });
+      assert(JSON.stringify(stub.subscribed) === '["machine "]', `subscribed to ${JSON.stringify(stub.subscribed)}, want the machine topic's key ""`);
+      stub.send(snapshotEvent({ sessions, recents }));
       assert(feed.available, 'not available with a snapshot in');
       assert(heard >= 1, 'subscribers not told of the snapshot');
       assert(feed.self?.id === 's-beta', `self is ${feed.self?.id}, want the session at this page's link`);
@@ -131,24 +143,32 @@ export async function runTests() {
         `needs ${JSON.stringify(order)}, want waiting oldest first, then failed`);
       assert(feed.recents.waiting?.['/work/old'] === 1 && feed.recents.paths[0] === '/work/old', `recents ${JSON.stringify(feed.recents)}`);
 
-      // The stream goes: the feed is unavailable until it is back.
-      const told = heard;
-      /** @type {() => void} */ (stub.end)();
-      await waitFor(() => !feed.available, { description: 'the feed going unavailable with the stream down' });
+      // The session's stream goes: the feed is unavailable until a snapshot is back.
+      let told = heard;
+      stub.send({ type: 'machine-down' });
+      assert(!feed.available, 'available with the stream down');
       assert(heard > told, 'subscribers not told the feed went down');
+      stub.send(snapshotEvent({ sessions, recents }));
+      assert(feed.available, 'not available once a snapshot is back');
+
+      // So does the page's socket.
+      told = heard;
+      stub.close();
+      assert(!feed.available, 'available with the socket closed');
+      assert(heard > told, 'subscribers not told the socket closed');
     } finally {
       unsubscribe();
       feed.stop();
     }
+    assert(stub.unsubscribed === 1 && stub.close === null, 'stopping the feed left the topic or the socket followed');
   });
 
   await test('a page at no project link has no self, and every session is another', async () => {
-    const stub = stubOpen();
-    const feed = createMachineFeed({ link: '/', open: stub.open, sleep: () => new Promise(() => {}) });
+    const stub = stubTopic();
+    const feed = createMachineFeed({ link: '/', key: '', subscribe: stub.subscribe, onConnectionLost: stub.onConnectionLost });
     feed.start();
     try {
-      await waitFor(() => !!stub.push, { description: 'the feed opening the stream' });
-      /** @type {(snap: any) => void} */ (stub.push)({ sessions, recents });
+      stub.send(snapshotEvent({ sessions, recents }));
       assert(feed.self === null, `self ${feed.self?.id}, want none`);
       assert(feed.others.length === 3, `${feed.others.length} others, want 3`);
     } finally {
@@ -156,52 +176,21 @@ export async function runTests() {
     }
   });
 
-  await test('with no machine server to relay, the feed stops asking', async () => {
-    const stub = stubOpen();
-    stub.failWith = Object.assign(new Error('Not Found'), { status: 404 });
-    /** @type {number} */
-    let slept = 0;
-    const feed = createMachineFeed({
-      link: '/p/beta-0123abcd/',
-      open: stub.open,
-      sleep: async () => { slept++; },
-    });
-    feed.start();
+  await test('the topic key is the path the page reached the machine server under', async () => {
+    const page = /** @type {{__jugglerBase?: unknown}} */ (globalThis);
+    const saved = page.__jugglerBase;
     try {
-      await waitFor(() => stub.opens >= 1, { description: 'the feed asking once' });
-      // Long enough for a retry to have been asked for, were there one.
-      for (let i = 0; i < 20; i++) await new Promise((resolve) => { setTimeout(resolve, 0); });
-      assert(stub.opens === 1 && slept === 0, `asked ${stub.opens} times after ${slept} waits, want once and no retry`);
-      assert(!feed.available, 'available with no machine server');
+      for (const [base, want] of [['/juggler/p/beta-0123abcd', '/juggler'], ['/p/beta-0123abcd', ''], ['', '']]) {
+        page.__jugglerBase = base;
+        const stub = stubTopic();
+        const feed = createMachineFeed({ subscribe: stub.subscribe, onConnectionLost: stub.onConnectionLost });
+        feed.start();
+        feed.stop();
+        assert(stub.subscribed[0] === `machine ${want}`, `a page at ${base || '/'} subscribed to ${stub.subscribed[0]}, want "machine ${want}"`);
+      }
     } finally {
-      feed.stop();
+      page.__jugglerBase = saved;
     }
-  });
-
-  await test('the feed asks this session for the relayed stream, and reads it', async () => {
-    /** @type {any} */
-    let asked = null;
-    const wire = `event: sessions\ndata: ${JSON.stringify({ sessions, recents })}\n\n`;
-    const feed = createMachineFeed({
-      link: '/p/beta-0123abcd/',
-      sleep: () => new Promise(() => {}),
-      fetchImpl: async (input, init) => {
-        asked = { input, init };
-        const body = new window.ReadableStream({
-          start(controller) { controller.enqueue(new TextEncoder().encode(wire)); },
-        });
-        return new window.Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
-      },
-    });
-    feed.start();
-    try {
-      await waitFor(() => feed.available, { description: 'the relayed snapshot read' });
-      assert(String(asked?.input) === apiUrl('/machine/events'), `asked ${asked?.input}, want ${apiUrl('/machine/events')}`);
-      assert(feed.self?.id === 's-beta', `self ${feed.self?.id}`);
-    } finally {
-      feed.stop();
-    }
-    assert(/** @type {AbortSignal|undefined} */ (asked?.init?.signal)?.aborted === true, 'stopping the feed left the stream open');
   });
 
   return { passed, failed, errors };

@@ -4,22 +4,28 @@
 
 /**
  * What a project's page knows of the machine's other sessions: the machine
- * server's events stream, which this page's own session relays
- * (GET /api/machine/events) so the page needs no credential but its own.
+ * server's events stream, which this page's own session follows and passes on
+ * over the page's socket as the machine topic (server/machine_topic.go), so
+ * the page needs no credential but its own and holds no request open — every
+ * window reaches every project through the machine server's one host, and a
+ * request held for the page's life holds one of the few connections the
+ * browser makes to it.
  *
  * It tells this project's session from the others by its link — the page's
  * base path, /p/<key>, with its trailing slash — and lists what needs the
  * user across all of them, oldest wait first (needsAcross). The session
  * switcher, ⇧⌘J and ⌘1–9 read it.
  *
- * The feed is available while it has a snapshot and its stream is up. A
- * session with no machine server (one run on its own) answers 404, and the
- * feed then stops asking: there is nothing to relay, and never will be.
+ * The feed is available while it has a snapshot, the session says its stream
+ * is up, and the page's socket is open. A session with no machine server
+ * sends nothing, so the feed is never available there.
  * @module services/machine-feed
  */
 
-import { apiUrl, basePath } from '../utils/api-url.js';
-import { asRecents, followSessionsFeed, readSessionsStream } from './sessions-feed.js';
+import { basePath } from '../utils/api-url.js';
+import { asRecents, asSnapshot } from './sessions-feed.js';
+import { subscribe as subscribeTopic } from './topics.js';
+import wsService from './websocket.js';
 import { needsAcross } from '../utils/session-attention.js';
 
 /**
@@ -27,8 +33,9 @@ import { needsAcross } from '../utils/session-attention.js';
  * @typedef {import('./sessions-feed.js').Snapshot} Snapshot
  * @typedef {import('./sessions-feed.js').Recents} Recents
  * @typedef {import('../utils/session-attention.js').Need} Need
+ * @typedef {import('../protocol/server-wire-types.gen.js').MachineEvent} MachineEvent
  * @typedef {object} MachineFeed
- * @property {() => void} start - Starts following the stream; a second start does nothing.
+ * @property {() => void} start - Starts following the topic; a second start does nothing.
  * @property {() => void} stop - Stops following it.
  * @property {(fn: () => void) => () => void} subscribe - Hears every change; returns the unsubscribe.
  * @property {boolean} available - Whether the feed has a snapshot and its stream is up.
@@ -42,30 +49,44 @@ import { needsAcross } from '../utils/session-attention.js';
  *   while it is the server's own.
  */
 
-/** A relay that answered no machine server: nothing to follow. */
-class NoMachineServer extends Error {}
+/** The machine topic's name, as the server names it. */
+const MACHINE_TOPIC = 'machine';
 
 /**
- * Follow the machine's sessions as this page's session relays them.
+ * The path this page reached the machine server under: its base path without
+ * the project's /p/<key>, '' for none. It is the machine topic's key, as the
+ * project links the session is sent are addressed under it.
+ * @param {string} base - The page's base path (api-url.js basePath).
+ * @returns {string} The machine server's path.
+ */
+function machineBase(base) {
+  const at = base.lastIndexOf('/p/');
+  return at >= 0 ? base.slice(0, at) : '';
+}
+
+/**
+ * Follow the machine's sessions as this page's session passes them on.
  * @param {object} [options]
  * @param {string} [options.link] - This project's link, /p/<key>/; the page's
  *   base path by default.
- * @param {(onSnapshot: (snapshot: Snapshot) => void, signal: AbortSignal) => Promise<'relaunching'|void>} [options.open] -
- *   Follows the stream once; by default it asks this session for the relay.
- * @param {typeof fetch} [options.fetchImpl] - Fetch for the default open.
- * @param {(ms: number) => Promise<void>} [options.sleep] - Waits ms between tries.
+ * @param {string} [options.key] - The machine topic's key; the page's
+ *   machineBase by default.
+ * @param {(topic: string, key: string, listener: (event: unknown) => void) => () => void} [options.subscribe] -
+ *   Subscribes to a topic's key; topics.js's by default.
+ * @param {(onLost: () => void) => () => void} [options.onConnectionLost] -
+ *   Calls onLost whenever the page's socket closes; returns the unsubscribe.
  * @returns {MachineFeed} The feed.
  */
 export function createMachineFeed({
   link = `${basePath()}/`,
-  fetchImpl = (input, init) => fetch(input, init),
-  open,
-  sleep,
+  key = machineBase(basePath()),
+  subscribe = subscribeTopic,
+  onConnectionLost = (onLost) => wsService.on('close', onLost),
 } = {}) {
   /** @type {Snapshot|null} */
   let snapshot = null;
   let up = false;
-  /** @type {AbortController|null} */
+  /** @type {(() => void)[]|null} */
   let following = null;
   /** @type {Set<() => void>} */
   const listeners = new Set();
@@ -80,40 +101,25 @@ export function createMachineFeed({
     }
   };
 
-  /**
-   * Ask this page's session for the relayed stream and read it to its end. A
-   * session with no machine server answers 404.
-   * @param {(snapshot: Snapshot) => void} onSnapshot
-   * @param {AbortSignal} signal
-   * @returns {Promise<'relaunching'|void>} Settles when the stream ends.
-   */
-  const relay = async (onSnapshot, signal) => {
-    const resp = await fetchImpl(apiUrl('/machine/events'), {
-      method: 'GET',
-      headers: { Accept: 'text/event-stream' },
-      cache: 'no-store',
-      signal,
-    });
-    if (resp.status === 404) throw new NoMachineServer();
-    if (!resp.ok || !resp.body) throw new Error(`machine events: ${resp.status}`);
-    return await readSessionsStream(resp.body, onSnapshot);
+  /** Mark the feed down, telling listeners if it was up. */
+  const down = () => {
+    if (!up) return;
+    up = false;
+    notify();
   };
-  const openOnce = open || relay;
 
   /**
-   * @param {(snapshot: Snapshot) => void} onSnapshot
-   * @param {AbortSignal} signal
-   * @returns {Promise<'relaunching'|void>} Settles when the stream ends.
+   * Take one event of the machine topic.
+   * @param {unknown} raw - The event, as the session sent it.
    */
-  const openOrGiveUp = async (onSnapshot, signal) => {
-    try {
-      return await openOnce(onSnapshot, signal);
-    } catch (err) {
-      if (err instanceof NoMachineServer || /** @type {{status?: unknown}} */ (err)?.status === 404) {
-        following?.abort();
-        return undefined;
-      }
-      throw err;
+  const onEvent = (raw) => {
+    const event = /** @type {MachineEvent} */ (raw);
+    if (event?.type === 'machine-snapshot') {
+      snapshot = asSnapshot(event.snapshot);
+      up = true;
+      notify();
+    } else if (event?.type === 'machine-down') {
+      down();
     }
   };
 
@@ -122,30 +128,14 @@ export function createMachineFeed({
   return {
     start() {
       if (following) return;
-      following = new AbortController();
-      void followSessionsFeed({
-        open: openOrGiveUp,
-        onSnapshot: (next) => {
-          snapshot = next;
-          up = true;
-          notify();
-        },
-        onDown: () => {
-          if (!up) return;
-          up = false;
-          notify();
-        },
-        signal: following.signal,
-        sleep,
-      });
+      // A new connection is sent the latest snapshot as it subscribes again
+      // (topics.js), so the feed is down only from a close until then.
+      following = [subscribe(MACHINE_TOPIC, key, onEvent), onConnectionLost(down)];
     },
     stop() {
-      following?.abort();
+      for (const end of following || []) end();
       following = null;
-      if (up) {
-        up = false;
-        notify();
-      }
+      down();
     },
     subscribe(fn) {
       listeners.add(fn);

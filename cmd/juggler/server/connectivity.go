@@ -47,10 +47,10 @@ const maxExposureBody = 64 << 10
 // them from any session, which passes the call on (exposureRoute). So does
 // GET /api/connectivity/server, the machine server's status: which process it
 // is, and whether the desktop app started it or someone at a terminal. And
-// GET /api/machine/events relays the machine server's events to the page
-// (handleMachineEvents), and /api/machine/sessions, /api/machine/folders and
-// /api/machine/relaunch pass on the page's switcher's opens, stops, new
-// folders and relaunch (machineRoute).
+// /api/machine/sessions, /api/machine/folders and /api/machine/relaunch pass
+// on the page's switcher's opens, stops, new folders and relaunch
+// (machineRoute); what it shows of the machine comes over the page's socket
+// (machine_topic.go).
 func (s *Server) setupConnectivityRoutes() {
 	api := s.router.PathPrefix("/api").Subrouter()
 	api.HandleFunc("/connectivity", s.handleGetConnectivity).Methods("GET")
@@ -59,19 +59,15 @@ func (s *Server) setupConnectivityRoutes() {
 	api.Handle("/connectivity/launch", s.exposureRoute("/api/server/launch")).Methods("GET", "PUT")
 	api.Handle("/connectivity/server", s.exposureRoute("/api/server/status")).Methods("GET")
 	api.HandleFunc("/connectivity/ways-in", s.handleGetWayIn).Methods("GET")
-	// Before the events route: gorilla/mux answers a wrong method with 405
-	// only when no route with a method of its own follows the one whose path
-	// it matched.
 	api.Handle("/machine/sessions", s.machineRoute(func(*http.Request) string { return "/api/server/sessions" })).Methods("POST")
 	api.Handle("/machine/sessions/{id}", s.machineStopRoute()).Methods("DELETE")
 	api.Handle("/machine/folders", s.machineRoute(func(*http.Request) string { return "/api/server/folders" })).Methods("POST")
 	api.Handle("/machine/relaunch", s.machineRoute(func(*http.Request) string { return "/api/server/relaunch" })).Methods("POST")
-	api.HandleFunc("/machine/events", s.handleMachineEvents).Methods("GET")
 }
 
 // machineRoute passes a call of the page's switcher — open a session, make a
 // folder, relaunch the machine server — to the machine server's route at path(r), with the control token,
-// and hands back its answer as it stands. Like the events relay, the page
+// and hands back its answer as it stands. Like the machine topic, the page
 // holds no control token and any viewer this child's own auth admits may ask:
 // the sessions page lets any viewer, on this machine or off it, do the same.
 // A session with no machine server has no such route.
@@ -139,73 +135,6 @@ func (s *Server) callSupervisor(ctx context.Context, method, path string, body i
 	req.Header.Set("Content-Type", "application/json")
 	withMachineBase(req, machineBase)
 	return http.DefaultClient.Do(req) //nolint:gosec // loopback machine server named by our spawner
-}
-
-// handleMachineEvents relays the machine server's events stream — every
-// session's attention and the recent projects, as the sessions page follows
-// them — to this session's page, which shows what waits in the machine's
-// other projects. GET /api/machine/events.
-//
-// The page holds this child's API token, not the control token, which can stop
-// sessions; the child calls with the one it holds, naming its session, and
-// passes back only what the stream says. So any viewer this child's own auth
-// admits may follow it, on this machine or off it — a viewer off it already
-// sees every project on the machine from the sessions page.
-//
-// Each read is written and flushed as it arrives, with no bound on the whole:
-// the stream lasts as long as the viewer's request, and ends the upstream one
-// when that goes. A session with no machine server has no stream to relay.
-func (s *Server) handleMachineEvents(w http.ResponseWriter, r *http.Request) {
-	if s.supervisor.Addr == "" {
-		http.NotFound(w, r)
-		return
-	}
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
-		return
-	}
-	target := url.URL{Scheme: "http", Host: s.supervisor.Addr, Path: "/api/server/events"}
-	if s.supervisor.Session != "" {
-		target.RawQuery = url.Values{"session": {s.supervisor.Session}}.Encode()
-	}
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, target.String(), nil)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	req.Header.Set("X-Juggler-Token", s.supervisor.Token)
-	req.Header.Set("Accept", "text/event-stream")
-	withMachineBase(req, basepath.MachineFromRequest(r))
-	resp, err := http.DefaultClient.Do(req) //nolint:gosec // loopback machine server named by our spawner
-	if err != nil {
-		http.Error(w, "The machine server could not be reached.", http.StatusBadGateway)
-		return
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		http.Error(w, "The machine server refused its events.", http.StatusBadGateway)
-		return
-	}
-	h := w.Header()
-	h.Set("Content-Type", "text/event-stream")
-	h.Set("Cache-Control", "no-store")
-	h.Set("X-Accel-Buffering", "no")
-	w.WriteHeader(http.StatusOK)
-	flusher.Flush()
-	buf := make([]byte, 32<<10)
-	for {
-		n, err := resp.Body.Read(buf)
-		if n > 0 {
-			if _, werr := w.Write(buf[:n]); werr != nil {
-				return
-			}
-			flusher.Flush()
-		}
-		if err != nil {
-			return
-		}
-	}
 }
 
 // withMachineBase names, on a call passed on to the machine server for the

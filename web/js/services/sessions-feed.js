@@ -6,8 +6,8 @@
  * The machine server's events stream — every session it runs, with what waits
  * in each, and its recent projects — as its readers take it: the sessions page
  * straight from the machine server (web/machine/control-api.js), and a
- * project's page through its own session, which relays it
- * (GET /api/machine/events; services/machine-feed.js).
+ * project's page from its own session, which follows it and passes on each
+ * snapshot over the page's socket (the machine topic; services/machine-feed.js).
  *
  * The stream is server-sent events, read with fetch rather than an
  * EventSource, which could carry a credential only in the address. Each
@@ -123,6 +123,20 @@ export function asRecents(raw) {
 }
 
 /**
+ * A snapshot with every field filled in.
+ * @param {unknown} raw - A sessions event's data, as the server sent it.
+ * @returns {Snapshot} The snapshot.
+ */
+export function asSnapshot(raw) {
+  const body = /** @type {{sessions?: unknown, recents?: unknown, installedBuild?: unknown}|null} */ (raw);
+  return {
+    sessions: Array.isArray(body?.sessions) ? body.sessions : [],
+    recents: asRecents(body?.recents),
+    installedBuild: typeof body?.installedBuild === 'string' ? body.installedBuild : '',
+  };
+}
+
+/**
  * What a server-sent event says: a snapshot, if it is a sessions event, or
  * that the server is relaunching.
  * @param {string} block - One event's lines, without the blank line ending it.
@@ -140,12 +154,7 @@ function streamEvent(block) {
   if (name === RELAUNCHING) return RELAUNCHING;
   if (name !== 'sessions' || !data.length) return null;
   try {
-    const body = JSON.parse(data.join('\n'));
-    return {
-      sessions: Array.isArray(body?.sessions) ? body.sessions : [],
-      recents: asRecents(body?.recents),
-      installedBuild: typeof body?.installedBuild === 'string' ? body.installedBuild : '',
-    };
+    return asSnapshot(JSON.parse(data.join('\n')));
   } catch {
     return null;
   }

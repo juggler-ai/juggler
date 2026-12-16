@@ -57,7 +57,8 @@ func (u *fakeUpstream) watch(key string, publish func(any)) (func(), error) {
 }
 
 // testTopicHub is a hub with a viewer-only topic "t" whose upstream is up, an
-// open topic "open" with none, and a record of every frame it sent.
+// open topic "open" with none, a viewer-only latest topic "last" with none,
+// and a record of every frame it sent.
 type testTopicHub struct {
 	*topicHub
 	up     *fakeUpstream
@@ -71,7 +72,8 @@ func newTestTopicHub(t *testing.T) *testTopicHub {
 		th.frames = append(th.frames, sentFrame{to: clientID, frame: frame.(topicEventFrame)})
 	},
 		topic{name: "t", roles: []ClientRole{ClientRoleViewer}, watch: th.up.watch},
-		topic{name: "open", roles: []ClientRole{ClientRoleViewer, ClientRoleEngine}})
+		topic{name: "open", roles: []ClientRole{ClientRoleViewer, ClientRoleEngine}},
+		topic{name: "last", roles: []ClientRole{ClientRoleViewer}, latest: true})
 	t.Cleanup(th.stop)
 	return th
 }
@@ -262,5 +264,47 @@ func TestTopicHub_RetryStartsWhatCouldNot(t *testing.T) {
 	h.publisher("k")("watched")
 	if got := recipients(h.sent(), "t", "k"); !slices.Equal(got, []string{"a", "a"}) {
 		t.Errorf("the retried upstream's event went to %v", got)
+	}
+}
+
+// A latest topic's key sends its latest event to each connection as it
+// subscribes — once, not again when the connection names the key again — and
+// forgets it with the key's last subscriber. Any other topic sends a newcomer
+// nothing that was published before it came.
+func TestTopicHub_LatestTopicSendsItsLatestEventToANewcomer(t *testing.T) {
+	h := newTestTopicHub(t)
+	eventsTo := func(name, to string) []any {
+		var events []any
+		for _, f := range h.sent() {
+			if f.frame.Topic == name && f.to == to {
+				events = append(events, f.frame.Event)
+			}
+		}
+		return events
+	}
+	mustSubscribe(t, h, "a", "last", "k")
+	mustSubscribe(t, h, "a", "open", "k")
+	h.publish("last", "k", "one")
+	h.publish("last", "k", "two")
+	h.publish("open", "k", "missed")
+
+	mustSubscribe(t, h, "b", "last", "k")
+	mustSubscribe(t, h, "b", "open", "k")
+	if got := eventsTo("last", "b"); !slices.Equal(got, []any{"two"}) {
+		t.Errorf("a newcomer to a latest topic was sent %v, want its latest event alone", got)
+	}
+	if got := eventsTo("open", "b"); len(got) != 0 {
+		t.Errorf("a newcomer to a topic that is not latest was sent %v, want nothing", got)
+	}
+	mustSubscribe(t, h, "a", "last", "k")
+	if got := eventsTo("last", "a"); !slices.Equal(got, []any{"one", "two"}) {
+		t.Errorf("a connection naming its key again was sent %v, want only what was published", got)
+	}
+
+	h.drop("a")
+	h.drop("b")
+	mustSubscribe(t, h, "c", "last", "k")
+	if got := eventsTo("last", "c"); len(got) != 0 {
+		t.Errorf("a key with no subscriber left kept its latest event: %v was sent", got)
 	}
 }

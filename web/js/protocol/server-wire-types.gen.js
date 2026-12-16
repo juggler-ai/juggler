@@ -377,6 +377,13 @@
  */
 
 /**
+ * machineEvent is one event of the machine topic.
+ * @typedef {object} MachineEvent
+ * @property {'machine-snapshot'|'machine-down'} type
+ * @property {unknown} [snapshot] - Snapshot is the machine server's sessions event as it sent it: its sessions, recents and installedBuild (machineserver.eventsPayload). Absent from machine-down.
+ */
+
+/**
  * gitJobDetail is what a git job says of itself while it runs and once it has
  * ended.
  * @typedef {object} GitJobDetail

@@ -77,10 +77,11 @@ var serverFrameTypedefs = []frameTypedef{
 	{entry: wireschema.Entry{Name: "ViewerRelayRequestFrame", Value: ViewerRelay{}, Types: frameTypes(frameViewerRelay)}, in: true},
 	{entry: wireschema.Entry{Name: "SubscriptionsFrame", Value: SubscriptionsRequest{}, Types: frameTypes(frameSubscriptions)}, in: true},
 
-	// What a topic-event carries for the git and jobs topics, and what a git
-	// job's detail holds. Not frames, so neither way.
+	// What a topic-event carries for the git, jobs and machine topics, and what
+	// a git job's detail holds. Not frames, so neither way.
 	{entry: wireschema.Entry{Name: "GitChangeEvent", Value: gitChangeEvent{}, Types: []string{gitEventChange}}},
 	{entry: wireschema.Entry{Name: "JobEvent", Value: jobEvent{}, Types: []string{jobEventType}}},
+	{entry: wireschema.Entry{Name: "MachineEvent", Value: machineEvent{}, Types: []string{machineEventSnapshot, machineEventDown}}},
 	{entry: wireschema.Entry{Name: "GitJobDetail", Value: gitJobDetail{}}},
 	{entry: wireschema.Entry{Name: "AgentRunStartFrame", Value: AgentRunStart{}, Types: frameTypes(frameAgentRunStart)}, in: true},
 	{entry: wireschema.Entry{Name: "AgentRunCancelFrame", Value: AgentRunCancel{}, Types: frameTypes(frameAgentRunCancel)}, in: true},

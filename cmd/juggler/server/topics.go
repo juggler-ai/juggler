@@ -32,6 +32,12 @@ import (
 // subscribed — what is published to it still arrives — and its upstream is tried
 // again by the next subscriptions frame naming it, or by retryTopic.
 //
+// Events sent while a connection was not subscribed went nowhere, so a client
+// usually reads the state again on each new connection. A topic whose every
+// event is the whole state (latest) spares it that: the hub keeps each key's
+// latest event while anyone is subscribed to the key, and sends it to each
+// connection as it subscribes.
+//
 // All of a hub's state belongs to one goroutine, which everything else reaches
 // through cmds, so what a connection hears follows every subscription it made
 // before. The goroutine is started on first use: a server no client ever asks
@@ -51,6 +57,9 @@ type topic struct {
 	// watch is the topic's upstream, nil when everything it carries is
 	// published by Publish.
 	watch topicWatch
+	// latest says each event is the key's whole state, so the latest one is
+	// sent to a connection as it subscribes.
+	latest bool
 }
 
 // errUnknownTopic and errTopicRefused are why a subscriptions frame was refused.
@@ -84,6 +93,7 @@ type topicHub struct {
 	clients     map[string]map[topicKey]bool // by connection: what it subscribed to
 	subscribers map[topicKey]map[string]bool // by key: the connections subscribed
 	upstreams   map[topicKey]*topicUpstream  // by key: its upstream, while one runs
+	last        map[topicKey]any             // by key of a latest topic: its latest event
 }
 
 // newTopicHub is a hub of the topics given, which sends its frames with send.
@@ -106,6 +116,7 @@ func newTopicHub(send func(clientID string, frame any), topics ...topic) *topicH
 		clients:     map[string]map[topicKey]bool{},
 		subscribers: map[topicKey]map[string]bool{},
 		upstreams:   map[topicKey]*topicUpstream{},
+		last:        map[topicKey]any{},
 	}
 }
 
@@ -113,7 +124,7 @@ func newTopicHub(send func(clientID string, frame any), topics ...topic) *topicH
 // first use.
 func (s *Server) topicHub() *topicHub {
 	s.topicsOnce.Do(func() {
-		s.topics = newTopicHub(s.viewerSendToClient, s.gitTopic(), s.jobsTopic())
+		s.topics = newTopicHub(s.viewerSendToClient, s.gitTopic(), s.jobsTopic(), s.machineTopic())
 	})
 	return s.topics
 }
@@ -134,6 +145,7 @@ func (h *topicHub) run() {
 				u.stop()
 			}
 			h.upstreams = map[topicKey]*topicUpstream{}
+			h.last = map[topicKey]any{}
 			return
 		}
 	}
@@ -221,6 +233,7 @@ func (h *topicHub) set(t topic, clientID string, want map[string]bool) {
 			mine = map[topicKey]bool{}
 			h.clients[clientID] = mine
 		}
+		joined := !mine[k]
 		mine[k] = true
 		subs := h.subscribers[k]
 		if subs == nil {
@@ -228,6 +241,9 @@ func (h *topicHub) set(t topic, clientID string, want map[string]bool) {
 			h.subscribers[k] = subs
 		}
 		subs[clientID] = true
+		if event, ok := h.last[k]; ok && joined {
+			h.send(clientID, topicEventFrame{Type: frameTopicEvent, Topic: k.topic, Key: k.key, Event: event})
+		}
 		// Named again, an upstream that could not start is tried again.
 		if t.watch != nil && h.upstreams[k] == nil {
 			h.start(t, k)
@@ -253,6 +269,7 @@ func (h *topicHub) release(clientID string, k topicKey) {
 		return
 	}
 	delete(h.subscribers, k)
+	delete(h.last, k)
 	if u := h.upstreams[k]; u != nil {
 		u.stop()
 		delete(h.upstreams, k)
@@ -279,10 +296,14 @@ func (h *topicHub) start(t topic, k topicKey) {
 	h.upstreams[k] = u
 }
 
-// deliver sends event to every connection subscribed to k.
+// deliver sends event to every connection subscribed to k, keeping it as the
+// key's latest for a latest topic.
 func (h *topicHub) deliver(k topicKey, event any) {
 	if len(h.subscribers[k]) == 0 {
 		return
+	}
+	if h.topics[k.topic].latest {
+		h.last[k] = event
 	}
 	frame := topicEventFrame{Type: frameTopicEvent, Topic: k.topic, Key: k.key, Event: event}
 	for clientID := range h.subscribers[k] {

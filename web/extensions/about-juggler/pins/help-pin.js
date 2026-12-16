@@ -153,11 +153,6 @@ injectStylesOnce('help-pin-styles', `
   background: linear-gradient(var(--wash-1), var(--wash-1)), var(--bg-secondary);
 }
 
-.help-pin__tile:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: 0.0625rem;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .help-pin__tile,
   .help-pin__card {

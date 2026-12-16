@@ -249,7 +249,7 @@ func showWindowOnSpace(win *application.WebviewWindow, space string) bool {
 	// Wails takes the window for hidden until its own Show — which makes the
 	// window key. So that waits until the user can see the window: at once if it
 	// is on their Space. Its close button works meanwhile: Wails asks the native
-	// window whether it is on screen (patch 18 in docs/wails-fork.md).
+	// window whether it is on screen (patch 17 in docs/wails-fork.md).
 	shown := false
 	var stop func()
 	stop = win.OnWindowEvent(events.Mac.WindowShow, func(*application.WindowEvent) {

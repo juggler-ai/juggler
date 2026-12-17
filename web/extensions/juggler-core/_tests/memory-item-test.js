@@ -49,7 +49,7 @@ const CORE_TEXT = [
  * @property {string[]} errors Collected error messages.
  */
 
-const TODAY = new Date().toISOString().split('T')[0];
+const TODAY = new Date().toISOString().slice(0, 10);
 
 /**
  * Run memory context-item tests.
@@ -95,6 +95,10 @@ export async function runTests(ctx) {
       messageThread: conversation.rootMessageThread
     });
     item.data.path = path;
+    // The stamp the assertions expect, whatever the clock says by the time
+    // the item writes: a suite that runs across midnight would otherwise
+    // compare yesterday's TODAY with today's entry.
+    item._today = () => TODAY;
     return { item, path };
   }
 

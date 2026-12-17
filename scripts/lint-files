@@ -202,7 +202,7 @@ if [ ${#go_files[@]} -gt 0 ]; then
 		if [ ${#vet_dirs[@]} -gt 0 ]; then
 			ensure_golangci
 			echo "==> golangci-lint --fix (${#vet_dirs[@]} package(s))"
-			"$GOPATH_BIN/golangci-lint" run --fix --timeout=5m "${vet_dirs[@]}" || status=1
+			"$GOPATH_BIN/golangci-lint" run --fix "${vet_dirs[@]}" || status=1
 		fi
 	else
 		echo "==> gofmt (${#go_files[@]} file(s))"
@@ -220,7 +220,7 @@ if [ ${#go_files[@]} -gt 0 ]; then
 
 			ensure_golangci
 			echo "==> golangci-lint (${#vet_dirs[@]} package(s))"
-			"$GOPATH_BIN/golangci-lint" run --timeout=5m "${vet_dirs[@]}" || status=1
+			"$GOPATH_BIN/golangci-lint" run "${vet_dirs[@]}" || status=1
 		fi
 	fi
 fi

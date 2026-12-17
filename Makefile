@@ -1060,7 +1060,7 @@ lint-go: app-icon-embed wails-runtime-embed
 	@$(GOVET) $(GO_PACKAGES)
 	@$(GOVET) -tags production $(GO_PACKAGES)
 	@scripts/ensure-go-tool golangci-lint "$(GOLANGCI_LINT_VERSION)"
-	@$(subst \,/,$(shell go env GOPATH))/bin/golangci-lint run --timeout=5m $(GO_PACKAGES)
+	@$(subst \,/,$(shell go env GOPATH))/bin/golangci-lint run $(GO_PACKAGES)
 
 ## lint-deadcode: Find Go functions that no program reaches. Three passes of
 ## deadcode run one after another, each answering a different question, and
@@ -1280,7 +1280,7 @@ fix-fmt:
 ## lint-go; embeds regenerated first so the fixers typecheck against the real build.
 fix-go: app-icon-embed wails-runtime-embed
 	@scripts/ensure-go-tool golangci-lint "$(GOLANGCI_LINT_VERSION)"
-	@$(subst \,/,$(shell go env GOPATH))/bin/golangci-lint run --fix --timeout=5m $(GO_PACKAGES)
+	@$(subst \,/,$(shell go env GOPATH))/bin/golangci-lint run --fix $(GO_PACKAGES)
 
 ## fix-js: eslint --fix over the same tree and config as lint-js.
 fix-js: node-deps

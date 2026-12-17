@@ -1418,6 +1418,17 @@ func (a *appState) buildWindow(view windowView, saved core.WindowState, hasSaved
 	win.RegisterKeyBinding("Ctrl+Shift+Tab", func(_ application.Window) {
 		win.ExecJS("window.dispatchEvent(new CustomEvent('juggler:recent-tab',{detail:{direction:'prev'}}))")
 	})
+	// ⌘1–⌘9 (Ctrl+1–9 elsewhere) raise the app's Nth window (raiseWindowNumber).
+	// Claimed here rather than by the page, so they reach every window whatever
+	// it shows and wherever focus is in it — a page framed in another, a pin's
+	// own frame, a stand-in, another machine's page. Raising another window
+	// leaves everything in this one as it was, a dialog waiting on the user
+	// included, so nothing in the page needs to stand the key down.
+	for n := 1; n <= 9; n++ {
+		win.RegisterKeyBinding("CmdOrCtrl+"+strconv.Itoa(n), func(_ application.Window) {
+			go a.raiseWindowNumber(n)
+		})
+	}
 
 	openerRestored := false
 	if opts.openedBy != "" {

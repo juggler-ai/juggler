@@ -4,8 +4,8 @@
 
 /**
  * Where a project's page goes when the user picks a project, or a
- * conversation in one, from the session switcher (components/session-popover.js),
- * ⇧⌘J or ⌘1–9 ({@link goTo}).
+ * conversation in one, from the session switcher (components/session-popover.js)
+ * or ⇧⌘J ({@link goTo}).
  *
  * A window belongs to a server and shows its page or one of its sessions, so
  * a pick switches the window in place:

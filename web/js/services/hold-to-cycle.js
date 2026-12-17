@@ -2,9 +2,8 @@
 //     ██ ██ ██ ██ ▄▄ ██ ▄▄ ██    ██▄▄  ██▄█▄   Copyright (c) 2026 Julian Storer
 //   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   AGPL-3.0-or-later - see LICENSE
 
-import keyShortcutManager, { eventMatchesBinding } from './key-shortcut-manager.js';
+import keyShortcutManager, { eventMatchesBinding, scopeAllows } from './key-shortcut-manager.js';
 import { recordUsage } from './guidance/usage-signals.js';
-import { isForeignPopupOpen } from '../utils/popup-manager.js';
 
 /**
  * HoldToCycleController — the shared "Alt-Tab" gesture behind the strategy,
@@ -370,16 +369,20 @@ export function defaultShouldHandle(e) {
  * client's own target resolver finds the selector to drive no matter where focus
  * sits (composer, a selected context item, a conversation column), so the gate's
  * only job is to keep the chord from leaking to a FOREIGN overlay that owns the
- * keyboard. It stands down while any modal or other component's popup/dropdown is
- * open, but never for the gesture's OWN HUD popups, whose ids are allow-listed
- * (holding to open the cycler's menu, or a re-press to keep cycling, must not be
- * gated out by the very popup the gesture just opened).
+ * keyboard — by the same scope rule the shortcut manager's own dispatcher applies
+ * (key-shortcut-manager.js `scopeAllows`). It never stands down for the gesture's
+ * OWN HUD popups, whose ids are allow-listed (holding to open the cycler's menu,
+ * or a re-press to keep cycling, must not be gated out by the very popup the
+ * gesture just opened).
  * @param {string[]} [ownPopupIds] - Popup ids that are this gesture's own HUD and
  *   therefore do NOT count as foreign.
+ * @param {import('./key-shortcut-manager.js').ShortcutScope} [scope] - The
+ *   gesture's scope: `'workspace'` stands down for any foreign surface,
+ *   `'window'` only for a foreign modal.
  * @returns {(e: KeyboardEvent|null) => boolean} A `shouldHandle` gate for the config.
  */
-export function popupAwareShouldHandle(ownPopupIds = []) {
-  return () => !isForeignPopupOpen(ownPopupIds);
+export function popupAwareShouldHandle(ownPopupIds = [], scope = 'workspace') {
+  return () => scopeAllows(scope, ownPopupIds);
 }
 
 export default HoldToCycleController;

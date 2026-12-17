@@ -32,10 +32,10 @@
  * finger has one more way out: the board can be swiped back off the edge it
  * arrived from, as the conversation drawer and a bottom sheet can.
  *
- * The board's chords are dispatched here rather than by the shortcut manager: an
- * open board holds a popup token, and the manager stands every command down
- * behind an overlay — which is right for every command except the ones aimed at
- * this one.
+ * The board's own chords — the toggle and ⌥⌘←/→ — are window-scope commands
+ * (key-shortcut-manager.js), so they fire over the floating board's panel token
+ * as ⌘K and the session numbers do, and only a modal stands them down. ⌘F is
+ * the conversation's command, which the board claims while it is in front.
  * @module components/pinboard-shell
  */
 
@@ -45,8 +45,8 @@ import pinboardView from '../services/pinboard-view.js';
 import pinboardItemRegistry from '../registries/pinboard-item-registry.js';
 import wsService from '../services/websocket.js';
 import { REGISTRIES_RELOADED } from '../registries/reload-registries.js';
-import keyShortcutManager, { eventMatchesBinding } from '../services/key-shortcut-manager.js';
-import { markPopupOpen, isAnyPopupOpen } from '../utils/popup-manager.js';
+import keyShortcutManager from '../services/key-shortcut-manager.js';
+import { markPopupOpen } from '../utils/popup-manager.js';
 import { attachSwipeDismiss } from '../utils/swipe-dismiss.js';
 import { holdLifted } from '../utils/reorder-drag.js';
 import { errorText } from '../../sdk/lib/error-utils.js';
@@ -62,8 +62,9 @@ import './pinboard-panel.js';
 const WIDTH_PREF = 'juggler-pinboard-width';
 
 /**
- * The popup id the docked board's token is held under, so its own Ctrl+Tab
- * switcher can tell the board from an overlay on top of it.
+ * The popup id the floating board's token is held under, so its own Ctrl+Tab
+ * switcher can tell the board from an overlay on top of it, and the surface its
+ * ⌘F claim is made for.
  */
 const PINBOARD_POPUP_ID = 'pinboard';
 
@@ -148,7 +149,10 @@ class PinboardShell extends JugglerElement {
     // Enabling or disabling an extension can be what gives the board its first
     // item type, or takes its last one away.
     this.onDocument(REGISTRIES_RELOADED, () => this._syncVisibility());
-    this.onDocument('keydown', (e) => this._onKeyDown(/** @type {KeyboardEvent} */ (e)));
+    this.addCleanup(keyShortcutManager.register('toggle-pinboard', () => this._toggleFromKey()));
+    this.addCleanup(keyShortcutManager.register('prev-pin', () => this._cyclePins(-1)));
+    this.addCleanup(keyShortcutManager.register('next-pin', () => this._cyclePins(1)));
+    this.addCleanup(keyShortcutManager.claim('find-in-conversation', PINBOARD_POPUP_ID, () => this._openFind()));
     // The board's width is in rem and its room is the window's, so it is laid
     // out again whenever either changes size.
     this.onWindow('resize', () => this._syncDock());
@@ -402,15 +406,17 @@ class PinboardShell extends JugglerElement {
    * then. Escape and the browser/mobile Back button dismiss via popup-manager.
    * The token is held with markPopupOpen rather than registerOpenPopup, so the
    * board is not closed by the add picker (or any other menu) opening over it;
-   * its id only lets the board's own Ctrl+Tab tell it from those. A docked board
-   * holds none: the shortcut manager stands every command down behind a token,
-   * and a board kept open beside the conversation would switch them all off.
+   * its id lets the board's own Ctrl+Tab tell it from those, and its ⌘F claim
+   * know it is in front. It is a panel: window-scope keys (⌘K, the session
+   * numbers, the board's own) go on past it, and workspace keys stand down for
+   * the conversation it covers. A docked board holds none: it covers nothing, and
+   * a token would stand the conversation's keys down beside it.
    * @private
    */
   _syncPopup() {
     const wanted = pinboardView.isOpen() && !isPinboardView() && !this.isDocked();
     if (wanted && !this._releasePopup) {
-      this._releasePopup = markPopupOpen(() => pinboardView.close(), PINBOARD_POPUP_ID);
+      this._releasePopup = markPopupOpen(() => pinboardView.close(), { id: PINBOARD_POPUP_ID, kind: 'panel' });
     } else if (!wanted && this._releasePopup) {
       this._releasePopup();
       this._releasePopup = null;
@@ -536,28 +542,17 @@ class PinboardShell extends JugglerElement {
   }
 
   /**
-   * The board's own chord. Dispatched here rather than through the shortcut
-   * manager's loop: while the board is open it holds a popup token, and the
-   * manager suppresses every command behind an overlay — including this one.
-   * @param {KeyboardEvent} e - The keydown.
+   * The toggle chord (⌥⌘P). Window scope, so it closes the floating board over
+   * the board's own token, and a modal stands it down either way.
+   * @returns {boolean} True when the keystroke was the board's.
    * @private
    */
-  _onKeyDown(e) {
-    if (e.isComposing || e.keyCode === 229) return;
-    if (this.hidden) return;
-    if (this._cyclePins(e)) return;
-    if (this._openFind(e)) return;
+  _toggleFromKey() {
     // Nothing to toggle when the board is the window: closing it would mean
     // closing the window, which is what the window's own controls are for.
-    if (isPinboardView()) return;
-    const bindings = keyShortcutManager.getBindings('toggle-pinboard');
-    if (!bindings.some((binding) => eventMatchesBinding(binding, e))) return;
-    // Opening the board over a modal would put it behind that modal's own
-    // dismissal; closing it from inside is the whole reason this lives here.
-    if (!pinboardView.isOpen() && isAnyPopupOpen()) return;
-    e.preventDefault();
-    e.stopPropagation();
+    if (this.hidden || isPinboardView()) return false;
     this._toggle();
+    return true;
   }
 
   /**
@@ -569,49 +564,33 @@ class PinboardShell extends JugglerElement {
    * the board still moves. That is the whole job — one gesture that is never
    * anyone else's.
    *
-   * Only while the board is open, and it fires over the board's own popup token
-   * exactly as the toggle above does: keys aimed at an overlay are the reason
-   * both of them live here.
-   * @param {KeyboardEvent} e - The keydown.
+   * Only while the board is open; a closed board leaves the key alone.
+   * @param {number} delta - -1 for the previous pin, 1 for the next.
    * @returns {boolean} True when the keystroke was the board's.
    * @private
    */
-  _cyclePins(e) {
-    if (!pinboardView.isOpen()) return false;
-    for (const [id, delta] of /** @type {[string, number][]} */ ([['prev-pin', -1], ['next-pin', 1]])) {
-      if (!keyShortcutManager.getBindings(id).some((binding) => eventMatchesBinding(binding, e))) continue;
-      e.preventDefault();
-      e.stopPropagation();
-      pinboardView.selectRelative(delta);
-      return true;
-    }
-    return false;
+  _cyclePins(delta) {
+    if (this.hidden || !pinboardView.isOpen()) return false;
+    pinboardView.selectRelative(delta);
+    return true;
   }
 
   /**
-   * Open the find bar on the pin being read.
-   *
-   * Dispatched here for the same reason the toggle above is: an open board holds
-   * a popup token, so ⌘F never reaches the shortcut manager's handler from in
-   * here. It shares that handler's binding, since it is the same command aimed
-   * at whatever is in front — and falls through untouched when the board has no
-   * pin to search, leaving the browser's own find to it.
-   * @param {KeyboardEvent} e - The keydown.
+   * Open the find bar on the pin being read: the board's claim on ⌘F, asked
+   * while the board is in front, ahead of the conversation's own handler. It is
+   * the same command aimed at whatever is in front — and passes the key on when
+   * the board has no pin to search, leaving the browser's own find to it.
    * @returns {boolean} True when the keystroke was the board's.
    * @private
    */
-  _openFind(e) {
-    if (!pinboardView.isOpen()) return false;
+  _openFind() {
+    if (this.hidden || !pinboardView.isOpen()) return false;
     // Beside the conversation, the board is not what is in front: ⌘F is the
     // conversation's unless the reader is in the board.
     const focused = document.activeElement;
     if (this.isDocked() && !(focused && this.contains(focused))) return false;
-    const bindings = keyShortcutManager.getBindings('find-in-conversation');
-    if (!bindings.some((binding) => eventMatchesBinding(binding, e))) return false;
     const content = /** @type {any} */ (this.querySelector('pinboard-content'));
     if (!content?.getFindTarget?.()) return false;
-    e.preventDefault();
-    e.stopPropagation();
     findBar.open(content);
     return true;
   }

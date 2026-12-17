@@ -24,7 +24,7 @@ import pinboardStore from '../../js/services/pinboard-store.js';
 import pinboardView from '../../js/services/pinboard-view.js';
 import pinboardItemRegistry from '../../js/registries/pinboard-item-registry.js';
 import wsService from '../../js/services/websocket.js';
-import { isMac } from '../../js/services/key-shortcut-manager.js';
+import keyShortcutManager, { isMac } from '../../js/services/key-shortcut-manager.js';
 import { REGISTRIES_RELOADED } from '../../js/registries/reload-registries.js';
 import { listUnsavedWork } from '../../js/services/unsaved-work.js';
 import { __resetPopupManagerForTests, isAnyPopupOpen } from '../../js/utils/popup-manager.js';
@@ -895,8 +895,7 @@ export async function runTests(_ctx) {
     });
 
     await run('the shortcut opens the board and closes it again from inside', async () => {
-      // The chord is dispatched by the shell precisely so it still fires over the
-      // board's own popup token — the manager suppresses commands behind one.
+      // The chord is window-scoped, so it fires over the board's own panel token.
       const { shell, teardown } = await mountShell([]);
       try {
         document.body.dispatchEvent(chord());
@@ -905,6 +904,31 @@ export async function runTests(_ctx) {
         assert(!shell.classList.contains('is-open'),
           'the chord must close the board it opened, not stand down behind it');
       } finally {
+        teardown();
+      }
+    });
+
+    // The floating board is a panel the user works beside: keys aimed at the
+    // window (⌘K, the session numbers, ⇧⌘J) go on past it, while keys aimed at
+    // the conversation it covers stand down.
+    await run('window keys go on past the floating board, and the conversation\'s stand down', async () => {
+      const { teardown } = await mountShell([]);
+      const handlers = /** @type {any} */ (keyShortcutManager)._handlers;
+      const saved = new Map(['jump-to-attention', 'jump-to-attention-anywhere'].map((id) => [id, handlers.get(id)]));
+      /** @type {string[]} */
+      const fired = [];
+      const undo = [...saved.keys()].map((id) => keyShortcutManager.register(id, () => { fired.push(id); return true; }));
+      const mod = isMac() ? { metaKey: true } : { ctrlKey: true };
+      try {
+        pinboardView.open();
+        assert(isAnyPopupOpen(), 'the floating board holds its token');
+        document.body.dispatchEvent(new KeyboardEvent('keydown', { ...mod, shiftKey: true, key: 'J', bubbles: true, cancelable: true }));
+        assert(fired.join() === 'jump-to-attention-anywhere', `a window key must fire over the board, got [${fired.join()}]`);
+        document.body.dispatchEvent(new KeyboardEvent('keydown', { ...mod, key: 'j', bubbles: true, cancelable: true }));
+        assert(fired.length === 1, `a conversation key must stand down behind it, got [${fired.join()}]`);
+      } finally {
+        for (const off of undo) off();
+        for (const [id, handler] of saved) if (handler) handlers.set(id, handler);
         teardown();
       }
     });

@@ -14,7 +14,7 @@
  * It tells this project's session from the others by its link — the page's
  * base path, /p/<key>, with its trailing slash — and lists what needs the
  * user across all of them, oldest wait first (needsAcross). The session
- * switcher, ⇧⌘J and ⌘1–9 read it.
+ * switcher and ⇧⌘J read it.
  *
  * The feed is available while it has a snapshot, the session says its stream
  * is up, and the page's socket is open. A session with no machine server

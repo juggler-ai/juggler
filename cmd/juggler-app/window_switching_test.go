@@ -177,6 +177,33 @@ func TestANewWindowForAnOpenProjectRaisesIt(t *testing.T) {
 	}
 }
 
+// TestTheNumberKeysRaiseTheNthWindowOfAnyServer: ⌘1–⌘9 count the app's main
+// windows in the order they were opened, whatever server each shows — a window
+// on another machine's server and a stand-in count as much as a local
+// project's. A board is part of its window and is not counted.
+func TestTheNumberKeysRaiseTheNthWindowOfAnyServer(t *testing.T) {
+	raised := recordRaises(t)
+	a := newTestAppState(t)
+	// Registered out of order, and past w9, so the count is by number, not by
+	// map order or by string.
+	registerWindow(a, &winEntry{id: "w10", role: roleMain, view: windowView{spec: windowSpec{project: "/work/late"}}})
+	registerWindow(a, &winEntry{id: "w3", role: roleMain, view: windowView{spec: windowSpec{url: "http://devbox:8080", connected: true}}})
+	registerWindow(a, &winEntry{id: "w2", role: rolePinboardFor("b"), board: "b", view: windowView{spec: windowSpec{project: "/work/beta"}}})
+	registerWindow(a, &winEntry{id: "w1", role: roleMain, view: windowView{spec: windowSpec{project: "/work/beta"}}})
+	registerWindow(a, &winEntry{id: "w5", role: roleMain, view: windowView{spec: windowSpec{project: "/work/gone"}, standIn: &standIn{kind: standInFailed}}})
+
+	for n, want := range map[int]string{1: "w1", 2: "w3", 3: "w5", 4: "w10"} {
+		*raised = nil
+		if !a.raiseWindowNumber(n) || len(*raised) != 1 || (*raised)[0] != (raise{want, ""}) {
+			t.Errorf("window %d raised %+v, want %s", n, *raised, want)
+		}
+	}
+	*raised = nil
+	if a.raiseWindowNumber(5) || len(*raised) != 0 {
+		t.Errorf("window 5 of 4 raised %+v, want nothing", *raised)
+	}
+}
+
 // TestServerPageMovesALocalProjectWindowToItsServersPage: Home's Show server
 // page in a project window shows this machine's server's page in that window,
 // which is filed as an empty window from then on — the way to another server

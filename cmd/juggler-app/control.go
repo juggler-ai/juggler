@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -591,6 +592,29 @@ func (a *appState) raiseMainWindow(e *winEntry, conversation string, matches fun
 		return false
 	}
 	raiseWindow(match, conversation)
+	return true
+}
+
+// raiseWindowNumber raises the nth main window, counting from 1 in the order
+// the windows were opened, and reports whether there was one: ⌘1–⌘9 (Ctrl+1–9
+// off macOS), which every window claims natively (openWindow). Every main window
+// counts, whatever it shows — a project's session, a server's page, a window on
+// another machine's server, a stand-in. A board does not: it is part of the
+// window it was detached from.
+func (a *appState) raiseWindowNumber(n int) bool {
+	var mains []*winEntry
+	a.reg(func(st *regState) {
+		for _, w := range st.windows {
+			if w.role == roleMain {
+				mains = append(mains, w)
+			}
+		}
+	})
+	if n < 1 || n > len(mains) {
+		return false
+	}
+	sort.Slice(mains, func(i, j int) bool { return winNum(mains[i].id) < winNum(mains[j].id) })
+	raiseWindow(mains[n-1], "")
 	return true
 }
 

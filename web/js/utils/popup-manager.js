@@ -45,16 +45,62 @@ const POPUP_OPENED_EVENT = 'popup-opened';
 const POPUP_CLOSE_ALL_EVENT = 'popup-close-all';
 
 /**
- * The currently-open popups/modals, each token → its optional close handler. A
- * popup is open from the moment it acquires a token until it releases it. Lets
- * unrelated components (e.g. the composer) tell whether an Escape keypress is
- * meant to dismiss a popup rather than act on the input behind it. A Map (not a
- * Set) so `closeAllPopups()` can drive each surface's own dismissal — and in
- * LIFO order, since insertion order is preserved.
- * @type {Map<number, (() => void)|null>}
+ * What an open surface is to the keyboard — which shortcuts may still fire while
+ * it is up (key-shortcut-manager.js `scopeAllows`):
+ *
+ * - `'modal'` waits on the user: a confirm or prompt, a dialog, an overlay
+ *   holding the window until it is answered or dismissed. Only app-scope
+ *   commands (quit, zoom) fire over it. The default: a surface that says
+ *   nothing about itself is assumed to be one.
+ * - `'transient'` is a menu, dropdown, popover or drawer — light-dismissed and
+ *   gone the moment attention moves. Window-scope commands fire over it and
+ *   close it once they have acted.
+ * - `'panel'` is a surface the user put up and works in beside the rest of the
+ *   window: the floating pinboard. Window-scope commands fire over it and leave
+ *   it where it is.
+ *
+ * Every kind stands workspace-scope commands down: those act on what is behind.
+ * @typedef {'modal'|'transient'|'panel'} PopupKind
+ */
+
+/**
+ * One open surface's registration.
+ * @typedef {object} PopupEntry
+ * @property {(() => void)|null} onClose - Closes it for `closeAllPopups()`; null
+ *   for a surface that hears the close-all event instead.
+ * @property {PopupKind} kind - What it is to the keyboard.
+ * @property {string|undefined} id - The surface's popup id, if it has one.
+ * @property {(() => void)|null} dismiss - Closes it alone, for a window-scope
+ *   command acting over it; null when nothing can.
+ */
+
+/**
+ * The currently-open popups/modals, token → registration. A popup is open from
+ * the moment it acquires a token until it releases it. Lets unrelated components
+ * (e.g. the composer) tell whether an Escape keypress is meant to dismiss a popup
+ * rather than act on the input behind it, and the shortcut gate tell which keys
+ * the surfaces in front leave alone. A Map (not a Set) so `closeAllPopups()` can
+ * drive each surface's own dismissal — and in LIFO order, since insertion order
+ * is preserved; the last entry is the surface in front.
+ * @type {Map<number, PopupEntry>}
  */
 const openPopups = new Map();
 let nextPopupToken = 0;
+
+/**
+ * Take a token for an open surface.
+ * @param {PopupEntry} entry - Its registration.
+ * @returns {() => void} Idempotent release.
+ */
+function openToken(entry) {
+  const token = nextPopupToken++;
+  openPopups.set(token, entry);
+  pushOverlayStateIfFirst();
+  return () => {
+    if (!openPopups.delete(token)) return;
+    releaseOverlayStateIfLast();
+  };
+}
 
 /**
  * Mark a popup/modal as open. Returns a release function to call exactly once
@@ -66,21 +112,22 @@ let nextPopupToken = 0;
  * nothing.
  *
  * Pass `id` as well to make the surface nameable: a window-wide gesture can then
- * allow-list it in {@link isForeignPopupOpen}. Naming it opts into nothing else —
- * no mutual exclusion, so it is not closed when another popup opens over it.
+ * allow-list it in {@link isForeignPopupOpen}, and a surface can claim commands
+ * while it is in front ({@link isSurfaceInFront}). Naming it opts into nothing
+ * else — no mutual exclusion, so it is not closed when another popup opens over
+ * it.
+ *
+ * Pass `kind` for anything that is not a modal (see {@link PopupKind}).
  * @param {() => void} [onClose] - Idempotent handler that closes this surface.
- * @param {string} [id] - The surface's popup id.
+ * @param {{id?: string, kind?: PopupKind}} [options]
  * @returns {() => void} Release function that marks the popup closed.
  */
-export function markPopupOpen(onClose, id) {
-  const token = nextPopupToken++;
-  openPopups.set(token, onClose || null);
+export function markPopupOpen(onClose, { id, kind = 'modal' } = {}) {
+  const releaseToken = openToken({ onClose: onClose || null, kind, id, dismiss: onClose || null });
   const releaseId = id ? registerPopupId(id, onClose || (() => {})) : null;
-  pushOverlayStateIfFirst();
   return () => {
-    if (!openPopups.delete(token)) return;
     releaseId?.();
-    releaseOverlayStateIfLast();
+    releaseToken();
   };
 }
 
@@ -93,24 +140,73 @@ export function isAnyPopupOpen() {
 }
 
 /**
- * Whether any popup/modal is open OTHER than the ones named in `ownIds`. The
- * gate for window-wide shortcuts (the model/thinking cyclers): they must fire
- * over their OWN cycling HUD — which registers as a popup the moment the gesture
- * opens it — while still standing down for any FOREIGN overlay. Two kinds of
- * open popup count as foreign: an id-keyed popup (via {@link registerOpenPopup})
- * whose id is not in `ownIds`, and any id-less popup (a modal registered through
- * {@link markPopupOpen} directly, which has no id to allow-list). Every id-keyed
- * popup adds exactly one entry to both registries, so an `openPopups` count
- * above the id-keyed count means at least one id-less (modal) popup is open too.
+ * The open surfaces not named in `ownIds`. A gesture's own HUD — which registers
+ * as a popup the moment the gesture opens it — is never in its own way; an
+ * id-less surface can never be allow-listed, so it is always foreign.
+ * @param {string[]} ownIds - Popup ids that do NOT count as foreign.
+ * @returns {PopupEntry[]} The foreign ones, oldest first.
+ */
+function foreignPopups(ownIds) {
+  const own = new Set(ownIds);
+  return [...openPopups.values()].filter((entry) => !entry.id || !own.has(entry.id));
+}
+
+/**
+ * Whether any popup/modal of any kind is open OTHER than the ones named in
+ * `ownIds`: what stands a workspace-scope shortcut down.
  * @param {string[]} [ownIds] - Popup ids that do NOT count as foreign.
  * @returns {boolean} True if a popup outside `ownIds` is open.
  */
 export function isForeignPopupOpen(ownIds = []) {
-  const own = new Set(ownIds);
-  for (const id of openPopupsById.keys()) {
-    if (!own.has(id)) return true;
-  }
-  return openPopups.size > openPopupsById.size;
+  return foreignPopups(ownIds).length > 0;
+}
+
+/**
+ * Whether a modal (see {@link PopupKind}) is open other than the ones named in
+ * `ownIds`: what stands a window-scope shortcut down.
+ * @param {string[]} [ownIds] - Popup ids that do NOT count as foreign.
+ * @returns {boolean} True if a foreign modal is open.
+ */
+export function isForeignModalOpen(ownIds = []) {
+  return foreignPopups(ownIds).some((entry) => entry.kind === 'modal');
+}
+
+/**
+ * Whether the surface with this popup id is the one in front: its token is the
+ * most recently taken, or — for a surface that holds none, as a docked board
+ * does — nothing is open at all. A surface claims its commands only while this
+ * holds, so a menu or modal opened over it gets the keys instead.
+ * @param {string} id - The surface's popup id.
+ * @returns {boolean} True when nothing is open over it.
+ */
+export function isSurfaceInFront(id) {
+  /** @type {PopupEntry|undefined} */
+  let top;
+  for (const entry of openPopups.values()) top = entry;
+  return !top || top.id === id;
+}
+
+/**
+ * Note the transient surfaces open now (menus, popovers, the drawer — not
+ * `ownIds`), for a window-scope command to close once it has acted: it is going
+ * somewhere else, and they belong to where it was. Snapshotted before the
+ * command runs, so whatever the command itself opens is left alone.
+ * @param {string[]} [ownIds] - Popup ids to leave open.
+ * @returns {() => void} Closes those of them still open, newest first.
+ */
+export function snapshotTransientPopups(ownIds = []) {
+  const transient = foreignPopups(ownIds).filter((entry) => entry.kind === 'transient');
+  return () => {
+    const open = new Set(openPopups.values());
+    for (const entry of transient.reverse()) {
+      if (!open.has(entry)) continue;
+      try {
+        entry.dismiss?.();
+      } catch (e) {
+        console.error('[PopupManager] close handler failed:', e);
+      }
+    }
+  };
 }
 
 /**
@@ -180,7 +276,7 @@ export async function __settlePopupHistoryForTests(timeoutMs = 1000) {
  */
 export function closeAllPopups() {
   // Snapshot first: each onClose mutates openPopups via its release fn.
-  const handlers = [...openPopups.values()].filter(Boolean).reverse();
+  const handlers = [...openPopups.values()].map((entry) => entry.onClose).filter(Boolean).reverse();
   for (const onClose of handlers) {
     try {
       /** @type {() => void} */ (onClose)();
@@ -253,8 +349,10 @@ function onOtherPopupOpened(ownPopupId, closeHandler) {
   // The subscription is registered on open and cleaned up on close, so its
   // lifetime IS the popup's open duration — making this the single place that
   // marks dropdowns/menus open for isAnyPopupOpen(). (Callers MUST register on
-  // open, not at mount, or the open-state would stick forever.)
-  const releaseOpenState = markPopupOpen();
+  // open, not at mount, or the open-state would stick forever.) It closes on the
+  // close-all event below rather than through closeAllPopups' handler list, so
+  // its handler is held only to dismiss it alone.
+  const releaseOpenState = openToken({ onClose: null, kind: 'transient', id: ownPopupId, dismiss: closeHandler });
 
   /** @param {Event} e */
   const popupHandler = (e) => {

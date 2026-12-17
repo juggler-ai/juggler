@@ -7,6 +7,8 @@ the current release). The project follows semantic versioning.
 ## [Unreleased]
 
 - Fixed Claude Code sub-threads reporting a false "Compaction can't make room" error
+- Fixed window shortcuts like ⌘K and ⇧⌘J not working while the Pinboard is open
+- ⌘1–9 now switch between windows, remote servers' included, rather than sessions
 
 ## [0.8.7] - 2026-12-15
 

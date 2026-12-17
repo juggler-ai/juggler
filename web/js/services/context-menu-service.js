@@ -622,7 +622,7 @@ function showMenu(items, x, y, anchor) {
   _openMenu = menu;
   _anchor = anchor || null;
   // Escape and the browser/mobile Back button dismiss via popup-manager.
-  _releaseOpenState = markPopupOpen(() => closeMenu());
+  _releaseOpenState = markPopupOpen(() => closeMenu(), { kind: 'transient' });
 
   // Layout size, not getBoundingClientRect: the menu is already scaling up
   // through its entrance (popup-surface.css), and the clamp is for the size it

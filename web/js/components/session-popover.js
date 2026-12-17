@@ -39,7 +39,7 @@
  */
 
 import HoldToCycleController, { popupAwareShouldHandle } from '../services/hold-to-cycle.js';
-import { isMac } from '../services/key-shortcut-manager.js';
+import keyShortcutManager, { isMac } from '../services/key-shortcut-manager.js';
 import { registerOpenPopup } from '../utils/popup-manager.js';
 import { dragGuard } from '../utils/drag-guard.js';
 import { machineFeed } from '../services/machine-feed.js';
@@ -115,8 +115,9 @@ export class SessionPopover {
     this._controller = new HoldToCycleController({
       shortcutId: 'switch-session',
       modifierKeys: [isMac() ? 'Meta' : 'Control'],
-      // Window-wide, standing down for any overlay but its own.
-      shouldHandle: popupAwareShouldHandle([SESSION_SWITCHER_POPUP_ID]),
+      // Window-wide, and window-scoped: it fires over menus and the floating
+      // board, standing down only for a modal waiting on the user.
+      shouldHandle: popupAwareShouldHandle([SESSION_SWITCHER_POPUP_ID], keyShortcutManager.scopeOf('switch-session')),
       onGestureStart: () => this._open(true),
       onCycle: () => { this._sw?.step(); },
       onCommit: () => this._commitGesture(),

@@ -508,14 +508,16 @@ class UIEventManager {
       // holds a popup token for as long as it is up. That is what makes the
       // mobile/browser Back button dismiss it instead of navigating away from
       // the conversation, and what gives it its Escape — both route through
-      // popup-manager's closeAllPopups, which calls the handler below.
+      // popup-manager's closeAllPopups, which calls the handler below. It is
+      // transient: a window-level key (⌘K, a session's number) goes on past it,
+      // and closes it behind.
       //
       // Releasing before re-taking keeps this at one token even if the drawer is
       // set to a state it already holds; the single sentinel history entry
       // survives that swap, since its retraction is deferred a macrotask and
       // re-checks whether anything is open.
       this._releaseSidebarPopup?.();
-      this._releaseSidebarPopup = open ? markPopupOpen(close) : null;
+      this._releaseSidebarPopup = open ? markPopupOpen(close, { kind: 'transient' }) : null;
     };
     const isOpen = () => document.body.classList.contains('sidebar-open');
     const close = () => setOpen(false);

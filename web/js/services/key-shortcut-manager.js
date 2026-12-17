@@ -27,7 +27,9 @@
  * @module services/key-shortcut-manager
  */
 
-import { isAnyPopupOpen } from '../utils/popup-manager.js';
+import {
+  isAnyPopupOpen, isForeignPopupOpen, isForeignModalOpen, isSurfaceInFront, snapshotTransientPopups,
+} from '../utils/popup-manager.js';
 import { hasNativeHost } from '../../sdk/lib/window-control.js';
 import { markForTranslation, t } from '../../sdk/lib/i18n.js';
 import { recordUsage } from './guidance/usage-signals.js';
@@ -83,15 +85,48 @@ import { recordUsage } from './guidance/usage-signals.js';
  *   page through text (⇧⇞ selects a page) — a field that doesn't scroll has
  *   nothing to page through.
  * @property {boolean} [external] - This shortcut's dispatch is owned by a
- *   dedicated controller (e.g. the strategy switcher's hold-to-cycle UX). The
- *   manager still lists it (settings, tooltips) but never dispatches it — the
- *   owner reads {@link KeyShortcutManager#getBinding} and matches itself via
+ *   dedicated controller (e.g. the strategy switcher's hold-to-cycle UX), or by
+ *   the desktop app natively (⌘1–⌘9). The manager still lists it (settings,
+ *   tooltips) but never dispatches it — a controller in the page reads
+ *   {@link KeyShortcutManager#getBinding} and matches itself via
  *   {@link eventMatchesBinding}.
- * @property {boolean} [overOverlays] - The command fires while an overlay (modal,
- *   menu, the open pinboard) holds the keyboard, which suppresses every other
- *   command. For an app-level command no overlay has a meaning for — Quit, whose
- *   counterpart in a native menu bar is never blocked by what the page shows.
+ * @property {ShortcutScope} [scope] - What the command acts on, which decides
+ *   the open surfaces it still fires over ({@link scopeAllows}). Default
+ *   `'workspace'`.
  */
+
+/**
+ * What a command acts on, and so which open surfaces (popup-manager.js
+ * `PopupKind`) it fires over:
+ *
+ * - `'workspace'` — the conversations and tabs behind whatever is in front. Any
+ *   open surface stands it down: a key aimed at the page must not land on what
+ *   the user cannot see.
+ * - `'window'` — the window as a whole: going to another session or project,
+ *   opening a window, Settings, the pinboard. It fires over menus and panels,
+ *   closing the menus once it has acted; only a modal waiting on the user stands
+ *   it down.
+ * - `'app'` — nothing on screen: quit, zoom, whose native menu-bar counterparts
+ *   no page overlay blocks. It fires over everything.
+ * @typedef {'workspace'|'window'|'app'} ShortcutScope
+ */
+
+/**
+ * Whether a command of this scope may fire with the surfaces now open. The one
+ * gate every shortcut path asks — the dispatcher below, and the hold-to-cycle
+ * controllers that dispatch their own (hold-to-cycle.js
+ * `popupAwareShouldHandle`) — so a key cannot fire over a surface from one path
+ * and stand down for it on another.
+ * @param {ShortcutScope} [scope] - The command's scope.
+ * @param {string[]} [ownIds] - Popup ids that are the command's own surfaces
+ *   (a gesture's HUD), never in its way.
+ * @returns {boolean} True when nothing open stands it down.
+ */
+export function scopeAllows(scope = 'workspace', ownIds = []) {
+  if (scope === 'app') return true;
+  if (scope === 'window') return !isForeignModalOpen(ownIds);
+  return !isForeignPopupOpen(ownIds);
+}
 
 /** @returns {boolean} True on macOS-family platforms (⌘ is the command modifier). */
 export function isMac() {
@@ -297,8 +332,8 @@ export function formatBindingLabel(binding, mac) {
 }
 
 /** What each ⌘1–⌘9 does, said once for the nine. */
-const PROJECT_KEY_DESCRIPTION = markForTranslation('Go to that open session, counting in the order they '
-  + 'were opened. Desktop app only.');
+const WINDOW_KEY_DESCRIPTION = markForTranslation('Bring that window to the front, counting in the order '
+  + 'the windows were opened, whichever server each shows. Desktop app only.');
 
 /**
  * The central shortcut table. Add a customisable command here and nowhere else.
@@ -325,6 +360,7 @@ const SHORTCUT_DEFS = [
     // ⌘J's Shift-ed twin: the same jump, across every project.
     defaultBinding: { mod: true, shift: true, key: 'j' },
     allowInInput: true,
+    scope: 'window',
   },
   {
     id: 'switch-session',
@@ -336,93 +372,105 @@ const SHORTCUT_DEFS = [
     // shift:false, so ⇧⌘K stays free (an omitted shift is tolerant).
     defaultBinding: { mod: true, shift: false, key: 'k' },
     allowInInput: true,
+    scope: 'window',
     // Dispatched by the session popover's hold-to-cycle controller
     // (components/session-popover.js), which reads this binding live.
     external: true,
   },
-  // ⌘1–⌘9: the Nth open session, in the server's order. Every browser keeps these for
-  // its own tabs, on every platform, so only the desktop app has them — the
-  // browserClaims pair, one binding per platform family, says exactly that.
+  // ⌘1–⌘9: the app's Nth window, in the order they were opened. Every browser
+  // keeps these for its own tabs, on every platform, so only the desktop app has
+  // them — the browserClaims pair, one binding per platform family, says exactly
+  // that. The app dispatches them natively (raiseWindowNumber in
+  // cmd/juggler-app), so they reach every window whatever has focus in it.
   {
-    id: 'switch-project-1',
-    label: markForTranslation('Go to active session 1'),
-    description: PROJECT_KEY_DESCRIPTION,
+    id: 'switch-window-1',
+    label: markForTranslation('Go to window 1'),
+    description: WINDOW_KEY_DESCRIPTION,
     category: markForTranslation('Projects'),
     defaultBinding: { mod: true, key: '1', platform: 'mac', browserClaims: 'mac' },
     aliasBindings: [{ mod: true, key: '1', platform: 'other', browserClaims: 'other' }],
     allowInInput: true,
+    external: true,
   },
   {
-    id: 'switch-project-2',
-    label: markForTranslation('Go to active session 2'),
-    description: PROJECT_KEY_DESCRIPTION,
+    id: 'switch-window-2',
+    label: markForTranslation('Go to window 2'),
+    description: WINDOW_KEY_DESCRIPTION,
     category: markForTranslation('Projects'),
     defaultBinding: { mod: true, key: '2', platform: 'mac', browserClaims: 'mac' },
     aliasBindings: [{ mod: true, key: '2', platform: 'other', browserClaims: 'other' }],
     allowInInput: true,
+    external: true,
   },
   {
-    id: 'switch-project-3',
-    label: markForTranslation('Go to active session 3'),
-    description: PROJECT_KEY_DESCRIPTION,
+    id: 'switch-window-3',
+    label: markForTranslation('Go to window 3'),
+    description: WINDOW_KEY_DESCRIPTION,
     category: markForTranslation('Projects'),
     defaultBinding: { mod: true, key: '3', platform: 'mac', browserClaims: 'mac' },
     aliasBindings: [{ mod: true, key: '3', platform: 'other', browserClaims: 'other' }],
     allowInInput: true,
+    external: true,
   },
   {
-    id: 'switch-project-4',
-    label: markForTranslation('Go to active session 4'),
-    description: PROJECT_KEY_DESCRIPTION,
+    id: 'switch-window-4',
+    label: markForTranslation('Go to window 4'),
+    description: WINDOW_KEY_DESCRIPTION,
     category: markForTranslation('Projects'),
     defaultBinding: { mod: true, key: '4', platform: 'mac', browserClaims: 'mac' },
     aliasBindings: [{ mod: true, key: '4', platform: 'other', browserClaims: 'other' }],
     allowInInput: true,
+    external: true,
   },
   {
-    id: 'switch-project-5',
-    label: markForTranslation('Go to active session 5'),
-    description: PROJECT_KEY_DESCRIPTION,
+    id: 'switch-window-5',
+    label: markForTranslation('Go to window 5'),
+    description: WINDOW_KEY_DESCRIPTION,
     category: markForTranslation('Projects'),
     defaultBinding: { mod: true, key: '5', platform: 'mac', browserClaims: 'mac' },
     aliasBindings: [{ mod: true, key: '5', platform: 'other', browserClaims: 'other' }],
     allowInInput: true,
+    external: true,
   },
   {
-    id: 'switch-project-6',
-    label: markForTranslation('Go to active session 6'),
-    description: PROJECT_KEY_DESCRIPTION,
+    id: 'switch-window-6',
+    label: markForTranslation('Go to window 6'),
+    description: WINDOW_KEY_DESCRIPTION,
     category: markForTranslation('Projects'),
     defaultBinding: { mod: true, key: '6', platform: 'mac', browserClaims: 'mac' },
     aliasBindings: [{ mod: true, key: '6', platform: 'other', browserClaims: 'other' }],
     allowInInput: true,
+    external: true,
   },
   {
-    id: 'switch-project-7',
-    label: markForTranslation('Go to active session 7'),
-    description: PROJECT_KEY_DESCRIPTION,
+    id: 'switch-window-7',
+    label: markForTranslation('Go to window 7'),
+    description: WINDOW_KEY_DESCRIPTION,
     category: markForTranslation('Projects'),
     defaultBinding: { mod: true, key: '7', platform: 'mac', browserClaims: 'mac' },
     aliasBindings: [{ mod: true, key: '7', platform: 'other', browserClaims: 'other' }],
     allowInInput: true,
+    external: true,
   },
   {
-    id: 'switch-project-8',
-    label: markForTranslation('Go to active session 8'),
-    description: PROJECT_KEY_DESCRIPTION,
+    id: 'switch-window-8',
+    label: markForTranslation('Go to window 8'),
+    description: WINDOW_KEY_DESCRIPTION,
     category: markForTranslation('Projects'),
     defaultBinding: { mod: true, key: '8', platform: 'mac', browserClaims: 'mac' },
     aliasBindings: [{ mod: true, key: '8', platform: 'other', browserClaims: 'other' }],
     allowInInput: true,
+    external: true,
   },
   {
-    id: 'switch-project-9',
-    label: markForTranslation('Go to active session 9'),
-    description: PROJECT_KEY_DESCRIPTION,
+    id: 'switch-window-9',
+    label: markForTranslation('Go to window 9'),
+    description: WINDOW_KEY_DESCRIPTION,
     category: markForTranslation('Projects'),
     defaultBinding: { mod: true, key: '9', platform: 'mac', browserClaims: 'mac' },
     aliasBindings: [{ mod: true, key: '9', platform: 'other', browserClaims: 'other' }],
     allowInInput: true,
+    external: true,
   },
   {
     id: 'new-conversation',
@@ -451,6 +499,7 @@ const SHORTCUT_DEFS = [
     category: markForTranslation('Conversations'),
     defaultBinding: { mod: true, shift: true, key: 'n' },
     allowInInput: true,
+    scope: 'window',
   },
   {
     id: 'quit',
@@ -466,7 +515,7 @@ const SHORTCUT_DEFS = [
     allowInInput: true,
     // The quit itself asks first when work would be lost, so no overlay needs
     // to stand in its way.
-    overOverlays: true,
+    scope: 'app',
   },
   {
     id: 'prev-tab',
@@ -675,6 +724,7 @@ const SHORTCUT_DEFS = [
     category: markForTranslation('View'),
     defaultBinding: { mod: true, key: '=', displayKey: '+' },
     allowInInput: true,
+    scope: 'app',
   },
   {
     id: 'zoom-out',
@@ -683,6 +733,7 @@ const SHORTCUT_DEFS = [
     category: markForTranslation('View'),
     defaultBinding: { mod: true, key: '-', displayKey: '−' },
     allowInInput: true,
+    scope: 'app',
   },
   {
     id: 'toggle-tool-grouping',
@@ -709,11 +760,9 @@ const SHORTCUT_DEFS = [
     // the composer: the command modifier means it never lands as typed text.
     defaultBinding: { mod: true, alt: true, key: 'p' },
     allowInInput: true,
-    // Dispatched by the pinboard shell rather than the loop below, because the
-    // board holds a popup token while it is open and this command has to fire
-    // over its OWN overlay to close it — which the blanket overlay suppression
-    // here cannot express.
-    external: true,
+    // The board is the window's, not the conversation's: the key fires over the
+    // floating board's own panel token to close it, and over a menu.
+    scope: 'window',
   },
   {
     id: 'prev-pin',
@@ -731,9 +780,9 @@ const SHORTCUT_DEFS = [
     // a modifier-less binding matches only with both command modifiers idle.
     aliasBindings: [{ mod: true, key: 'PageUp' }],
     allowInInput: true,
-    // Dispatched by the pinboard shell, like the toggle above and for the same
-    // reason: an open board is an overlay, and these keys are for use over it.
-    external: true,
+    // Window scope, like the toggle above and for the same reason: a floating
+    // board is a panel in front, and these keys are for use over it.
+    scope: 'window',
   },
   {
     id: 'next-pin',
@@ -745,7 +794,7 @@ const SHORTCUT_DEFS = [
     defaultBinding: { mod: true, alt: true, key: 'ArrowRight', platform: 'mac' },
     aliasBindings: [{ mod: true, key: 'PageDown' }],
     allowInInput: true,
-    external: true,
+    scope: 'window',
   },
   {
     id: 'show-shortcuts',
@@ -757,6 +806,7 @@ const SHORTCUT_DEFS = [
     // the command modifier rather than as ordinary typed text.
     defaultBinding: { mod: true, key: '/' },
     allowInInput: true,
+    scope: 'window',
   },
   {
     id: 'open-settings',
@@ -771,6 +821,7 @@ const SHORTCUT_DEFS = [
     // composer: the command modifier means it never lands as typed text.
     defaultBinding: { mod: true, key: ',', browserClaims: 'mac' },
     allowInInput: true,
+    scope: 'window',
   },
   {
     id: 'strategy-switch',
@@ -921,6 +972,12 @@ class KeyShortcutManager {
     /** @type {Map<string, function(KeyboardEvent): (boolean|undefined)>} @private */
     this._handlers = new Map();
     /**
+     * Command id → the surfaces claiming it while they are in front, newest
+     * last. See {@link claim}.
+     * @type {Map<string, Array<{surface: string, handler: function(KeyboardEvent): boolean}>>} @private
+     */
+    this._claims = new Map();
+    /**
      * Command id → when its chord was last pressed into a text field that had
      * something to edit. Drives the {@link EDIT_GESTURE_WINDOW_MS} stand-down.
      * @type {Map<string, number>} @private
@@ -939,23 +996,78 @@ class KeyShortcutManager {
   }
 
   /**
-   * Whether app-level command shortcuts and background/window-level navigation
-   * handlers must stand down right now because an overlay (modal, settings
-   * panel, dropdown) owns interaction. The SINGLE source of truth for "is a
-   * popup capturing the keyboard": the central dispatcher below consults it, and
-   * the document-level navigation handlers that act on the app BEHIND focus
-   * (conversation arrow-nav, tab-list nav) call it too — instead of each one
-   * re-deriving the answer, or forgetting to. Element-scoped handlers (a
-   * focused input, a menu's own keys) don't need it: they only fire when their
-   * own surface is focused, which by definition IS the active layer.
+   * Whether keys aimed at the workspace must stand down right now because some
+   * surface (modal, menu, floating board) is in front of it — the
+   * `'workspace'` rule of {@link scopeAllows}, for the document-level navigation
+   * handlers that act on the app BEHIND focus (conversation arrow-nav, tab-list
+   * nav), so each asks this rather than re-deriving the answer, or forgetting
+   * to. Element-scoped handlers (a focused input, a menu's own keys) don't need
+   * it: they only fire when their own surface is focused, which by definition
+   * IS the active layer.
    *
    * Escape/Back are deliberately NOT gated here — they're the dismissal gesture,
    * owned by popup-manager, which stops Escape at document before background
    * handlers see it.
-   * @returns {boolean} True when an overlay is open and global shortcuts should not fire.
+   * @returns {boolean} True when an overlay is open and workspace keys should not fire.
    */
   suppressedByOverlay() {
     return isAnyPopupOpen();
+  }
+
+  /**
+   * The scope a command is declared with.
+   * @param {string} id
+   * @returns {ShortcutScope} Its scope; `'workspace'` when it declares none or is unknown.
+   */
+  scopeOf(id) {
+    return this._defs.get(id)?.scope ?? 'workspace';
+  }
+
+  /**
+   * Let a surface take a command while it is the one in front — the open
+   * surface most recently taken a popup token for, or, for a surface holding
+   * none (a docked board, a board's own window), the page with nothing open
+   * over it (popup-manager.js `isSurfaceInFront`). A claim is asked before the
+   * command's own handler and whatever its scope: the surface in front is where
+   * the key is aimed, so the board's ⌘F searches the board it covers the
+   * conversation with. A handler returning false passes the key on to the
+   * command as if unclaimed.
+   * @param {string} id - The command.
+   * @param {string} surface - The claiming surface's popup id.
+   * @param {function(KeyboardEvent): boolean} handler - Acts, and says whether it did.
+   * @returns {function(): void} Withdraws the claim.
+   */
+  claim(id, surface, handler) {
+    if (!this._defs.has(id)) {
+      console.warn(`[KeyShortcutManager] claim(): unknown shortcut "${id}"`);
+      return () => {};
+    }
+    const entry = { surface, handler };
+    const claims = this._claims.get(id) ?? [];
+    claims.push(entry);
+    this._claims.set(id, claims);
+    this.install();
+    return () => {
+      const list = this._claims.get(id);
+      const at = list?.indexOf(entry) ?? -1;
+      if (at >= 0) list?.splice(at, 1);
+    };
+  }
+
+  /**
+   * Offer a keydown to the surfaces claiming its command, newest claim first.
+   * @param {string} id
+   * @param {KeyboardEvent} e
+   * @returns {boolean} True when one in front took it.
+   * @private
+   */
+  _runClaims(id, e) {
+    const claims = this._claims.get(id);
+    if (!claims) return false;
+    for (const { surface, handler } of [...claims].reverse()) {
+      if (isSurfaceInFront(surface) && handler(e)) return true;
+    }
+    return false;
   }
 
   /**
@@ -1168,16 +1280,16 @@ class KeyShortcutManager {
    */
   _onKeyDown(e) {
     if (e.isComposing || e.keyCode === 229) return; // IME in progress
-    // An open overlay owns the keyboard: no rebindable command fires behind it
-    // but those marked overOverlays. (Escape is not in the command table —
-    // popup-manager owns dismissal.)
-    const overlaid = this.suppressedByOverlay();
+    // What is open decides which commands may fire, by each command's scope
+    // (scopeAllows); a surface in front may claim a command whatever its scope.
+    // (Escape is not in the command table — popup-manager owns dismissal.)
     const editable = isEditableTarget(e.target);
     for (const def of this._defs.values()) {
       if (def.external) continue;
-      if (overlaid && !def.overOverlays) continue;
       const handler = this._handlers.get(def.id);
-      if (!handler) continue;
+      const claimed = (this._claims.get(def.id)?.length ?? 0) > 0;
+      const allowed = !!handler && scopeAllows(def.scope);
+      if (!allowed && !claimed) continue;
       // In a text field, only fire if the command opts in.
       if (editable && !def.allowInInput) continue;
       // Any of the command's keys fires it — the advertised binding or a shipped
@@ -1198,16 +1310,35 @@ class KeyShortcutManager {
       }
       // A field with more than it shows keeps its paging key.
       if (def.allowInInput === 'unscrolled' && editable && isEditableScrollable(e.target)) continue;
-      const acted = handler(e);
-      if (acted) {
-        e.preventDefault();
-        e.stopPropagation();
-        // The one place a shortcut's use is reported: guidance retires what it
-        // teaches from this, so no handler reports its own.
-        recordUsage(`shortcut:${def.id}`);
+      if (claimed && this._runClaims(def.id, e)) {
+        this._acted(def.id, e);
+        return;
+      }
+      if (!allowed || !handler) continue;
+      // A window command goes somewhere else; the menus open where it was are
+      // closed behind it, but only once it has, so a press with nothing to do
+      // leaves them be.
+      const closeLeftBehind = def.scope === 'window' ? snapshotTransientPopups() : null;
+      if (handler(e)) {
+        closeLeftBehind?.();
+        this._acted(def.id, e);
       }
       return;
     }
+  }
+
+  /**
+   * Take a keydown a command acted on.
+   * @param {string} id - The command.
+   * @param {KeyboardEvent} e
+   * @private
+   */
+  _acted(id, e) {
+    e.preventDefault();
+    e.stopPropagation();
+    // The one place a shortcut's use is reported: guidance retires what it
+    // teaches from this, so no handler reports its own.
+    recordUsage(`shortcut:${id}`);
   }
 }
 

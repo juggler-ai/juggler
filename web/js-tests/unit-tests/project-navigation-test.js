@@ -5,7 +5,7 @@
 /**
  * Unit tests: where a project page goes when the user picks a project or a
  * conversation of the machine's (services/project-navigation.js, goTo) — from
- * the session switcher, ⇧⌘J or ⌘1–9.
+ * the session switcher or ⇧⌘J.
  *
  * - This project: the conversation is shown here, landed on as ⌘J lands,
  *   whatever window was asked for — a project has one window.

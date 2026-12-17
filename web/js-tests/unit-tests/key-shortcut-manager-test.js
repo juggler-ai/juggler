@@ -29,6 +29,8 @@ import keyShortcutManager, {
   EDIT_GESTURE_WINDOW_MS,
 } from '../../js/services/key-shortcut-manager.js';
 import * as shortcutModule from '../../js/services/key-shortcut-manager.js';
+import { markPopupOpen } from '../../js/utils/popup-manager.js';
+import { popupAwareShouldHandle } from '../../js/services/hold-to-cycle.js';
 import {
   isFileEditingAllowed,
   toggleFileEditing,
@@ -148,13 +150,13 @@ export async function runTests(_ctx) {
   });
 
   // The pinboard's pair answers the conversation list's, one axis over, and is
-  // dispatched by the board itself — a command listed here that the loop must
-  // never fire, because it is aimed at an overlay this table stands down behind.
-  await run('prev/next-pin mirror the tab pair and are dispatched by the board', () => {
+  // window-scoped: it is aimed at the floating board, so it fires over the
+  // board's own panel token.
+  await run('prev/next-pin mirror the tab pair and fire over the board', () => {
     const prev = keyShortcutManager.all().find((d) => d.id === 'prev-pin');
     const next = keyShortcutManager.all().find((d) => d.id === 'next-pin');
     assert(!!prev && !!next, 'the pinboard commands are listed, so they are customisable and documented');
-    assert(prev.external && next.external, 'both are dispatched by the pinboard shell, not by the loop');
+    assert(prev.scope === 'window' && next.scope === 'window', 'both must fire over the floating board');
     const macPrev = keyShortcutManager.getBindings('prev-pin', true);
     const macNext = keyShortcutManager.getBindings('next-pin', true);
     assert(macPrev[0].mod && macPrev[0].alt && macPrev[0].key === 'ArrowLeft',
@@ -340,7 +342,7 @@ export async function runTests(_ctx) {
 
   // Going between projects: ⌘K the session switcher's hold-to-cycle gesture,
   // ⇧⌘J the next wait in any project (⌘J's twin, so ⌘J does not answer a
-  // Shifted J), and ⌘1–9 the Nth open session, which every browser keeps for
+  // Shifted J), and ⌘1–9 the app's Nth window, which every browser keeps for
   // its own tabs — so only a desktop window has them. The switcher is the one
   // list of sessions: ⌘K is its key and nothing else's, and the controller
   // that drives the gesture dispatches it, so the manager never does.
@@ -370,7 +372,9 @@ export async function runTests(_ctx) {
     assert(keyShortcutManager.all().find((d) => d.id === 'jump-to-attention-anywhere')?.allowInInput === true, 'jump-anywhere does not fire while typing');
 
     for (let n = 1; n <= 9; n++) {
-      const id = `switch-project-${n}`;
+      const id = `switch-window-${n}`;
+      assert(keyShortcutManager.all().find((d) => d.id === id)?.external === true,
+        `${id} is the desktop app's to dispatch, natively, so it reaches every window`);
       for (const mac of [true, false]) {
         assert(keyShortcutManager.getBindings(id, mac, false).length === 0, `${id} is bound in a ${mac ? 'Mac' : 'Windows/Linux'} browser tab`);
         const desk = keyShortcutManager.getBindings(id, mac, true)[0];
@@ -790,6 +794,180 @@ export async function runTests(_ctx) {
     } finally {
       if (own) mgr.suppressedByOverlay = was; else delete mgr.suppressedByOverlay;
     }
+  });
+
+  // ── Scope: which open surfaces a command fires over ─────────────────
+  /**
+   * Stand counting handlers in for real commands, putting the page's own back
+   * afterwards.
+   * @param {string[]} ids - The commands.
+   * @param {(fired: Set<string>, setResult: (id: string, acted: boolean) => void) => (void|Promise<void>)} fn
+   */
+  const withStubs = async (ids, fn) => {
+    const handlers = /** @type {any} */ (keyShortcutManager)._handlers;
+    const saved = new Map(ids.map((id) => [id, handlers.get(id)]));
+    /** @type {Set<string>} */
+    const fired = new Set();
+    /** @type {Map<string, boolean>} */
+    const results = new Map();
+    const unregister = ids.map((id) => keyShortcutManager.register(id, () => {
+      fired.add(id);
+      return results.get(id) ?? true;
+    }));
+    try {
+      await fn(fired, (id, acted) => { results.set(id, acted); });
+    } finally {
+      for (const undo of unregister) undo();
+      for (const [id, handler] of saved) if (handler) handlers.set(id, handler);
+    }
+  };
+  /**
+   * Press a chord at the page.
+   * @param {object} props - Key and modifiers.
+   * @returns {KeyboardEvent} The dispatched event.
+   */
+  const pressKey = (props) => {
+    const e = new KeyboardEvent('keydown', { ...props, bubbles: true, cancelable: true });
+    document.body.dispatchEvent(e);
+    return e;
+  };
+  // One command of each scope (key-shortcut-manager.js ShortcutScope) pressed
+  // with each kind of surface open (popup-manager.js PopupKind). Workspace keys
+  // stand down for anything in front; window keys only for a modal waiting on
+  // the user, closing a menu once they have acted; app keys for nothing.
+  await run('each scope fires over exactly the surfaces its contract names', async () => {
+    const ids = { workspace: 'jump-to-attention', window: 'jump-to-attention-anywhere', app: 'zoom-in' };
+    const chords = {
+      workspace: { ...modProp, key: 'j' },
+      window: { ...modProp, shiftKey: true, key: 'J' },
+      app: { ...modProp, key: '=' },
+    };
+    /** @type {Record<string, Record<string, boolean>>} */
+    const want = {
+      none: { workspace: true, window: true, app: true },
+      transient: { workspace: false, window: true, app: true },
+      panel: { workspace: false, window: true, app: true },
+      modal: { workspace: false, window: false, app: true },
+    };
+    await withStubs(Object.values(ids), (fired) => {
+      for (const [kind, row] of Object.entries(want)) {
+        for (const scope of /** @type {Array<keyof typeof ids>} */ (['workspace', 'window', 'app'])) {
+          let closed = 0;
+          /** @type {(() => void)|null} */
+          let release = null;
+          if (kind !== 'none') {
+            release = markPopupOpen(() => { closed += 1; release?.(); }, { kind: /** @type {any} */ (kind) });
+          }
+          try {
+            fired.clear();
+            const e = pressKey(chords[scope]);
+            const did = fired.has(ids[scope]);
+            assert(did === row[scope], `a ${scope} command over ${kind}: fired ${did}, want ${row[scope]}`);
+            assert(e.defaultPrevented === did, `a ${scope} command over ${kind} took the key without acting, or the reverse`);
+            const wantClosed = kind === 'transient' && scope === 'window' ? 1 : 0;
+            assert(closed === wantClosed, `a ${scope} command over ${kind} closed it ${closed} times, want ${wantClosed}`);
+          } finally {
+            release?.();
+          }
+        }
+      }
+    });
+  });
+
+  await run('a window command closes only the menus it left, and only once it acts', async () => {
+    await withStubs(['jump-to-attention-anywhere'], (_fired, setResult) => {
+      let closed = 0;
+      /** @type {(() => void)|null} */
+      let release = markPopupOpen(() => { closed += 1; release?.(); release = null; }, { kind: 'transient' });
+      try {
+        setResult('jump-to-attention-anywhere', false);
+        pressKey({ ...modProp, shiftKey: true, key: 'J' });
+        assert(closed === 0, 'a press with nothing to do must leave the menu open');
+      } finally {
+        release?.();
+      }
+      // What the command itself opens is not left behind.
+      /** @type {(() => void)|null} */
+      let opened = null;
+      let openedClosed = 0;
+      const handlers = /** @type {any} */ (keyShortcutManager)._handlers;
+      handlers.set('jump-to-attention-anywhere', () => {
+        opened = markPopupOpen(() => { openedClosed += 1; }, { kind: 'transient' });
+        return true;
+      });
+      try {
+        pressKey({ ...modProp, shiftKey: true, key: 'J' });
+        assert(opened !== null && openedClosed === 0, 'the menu the command opened must stay open');
+      } finally {
+        /** @type {any} */ (opened)?.();
+        handlers.delete('jump-to-attention-anywhere');
+      }
+    });
+  });
+
+  // The cyclers and ⌘K dispatch their own chords; their gate is the same rule.
+  await run('a gesture gate follows the same scope rule', () => {
+    const windowGate = popupAwareShouldHandle(['own-hud'], 'window');
+    const workspaceGate = popupAwareShouldHandle(['own-hud']);
+    for (const [kind, wantWindow] of /** @type {Array<[any, boolean]>} */ ([['transient', true], ['panel', true], ['modal', false]])) {
+      const release = markPopupOpen(() => {}, { kind });
+      try {
+        assert(windowGate(null) === wantWindow, `a window gesture over ${kind}: want ${wantWindow}`);
+        assert(workspaceGate(null) === false, `a workspace gesture over ${kind} must stand down`);
+      } finally {
+        release();
+      }
+    }
+    const own = markPopupOpen(() => {}, { id: 'own-hud', kind: 'modal' });
+    try {
+      assert(windowGate(null) && workspaceGate(null), 'a gesture\'s own HUD is never in its way');
+    } finally {
+      own();
+    }
+  });
+
+  await run('a surface in front claims its command, whatever the command\'s scope', async () => {
+    await withStubs(['jump-to-attention'], (fired) => {
+      let claimed = 0;
+      let take = true;
+      const unclaim = keyShortcutManager.claim('jump-to-attention', 'probe-surface', () => {
+        claimed += 1;
+        return take;
+      });
+      const chord = { ...modProp, key: 'j' };
+      try {
+        const panel = markPopupOpen(() => {}, { id: 'probe-surface', kind: 'panel' });
+        try {
+          const e = pressKey(chord);
+          assert(claimed === 1 && !fired.size && e.defaultPrevented,
+            'the panel in front takes the workspace command its own token stands down');
+          const modal = markPopupOpen(() => {});
+          try {
+            pressKey(chord);
+            assert(claimed === 1 && !fired.size, 'a modal over the surface is in front: the claim is not asked');
+          } finally {
+            modal();
+          }
+        } finally {
+          panel();
+        }
+        // A surface holding no token is in front only while nothing is open.
+        take = false;
+        pressKey(chord);
+        assert(claimed === 2 && fired.has('jump-to-attention'), 'a claim that passes leaves the key to the command');
+        fired.clear();
+        take = true;
+        const menu = markPopupOpen(() => {}, { id: 'other', kind: 'transient' });
+        try {
+          pressKey(chord);
+          assert(claimed === 2 && !fired.size, 'a menu open elsewhere is in front of a tokenless surface');
+        } finally {
+          menu();
+        }
+      } finally {
+        unclaim();
+      }
+    });
   });
 
   // ── Per-project "edits on by default" preference ────────────────────

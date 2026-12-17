@@ -158,6 +158,7 @@
   "An ephemeral conversation must belong to an agent run.": "An ephemeral conversation must belong to an agent run.",
   "An error occurred": "An error occurred",
   "An estimate of your first request, before anything is sent.": "An estimate of your first request, before anything is sent.",
+  "An estimate since compacting, until the next request measures it.": "An estimate since compacting, until the next request measures it.",
   "An estimate, before the first reply.": "An estimate, before the first reply.",
   "An estimate: the provider reported no count.": "An estimate: the provider reported no count.",
   "Another build of Juggler is installed in place of the one this server runs. Relaunch the Juggler server to open sessions.": "Another build of Juggler is installed in place of the one this server runs. Relaunch the Juggler server to open sessions.",

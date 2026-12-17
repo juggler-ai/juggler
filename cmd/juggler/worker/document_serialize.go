@@ -536,6 +536,13 @@ func yMapToConversationItem(m *ycrdt.YMap) ConversationItem {
 		}
 	}
 
+	if raw := yMapRawJSON(m, keyTailTxnIDs); raw != nil {
+		var ids []string
+		if json.Unmarshal(raw, &ids) == nil {
+			item.TailTxnIDs = ids
+		}
+	}
+
 	if raw := yMapRawJSON(m, keyTaskSource); raw != nil {
 		var ts TaskSourceRef
 		if json.Unmarshal(raw, &ts) == nil && ts.TaskID != "" {

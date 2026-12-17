@@ -13,6 +13,7 @@ the current release). The project follows semantic versioning.
 - The Pinboard's file editor matches each file's indentation and can wrap long lines
 - The file editor has a status line, a Markdown/HTML preview (⇧⌘V), and an unsaved-changes dot
 - Leaving the file editor with unsaved changes offers to save them, not just discard
+- Fixed the context meter showing the pre-compaction size until the next turn
 
 ## [0.8.7] - 2026-12-15
 

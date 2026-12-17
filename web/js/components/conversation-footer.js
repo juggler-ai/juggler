@@ -27,8 +27,10 @@
  *
  * Token counts are read on-demand from the transaction blob of the most recent
  * round-trip in this thread that measured its own prompt — usually the last
- * one, walking back past round-trips that reported no input usage (see
- * findRoundTripTxnIds and MAX_ANCHOR_LOOKBACK). Nothing is persisted in Yjs:
+ * one, walking back past round-trips that reported no input usage, but never
+ * past the thread's last fold (see findMeasuringTxnIds and
+ * MAX_ANCHOR_LOOKBACK). Before a first round-trip, and between a fold and the
+ * next one, the meter states an estimate instead. Nothing is persisted in Yjs:
  * the blob on disk is the only record. A small per-element cache keyed by
  * transactionId avoids refetching on every items-array event, and holds null
  * for a blob that resolved with nothing to report so it is asked for once.
@@ -44,7 +46,7 @@
  */
 import JugglerElement from './juggler-element.js';
 import { CONTEXT_BREAKDOWN_REQUESTED_EVENT } from './juggler-nudge.js';
-import { findRoundTripTxnIds, findLastRoundTripItemId, findFirstRoundTripTxnId } from '../utils/transaction-anchor.js';
+import { findRoundTripTxnIds, findMeasuringTxnIds, findLastRoundTripItemId, findFirstRoundTripTxnId } from '../utils/transaction-anchor.js';
 // How many round-trips back the meter looks for one that measured its prompt,
 // and how a blob's reading is taken — shared with getConversationUsage, so the
 // meter and what an extension is told cannot disagree.
@@ -953,14 +955,15 @@ class ConversationFooter extends JugglerElement {
     const live = thread.isProcessing ? this._lastLiveUsage : null;
     const total = live?.inputTokens || reading?.inputTokens || entry?.breakdown.total || 0;
     if (!entry && !(total > 0)) return;
-    const hasRoundTrip = findRoundTripTxnIds(thread.items, 1).length > 0;
+    const hasRoundTrip = findMeasuringTxnIds(thread.items, 1).length > 0;
+    const folded = !hasRoundTrip && findRoundTripTxnIds(thread.items, 1).length > 0;
     toggleContextBreakdown(pill, {
       breakdown: entry?.breakdown
         ?? { parts: [], total, fixed: 0, approximate: !!reading?.inputTokensApproximate },
       budget: this._contextBudget(),
       cached: live ? null : (reading?.cachedTokens ?? null),
       ownContextBy: entry?.ownContextBy ?? '',
-      beforeFirstMessage: !measured && !reading && !!entry,
+      beforeFirstMessage: !measured && !reading && !!entry && !folded,
       liveTotal: live?.inputTokens ?? null,
       ...(hasRoundTrip ? { onShowTransaction: () => this._requestAnchorTransaction() } : {}),
       onManageMcp: () => openSettings('mcp'),
@@ -1090,11 +1093,15 @@ class ConversationFooter extends JugglerElement {
     // this conversation, and the conversation did not shrink because a turn was
     // interrupted. So the walk continues back to the most recent round-trip
     // that does have a number, and the meter states that.
-    const txnIds = findRoundTripTxnIds(this._messageThread?.items, MAX_ANCHOR_LOOKBACK);
+    //
+    // The walk never passes the thread's last fold: every round-trip before it,
+    // and every one it kept in its tail, measured the history the fold took.
+    const txnIds = findMeasuringTxnIds(this._messageThread?.items, MAX_ANCHOR_LOOKBACK);
     let anchor = null;
     this._anchorTxnId = '';
     if (txnIds.length === 0) {
-      // Nothing has been sent yet: the meter states what the first request
+      // Nothing has measured the thread as it stands — nothing has been sent
+      // yet, or nothing since a fold: the meter states what the next request
       // will carry instead (token-display rule 9).
       this._requestStartCost();
       this._drawStartCost();
@@ -1129,7 +1136,8 @@ class ConversationFooter extends JugglerElement {
   /**
    * Work the start cost out again, from the thread as it stands now.
    *
-   * Asked on every refresh of a thread with no round-trip, never kept by key:
+   * Asked on every refresh of a thread with no round-trip since its last fold
+   * (none at all, at its start), never kept by key:
    * everything it is made of can move while the conversation is still empty
    * (its instruction files are seeded after the column first draws, its model
    * and strategy can change, MCP servers connect), and an answer worked out
@@ -1164,15 +1172,17 @@ class ConversationFooter extends JugglerElement {
   }
 
   /**
-   * Draw the start cost on the meter, while the thread still has no round-trip
-   * and nothing is running; otherwise leave the meter to the measured path.
+   * Draw the start cost on the meter, while the thread has no round-trip since
+   * its last fold and nothing is running; otherwise leave the meter to the
+   * measured path. After a fold it is drawn as that (`folded`), not as a
+   * first request.
    * @private
    */
   _drawStartCost() {
     const thread = this._messageThread;
     const tokenDisplay = /** @type {any} */ (this.querySelector('token-display'));
     if (!thread || !tokenDisplay || this._statusOnly) return;
-    if (findRoundTripTxnIds(thread.items, 1).length > 0) return;
+    if (findMeasuringTxnIds(thread.items, 1).length > 0) return;
     const budget = this._contextBudget();
     this._setNudgeReading({ total: 0, budget });
     if (!this._startCost || thread.isProcessing || thread.conversation?.awaitingSetup) {
@@ -1191,6 +1201,7 @@ class ConversationFooter extends JugglerElement {
       processing: false,
       approximate: true,
       estimate: true,
+      folded: findRoundTripTxnIds(thread.items, 1).length > 0,
       cost: conversationCost(thread.conversation),
     });
   }

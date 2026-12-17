@@ -56,6 +56,7 @@ const (
 	keyForceTool              = "forceTool"
 	keyHandoffPromote         = "handoffPromote"
 	keyFoldedRuns             = "foldedRuns"
+	keyTailTxnIDs             = "tailTxnIds"
 	keyPreventUserDeletion    = "preventUserDeletion"
 	keyIsNew                  = "isNew"
 	keyError                  = "error"

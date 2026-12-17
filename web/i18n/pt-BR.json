@@ -158,6 +158,7 @@
   "An ephemeral conversation must belong to an agent run.": "Uma conversa efêmera deve pertencer a uma execução de agente.",
   "An error occurred": "Ocorreu um erro",
   "An estimate of your first request, before anything is sent.": "Uma estimativa da sua primeira solicitação, antes de qualquer envio.",
+  "An estimate since compacting, until the next request measures it.": "Uma estimativa desde a compactação, até que a próxima solicitação a meça.",
   "An estimate, before the first reply.": "Uma estimativa, antes da primeira resposta.",
   "An estimate: the provider reported no count.": "Uma estimativa: o provedor não informou nenhuma contagem.",
   "Another build of Juggler is installed in place of the one this server runs. Relaunch the Juggler server to open sessions.": "Outra build do Juggler está instalada no lugar da que este servidor executa. Reinicie o servidor do Juggler para abrir sessões.",

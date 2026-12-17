@@ -51,7 +51,8 @@ type meterReading struct {
 // announceMeter appends this thread's meter line once the turn's tools are
 // known, after everything else the boundary appends, so it is the last thing
 // the model reads before it answers. Nothing is said on a turn not offered
-// fresh_context, or before any round-trip of the thread has measured its prompt.
+// fresh_context, or before any round-trip of the thread has measured its prompt
+// since its last fold (meterContext).
 //
 // Once per round-trip: a boundary re-entered with no round-trip since the last
 // line — a barren turn retried, a request rebuilt after a compaction — adds
@@ -150,13 +151,35 @@ const meterAnchorLookback = 5
 // side — and its prompt size by its transaction blob. It returns the prompt
 // size of the newest round-trip that measured one, and whether that is a local
 // estimate; 0 when none within meterAnchorLookback did.
+//
+// Only round-trips since the thread's last fold count: a fold shrank the
+// context, and every call before it measured the history it took. The walk
+// stops at a fold, and at a round-trip a fold left standing in its kept tail
+// (TailTxnIDs), which sits after the fold but is just as old. Between a fold
+// and the next call there is no reading, and the meter says nothing.
 func (r *run) meterContext() (int64, bool) {
+	items := r.getTargetItems()
+	var stale []string
+	for _, it := range items {
+		if it.Type == ItemTypeThread && it.BoundedCompaction {
+			stale = append(stale, it.TailTxnIDs...)
+		}
+	}
 	var seen []string
-	for _, it := range slices.Backward(r.getTargetItems()) {
+	for _, it := range slices.Backward(items) {
 		if len(seen) == meterAnchorLookback {
 			break
 		}
-		if namesRoundTrip(it) && !slices.Contains(seen, it.TransactionID) {
+		if it.Type == ItemTypeThread && it.BoundedCompaction {
+			break
+		}
+		if !namesRoundTrip(it) {
+			continue
+		}
+		if slices.Contains(stale, it.TransactionID) {
+			break
+		}
+		if !slices.Contains(seen, it.TransactionID) {
 			seen = append(seen, it.TransactionID)
 		}
 	}

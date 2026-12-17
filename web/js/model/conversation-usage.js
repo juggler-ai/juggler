@@ -14,11 +14,11 @@
  * priced locally.
  *
  * Context fullness is the prompt size of the thread's most recent round-trip
- * that measured one, read from its transaction blob — the same anchor the
- * footer meter draws.
+ * that measured one since its last fold, read from its transaction blob — the
+ * same anchor the footer meter draws (findMeasuringTxnIds).
  */
 
-import { findRoundTripTxnIds } from '../utils/transaction-anchor.js';
+import { findMeasuringTxnIds } from '../utils/transaction-anchor.js';
 
 /**
  * How many round-trips back a reading walks looking for one that measured its
@@ -87,7 +87,7 @@ export function conversationCost(conversation) {
  * @property {boolean} costComplete - False when some calls reported no cost, so `costUSD` is a lower bound
  * @property {number} newInputTokens - Input tokens sent so far, less those served from cache; every thread included
  * @property {number} outputTokens - Output tokens generated so far; every thread included
- * @property {number|null} contextTokens - Prompt size of the root thread's latest measured round-trip; null before one
+ * @property {number|null} contextTokens - Prompt size of the root thread's latest measured round-trip; null before one, and between a fold and the next call
  * @property {boolean} contextApproximate - `contextTokens` is a local estimate, not a provider report
  * @property {number|null} contextWindow - The root model's context window; null when not yet known
  */
@@ -114,7 +114,7 @@ export async function getConversationUsage(conversation, loadBlob) {
   /** @type {ContextReading|null} */
   let reading = null;
   const items = conversation.rootMessageThread?.items;
-  for (const txnId of findRoundTripTxnIds(items, MAX_ANCHOR_LOOKBACK)) {
+  for (const txnId of findMeasuringTxnIds(items, MAX_ANCHOR_LOOKBACK)) {
     reading = contextReadingFromBlob(await load(conversation.id, txnId));
     if (reading) break;
   }

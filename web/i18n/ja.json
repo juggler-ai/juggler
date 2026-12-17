@@ -158,6 +158,7 @@
   "An ephemeral conversation must belong to an agent run.": "一時的な会話はエージェント実行に属している必要があります。",
   "An error occurred": "エラーが発生しました",
   "An estimate of your first request, before anything is sent.": "何も送信する前の、最初のリクエストの見積もりです。",
+  "An estimate since compacting, until the next request measures it.": "圧縮後の推定値です。次のリクエストで計測されるまで表示されます。",
   "An estimate, before the first reply.": "最初の返信前の推定値です。",
   "An estimate: the provider reported no count.": "推定値です。プロバイダーが数を報告しませんでした。",
   "Another build of Juggler is installed in place of the one this server runs. Relaunch the Juggler server to open sessions.": "このサーバーが実行しているビルドに代わって、別のビルドの Juggler がインストールされています。セッションを開くには Juggler サーバーを再起動してください。",

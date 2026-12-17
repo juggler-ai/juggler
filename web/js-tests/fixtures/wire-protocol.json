@@ -90,7 +90,7 @@
         "type", "itemId", "content", "source", "summary", "timestamp", "toolUseId", "toolName", "toolInput",
         "state", "category", "approvalOptions", "displayData", "isError", "data", "cancelled", "result", "hooks",
         "instructions", "goal", "items", "boundedCompaction", "compactionPromptItemId", "handedOff", "foldedBy", "contextSeeded", "sessionName", "modelChoice", "aliasOf",
-        "needsStrategyRun", "noAutoSelect", "noContextSeed", "forceTool", "handoffPromote", "foldedRuns",
+        "needsStrategyRun", "noAutoSelect", "noContextSeed", "forceTool", "handoffPromote", "foldedRuns", "tailTxnIds",
         "preventUserDeletion", "isNew", "error", "runToolUseId", "runToolName", "runToolInput", "runGoal",
         "runStatus", "runResult", "continuation", "runItemId", "recoversError", "runResultFed", "transactionId",
         "providerData", "attachments", "heldAssets", "taskSource", "slashCommand", "llmCreated", "strategyCreated",

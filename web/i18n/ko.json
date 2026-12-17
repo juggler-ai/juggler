@@ -158,6 +158,7 @@
   "An ephemeral conversation must belong to an agent run.": "임시 대화는 에이전트 실행에 속해야 합니다.",
   "An error occurred": "오류가 발생했습니다",
   "An estimate of your first request, before anything is sent.": "아무것도 보내기 전, 첫 요청의 추정치입니다.",
+  "An estimate since compacting, until the next request measures it.": "압축 이후의 추정치입니다. 다음 요청에서 측정될 때까지 표시됩니다.",
   "An estimate, before the first reply.": "첫 응답 전의 추정치입니다.",
   "An estimate: the provider reported no count.": "추정치입니다. 제공자가 수를 보고하지 않았습니다.",
   "Another build of Juggler is installed in place of the one this server runs. Relaunch the Juggler server to open sessions.": "이 서버가 실행하는 빌드 대신 다른 Juggler 빌드가 설치되었습니다. 세션을 열려면 Juggler 서버를 다시 시작하세요.",

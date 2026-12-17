@@ -1174,6 +1174,14 @@ type ConversationItem struct {
 	// (threadRunRecords). Set only on fold threads.
 	FoldedRuns []FoldedRun `json:"foldedRuns,omitempty"`
 
+	// TailTxnIDs names the round-trips whose output a fold left verbatim after
+	// it: the recent turns it kept. Each of them measured a prompt that still
+	// held the history the fold took, so none says how full the thread is now,
+	// and the context reading stops at them (meterContext, and
+	// transaction-anchor.js in the browser). Stamped by the splice
+	// (spliceSummaryIntoPrefix); set only on fold threads.
+	TailTxnIDs []string `json:"tailTxnIds,omitempty"`
+
 	// Thread provenance and capability, stamped when a thread is made or a human
 	// first engages it (threads.go). LLMCreated: a model's create_thread call
 	// made it, which puts it under the run budget and spend ceiling.

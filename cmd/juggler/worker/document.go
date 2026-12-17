@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 
 	ycrdt "github.com/skyterra/y-crdt"
@@ -662,11 +663,16 @@ func refoldFromLive(summary ConversationItem, current []ConversationItem, start,
 // plugin or the browser wrote, or a draft held as a Y.Map, nests as it stood.
 // Of summary.Items only the trailing prompt item is used; a summary carrying
 // no nested items gets none.
+//
+// The summary is stamped with the round-trips whose output the fold leaves
+// standing (TailTxnIDs), read in this same hold, so a turn that landed after
+// the caller planned the fold is counted too.
 func spliceSummaryIntoPrefix(arr *ycrdt.YArray, start, count int, keep []int, summary ConversationItem, summaryFirst bool) {
 	kept := make(map[int]bool, len(keep))
 	for _, i := range keep {
 		kept[i] = true
 	}
+	summary.TailTxnIDs = roundTripsLeftStanding(arr, start, count, kept)
 	var folded []yNode
 	if summary.Items != nil {
 		for i := start; i < start+count; i++ {
@@ -689,6 +695,27 @@ func spliceSummaryIntoPrefix(arr *ycrdt.YArray, start, count int, keep []int, su
 		at = start
 	}
 	insertFoldSummary(arr, at, summary, folded)
+}
+
+// roundTripsLeftStanding returns the distinct transactionIds of the round-trip
+// output (isRoundTripOutput) a fold of count items at start leaves in arr: the
+// items after the range, and those inside it that kept marks. nil when there
+// are none. Callers must hold ycrdtMu.
+func roundTripsLeftStanding(arr *ycrdt.YArray, start, count int, kept map[int]bool) []string {
+	var ids []string
+	for i, n := start, int(arr.GetLength()); i < n; i++ {
+		if i < start+count && !kept[i] {
+			continue
+		}
+		m, ok := arr.Get(ycrdt.Number(i)).(*ycrdt.YMap)
+		if !ok || !isRoundTripOutput(yMapString(m, keyType)) {
+			continue
+		}
+		if id := yMapString(m, keyTransactionID); id != "" && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
 
 // insertFoldSummary inserts summary into arr at index with folded as its nested

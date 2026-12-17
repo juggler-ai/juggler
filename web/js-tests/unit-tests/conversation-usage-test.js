@@ -117,6 +117,24 @@ export async function runTests() {
     assert(blobs.asked.length === 0, 'a thread with no round-trips reads no blob');
   });
 
+  await test('round-trips a fold left behind do not measure the context', async () => {
+    // A fold that kept the recent turns: they stand after it, and their
+    // round-trip measured the history the fold took away.
+    const conv = standIn({}, ['txn_kept']);
+    const tail = conv.rootMessageThread.items;
+    const fold = item({ itemId: 'FOLD', type: 'thread', boundedCompaction: true, tailTxnIds: ['txn_kept'] });
+    conv.rootMessageThread.items = [fold, ...tail];
+    const blobs = blobTable({ txn_kept: { inputTokens: 900000 }, txn_next: { inputTokens: 30000 } });
+    let u = await getConversationUsage(conv, blobs.load);
+    assert(u.contextTokens === null, `contextTokens = ${u.contextTokens}, want null until a call after the fold measures`);
+
+    conv.rootMessageThread.items = [fold, ...tail,
+      item({ itemId: 'U_next', type: 'user', content: 'go', transactionId: 'txn_next' }),
+      item({ itemId: 'A_next', type: 'assistant', content: 'ok', transactionId: 'txn_next' })];
+    u = await getConversationUsage(conv, blobs.load);
+    assert(u.contextTokens === 30000, `contextTokens = ${u.contextTokens}, want 30000 from the call after the fold`);
+  });
+
   await test('anything but a conversation is refused', async () => {
     let threw = false;
     try { await getConversationUsage(/** @type {any} */ ('CONV_1')); } catch { threw = true; }

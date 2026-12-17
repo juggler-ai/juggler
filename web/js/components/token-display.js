@@ -48,7 +48,10 @@ const NEARLY_FULL_PCT = 95;
  *      the meter states the start cost instead (`estimate`): what the first
  *      request will carry before anything is written, by source. It is drawn
  *      quieter than a measured reading, says so in its tooltip, and a press
- *      opens its breakdown — there is no transaction behind it.
+ *      opens its breakdown — there is no transaction behind it. After a fold
+ *      (`folded`) the same holds until the next request: every measurement
+ *      before it counted the history the fold took, so the meter states an
+ *      estimate of what the thread holds now.
  * @typedef {object} TokenUsage
  * @property {number} total - Total input tokens for the most recent turn
  * @property {number|null} [cached] - Cached portion of `total`; null or absent when the provider reported no cache usage
@@ -56,6 +59,7 @@ const NEARLY_FULL_PCT = 95;
  * @property {boolean} [processing] - True while a turn is streaming
  * @property {boolean} [approximate] - Input total is a local fallback estimate
  * @property {boolean} [estimate] - The reading is the start cost, before any request (rule 9)
+ * @property {boolean} [folded] - With `estimate`: the thread was folded since its last measured request, and the estimate is of what it holds now (rule 9)
  * @property {{usd: number, complete: boolean}|null} [cost] - The conversation's provider-billed cost; null or absent when none was reported
  */
 class TokenDisplay extends JugglerElement {
@@ -67,6 +71,7 @@ class TokenDisplay extends JugglerElement {
     /** @type {boolean} @private */ this.processing = false;
     /** @type {boolean} @private */ this.approximate = false;
     /** @type {boolean} @private */ this.estimate = false;
+    /** @type {boolean} @private */ this.folded = false;
     /** @type {boolean} @private */ this._hasData = false;
     /** @type {{usd: number, complete: boolean}|null} @private */ this.cost = null;
     /** @type {import('../services/context-breakdown.js').ContextBreakdown|null} @private */ this.breakdown = null;
@@ -115,11 +120,13 @@ class TokenDisplay extends JugglerElement {
     const processing = !!usage.processing;
     const approximate = !!usage.approximate;
     const estimate = !!usage.estimate;
+    const folded = estimate && !!usage.folded;
     const hasData = total > 0;
     const cost = usage.cost ? { usd: Math.max(0, Number(usage.cost.usd) || 0), complete: !!usage.cost.complete } : null;
     if (this.total === total && this.cached === cached &&
               this.budget === budget && this.processing === processing &&
-              this.approximate === approximate && this.estimate === estimate && this._hasData === hasData &&
+              this.approximate === approximate && this.estimate === estimate && this.folded === folded &&
+              this._hasData === hasData &&
               this.cost?.usd === cost?.usd && this.cost?.complete === cost?.complete) return;
     this.cost = cost;
     this.total = total;
@@ -128,6 +135,7 @@ class TokenDisplay extends JugglerElement {
     this.processing = processing;
     this.approximate = approximate;
     this.estimate = estimate;
+    this.folded = folded;
     this._hasData = hasData;
     this.render();
   }
@@ -243,7 +251,9 @@ class TokenDisplay extends JugglerElement {
     // is not.
     let status = '';
     if (this.estimate) {
-      status = t('An estimate of your first request, before anything is sent.');
+      status = this.folded
+        ? t('An estimate since compacting, until the next request measures it.')
+        : t('An estimate of your first request, before anything is sent.');
     } else if (hasBudget && truePct > 100) {
       status = t('{count} over the window.', { count: fmtTokens(this.total - this.budget) });
     } else if (hasBudget && totalPct >= NEARLY_FULL_PCT) {

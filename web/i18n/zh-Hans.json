@@ -158,6 +158,7 @@
   "An ephemeral conversation must belong to an agent run.": "临时对话必须属于某次代理运行。",
   "An error occurred": "发生错误",
   "An estimate of your first request, before anything is sent.": "首个请求的估算，尚未发送任何内容。",
+  "An estimate since compacting, until the next request measures it.": "压缩后的估算值，直到下一次请求进行测量。",
   "An estimate, before the first reply.": "首次回复前的估算值。",
   "An estimate: the provider reported no count.": "估算值：提供方未报告数量。",
   "Another build of Juggler is installed in place of the one this server runs. Relaunch the Juggler server to open sessions.": "已安装另一个 Juggler 构建，取代了此服务器正在运行的构建。请重新启动 Juggler 服务器以打开会话。",

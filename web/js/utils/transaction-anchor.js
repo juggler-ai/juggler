@@ -26,6 +26,8 @@
  * meterContext); the two lists change together.
  */
 
+import { arrayItems } from '../model/item-accessor.js';
+
 /**
  * A thread item, read through its `get` (a Y.Map, or a stand-in with one).
  * @typedef {{get?: (key: string) => unknown}|null|undefined} AnchorItem
@@ -80,6 +82,53 @@ export function findRoundTripTxnIds(items, limit = 1) {
     const txnId = anchoredTxnId(items[i]);
     // One round-trip leaves several items, and they share its id.
     if (txnId && !found.includes(txnId)) found.push(txnId);
+  }
+  return found;
+}
+
+/**
+ * Whether an item is a compaction fold (a bounded-compaction thread).
+ * @param {AnchorItem} item
+ * @returns {boolean} True for a fold
+ */
+function isFold(item) {
+  return item?.get?.('type') === 'thread' && item.get('boundedCompaction') === true;
+}
+
+/**
+ * The anchors whose measurement describes the thread as it stands: the same
+ * walk as findRoundTripTxnIds, over the round-trips since the thread's last
+ * fold only. What a context reading uses — the footer meter and
+ * `getConversationUsage`.
+ *
+ * A fold shrinks the context, and every call before it measured the history it
+ * took. The walk stops at a fold, and at a round-trip the fold left standing in
+ * the recent turns it kept (its `tailTxnIds`), which sits after the fold but is
+ * just as old. Empty between a fold and the next call: nothing has measured the
+ * thread since. The worker's meter reads by the same rule (worker/meter.go,
+ * meterContext).
+ * @param {ReadonlyArray<AnchorItem>|null|undefined} items - Y.Array items (or empty)
+ * @param {number} [limit] - How many to return at most
+ * @returns {string[]} transactionIds, newest first; empty when none since the last fold
+ */
+export function findMeasuringTxnIds(items, limit = 1) {
+  /** @type {string[]} */
+  const found = [];
+  if (!items || limit <= 0) return found;
+  /** @type {Set<string>} */
+  const stale = new Set();
+  for (const item of items) {
+    if (!isFold(item)) continue;
+    for (const id of arrayItems(item?.get?.('tailTxnIds'))) {
+      if (typeof id === 'string') stale.add(id);
+    }
+  }
+  for (let i = items.length - 1; i >= 0 && found.length < limit; i--) {
+    if (isFold(items[i])) break;
+    const txnId = anchoredTxnId(items[i]);
+    if (!txnId) continue;
+    if (stale.has(txnId)) break;
+    if (!found.includes(txnId)) found.push(txnId);
   }
   return found;
 }

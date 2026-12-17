@@ -33,6 +33,7 @@ func RegisterAll() {
 		return NewOSOperations(scope)
 	})
 	RegisterWith("trash", trashRegistration)
+	RegisterWith("rename", renameRegistration)
 	Register("webfetch", func(scope PathScope) Operations {
 		return NewWebFetchOperations(scope)
 	})

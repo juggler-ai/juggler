@@ -1496,6 +1496,7 @@
   "Rename or remove the variables it names, in an editor: the file holds their values": "Renomeie ou remova as variáveis indicadas em um editor: o arquivo contém os valores delas",
   "Rename the current conversation (opens the tab’s inline name editor). Also on Return when the tab bar itself is focused.": "Renomear a conversa atual (abre o editor de nome na própria aba). Também com Return quando a própria barra de abas está em foco.",
   "Rename {name}": "Renomear {name}",
+  "Rename…": "Renomear…",
   "Renaming means deleting and re-adding the agent.": "Renomear significa excluir e adicionar o agente de novo.",
   "Renaming means deleting and re-adding the server.": "Renomear significa excluir e adicionar o servidor de novo.",
   "Request failed": "Falha na requisição",

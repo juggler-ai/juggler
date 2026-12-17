@@ -1496,6 +1496,7 @@
   "Rename or remove the variables it names, in an editor: the file holds their values": "Rename or remove the variables it names, in an editor: the file holds their values",
   "Rename the current conversation (opens the tab’s inline name editor). Also on Return when the tab bar itself is focused.": "Rename the current conversation (opens the tab’s inline name editor). Also on Return when the tab bar itself is focused.",
   "Rename {name}": "Rename {name}",
+  "Rename…": "Rename…",
   "Renaming means deleting and re-adding the agent.": "Renaming means deleting and re-adding the agent.",
   "Renaming means deleting and re-adding the server.": "Renaming means deleting and re-adding the server.",
   "Request failed": "Request failed",

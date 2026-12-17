@@ -85,7 +85,7 @@ func (ops *TrashOperations) trash(params map[string]any) (any, error) {
 		return nil, err
 	}
 	abs := filepath.Join(dir, filepath.Base(named))
-	if err := ops.refuse(abs); err != nil {
+	if err := refuseHeld(ops.scope, abs, "trash"); err != nil {
 		return nil, err
 	}
 	if _, err := os.Lstat(abs); err != nil {
@@ -98,19 +98,20 @@ func (ops *TrashOperations) trash(params map[string]any) (any, error) {
 	return map[string]any{"path": p.Path, "trashed": true}, nil
 }
 
-// refuse says why abs may not be trashed, or nil. The comparison is of the
-// path as named and as resolved, since the tree may be reached through a link
-// (macOS's /var is /private/var).
-func (ops *TrashOperations) refuse(abs string) error {
+// refuseHeld says why abs may not be trashed or renamed (`verb`), or nil: it
+// is a volume's root, the home folder, or holds the tree scope works in. The
+// comparison is of the path as named and as resolved, since the tree may be
+// reached through a link (macOS's /var is /private/var).
+func refuseHeld(scope PathScope, abs, verb string) error {
 	if filepath.Dir(abs) == abs {
-		return fmt.Errorf("refusing to trash the root of a volume: %s", abs)
+		return fmt.Errorf("refusing to %s the root of a volume: %s", verb, abs)
 	}
 	named := []string{abs}
 	if real, err := filepath.EvalSymlinks(filepath.Dir(abs)); err == nil {
 		named = append(named, filepath.Join(real, filepath.Base(abs)))
 	}
 	var keep []string
-	for _, root := range []string{ops.scope.Root(), ops.scope.ProjectRoot()} {
+	for _, root := range []string{scope.Root(), scope.ProjectRoot()} {
 		if root == "" {
 			continue
 		}
@@ -122,11 +123,11 @@ func (ops *TrashOperations) refuse(abs string) error {
 	for _, path := range named {
 		for _, root := range keep {
 			if pathWithinRootFold(root, path) {
-				return fmt.Errorf("refusing to trash %s: it holds the folder Juggler is working in", abs)
+				return fmt.Errorf("refusing to %s %s: it holds the folder Juggler is working in", verb, abs)
 			}
 		}
 		if home, err := os.UserHomeDir(); err == nil && pathWithinRootFold(home, path) && pathWithinRootFold(path, home) {
-			return fmt.Errorf("refusing to trash the home folder: %s", abs)
+			return fmt.Errorf("refusing to %s the home folder: %s", verb, abs)
 		}
 	}
 	return nil

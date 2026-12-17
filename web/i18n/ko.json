@@ -1496,6 +1496,7 @@
   "Rename or remove the variables it names, in an editor: the file holds their values": "표시된 변수의 이름을 편집기에서 바꾸거나 제거하세요. 파일에 그 값이 들어 있습니다",
   "Rename the current conversation (opens the tab’s inline name editor). Also on Return when the tab bar itself is focused.": "현재 대화의 이름을 바꿉니다(탭의 인라인 이름 편집기가 열림). 탭 막대에 포커스가 있을 때 Return 키로도 가능합니다.",
   "Rename {name}": "{name} 이름 바꾸기",
+  "Rename…": "이름 바꾸기…",
   "Renaming means deleting and re-adding the agent.": "이름을 바꾸려면 에이전트를 삭제한 후 다시 추가해야 합니다.",
   "Renaming means deleting and re-adding the server.": "이름을 바꾸려면 서버를 삭제한 후 다시 추가해야 합니다.",
   "Request failed": "요청 실패",

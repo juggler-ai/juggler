@@ -6,6 +6,7 @@ the current release). The project follows semantic versioning.
 
 ## [Unreleased]
 
+- Rename files and folders in the project files browser (F2 or right-click)
 - Fixed Claude Code sub-threads reporting a false "Compaction can't make room" error
 - Fixed window shortcuts like ⌘K and ⇧⌘J not working while the Pinboard is open
 - ⌘1–9 now switch between windows, remote servers' included, rather than sessions

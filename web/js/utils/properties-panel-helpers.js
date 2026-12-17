@@ -497,13 +497,19 @@ registerContextMenuProvider({
       items.push({ separator: true });
       items.push({ label: t('Remove from context'), danger: true, onClick: () => unpin() });
     }
-    // A surface that can throw its files away (a file browser) marks itself
-    // `data-file-trash` and hangs the hook on that element; the hook asks
-    // before it does anything. Nowhere else offers it.
+    // A surface that can rename its files or throw them away (a file browser)
+    // marks itself `data-file-rename` / `data-file-trash` and hangs the hook on
+    // that element; each hook asks before it does anything. Nowhere else
+    // offers them.
+    const namer = subject.closest('[data-file-rename]');
+    const rename = namer && /** @type {Element & {_jugglerRename?: unknown}} */ (namer)._jugglerRename;
     const bin = subject.closest('[data-file-trash]');
     const moveToTrash = bin && /** @type {Element & {_jugglerMoveToTrash?: unknown}} */ (bin)._jugglerMoveToTrash;
+    if (typeof rename === 'function' || typeof moveToTrash === 'function') items.push({ separator: true });
+    if (typeof rename === 'function') {
+      items.push({ label: t('Rename…'), onClick: () => { void rename(path); } });
+    }
     if (typeof moveToTrash === 'function') {
-      items.push({ separator: true });
       items.push({ label: t('Move to Trash'), danger: true, onClick: () => { void moveToTrash(path); } });
     }
     return items;

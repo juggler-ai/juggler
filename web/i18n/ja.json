@@ -1496,6 +1496,7 @@
   "Rename or remove the variables it names, in an editor: the file holds their values": "挙げられた変数の名前をエディタで変更するか削除してください。ファイルにはその値が含まれています",
   "Rename the current conversation (opens the tab’s inline name editor). Also on Return when the tab bar itself is focused.": "現在の会話の名前を変更します（タブのインライン名前エディタが開きます）。タブバー自体にフォーカスがあるときは Return キーでも可能です。",
   "Rename {name}": "{name} の名前を変更",
+  "Rename…": "名前を変更…",
   "Renaming means deleting and re-adding the agent.": "名前を変更するには、エージェントを削除して再追加する必要があります。",
   "Renaming means deleting and re-adding the server.": "名前を変更するには、サーバーを削除して再追加する必要があります。",
   "Request failed": "リクエストに失敗しました",

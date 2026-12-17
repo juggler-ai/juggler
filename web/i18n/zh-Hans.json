@@ -1496,6 +1496,7 @@
   "Rename or remove the variables it names, in an editor: the file holds their values": "在编辑器中重命名或删除其中列出的变量：该文件包含它们的值",
   "Rename the current conversation (opens the tab’s inline name editor). Also on Return when the tab bar itself is focused.": "重命名当前对话（打开标签页的内联名称编辑器）。当标签栏本身获得焦点时，按 Return 也会触发。",
   "Rename {name}": "重命名 {name}",
+  "Rename…": "重命名…",
   "Renaming means deleting and re-adding the agent.": "重命名意味着删除并重新添加该智能体。",
   "Renaming means deleting and re-adding the server.": "重命名意味着删除并重新添加该服务器。",
   "Request failed": "请求失败",

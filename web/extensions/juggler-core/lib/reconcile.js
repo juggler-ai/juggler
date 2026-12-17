@@ -67,10 +67,29 @@ export function reconcileRows(parent, entries, keyOf, build, fill) {
     if (key !== undefined && !existing.has(key)) existing.set(key, /** @type {HTMLElement} */ (child));
   }
 
+  const wanted = new Set(entries.map(keyOf));
+  /**
+   * @param {ChildNode} node - A child of the container.
+   * @returns {boolean} Whether some entry will claim it.
+   */
+  const claimed = (node) => {
+    const key = node instanceof HTMLElement ? node.dataset.rowKey : undefined;
+    return key !== undefined && wanted.has(key);
+  };
+
   /** @type {ChildNode|null} */
   let expected = parent.firstChild;
   for (const entry of entries) {
     const key = keyOf(entry);
+    // A child no entry wants, where the next row belongs, is dropped where it
+    // stands. Left there, it would be pushed down the list by every row after
+    // it — a DOM move per row, so a row renamed near the top of a long list
+    // moved every row below it, and the scroll with them.
+    while (expected && !claimed(expected)) {
+      const next = expected.nextSibling;
+      expected.remove();
+      expected = next;
+    }
     let row = existing.get(key);
     if (row) existing.delete(key);
     else {
@@ -83,8 +102,8 @@ export function reconcileRows(parent, entries, keyOf, build, fill) {
   }
 
   // Each entry was placed before whatever `expected` pointed at, so every child
-  // the list did not claim has been pushed past it and the tail is exactly the
-  // leftovers.
+  // the list did not claim and that was not dropped on the way has been pushed
+  // past it, and the tail is exactly the leftovers.
   while (expected) {
     const next = expected.nextSibling;
     expected.remove();

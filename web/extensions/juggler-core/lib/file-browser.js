@@ -40,7 +40,9 @@
 import { directorySize, expandDirectory, glob, openPath } from 'juggler/ops';
 import { translator, formatDate, formatNumber, formatRelativeTime } from 'juggler/i18n';
 import { basename, formatFileSizeForDisplay } from 'juggler/item-utils';
-import { attachSplitDrag, canPinSource, createElement, createFileActions, errorText, injectStylesOnce, pinSource } from 'juggler/ui';
+import {
+  attachSplitDrag, canPinSource, createElement, createFileActions, errorText, injectStylesOnce, pinSource, showFormDialog,
+} from 'juggler/ui';
 import { debounce } from 'juggler/utils/debounce';
 import { REFRESH_DEBOUNCE_MS, REFRESH_MAX_WAIT_MS } from './pin-refresh.js';
 import { reconcileRows, setText } from './reconcile.js';
@@ -609,6 +611,27 @@ injectStylesOnce('file-browser-styles', `
   font-variant-numeric: tabular-nums;
 }
 
+/* The Rename dialog's field, and what was wrong with the last name tried. */
+.file-rename-dialog .file-browser__rename-input {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.file-browser__rename-problem {
+  margin-top: var(--space-8);
+  padding: var(--space-4) var(--space-8);
+  border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--text-primary);
+  font-size: var(--font-size-meta);
+  overflow-wrap: anywhere;
+}
+
+.file-browser__rename-problem[hidden] {
+  display: none;
+}
+
 /* Wide enough for both side by side, the preview goes beside the tree. */
 @container (width >= 40rem) {
   .file-browser__split {
@@ -671,6 +694,9 @@ const SORT_KEYS = ['name', 'size', 'modified'];
 
 /** Material Symbols "delete", as the app draws its other bins: Move to Trash. */
 const BIN_SVG = '<svg xmlns="http://www.w3.org/2000/svg" height="16" width="16" viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="M280-120q-33 0-56.5-23.5T200-200v-520h-40v-80h200v-40h240v40h200v80h-40v520q0 33-23.5 56.5T680-120H280Zm400-600H280v520h400v-520ZM360-280h80v-360h-80v360Zm160 0h80v-360h-80v360ZM280-720v520-520Z"/></svg>';
+
+/** Material Symbols "edit", drawn as the bin is: Rename. */
+const PENCIL_SVG = '<svg xmlns="http://www.w3.org/2000/svg" height="16" width="16" viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="M200-200h57l391-391-57-57-391 391v57Zm-80 80v-170l528-527q12-11 26.5-17t30.5-6q16 0 31 6t26 18l55 56q12 11 17.5 26t5.5 30q0 16-5.5 30.5T817-647L290-120H120Zm640-584-56-56 56 56Zm-141 85-28-29 57 57-29-28Z"/></svg>';
 
 /** The toolbar's glyphs, in the stroke style of the app's own icons. */
 const ICONS = {
@@ -1424,11 +1450,12 @@ export function createFileBrowser(options) {
   };
 
   /**
-   * Whether this browser can throw files away: only where it is given the
-   * client's ops, which a viewer's pin is and a test without services is not.
-   * @returns {boolean} True when Move to Trash is offered.
+   * Whether this browser can rename files or throw them away: only where it is
+   * given the client's ops, which a viewer's pin is and a test without services
+   * is not.
+   * @returns {boolean} True when Rename and Move to Trash are offered.
    */
-  const canTrash = () => typeof context().services?.ops?.client === 'function';
+  const canChangeFiles = () => typeof context().services?.ops?.client === 'function';
 
   /**
    * Move an entry to the OS trash, once the user has said so. Asked every
@@ -1443,7 +1470,7 @@ export function createFileBrowser(options) {
   const trashPath = async (path) => {
     const entry = known.get(path);
     const client = context().services?.ops?.client;
-    if (!entry || path === root || !client || !canTrash()) return;
+    if (!entry || path === root || !client || !canChangeFiles()) return;
     const confirm = /** @type {any} */ (window).showConfirm;
     const ok = await confirm?.(
       entry.isDir
@@ -1505,6 +1532,149 @@ export function createFileBrowser(options) {
       }
     }
     if (holder && entries.has(holder)) void readDirectory(holder);
+    if (filter) void runFilter();
+  };
+
+  /**
+   * Ask for a new name for an entry and give it that name. The dialog offers
+   * the old name with its stem selected, as the Finder does, and stays open
+   * when the name is refused — taken, or not a name — so it can be corrected
+   * where it was typed.
+   * @param {string} path - The entry's path.
+   * @returns {Promise<boolean>} True once it was renamed; false when it was
+   *   left as it was.
+   */
+  const renamePath = async (path) => {
+    const entry = known.get(path);
+    const client = context().services?.ops?.client;
+    if (!entry || path === root || !client || !canChangeFiles()) return false;
+    // The keys go to the row being renamed, without scrolling, before the
+    // dialog takes them: the dialog hands focus back on closing with a plain
+    // focus(), which would scroll the tree to whichever row had it — the one
+    // selected before, when a different row was renamed from its menu.
+    moveTo(path);
+
+    const form = createElement('div', 'file-browser__rename-form');
+    const input = /** @type {HTMLInputElement} */ (createElement('input', 'field-input file-browser__rename-input'));
+    input.type = 'text';
+    input.value = entry.name;
+    input.spellcheck = false;
+    input.autocomplete = 'off';
+    input.setAttribute('aria-label', t('New name'));
+    const problem = createElement('div', 'file-browser__rename-problem');
+    problem.setAttribute('role', 'alert');
+    problem.hidden = true;
+    form.append(input, problem);
+    // A file's extension is left out of the selection, so typing replaces the
+    // name and keeps what kind of file it is; a dot-file has no extension.
+    const dot = entry.name.lastIndexOf('.');
+    const stem = entry.isDir || dot <= 0 ? entry.name.length : dot;
+    const pick = () => input.setSelectionRange(0, stem);
+    pick();
+    // The dialog focuses the field once it is shown, which may select it all.
+    input.addEventListener('focus', pick, { once: true });
+    input.addEventListener('input', () => {
+      problem.hidden = true;
+      problem.textContent = '';
+      input.removeAttribute('aria-invalid');
+    });
+
+    let renamed = false;
+    const dialog = showFormDialog({
+      title: entry.isDir ? t('Rename folder') : t('Rename file'),
+      content: form,
+      confirmText: t('Rename'),
+      className: 'file-rename-dialog',
+      confirmClass: 'file-rename-dialog__ok',
+      cancelClass: 'file-rename-dialog__cancel',
+      onConfirm: async () => {
+        const name = input.value.trim();
+        if (!name || name === entry.name) return true;
+        try {
+          await client('rename', 'rename', { path, name, ...(userInitiated ? { userInitiated: true } : {}) });
+        } catch (err) {
+          if (!live()) return true;
+          problem.textContent = t("Couldn't rename that. {error}", { error: errorText(err) });
+          problem.hidden = false;
+          input.setAttribute('aria-invalid', 'true');
+          input.focus();
+          return false;
+        }
+        renamed = true;
+        if (live()) showRenamed(path, name);
+        return true;
+      },
+    });
+    await dialog.done;
+    return renamed;
+  };
+
+  /**
+   * Carry the tree over to a rename that has happened: the entry and
+   * everything under it take the new path, folders open under the old name
+   * stay open under the new one, and the entry is selected. Drawn at once from
+   * what is known, then read again from disk.
+   * @param {string} path - The old path.
+   * @param {string} name - The new name.
+   * @returns {void}
+   */
+  const showRenamed = (path, name) => {
+    const sep = separator(path);
+    const holder = parentDir(path);
+    const next = childPath(holder || root, name);
+    const inside = (/** @type {string} */ other) => other === path || other.startsWith(`${path}${sep}`);
+    const moved = (/** @type {string} */ other) => (inside(other) ? `${next}${other.slice(path.length)}` : other);
+    /**
+     * @param {Entry} item - An entry at or under the old path.
+     * @returns {Entry} It, at the new one.
+     */
+    const carry = (item) => {
+      if (item.path !== path) return { ...item, path: moved(item.path) };
+      return {
+        ...item,
+        name,
+        path: next,
+        kind: fileKind(name, { isDir: item.isDir, kind: item.link ? 'symlink' : '', executable: item.kind === 'program' }),
+        hidden: name.startsWith('.'),
+      };
+    };
+
+    let reopened = false;
+    for (const dir of [...expanded]) {
+      if (!inside(dir)) continue;
+      expanded.delete(dir);
+      expanded.add(moved(dir));
+      reopened = true;
+    }
+    for (const [key, state] of [...entries]) {
+      if (!inside(key)) continue;
+      entries.delete(key);
+      entries.set(moved(key), { ...state, items: state.items ? state.items.map(carry) : null });
+    }
+    for (const [key, item] of [...known]) {
+      if (!inside(key)) continue;
+      known.delete(key);
+      known.set(moved(key), carry(item));
+    }
+    for (const key of [...sizes.keys()]) if (inside(key)) sizes.delete(key);
+    const state = holder ? entries.get(holder) : null;
+    if (state?.items) entries.set(holder, { ...state, items: state.items.map((item) => (item.path === path ? carry(item) : item)) });
+    if (filter) filter = { ...filter, items: (filter.items || []).filter((item) => !inside(item.path)) };
+    if (reopened) persist();
+
+    activePath = moved(activePath);
+    previewPath = moved(previewPath);
+    render();
+    // Selected, and its preview drawn again: its header still says the old name.
+    if (previewPath === next) {
+      moveTo(next);
+      void showPreview(0);
+    } else {
+      select(next, true);
+    }
+
+    if (holder && entries.has(holder)) void readDirectory(holder);
+    for (const dir of expanded) if (dir === next || dir.startsWith(`${next}${sep}`)) void readDirectory(dir);
     if (filter) void runFilter();
   };
 
@@ -1798,7 +1968,15 @@ export function createFileBrowser(options) {
     }
     const shared = createFileActions(entry.path, { directory: entry.isDir });
     if (shared) actions.appendChild(shared);
-    if (canTrash()) {
+    if (canChangeFiles()) {
+      const pencil = /** @type {HTMLButtonElement} */ (createElement('button',
+        'btn btn-icon btn-secondary properties-panel-filepath-btn file-browser__rename'));
+      pencil.type = 'button';
+      pencil.title = t('Rename (F2)');
+      pencil.setAttribute('aria-label', t('Rename'));
+      pencil.innerHTML = PENCIL_SVG;
+      pencil.addEventListener('click', () => { void renamePath(entry.path); });
+      actions.appendChild(pencil);
       const bin = /** @type {HTMLButtonElement} */ (createElement('button',
         'btn btn-icon btn-secondary properties-panel-filepath-btn file-browser__trash'));
       bin.type = 'button';
@@ -1994,9 +2172,16 @@ export function createFileBrowser(options) {
     // ⌘⌫ is the Finder's Move to Trash, Delete everyone else's. Asked first.
     const bare = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
     if ((event.key === 'Backspace' && event.metaKey && !event.ctrlKey && !event.altKey) || (event.key === 'Delete' && bare)) {
-      if (!activePath || !canTrash()) return;
+      if (!activePath || !canChangeFiles()) return;
       event.preventDefault();
       void trashPath(activePath);
+      return;
+    }
+    // F2 is Rename everywhere but the Finder, whose Return here pins.
+    if (event.key === 'F2' && bare) {
+      if (!activePath || !canChangeFiles()) return;
+      event.preventDefault();
+      void renamePath(activePath);
       return;
     }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -2066,11 +2251,13 @@ export function createFileBrowser(options) {
     if (on) void showPreview(0);
   };
 
-  // The app's right-click menu offers Move to Trash on a row through this hook
-  // (see the file menu in properties-panel-helpers.js).
-  if (canTrash()) {
+  // The app's right-click menu offers Rename and Move to Trash on a row through
+  // these hooks (see the file menu in properties-panel-helpers.js).
+  if (canChangeFiles()) {
     list.dataset.fileTrash = '';
     /** @type {any} */ (list)._jugglerMoveToTrash = (/** @type {string} */ path) => trashPath(path);
+    list.dataset.fileRename = '';
+    /** @type {any} */ (list)._jugglerRename = (/** @type {string} */ path) => renamePath(path);
   }
   list.addEventListener('keydown', onKeydown);
   list.addEventListener('click', (event) => {

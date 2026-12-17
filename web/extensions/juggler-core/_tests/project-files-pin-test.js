@@ -946,6 +946,172 @@ export async function runTests(ctx) {
     }
   });
 
+  await test('Rename asks for the new name, keeps the dialog open on a refusal, and carries the tree over', async () => {
+    const root = await makeTree('rename', ['box', 'box/deep'], ['a.txt', 'b.txt', 'box/deep/in.txt']);
+    /** @type {{tool: string, op: string, params: any}[]} */
+    const calls = [];
+    const ops = {
+      client: (/** @type {string} */ tool, /** @type {string} */ op, /** @type {any} */ params, /** @type {any} */ options) => {
+        calls.push({ tool, op, params });
+        return clientOp(tool, op, params, options?.workspace || '', options?.signal);
+      },
+    };
+    const mounted = mount(root, { expanded: ['box', 'box/deep'] }, { ops });
+    const list = /** @type {HTMLElement} */ (mounted.list);
+    /**
+     * @param {string} name - A row's name.
+     * @returns {HTMLElement} Its row.
+     */
+    const rowOf = (name) => /** @type {HTMLElement} */ ([...mounted.body.querySelectorAll('.file-browser__row')]
+      .find((el) => el.querySelector('.file-browser__name')?.textContent === name));
+    const selected = () => mounted.body.querySelector('.file-browser__row[aria-selected="true"] .file-browser__name')?.textContent || '';
+    const dialog = () => /** @type {HTMLElement|null} */ (document.querySelector('modal-dialog.file-rename-dialog'));
+    // By its class: the dialog's own template holds hidden inputs of its own.
+    const field = () => /** @type {HTMLInputElement|null} */ (dialog()?.querySelector('.file-browser__rename-input') || null);
+    /** @param {string} selector - A button of the open dialog, to click. */
+    const press = (selector) => {
+      const button = dialog()?.querySelector(selector);
+      assert(button instanceof HTMLElement, `the dialog has ${selector}`);
+      /** @type {HTMLElement} */ (button).click();
+    };
+    /** @param {string} value - What to type in the open dialog, before confirming it. */
+    const answer = (value) => {
+      const input = /** @type {HTMLInputElement} */ (field());
+      input.value = value;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      press('.file-rename-dialog__ok');
+    };
+    try {
+      await settled(mounted.body);
+      await waitForPin(() => namesOf(mounted.body).includes('in.txt'), 'the remembered folders to open', mounted.body);
+      assert(list.hasAttribute('data-file-rename') && typeof (/** @type {any} */ (list))._jugglerRename === 'function',
+        'the rows offer Rename on the app\'s right-click menu');
+
+      rowOf('a.txt').click();
+      list.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true, cancelable: true }));
+      await waitFor(() => !!field(), 'F2 to ask for a new name');
+      const input = /** @type {HTMLInputElement} */ (field());
+      assert(input.value === 'a.txt' && input.selectionStart === 0 && input.selectionEnd === 1,
+        `the old name is offered with its stem selected, got "${input.value}" [${input.selectionStart}, ${input.selectionEnd}]`);
+
+      answer('b.txt');
+      await waitFor(() => (dialog()?.querySelector('[role="alert"]')?.textContent || '').trim() !== '',
+        'a taken name to be refused in the dialog');
+      assert(!!dialog() && namesOf(mounted.body).includes('a.txt'), 'a refused name leaves the dialog open and the file where it was');
+
+      answer('c.txt');
+      await waitForPin(() => !dialog() && namesOf(mounted.body).includes('c.txt') && !namesOf(mounted.body).includes('a.txt'),
+        'a.txt to become c.txt', mounted.body);
+      const done = calls.filter((call) => call.tool === 'rename');
+      const last = done[1];
+      assert(done.length === 2 && last?.op === 'rename' && last?.params.name === 'c.txt'
+        && last?.params.path === rowOf('b.txt').dataset.filePath?.replace(/b\.txt$/, 'a.txt'),
+      `one rename call per answer, the last for a.txt, got ${JSON.stringify(done)}`);
+      assert(selected() === 'c.txt', `the renamed file stays selected, got "${selected()}"`);
+
+      rowOf('b.txt').click();
+      list.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true, cancelable: true }));
+      await waitFor(() => !!field(), 'F2 to ask again');
+      press('.file-rename-dialog__cancel');
+      await waitFor(() => !dialog(), 'Cancel to close the dialog');
+      assert(calls.filter((call) => call.tool === 'rename').length === 2, 'Cancel renames nothing');
+
+      rowOf('box').click();
+      const button = /** @type {HTMLElement|null} */ (mounted.body.querySelector('.file-browser__rename'));
+      assert(!!button, 'the preview offers Rename');
+      // The click on a folder closes it; open it again so the rename has open folders to carry.
+      rowOf('box').click();
+      await waitForPin(() => namesOf(mounted.body).includes('in.txt'), 'the folder to open again', mounted.body);
+      button?.click();
+      await waitFor(() => !!field(), 'the button to ask for a new name');
+      assert(field()?.value === 'box' && field()?.selectionEnd === 3, 'a folder\'s whole name is selected');
+      answer('crate');
+      await waitForPin(() => !dialog() && namesOf(mounted.body).includes('crate') && namesOf(mounted.body).includes('in.txt'),
+        'box to become crate, still open', mounted.body);
+      assert(JSON.stringify(mounted.saved()?.expanded) === JSON.stringify(['crate', 'crate/deep']),
+        `the open folders are remembered under the new name, got ${JSON.stringify(mounted.saved()?.expanded)}`);
+
+      // Read back from disk: what the tree shows is what is there.
+      mounted.controller.getActions()[0].run();
+      await settled(mounted.body);
+      assert(JSON.stringify(namesOf(mounted.body)) === JSON.stringify(['crate', 'deep', 'in.txt', 'b.txt', 'c.txt']),
+        `the disk holds the new names, got ${JSON.stringify(namesOf(mounted.body))}`);
+    } finally {
+      dialog()?.remove();
+      mounted.teardown();
+    }
+
+    const bare = mount(root);
+    try {
+      await settled(bare.body);
+      /** @type {HTMLElement} */ (bare.body.querySelector('.file-browser__row')).click();
+      assert(!bare.body.querySelector('.file-browser__rename') && !bare.list?.hasAttribute('data-file-rename'),
+        'a browser without the client\'s ops offers no Rename');
+    } finally {
+      bare.teardown();
+    }
+  });
+
+  await test('a rename leaves the tree scrolled where it was', async () => {
+    const files = Array.from({ length: 60 }, (_, i) => `f${String(i).padStart(2, '0')}.txt`);
+    const root = await makeTree('rename-scroll', [], files);
+    const ops = {
+      client: (/** @type {string} */ tool, /** @type {string} */ op, /** @type {any} */ params, /** @type {any} */ options) =>
+        clientOp(tool, op, params, options?.workspace || '', options?.signal),
+    };
+    const mounted = mount(root, {}, { ops });
+    const list = /** @type {HTMLElement} */ (mounted.list);
+    const dialog = () => /** @type {HTMLElement|null} */ (document.querySelector('modal-dialog.file-rename-dialog'));
+    const field = () => /** @type {HTMLInputElement|null} */ (dialog()?.querySelector('.file-browser__rename-input') || null);
+    /**
+     * @param {string} name - A row's name.
+     * @returns {HTMLElement} Its row.
+     */
+    const rowOf = (name) => /** @type {HTMLElement} */ ([...mounted.body.querySelectorAll('.file-browser__row')]
+      .find((el) => el.querySelector('.file-browser__name')?.textContent === name));
+    /**
+     * Rename a row in the middle of the scrolled tree to a name that sorts in
+     * the same place, so nothing has any reason to move.
+     * @param {string} from - The row's name.
+     * @param {string} to - Its new name.
+     * @param {(row: HTMLElement) => void} start - Opens the dialog.
+     * @returns {Promise<{before: number, after: number}>} The scroll either side.
+     */
+    const renameAt = async (from, to, start) => {
+      const row = rowOf(from);
+      list.scrollTop = row.offsetTop - list.clientHeight / 2;
+      start(row);
+      await waitFor(() => !!field(), `the dialog for ${from}`);
+      // Taken once the row is selected: selecting it may nudge it into view.
+      const before = list.scrollTop;
+      const input = /** @type {HTMLInputElement} */ (field());
+      input.value = to;
+      /** @type {HTMLElement} */ (dialog()?.querySelector('.file-rename-dialog__ok') || input).click();
+      await waitForPin(() => !dialog() && namesOf(mounted.body).includes(to), `${from} to become ${to}`, mounted.body);
+      await settled(mounted.body);
+      return { before, after: list.scrollTop };
+    };
+    try {
+      await settled(mounted.body);
+      assert(list.scrollHeight > list.clientHeight * 2, `the list must scroll for this to mean anything (${list.scrollHeight}/${list.clientHeight})`);
+
+      const keyed = await renameAt('f30.txt', 'f30x.txt', (row) => {
+        row.click();
+        list.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true, cancelable: true }));
+      });
+      assert(keyed.after === keyed.before, `F2: scrolled ${keyed.before} before, ${keyed.after} after`);
+
+      const menu = await renameAt('f45.txt', 'f45x.txt', (row) => {
+        // The right-click menu, on a row other than the one the keys are on.
+        void (/** @type {any} */ (list))._jugglerRename(row.dataset.filePath);
+      });
+      assert(menu.after === menu.before, `the menu: scrolled ${menu.before} before, ${menu.after} after`);
+    } finally {
+      dialog()?.remove();
+      mounted.teardown();
+    }
+  });
+
   await test('a key the tree uses is taken from the board, and one it does not is left alone', async () => {
     const root = await makeTree('claims', ['zed'], ['apple.txt']);
     const mounted = mount(root);

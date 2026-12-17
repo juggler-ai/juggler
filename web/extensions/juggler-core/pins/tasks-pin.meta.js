@@ -6,6 +6,7 @@
 /** @type {import('juggler/pinboard-item-type').PinAgentDescriptor} */
 export default {
   id: 'tasks',
+  single: true,
   description: "Every command this project's conversations are running, background or foreground, grouped by conversation.",
   parameters: { type: 'object', properties: {}, required: [] },
 };

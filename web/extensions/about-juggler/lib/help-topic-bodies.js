@@ -43,7 +43,7 @@ Under the message box, the permissions button reads **Edits on** or **Edits off*
 
 If you approve the same kind of call all day, there are three ways to be asked less:
 
-- Save a rule with **Yes + Don't Ask Again** (see [Don't ask again](juggler:help/permissions)).
+- Save a rule with **Yes + Don't Ask Again** (see [Don’t ask again](juggler:help/permissions)).
 - Switch strategy. Once you have approved several calls in one turn, the card offers Auto-approve or YOLO.
 - Add a hook for what must always ask, such as anything touching migrations. A hook can make a call ask you whatever the strategy, YOLO included.
 
@@ -194,7 +194,7 @@ A text file up to 512 KB goes into your message as a copy, so later edits to the
 
 Anything larger, or a file that is not text, is saved in the project under .juggler-drops, and the agent reads it from there with its tools. That folder has a .gitignore of its own, so nothing in it is committed. It is safe to delete.
 
-An image can be up to 25 MB, and one message up to 50 MB in all.`;
+How large an image can be depends on the provider: up to 5 MB for Anthropic and Claude Code, 20 MB for OpenAI and Gemini, and 25 MB for the rest. The images in one message can come to 50 MB in all.`;
 
 const BRANCHING = `Branch a conversation to try another direction without losing the one you have: a different fix, or the same question put another way.
 
@@ -390,7 +390,7 @@ const MCP = `An MCP server gives the agent tools for another system: an issue tr
 [Settings › MCP servers](juggler:settings/mcp) › **Add MCP server**:
 
 - **Name**, and **Scope**: Global (all projects) or This project only.
-- **Transport**: Local process (stdio) for a program on this machine, with its **Command**, **Arguments** and **Environment variables**; or Remote (HTTP or SSE), with its **URL** and **Headers**.
+- **Transport**: Local process (stdio) for a program on this machine, with its **Command**, **Arguments** and **Environment variables**; or Remote (HTTP) or Remote (SSE), with its **URL** and **Headers**.
 
 A remote server that needs a sign-in waits until you press **Sign in** on its row. Each row also has Restart, Log, Edit and Delete.
 

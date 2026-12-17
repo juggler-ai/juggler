@@ -32,9 +32,10 @@
  *   back and send. A board window has no composer, so this is the only way text
  *   written on one reaches a box; the owner decides what becomes of it, exactly as
  *   it does for a reveal, and sends it rather than dropping it when that thread
- *   has no box on screen. A compose marked `draft` — text a link offered, not
- *   the user's own — is only ever put in an empty box on an idle thread, or in
- *   a new conversation's when the board asks, and never sent.
+ *   has no box on screen.
+ * - `draft` satellite → owner. Text a link offered, not the user's own: only
+ *   ever put in an empty box on an idle thread, or in a new conversation's
+ *   when the board asks, and never sent.
  *
  * All of them travel over the addressed viewer relay ({@link module:services/websocket}'s
  * `relayTo`), which is best-effort and unqueued: a viewer that is not connected
@@ -69,6 +70,13 @@ const SELECT = 'select';
 
 /** Satellite → owner: put this text in the prompt, on this thread. */
 const COMPOSE = 'compose';
+
+/**
+ * Satellite → owner: put this offered text in an empty box, never send it. A
+ * kind of its own rather than a flag on {@link COMPOSE}, so an owner that does
+ * not know it ignores it instead of taking it for text to send.
+ */
+const DRAFT = 'draft';
 
 /**
  * The boards this machine has popped out of this project, by id: the windows it
@@ -303,14 +311,15 @@ export const ownerLink = {
           if (conversation) this._onSelect?.(conversation);
           break;
         }
-        case COMPOSE: {
+        case COMPOSE:
+        case DRAFT: {
           // Same guard again, and most needed here: this one puts words in the
           // prompt of a window a person is working in.
           if (!this._satellites.has(message.from)) return;
           const text = typeof message.body?.text === 'string' ? message.body.text : '';
           const conversation = String(message.body?.conversation || '');
           if (text && conversation) {
-            const draft = message.body?.draft === true;
+            const draft = message.kind === DRAFT;
             this._onCompose?.({
               text, conversation, thread: message.body?.thread ?? null, draft,
               newConversation: draft && message.body?.newConversation === true,
@@ -621,14 +630,15 @@ export const satelliteLink = {
    */
   compose(text, conversationId, threadItemId, options = {}) {
     if (!this._owner || !this._present || !text || !conversationId) return false;
-    const draft = options.draft === true;
-    return send(this._owner, COMPOSE, {
-      text,
-      conversation: conversationId,
-      thread: threadItemId ?? null,
-      draft,
-      newConversation: draft && options.newConversation === true,
-    });
+    if (options.draft === true) {
+      return send(this._owner, DRAFT, {
+        text,
+        conversation: conversationId,
+        thread: threadItemId ?? null,
+        newConversation: options.newConversation === true,
+      });
+    }
+    return send(this._owner, COMPOSE, { text, conversation: conversationId, thread: threadItemId ?? null });
   },
 
   /**

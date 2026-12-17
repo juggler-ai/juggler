@@ -1777,6 +1777,11 @@ class ConversationTab extends JugglerElement {
     }
 
     const enteredAnotherColumn = this._selection.applySelection(columnIndex, itemId, origin);
+    // A sub-thread the user selects opens in a column of its own.
+    if (origin === 'user' && itemId) {
+      const item = this._conversation.findItemById(itemId);
+      if (item && isThreadMessage(item)) recordUsage('thread:open');
+    }
     const next = selectionFollowUps({
       origin,
       itemId,

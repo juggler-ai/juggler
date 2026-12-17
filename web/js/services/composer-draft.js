@@ -74,7 +74,13 @@ export function savedDraftIsEmpty(thread) {
  */
 export async function draftInNewConversation(session, text, view, workspaceId) {
   if (!session?.createConversation) return 'no-box';
-  const id = await session.createConversation('', { activate: true, origin: 'pin', workspaceId });
+  let id;
+  try {
+    id = await session.createConversation('', { activate: true, origin: 'pin', workspaceId });
+  } catch (err) {
+    console.error('[Draft] Could not open a conversation for a draft:', err);
+    return 'no-box';
+  }
   if (!id || !(await view.showConversation(session, id))) return 'no-box';
   const root = session.getConversation?.(id)?.rootMessageThread;
   return root ? draftInto(root, text, view.composerFor(root)) : 'no-box';

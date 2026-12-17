@@ -235,6 +235,16 @@ pinboardStore.subscribe((pins) => {
 });
 
 /**
+ * Whether a type allows only one pin per board, which its adds tell the server
+ * so that two arriving together still leave one.
+ * @param {ReturnType<typeof pinboardItemRegistry.getType>} type - The type, if registered.
+ * @returns {boolean} True for a registered single-instance type.
+ */
+function isSingle(type) {
+  return !!type && !type.allowsMultiple;
+}
+
+/**
  * The pin already on the board that a new one of this type and config would
  * duplicate, if any. A singleton type collides with itself whatever its config;
  * a multiple-instance type collides only with a pin describing the same thing.
@@ -532,8 +542,16 @@ const pinboardView = {
         return true;
       }
       const pins = await attempt((error) => t("Couldn't put that pin back. {error}", { error }),
-        () => pinboardStore.applyOperations([{ op: 'add', id: pinId, type: typeId, config }]));
-      if (!pins?.some((/** @type {Pin} */ pin) => pin.id === pinId)) return false;
+        () => pinboardStore.applyOperations([{
+          op: 'add', id: pinId, type: typeId, config, ...(isSingle(type) ? { single: true } : {}),
+        }]));
+      if (!pins?.some((/** @type {Pin} */ pin) => pin.id === pinId)) {
+        // Refused for the board's one pin of the type, put there meanwhile.
+        const theirs = isSingle(type) ? findDuplicate(typeId, normalized) : null;
+        if (!theirs) return false;
+        this.reveal(theirs.id);
+        return true;
+      }
     }
     this.reveal(pinId);
     return true;
@@ -560,11 +578,16 @@ const pinboardView = {
    * rather than adding a second one — carrying onto it whatever the type's
    * `revisit` takes from the request. The pin is revealed before that config is
    * written, so the board answers the click at once.
+   *
+   * A new pin counts as the user's use of that type (`pin:<type>`, which tells
+   * guidance they know it) unless `asUse` is false: for a pin opened to show
+   * them something, such as Help itself or a guide's "Try it".
    * @param {string} typeId - Item-type id.
    * @param {Record<string, unknown>} [config] - Provider config.
+   * @param {{asUse?: boolean}} [options] - `asUse`: count a new pin as use (default true).
    * @returns {Promise<Pin|null>} The pin now showing, or null if the add failed.
    */
-  async add(typeId, config = {}) {
+  async add(typeId, config = {}, { asUse = true } = {}) {
     const type = pinboardItemRegistry.getType(typeId);
     let normalized = config;
     if (type) {
@@ -584,13 +607,25 @@ const pinboardView = {
       }
       return existing;
     }
+    const single = isSingle(type);
     const pin = await attempt((error) => t("Couldn't add that pin. {error}", { error }),
-      () => pinboardStore.add(typeId, normalized));
+      () => pinboardStore.add(typeId, normalized, { single }));
     if (pin) {
-      recordUsage(`pin:${typeId}`);
+      if (asUse) recordUsage(`pin:${typeId}`);
       this.reveal(pin.id);
+      return pin;
     }
-    return pin;
+    // Another window (or the agent) put this board's one pin of the type there
+    // a moment before: the server kept that one, so show it instead.
+    const theirs = single ? findDuplicate(typeId, normalized) : null;
+    if (!theirs) return null;
+    this.reveal(theirs.id);
+    const revised = revisedConfig(type, theirs, config);
+    if (revised) {
+      await attempt((error) => t("Couldn't update that pin. {error}", { error }),
+        () => pinboardStore.updateConfig(theirs.id, revised));
+    }
+    return theirs;
   },
 
   /**
@@ -629,7 +664,7 @@ const pinboardView = {
     if (!claimed) return;
     await attempt(
       (error) => t("Couldn't set the pinboard up. {error}", { error }),
-      () => pinboardStore.addAll(types.map(({ id }) => ({ type: id }))),
+      () => pinboardStore.addAll(types.map(({ id }) => ({ type: id, single: isSingle(pinboardItemRegistry.getType(id)) }))),
     );
   },
 

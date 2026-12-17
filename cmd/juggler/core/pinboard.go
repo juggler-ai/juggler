@@ -125,8 +125,9 @@ func ValidBoardID(id string) bool {
 // ReorderConversations makes — merge, don't reject — and it is why a client never
 // needs to rebase.
 //
-// Ops are idempotent by design: adding a pin whose id is already present, or
-// removing/moving/updating one that is absent, is a no-op rather than an error.
+// Ops are idempotent by design: adding a pin whose id is already present (or,
+// for an add marked Single, any pin of its type), or removing/moving/updating
+// one that is absent, is a no-op rather than an error.
 // A retry after a dropped response therefore cannot duplicate or resurrect a pin.
 type PinboardOp struct {
 	Op     string          `json:"op"`               // "add" | "remove" | "move" | "update"
@@ -134,6 +135,11 @@ type PinboardOp struct {
 	Type   string          `json:"type,omitempty"`   // add: the item-type id
 	Config json.RawMessage `json:"config,omitempty"` // add, update: provider config
 	Index  *int            `json:"index,omitempty"`  // add, move: target position; add appends when absent
+	// Single, on an add, says the type allows one pin per board: when a pin of
+	// it is already there, the add is a no-op. The client says it because only
+	// the client knows its types; the board is where two adds that each found the
+	// board without one, a moment apart, are told apart.
+	Single bool `json:"single,omitempty"`
 }
 
 // Valid op names, kept as a set so an unknown op is a clear error rather than a
@@ -193,6 +199,10 @@ func applyPinboardOp(pins []Pin, op PinboardOp) ([]Pin, error) {
 			// Already present — a retried add, not a second pin.
 			return pins, nil
 		}
+		if op.Single && hasPinOfType(pins, op.Type) {
+			// The board's one pin of this type is already there.
+			return pins, nil
+		}
 		pin := Pin{
 			ID:      op.ID,
 			Type:    strings.TrimSpace(op.Type),
@@ -241,6 +251,17 @@ func indexOfPin(pins []Pin, id string) int {
 		}
 	}
 	return -1
+}
+
+// hasPinOfType reports whether any pin on the board is of this item type.
+func hasPinOfType(pins []Pin, pinType string) bool {
+	pinType = strings.TrimSpace(pinType)
+	for _, p := range pins {
+		if p.Type == pinType {
+			return true
+		}
+	}
+	return false
 }
 
 // insertPin places pin at index, which the caller has already clamped.

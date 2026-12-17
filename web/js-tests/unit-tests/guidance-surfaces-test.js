@@ -10,6 +10,8 @@
  *   2. A running turn takes the hint away; the turn ending brings it back.
  *  2b. A turn running past LONG_TURN_MS brings the long-turn hint, from the
  *      footer's own record of when the turn began.
+ *  2c. How long a turn has run is read from its runs' startedAt, which the
+ *      worker keeps across status writes, never from claimedAt, which it does not.
  *   3. /init sends its prompt as an ordinary user turn on the thread it was
  *      run from.
  *
@@ -27,6 +29,7 @@ import {
 } from '../utilities/test-helpers.js';
 import '../../js/components/conversation-footer.js';
 import { LONG_TURN_MS } from '../../js/services/guidance/feature-catalogue.js';
+import { runningSince } from '../../js/services/guidance/turn-clock.js';
 
 /**
  * @returns {Promise<{passed: number, failed: number, errors: string[]}>} Aggregated test results.
@@ -106,6 +109,18 @@ export async function runTests() {
         check(nudge.nudgeId === 'long-turn', `the long-turn hint, got ${nudge.nudgeId}`);
         footer.update({ isProcessing: false, canContinue: true });
         check(nudge.nudgeId !== 'long-turn', 'gone when the turn ends');
+      });
+
+      await run('2c: a turn runs from its startedAt, not from its latest status write', () => {
+        const now = Date.now();
+        const at = (/** @type {Record<string, unknown>} */ runs) => runningSince({ getMetadata: () => ({ runs }) });
+        // The worker re-stamps claimedAt on every status write; startedAt is the spinner's anchor.
+        check(at({ root: { claimedAt: now, startedAt: now - LONG_TURN_MS } }) === now - LONG_TURN_MS,
+          'reads startedAt, whatever claimedAt says');
+        check(at({ root: { claimedAt: now - 10, startedAt: now - 5000 }, t1: { claimedAt: now, startedAt: now - 9000 } }) === now - 9000,
+          'the earliest of several runs');
+        check(at({ root: { claimedAt: now - LONG_TURN_MS } }) === null,
+          'no timer (parked on an approval) is not a running turn');
       });
 
       await run('3: /init sends its prompt as a user turn', async () => {

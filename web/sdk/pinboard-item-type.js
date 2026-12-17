@@ -165,6 +165,11 @@ import { validateManifest } from './lib/manifest.js';
  *   another page). Gets the stored config and the normalized request; returns
  *   the config to store, or null to leave the pin as it is and only reveal it.
  *   Absent, a matching pin is only revealed.
+ * @property {boolean} [single] - The agent-side twin of the manifest's
+ *   `instances: 'single'` (which the agent never loads): any pin of this type
+ *   on the board is the one the request means, whatever its config, and the
+ *   add says so, so the board never takes a second. Set it on the descriptor of
+ *   every single-instance type.
  * @property {boolean} [fallback] - Whether this type is the general case rather
  *   than a claim on anything in particular — the manifest's `sourceFallback`, said
  *   to the model. It is listed last and named as the answer for what nothing else

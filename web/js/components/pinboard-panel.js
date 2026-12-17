@@ -42,7 +42,7 @@ import { updateBoardWindowTitle } from '../utils/window-title.js';
 import { openAddPicker } from './pinboard-add-picker.js';
 import { showConfirm } from './modal-dialog.js';
 import { describePin, revealInConversation, composeForThread, draftForThread, draftBoxFor, showConversation } from './pinboard-content.js';
-import { draftInNewConversation } from '../services/composer-draft.js';
+import { draftInto, draftInNewConversation, savedDraftIsEmpty } from '../services/composer-draft.js';
 import { visibleWorkspaceId } from '../services/visible-workspace.js';
 import { closeThisWindow, isDesktopWindow } from '../../sdk/lib/window-control.js';
 import { ownerLink, satelliteLink, canLinkBoards, onLinkAvailability, frameHintOf } from '../services/pinboard-link.js';
@@ -614,17 +614,30 @@ class PinboardPanel extends JugglerElement {
       if (reason) pinboardView.setStatus(draftRefusalStatus(reason));
       return;
     }
-    if (!(await this._showConversationForBoard(conversationId))) return;
-    const conversation = /** @type {any} */ (this._session)?.getConversation?.(conversationId);
-    if (!conversation) return;
-    let thread = null;
-    try {
-      thread = conversation.resolveMessageThread(threadItemId ?? null);
-    } catch {
-      // A thread id this window cannot resolve — the board is reading something
-      // that has since gone. The root is still the right place for the words.
-      thread = conversation.rootMessageThread;
+    /** @returns {any} The thread the board names, or null when this window has no such conversation. */
+    const threadNamed = () => {
+      const conversation = /** @type {any} */ (this._session)?.getConversation?.(conversationId);
+      if (!conversation) return null;
+      try {
+        return conversation.resolveMessageThread(threadItemId ?? null);
+      } catch {
+        // A thread id this window cannot resolve — the board is reading something
+        // that has since gone. The root is still the right place for the words.
+        return conversation.rootMessageThread;
+      }
+    };
+    // A draft that cannot go in, by what the thread has saved, does not move
+    // this window to a conversation only to say so.
+    const before = draft ? threadNamed() : null;
+    if (before) {
+      const reason = draftInto(before, text, { isEmpty: () => savedDraftIsEmpty(before), put: () => {} });
+      if (reason) {
+        pinboardView.setStatus(draftRefusalStatus(reason));
+        return;
+      }
     }
+    if (!(await this._showConversationForBoard(conversationId))) return;
+    const thread = threadNamed();
     if (!thread) return;
     if (draft) {
       const reason = draftForThread(thread, text);

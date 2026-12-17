@@ -736,6 +736,16 @@ export function getUserPref(name, fallback = null) {
 }
 
 /**
+ * Whether the last read of this person's preferences reached the server. When
+ * it did not, a value {@link getUserPref} returned as absent may only be
+ * unknown, and a record built from nothing must not be written over it.
+ * @returns {boolean} True once a read has reached the server.
+ */
+export function userPrefsReached() {
+  return reachable.get('user') === true;
+}
+
+/**
  * Store a preference against this person, for every project. A null forgets it.
  * @param {string} name - The preference name.
  * @param {any} value - Any JSON-serialisable value, or null to forget it.

@@ -18,6 +18,10 @@
  *   8. With every event saturated, and far more command ids than anyone
  *      defines, the record stays under the 8 KB cap on a `ui` preference.
  *   9. A strategy the user switches to is reported by strategy-switch.js.
+ *  10. A stored record this build cannot read, or one the settings read never
+ *      reached, is not written over; the real record, once it arrives, takes
+ *      what was counted meanwhile.
+ *  11. The guide's own state is likewise written only once it has been read.
  * @module unit-tests/usage-signals-test
  */
 
@@ -231,6 +235,46 @@ export async function runTests() {
     eq(await switchStrategy(thread, 'plan', { costly: false }), true, 'switched');
     eq(set, ['plan'], 'written');
     eq(usageCount('strategy:switch'), Math.min(before + 1, 50), 'and counted');
+  });
+
+  await run('10: a record it cannot read, or could not fetch, is never written over', () => {
+    /** @type {any[]} */
+    const saved = [];
+    const newer = { v: 2, whatever: true };
+    const store = createUsageStore({ save: (s) => { saved.push(s); }, now: () => 1000, strict: true });
+    store.hydrate(newer);
+    store.record('slash:compact');
+    eq(saved.length, 0, 'a newer build\u2019s record is left alone');
+    eq(store.count('slash:compact'), 1, 'while this page still counts in memory');
+
+    const offline = createUsageStore({ save: (s) => { saved.push(s); }, now: () => 1000, strict: true });
+    offline.record('slash:compact');
+    offline.hydrate(null, undefined, { reached: false });
+    offline.record('composer:send');
+    eq(saved.length, 0, 'no write when the settings could not be read');
+    offline.reload({ v: 1, since: 5, e: { 'slash:compact': { n: 3, f: 5, d: 1, ld: '1970-01-01' } } });
+    eq(offline.count('slash:compact'), 4, 'the real record arrives, and what was counted meanwhile is replayed onto it');
+    eq(offline.count('composer:send'), 1, 'every event counted meanwhile');
+    eq(saved.length, 1, 'then written once');
+  });
+
+  await run('11: the guide writes nothing until it has read what was stored', async () => {
+    const { createGuideStore } = await import('../../js/services/guidance/guide-state.js');
+    /** @type {any} */
+    let stored = null;
+    /** @type {(v?: unknown) => void} */
+    let finishRead = () => {};
+    const loaded = new Promise((resolve) => { finishRead = resolve; });
+    const store = createGuideStore({ load: () => stored, save: (v) => { stored = v; }, loaded });
+    store.dismiss('threads');
+    eq(stored, null, 'nothing written before the read');
+    stored = { level: 'expert', known: { memory: 1 }, dismissed: {}, shown: {} };
+    finishRead();
+    await loaded;
+    await Promise.resolve();
+    eq(stored.level, 'expert', 'the stored level survives');
+    eq(Object.keys(stored.known), ['memory'], 'and what they said they know');
+    eq(Object.keys(stored.dismissed), ['threads'], 'with the change made meanwhile on top');
   });
 
   return { passed, failed, errors };

@@ -94,6 +94,37 @@ func TestApplyPinboardOpsAreIdempotent(t *testing.T) {
 	}
 }
 
+// A type that allows one pin per board says so on its add, and the board holds
+// it to that whatever the order adds arrive in: two windows (or the agent and a
+// window) adding at once leave one pin, not two. Another type, and another
+// board, are untouched.
+func TestApplyPinboardOpsKeepsSingleTypesSingle(t *testing.T) {
+	help := func(id string) PinboardOp {
+		return PinboardOp{Op: pinOpAdd, ID: id, Type: "help", Config: json.RawMessage(`{}`), Single: true}
+	}
+	pins, err := applyPinboardOps(nil, []PinboardOp{help("h1"), addOp("f", nil), help("h2")})
+	if err != nil {
+		t.Fatalf("add: %v", err)
+	}
+	if got := pinIDs(pins); got != "h1,f" {
+		t.Fatalf("a second pin of a single type was added: got %q want %q", got, "h1,f")
+	}
+	again, err := applyPinboardOps(pins, []PinboardOp{help("h3"), {Op: pinOpUpdate, ID: "h3", Config: json.RawMessage(`{"topic":"x"}`)}})
+	if err != nil {
+		t.Fatalf("add then update: %v", err)
+	}
+	if got := pinIDs(again); got != "h1,f" {
+		t.Fatalf("a later add made a second: got %q", got)
+	}
+	if string(again[0].Config) != `{}` {
+		t.Fatalf("the refused add's update reached the pin already there: %s", again[0].Config)
+	}
+	other, err := applyPinboardOps(nil, []PinboardOp{help("h4")})
+	if err != nil || pinIDs(other) != "h4" {
+		t.Fatalf("an empty board takes its one: %q, %v", pinIDs(other), err)
+	}
+}
+
 // An index is a preference about where a tab lands. Refusing a whole user action
 // over one that's off the end would be absurd, so it clamps.
 func TestApplyPinboardOpsClampsIndex(t *testing.T) {

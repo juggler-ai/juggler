@@ -784,7 +784,8 @@ export function createExtensionServices(host) {
         return reason ? refused(reason) : { drafted: true, newConversation: true, relayed: false };
       },
       spotlight: (anchor) => spotlight(String(anchor ?? '')),
-      openPin: async (type, config) => !!(await pinboardView.add(type, config ?? {})),
+      // Opened to show the user something, not chosen by them: not their use of it.
+      openPin: async (type, config) => !!(await pinboardView.add(type, config ?? {}, { asUse: false })),
     },
 
     topics: createTopicsService(signal, { notify }),

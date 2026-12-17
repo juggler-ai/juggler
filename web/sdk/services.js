@@ -488,9 +488,10 @@
  * What became of a draft ({@link AppService}'s `draft`).
  *
  * Put in a box: `drafted`, with `newConversation` when it went to a new
- * conversation's box, and `relayed` when a detached board handed it to the
- * window it was opened from. That window checks the box again before putting
- * anything in it, and says so there if it finds the box no longer empty.
+ * conversation's box. With `relayed`, a detached board only handed it to the
+ * window it was opened from, and nothing comes back: that window checks the
+ * box and the thread again, puts it in only if they still allow it, and says
+ * on its own board's status line when they do not.
  *
  * Not put anywhere: `reason` says why. `busy`: a turn is running on the
  * thread, so sending it would join that turn. `not-empty`: the box already

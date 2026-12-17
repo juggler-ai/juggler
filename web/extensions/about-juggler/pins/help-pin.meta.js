@@ -39,8 +39,10 @@ export default {
     if (topic === null) return null;
     return topic ? { topic } : {};
   },
-  // There is one guide: a request for any topic is a request for it.
+  // There is one guide: a request for any topic is a request for it, and any
+  // Help pin on the board is that guide (MANIFEST.instances).
   identity: () => 'help',
+  single: true,
   // A guide already open, the user's or the agent's, is moved to what was asked for.
   revisit: (existing, requested) => {
     const topic = topicOf(requested) ?? '';

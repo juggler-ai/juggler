@@ -1703,6 +1703,36 @@ export async function runTests() {
       }
     });
 
+    await run('the owner never sends a board\u2019s draft, and a refused one does not move it', async () => {
+      const conversation = makeComposeConversation('conv_other');
+      const session = makeSession({
+        conversation: { id: 'conv_main', name: 'Main' },
+        conversations: [conversation],
+      });
+      const { teardown, relay } = await mountShell({ search: '', session });
+      try {
+        relay.deliver('v_sat', 'hello');
+        // A turn is running on the thread: by what the thread says, it cannot go in.
+        conversation.resolveMessageThread('thread_7').sendWillQueue = true;
+        relay.deliver('v_sat', 'draft', { text: '/compact', conversation: 'conv_other', thread: 'thread_7' });
+        await nextTask();
+        await nextTask();
+        assert(session.switched.length === 0,
+          `a draft refused by what the thread says does not switch this window, switched to ${JSON.stringify(session.switched)}`);
+        assert(conversation.sent.length === 0, 'and is not sent');
+
+        // Idle, but this window has no box for the thread: where a review is sent, a draft is not.
+        conversation.resolveMessageThread('thread_7').sendWillQueue = false;
+        relay.deliver('v_sat', 'draft', { text: '/compact', conversation: 'conv_other', thread: 'thread_7' });
+        await waitFor(() => session.switched.includes('conv_other'), 'the owner to show the board\u2019s conversation');
+        await nextTask();
+        assert(conversation.sent.length === 0,
+          `a draft with no box to go in is never sent, sent ${JSON.stringify(conversation.sent)}`);
+      } finally {
+        teardown();
+      }
+    });
+
     await run('a board carries on when the window that opened it has gone', async () => {
       const { shell, teardown, relay } = await mountShell({ pins: PROBE_BOARD });
       try {
@@ -1745,6 +1775,14 @@ export async function runTests() {
         assert(asked[0].body.text.includes('Wrong.'), 'carrying what the reader wrote');
         assert(asked[0].body.conversation === BOARD_CONVERSATION && asked[0].body.thread === 'thread_7',
           `and which prompt it belongs in, got ${JSON.stringify(asked[0].body)}`);
+
+        // An offered draft travels as a kind of its own: an owner that does not
+        // know it ignores it, where a flag on a compose would be read as text to send.
+        satelliteLink.compose('/compact', BOARD_CONVERSATION, null, { draft: true });
+        assert(relay.sent.filter((/** @type {any} */ m) => m.kind === 'compose').length === 1,
+          'a draft is never a compose');
+        assert(relay.sent.some((/** @type {any} */ m) => m.kind === 'draft' && m.body.text === '/compact'),
+          `but a draft, got ${JSON.stringify(relay.sent)}`);
       } finally {
         teardown();
       }

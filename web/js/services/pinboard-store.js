@@ -59,6 +59,8 @@ import { createSubscribers } from '../utils/subscribers.js';
  * @property {string} [type] - add: the item-type id
  * @property {Record<string, unknown>} [config] - add, update: provider config
  * @property {number} [index] - add, move: target position (add appends when absent)
+ * @property {boolean} [single] - add: the type allows one pin per board, so add
+ *   nothing when one of its type is already there
  */
 
 /** @type {Pin[]} */
@@ -227,7 +229,9 @@ const pinboardStore = {
    * Add a pin.
    * @param {string} type - Item-type id.
    * @param {Record<string, unknown>} [config] - Provider config.
-   * @param {{index?: number}} [options] - Where to put it; appends by default.
+   * @param {{index?: number, single?: boolean}} [options] - `index`: where to
+   *   put it; appends by default. `single`: the type allows one pin per board,
+   *   so the server adds nothing when one is already there.
    * @returns {Promise<Pin|null>} The new pin, or null if the server dropped it.
    */
   async add(type, config = {}, options = {}) {
@@ -235,6 +239,7 @@ const pinboardStore = {
     /** @type {PinboardOp} */
     const op = { op: 'add', id, type, config };
     if (typeof options.index === 'number') op.index = options.index;
+    if (options.single) op.single = true;
     const pins = await applyOperations([op]);
     return pins.find((p) => p.id === id) || null;
   },
@@ -243,16 +248,18 @@ const pinboardStore = {
    * Add several pins as one batch, in the order given. One request and one
    * broadcast, so a board being furnished appears as a board rather than as six
    * tabs arriving one at a time.
-   * @param {Array<{type: string, config?: Record<string, unknown>}>} entries - What to add.
+   * @param {Array<{type: string, config?: Record<string, unknown>, single?: boolean}>} entries -
+   *   What to add; `single` as for {@link add}.
    * @returns {Promise<Pin[]>} The resulting board.
    */
   async addAll(entries) {
     /** @type {PinboardOp[]} */
-    const ops = entries.map(({ type, config }) => ({
+    const ops = entries.map(({ type, config, single }) => ({
       op: 'add',
       id: newPinId(),
       type,
       config: config || {},
+      ...(single ? { single: true } : {}),
     }));
     return applyOperations(ops);
   },

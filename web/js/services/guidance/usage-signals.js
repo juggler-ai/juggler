@@ -29,11 +29,12 @@
  *
  * A store writes nothing until it has read what was stored (see
  * {@link createUsageStore}'s `hydrate`), so a window whose cache is still empty
- * cannot replace the record with a fresh one.
+ * cannot replace the record with a fresh one; nor over a record it cannot read
+ * (a newer build's), or none when the read never reached the server.
  * @module services/guidance/usage-signals
  */
 
-import { getUserPref, cachedUserPref, setUserPref, notifyPrefChanged, reconcilePref } from '../prefs.js';
+import { getUserPref, cachedUserPref, setUserPref, notifyPrefChanged, reconcilePref, userPrefsReached } from '../prefs.js';
 
 /** The user preference holding the record. */
 const PREF_NAME = 'juggler-usage';
@@ -89,6 +90,9 @@ const ID_PREFIXES = ['shortcut:', 'slash:', 'pin:'];
  * the 8 KB cap on a `ui` preference (cmd/juggler/core/ui_prefs.go).
  */
 const ID_EVENTS_BUDGET_BYTES = 6 * 1024;
+
+/** The most records kept for replay while the store may not write. */
+const MAX_UNSAVED = 500;
 
 /**
  * @param {string} name
@@ -190,7 +194,8 @@ export function migrateLegacyUsage({ tips, wordOfMouth }, now) {
  *
  * Until {@link hydrate} is called the store answers from what it has recorded
  * so far and writes nothing; `hydrate` replays those records onto the stored
- * state and then writes once.
+ * state and then writes once, unless there is nothing it may write over (see
+ * `hydrate`).
  * @param {object} opts
  * @param {(state: UsageState) => void} opts.save - Persist the whole state.
  * @param {() => number} [opts.now] - Clock (epoch ms).
@@ -204,7 +209,7 @@ export function migrateLegacyUsage({ tips, wordOfMouth }, now) {
  *   any: (prefix: string) => boolean,
  *   isVeteran: () => boolean,
  *   ledger: () => UsageState,
- *   hydrate: (stored: any, legacy?: {tips: any, wordOfMouth: any}) => void,
+ *   hydrate: (stored: any, legacy?: {tips: any, wordOfMouth: any}, read?: {reached?: boolean}) => void,
  *   reload: (stored: any) => void,
  * }} The store.
  */
@@ -212,6 +217,11 @@ export function createUsageStore({ save, now = Date.now, strict = false, onChang
   /** @type {UsageState} */
   let state = { v: 1, since: now(), e: {} };
   let hydrated = false;
+  // Whether it may write: hydrated over a record it can read, or over none
+  // when the read reached the server.
+  let writable = false;
+  // Records not yet written: made before hydrating, or while it may not write.
+  // Replayed onto the record it can write over, once it has one.
   /** @type {Array<{event: string, at: number}>} */
   let early = [];
 
@@ -252,9 +262,9 @@ export function createUsageStore({ save, now = Date.now, strict = false, onChang
         return;
       }
       const at = now();
-      if (!hydrated) early.push({ event, at });
+      if (!writable && early.length < MAX_UNSAVED) early.push({ event, at });
       if (!apply(event, at)) return;
-      if (hydrated) save(state);
+      if (writable) save(state);
       onChange();
     },
     /**
@@ -284,21 +294,35 @@ export function createUsageStore({ save, now = Date.now, strict = false, onChang
     /**
      * Adopt the stored state (or, when nothing is stored, the one seeded from
      * the legacy preferences), replay what was recorded meanwhile, and write.
+     *
+     * Two records are never written over: one this build cannot read (a newer
+     * build's), and the absent one a read that never reached the server
+     * reports. The store then counts in memory only, until {@link reload}
+     * brings a record it can read.
      * @param {any} stored - The stored preference, or null.
      * @param {{tips: any, wordOfMouth: any}} [legacy]
+     * @param {{reached?: boolean}} [read] - `reached`: whether the read that
+     *   returned `stored` reached the server (default true).
      * @returns {void}
      */
-    hydrate(stored, legacy) {
-      const base = normalise(stored) ?? ((stored === null || stored === undefined) && legacy ? migrateLegacyUsage(legacy, now()) : null);
+    hydrate(stored, legacy, { reached = true } = {}) {
+      const known = normalise(stored);
+      const absent = stored === null || stored === undefined;
+      const base = known ?? (absent && reached && legacy ? migrateLegacyUsage(legacy, now()) : null);
       state = base ?? { v: 1, since: now(), e: {} };
       hydrated = true;
+      writable = known !== null || (absent && reached);
       for (const { event, at } of early) apply(event, at);
-      early = [];
-      if (JSON.stringify(state) !== JSON.stringify(stored ?? null)) save(state);
+      if (writable) {
+        early = [];
+        if (JSON.stringify(state) !== JSON.stringify(stored ?? null)) save(state);
+      }
       onChange();
     },
     /**
-     * Take a newer stored state written by another window.
+     * Take a newer stored state written by another window, or the first
+     * readable one when hydrating found none to write over; that one takes
+     * what was counted meanwhile, and is written.
      * @param {any} stored
      * @returns {void}
      */
@@ -306,6 +330,12 @@ export function createUsageStore({ save, now = Date.now, strict = false, onChang
       const next = normalise(stored);
       if (!next || !hydrated) return;
       state = next;
+      if (!writable) {
+        writable = true;
+        for (const { event, at } of early) apply(event, at);
+        early = [];
+        save(state);
+      }
       onChange();
     },
   };
@@ -384,7 +414,7 @@ if (typeof document !== 'undefined') {
     getUserPref(LEGACY_TIPS_PREF, null),
     getUserPref(LEGACY_WORD_OF_MOUTH_PREF, null),
   ]).then(([stored, tips, wordOfMouth]) => {
-    appStore.hydrate(stored, { tips, wordOfMouth });
+    appStore.hydrate(stored, { tips, wordOfMouth }, { reached: userPrefsReached() });
     window.addEventListener(STORED_CHANGED_EVENT, () => appStore.reload(cachedUserPref(PREF_NAME, null)));
     void reconcilePref('user', PREF_NAME, STORED_CHANGED_EVENT);
   }).catch(() => { /* No record this page; guidance stays as for a new user. */ });

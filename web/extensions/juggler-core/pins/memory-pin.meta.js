@@ -6,6 +6,7 @@
 /** @type {import('juggler/pinboard-item-type').PinAgentDescriptor} */
 export default {
   id: 'memory',
+  single: true,
   description: 'The durable project facts kept in memory.',
   parameters: { type: 'object', properties: {}, required: [] },
 };

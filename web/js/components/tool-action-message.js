@@ -905,7 +905,9 @@ class ToolActionMessage extends JugglerElement {
       }
       const toolUseId = item.get('toolUseId') ?? '';
       let resolved;
+      let always = false;
       if (chosen && (chosen.rules || chosen.allowedPaths)) {
+        always = true;
         resolved = messageThread.resolveApproval(toolUseId, 'yes-always', {
           approvalRules: chosen.rules,
           approvalAllowedPaths: chosen.allowedPaths,
@@ -922,13 +924,14 @@ class ToolActionMessage extends JugglerElement {
         const canonical = typeof response === 'string' && /^yes-always:\d+$/.test(response)
           ? 'yes-always'
           : response;
+        always = canonical === 'yes-always';
         resolved = messageThread.resolveApproval(toolUseId, canonical, { source: 'user', ...noteExtra });
       }
       // A false return means the tool-action had already left PENDING, so the
       // click wrote nothing at all — including any "don't ask again" grant it
       // promised. Surface it rather than letting the permission silently not
       // stick.
-      if (resolved) recordUsage(chosen && (chosen.rules || chosen.allowedPaths) ? 'tool:always' : 'tool:approve');
+      if (resolved) recordUsage(always ? 'tool:always' : 'tool:approve');
       if (!resolved) {
         console.warn(
           '[ToolActionMessage] approval ignored — tool-action was no longer pending; ' +

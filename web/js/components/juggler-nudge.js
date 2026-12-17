@@ -230,7 +230,7 @@ class JugglerNudge extends JugglerElement {
         return;
       case 'open-help':
         this._followed(action);
-        await pinboardView.add('help', { topic: action.topic ?? '' });
+        await pinboardView.add('help', { topic: action.topic ?? '' }, { asUse: false });
         return;
       case 'dismiss':
         if (this._nudge) this.engine.dismiss(this._nudge.id, this._context);

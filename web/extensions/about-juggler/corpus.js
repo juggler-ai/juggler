@@ -104,7 +104,7 @@ Pop out moves it into a window of its own. Built-in pins:
 - **Environment** — the variables commands get, and approval of the project's env.json.
 - **Help** — the guide to Juggler, opened by the header's ? (Mod+/ opens it on Keyboard
   shortcuts). Its home leads with links to Keyboard shortcuts, Slash commands, Stop or
-  steer a turn and Fix a problem; then what fits the conversation in front of them, what
+  steer a turn, Fix a problem and What's new; then what fits the conversation in front of them, what
   they have not tried yet, and every topic. Its search finds words in the pages too. The agent opens it with
   pin_to_pinboard, type help, parameters {"topic": "<id>"} (none for its home page) —
   after answering a question about Juggler, open it on the matching topic.

@@ -241,9 +241,10 @@ the source contradicts change.
    literal `${` is written `\${`.
 4. **The shape** (`lib/help-topics.js` documents it): a body opens with what
    you would use the feature for, then the how. A `### More` heading starts the
-   part for someone who has tried the feature. HTML comments such as
-   `<!-- action: settings/providers -->` are markers the pin does not show;
-   keep them pointing at a real tab, pin or command.
+   part for someone who has tried the feature. Actions are `juggler:` markdown
+   links (`lib/help-topics.js` lists the kinds); keep each pointing at a real
+   Settings tab, pin, command, anchor or topic, which `_tests/help-links-test.js`
+   checks. HTML comments are notes for authors, which the pin does not show.
 5. **The voice** is plain and second person, for people who may not be
    programmers: short sentences, no questions, no exclamation marks, no
    marketing adjectives, no "really", "simply" or "finally". Roughly 80–250

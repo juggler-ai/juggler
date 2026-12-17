@@ -124,9 +124,10 @@ export async function runTests() {
    * Mount the pin over a guide, and let its first read settle.
    * @param {any} guide
    * @param {Record<string, unknown>} [config]
+   * @param {any} [visibility] - The host's say on whether it is in sight; absent, it always is.
    * @returns {Promise<{pin: HelpPin, body: HTMLElement, controller: any, writes: any[], teardown: () => void}>} The mount.
    */
-  async function mount(guide, config = {}) {
+  async function mount(guide, config = {}, visibility = undefined) {
     const pin = new HelpPin(guide);
     const body = document.createElement('div');
     document.body.appendChild(body);
@@ -139,6 +140,7 @@ export async function runTests() {
       services: {},
       signal: abort.signal,
       updateConfig: async (/** @type {any} */ next) => { writes.push(next); },
+      ...(visibility ? { visibility } : {}),
     })));
     // The probes settle, and the shown-note is written, a task later.
     await new Promise((r) => setTimeout(r, 0));
@@ -230,6 +232,33 @@ export async function runTests() {
     await new Promise((r) => setTimeout(r, 0));
     assert(f.stored()?.shown?.[first] === 1, `a redraw counted as another showing: ${JSON.stringify(f.stored()?.shown)}`);
     m.teardown();
+  });
+
+  await test('a showing nobody can see is not noted until it is seen', async () => {
+    const f = fixtureGuide(VETERAN);
+    let visible = false;
+    /** @type {Set<(v: boolean) => void>} */
+    const watchers = new Set();
+    const sight = {
+      isVisible: () => visible,
+      onChange: (/** @type {(v: boolean) => void} */ l) => { watchers.add(l); return () => watchers.delete(l); },
+    };
+    const m = await mount(f.guide, {}, sight);
+    const first = leading(m.body);
+    /** @returns {number} How many showings are stored. */
+    const showings = () => Object.keys(f.stored()?.shown ?? {}).length;
+    assert(showings() === 0, `noted while out of sight: ${JSON.stringify(f.stored()?.shown)}`);
+    f.guide.store.setLevel('expert');
+    await new Promise((r) => setTimeout(r, 0));
+    assert(showings() === 0, `a change out of sight noted the page: ${JSON.stringify(f.stored()?.shown)}`);
+    visible = true;
+    for (const l of [...watchers]) l(true);
+    await new Promise((r) => setTimeout(r, 0));
+    const now = leading(m.body);
+    assert(f.stored()?.shown?.[now] === 1, `expected one showing of ${now} once in sight, got ${JSON.stringify(f.stored()?.shown)}`);
+    assert(first.length > 0, 'a suggestion was drawn');
+    m.teardown();
+    assert(watchers.size === 0, 'teardown left the pin watching its sight');
   });
 
   // --- asking who they are -----------------------------------------------------
@@ -478,6 +507,75 @@ export async function runTests() {
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+
+  await test('the agent never adds a second guide: not over a retired topic, nor one added meanwhile', async () => {
+    await PinToPinboardContextItem.prepareToolDefinitions();
+    const originalFetch = globalThis.fetch;
+    /** @type {any[]} */
+    let board = [];
+    /** @type {any[]|null} What another window adds just before the agent's add arrives. */
+    let meanwhile = null;
+    /** @type {any[]} */
+    const posted = [];
+    globalThis.fetch = /** @type {any} */ (async (/** @type {unknown} */ _url, /** @type {{body?: string}|undefined} */ options) => {
+      const body = options?.body ? JSON.parse(options.body) : null;
+      if (body) {
+        posted.push(body);
+        if (meanwhile && (body.operations || []).some((/** @type {any} */ op) => op.op === 'add')) {
+          board = [...board, ...meanwhile];
+          meanwhile = null;
+        }
+        // The server's rule (core/pinboard.go): an add marked single takes no second pin of its type.
+        for (const op of body.operations || []) {
+          const taken = board.some((pin) => pin.id === op.id) || (op.single && board.some((pin) => pin.type === op.type));
+          if (op.op === 'add' && !taken) board = [...board, { id: op.id, type: op.type, config: op.config }];
+          if (op.op === 'update') board = board.map((pin) => (pin.id === op.id ? { ...pin, config: op.config } : pin));
+        }
+      }
+      return { ok: true, json: async () => ({ pins: board }) };
+    });
+    try {
+      const asker = new PinToPinboardContextItem(/** @type {any} */ ({
+        id: 'PIN_help', session: {}, conversation: { id: 'conversation-one' }, messageThread: {},
+      }));
+
+      board = [{ id: 'pin_user', type: 'help', config: { topic: 'a-topic-help-no-longer-has' } }];
+      const stale = await asker.execute({ type: 'help', parameters: { topic: 'shortcuts' } });
+      assert(board.length === 1, `a guide on a retired topic got a second beside it: ${JSON.stringify(board)}`);
+      assert(stale.pin === 'pin_user' && board[0].config.topic === 'shortcuts',
+        `the user's guide moved to the topic: ${JSON.stringify(board)}, shown ${stale.pin}`);
+
+      board = [];
+      meanwhile = [{ id: 'pin_other_window', type: 'help', config: {} }];
+      const raced = await asker.execute({ type: 'help', parameters: { topic: 'threads' } });
+      assert(board.length === 1, `two guides after an add raced another: ${JSON.stringify(board)}`);
+      assert(raced.pin === 'pin_other_window' && board[0].config.topic === 'threads',
+        `the guide that got there first is shown, on the topic: ${JSON.stringify(board)}, shown ${raced.pin}`);
+      assert(posted.flatMap((b) => b.operations || []).filter((op) => op.op === 'add').every((op) => op.single === true),
+        'every add the agent makes says the type is single');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  await test('every single-instance pin type tells the agent so', async () => {
+    // Each descriptor sits beside its pin: `x-pin.meta.js` describes `x-pin.js`.
+    const { getExtensionCapabilities } = await import('../../../js/services/extensions.js');
+    const { resolveAssetUrl, importModuleUrl } = await import('../../../js/utils/asset-url.js');
+    const refs = await getExtensionCapabilities('pinboard-item-meta');
+    let compared = 0;
+    for (const ref of refs) {
+      const descriptor = /** @type {any} */ (await importModuleUrl(resolveAssetUrl(ref.path)))?.default;
+      const PinClass = /** @type {any} */ (await importModuleUrl(resolveAssetUrl(ref.path.replace(/\.meta\.js$/, '.js'))))?.default;
+      const manifest = PinClass?.MANIFEST;
+      assert(!!descriptor && !!manifest, `${ref.path}: no descriptor, or no pin beside it`);
+      compared++;
+      const single = (manifest.instances ?? 'single') !== 'multiple';
+      assert((descriptor.single === true) === single,
+        `${descriptor.id}: the descriptor says single=${descriptor.single === true}, the manifest says instances ${single ? 'single' : 'multiple'}`);
+    }
+    assert(compared >= 5, `compared only ${compared} descriptor(s) with their pins`);
   });
 
   return { passed, failed, errors };

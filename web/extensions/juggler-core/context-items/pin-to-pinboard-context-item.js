@@ -286,6 +286,9 @@ class PinToPinboardContextItem extends ContextItem {
         const theirs = normalizeParameters(descriptor, request, origin);
         return !!theirs && identityOf(descriptor, theirs) === identity;
       },
+      // A single-instance type's pin is the one, whatever it holds: even a config
+      // the type no longer reads as a request (a topic since retired).
+      single: descriptor?.single === true,
       // A type whose one pin can be asked to show something else moves it there.
       ...(descriptor?.revisit ? {
         revise: (stored) => {

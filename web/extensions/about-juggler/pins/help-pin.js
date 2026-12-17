@@ -160,6 +160,11 @@ injectStylesOnce('help-pin-styles', `
   --help-pin-tone: var(--accent-blue);
 
   all: unset;
+
+  /* Back to the app's keyboard focus ring, which "all: unset" took away: these
+     styles sit outside every layer, so they would otherwise win over it. */
+  outline: revert-layer;
+  outline-offset: revert-layer;
   box-sizing: border-box;
   display: flex;
   align-items: flex-start;
@@ -853,6 +858,25 @@ class HelpPin extends PinboardItemType {
     let settled = false;
     /** Suggestions noted as shown since the reader last arrived at home. */
     let noted = new Set();
+    /** The suggestions on the page as last drawn: none unless it is home. */
+    /** @type {string[]} */
+    let showing = [];
+    /** Whether the guide changed while out of sight, and the page waits to be drawn again. */
+    let stale = false;
+    /** @returns {boolean} Whether anyone can see the pin now. */
+    const inSight = () => context.visibility?.isVisible() ?? true;
+    /**
+     * Note the suggestions on the page as shown, once each per arrival at home,
+     * and only while someone can see them: a suggestion shown often enough
+     * without being taken up sinks (feature-ranker.js).
+     */
+    const noteShowing = () => {
+      if (context.signal.aborted || !inSight()) return;
+      const fresh = showing.filter((id) => !noted.has(id));
+      if (fresh.length === 0) return;
+      for (const id of fresh) noted.add(id);
+      guide.store.noteShown(fresh);
+    };
     /** What the body last drew, so an unchanged page is not rebuilt. */
     let drawn = '';
     /**
@@ -1075,10 +1099,12 @@ class HelpPin extends PinboardItemType {
         offerButton(t('Cancel'), 'cancel', cancel, 'btn-ghost');
       } else if (o.phase === 'done') {
         const r = o.result;
+        // Relayed, it is only handed over: the window it went to checks the box
+        // again, and nothing comes back to say what it found.
         const where = r?.relayed
           ? (r.newConversation
-            ? t('Put in a new conversation\u2019s message box, in the window this board came from. Nothing was sent.')
-            : t('Put in the message box in the window this board came from. Nothing was sent.'))
+            ? t('Handed to the window this board came from, to put in a new conversation\u2019s message box. Nothing was sent.')
+            : t('Handed to the window this board came from, for its message box: it goes in only if that box is empty and no turn is running. Nothing was sent.'))
           : (r?.newConversation
             ? t('Put in a new conversation\u2019s message box. Nothing was sent.')
             : t('Put in this conversation\u2019s message box. Nothing was sent.'));
@@ -1402,12 +1428,9 @@ class HelpPin extends PinboardItemType {
         }
         out.push(forYou);
 
-        const fresh = suggestions.map((s) => s.id).filter((id) => !noted.has(id));
-        if (fresh.length > 0) {
-          for (const id of fresh) noted.add(id);
-          // After the page is drawn: the note is a write, and its echo redraws.
-          queueMicrotask(() => { if (!context.signal.aborted) guide.store.noteShown(fresh); });
-        }
+        showing = suggestions.map((s) => s.id);
+        // After the page is drawn: the note is a write, and its echo redraws.
+        queueMicrotask(noteShowing);
       }
 
       const browse = createElement('section', 'help-pin__section help-pin__browse');
@@ -1548,6 +1571,8 @@ class HelpPin extends PinboardItemType {
 
     const render = () => {
       if (context.signal.aborted) return;
+      stale = false;
+      showing = [];
       const inputs = guide.inputs(conversationId());
       backButton.disabled = back.length === 0;
       forwardButton.disabled = forward.length === 0;
@@ -1577,8 +1602,23 @@ class HelpPin extends PinboardItemType {
     };
     localiseChrome();
 
+    // Out of sight (another board tab, the board put away, the window in the
+    // background) the guide's changes only mark the page stale, and it is drawn
+    // again on coming back. Nothing counts as suggested until it is in sight.
+    const sight = context.visibility;
+    const stopWatchingSight = sight?.onChange((visible) => {
+      if (!visible || context.signal.aborted) return;
+      if (stale) render();
+      else noteShowing();
+    }) ?? null;
+    /** Draw the page again now if it is in sight, or else on its return. */
+    const refresh = () => {
+      if (inSight()) render();
+      else stale = true;
+    };
+
     let subscribedTo = conversationId();
-    let unsubscribe = guide.subscribe(subscribedTo, render);
+    let unsubscribe = guide.subscribe(subscribedTo, refresh);
     render();
     void guide.settle().then(() => {
       settled = true;
@@ -1591,12 +1631,13 @@ class HelpPin extends PinboardItemType {
         if (conversationId() !== subscribedTo) {
           unsubscribe();
           subscribedTo = conversationId();
-          unsubscribe = guide.subscribe(subscribedTo, render);
+          unsubscribe = guide.subscribe(subscribedTo, refresh);
         }
         render();
       },
       teardown() {
         unsubscribe();
+        stopWatchingSight?.();
       },
       focus() {
         search.focus();

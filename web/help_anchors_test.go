@@ -37,7 +37,9 @@ func TestHelpAnchorsOnMarkup(t *testing.T) {
 	}
 
 	placed := map[string]bool{}
-	put := regexp.MustCompile(`data-help-anchor(?:="|', ')([a-z0-9-]+)`)
+	// An attribute in markup or a setAttribute call; not a selector looking one
+	// up ([data-help-anchor="…"]), which finds a control and places none.
+	put := regexp.MustCompile(`(?:^|[^\[])data-help-anchor(?:="|', ')([a-z0-9-]+)`)
 	scan := func(path string) {
 		body, err := os.ReadFile(path)
 		if err != nil {

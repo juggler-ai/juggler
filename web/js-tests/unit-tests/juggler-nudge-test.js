@@ -186,14 +186,15 @@ export async function runTests() {
         el.context = {};
         /** @type {HTMLElement} */ (el.querySelector('.juggler-nudge__action')).click();
         await waitFor(() => added.length > 0, { description: 'the guide to be opened' });
-        check(JSON.stringify(added[0]) === JSON.stringify(['help', { topic: 'threads' }]), `opened ${JSON.stringify(added[0])}`);
+        // Opened to point the reader somewhere, so not counted as their use of the pin.
+        check(JSON.stringify(added[0]) === JSON.stringify(['help', { topic: 'threads' }, { asUse: false }]), `opened ${JSON.stringify(added[0])}`);
         check(el.hidden === false, 'a "Learn more" leaves its hint up');
 
         const other = mount({ catalogue, surface: 'other' }).el;
         other.context = {};
         /** @type {HTMLElement} */ (other.querySelector('.juggler-nudge__action')).click();
         await waitFor(() => added.length > 1, { description: 'the guide to be opened on its home' });
-        check(JSON.stringify(added[1]) === JSON.stringify(['help', { topic: '' }]), `opened ${JSON.stringify(added[1])}`);
+        check(JSON.stringify(added[1]) === JSON.stringify(['help', { topic: '' }, { asUse: false }]), `opened ${JSON.stringify(added[1])}`);
         check(other.hidden === true, 'a hint that only pointed at the guide is closed by following it');
       } finally {
         pinboardView.add = original;

@@ -51,27 +51,50 @@ async function samePinUnderAnotherId(id, type, isSame, signal) {
  * `isSame`, when given, is how a pin the user put there under an id of their own
  * is recognised: if one answers yes, that pin is revealed, and nothing is
  * written unless `revise` returns a config for it (the descriptor's `revisit`).
+ *
+ * `single` (the descriptor's) makes any pin of the type the one, whatever its
+ * config, and marks the add so the server takes none while one is there: when
+ * another lands between the read and the add, that one is revealed instead.
  * @param {{id: string, type: string, config: Record<string, unknown>, from: string, signal?: AbortSignal,
  *   isSame?: (config: Record<string, unknown>) => boolean,
- *   revise?: (config: Record<string, unknown>) => Record<string, unknown>|null}} request - Pin request.
+ *   revise?: (config: Record<string, unknown>) => Record<string, unknown>|null,
+ *   single?: boolean}} request - Pin request.
  * @returns {Promise<{board?: string, pins?: Pin[], pin: string}>} Resulting board,
  *   and the id of the pin it was asked to reveal.
  */
 export async function pinToPinboard(request) {
-  const { id, type, config, from, signal, isSame, revise } = request;
+  const { id, type, config, from, signal, revise, single = false } = request;
+  const isSame = single ? () => true : request.isSame;
   if (!id || !type || !from) throw new Error('id, type and from are required');
+  /**
+   * Reveal a pin already on the board, carrying the request onto it.
+   * @param {{id: string, config: Record<string, unknown>}} found - The pin.
+   * @returns {Promise<{board?: string, pins?: Pin[], pin: string}|null>} The board, or null when it has gone.
+   */
+  const showFound = async (found) => {
+    const revised = revise ? revise(found.config) : null;
+    const ops = revised ? [{ op: 'update', id: found.id, config: revised }] : [];
+    const data = await applyPinboardOperations('main', ops, { pin: found.id, from }, signal);
+    return data?.pins?.some((/** @type {Pin} */ pin) => pin.id === found.id) ? { ...data, pin: found.id } : null;
+  };
   const existing = isSame ? await samePinUnderAnotherId(id, type, isSame, signal) : null;
   if (existing) {
-    const revised = revise ? revise(existing.config) : null;
-    const ops = revised ? [{ op: 'update', id: existing.id, config: revised }] : [];
-    const data = await applyPinboardOperations('main', ops, { pin: existing.id, from }, signal);
+    const shown = await showFound(existing);
     // Removed between the read and the reveal: fall through and add this one.
-    if (data?.pins?.some((/** @type {Pin} */ pin) => pin.id === existing.id)) return { ...data, pin: existing.id };
+    if (shown) return shown;
   }
   const data = await applyPinboardOperations('main', [
-    { op: 'add', id, type, config },
+    { op: 'add', id, type, config, ...(single ? { single: true } : {}) },
     { op: 'update', id, config },
   ], { pin: id, from }, signal);
+  if (single && !data?.pins?.some((/** @type {Pin} */ pin) => pin.id === id)) {
+    // The board's one pin of the type arrived first, and the add was refused.
+    const theirs = data?.pins?.find((/** @type {Pin} */ pin) => pin.type === type);
+    if (theirs) {
+      const shown = await showFound({ id: theirs.id, config: theirs.config || {} });
+      if (shown) return shown;
+    }
+  }
   return { ...data, pin: id };
 }
 

@@ -77,7 +77,7 @@ export const REFERENCE_TOPICS = Object.freeze([SHORTCUTS_TOPIC, 'troubleshooting
  * @type {ReadonlyArray<{topic: string, hint: string, icon: string, tone: string}>}
  */
 export const QUICK_TOPICS = Object.freeze([
-  { topic: SHORTCUTS_TOPIC, hint: markForTranslation('Every key, and how to change them'), icon: 'icon-terminal', tone: 'blue' },
+  { topic: SHORTCUTS_TOPIC, hint: markForTranslation('Every key, and what Enter and Escape do'), icon: 'icon-terminal', tone: 'blue' },
   { topic: SLASH_COMMANDS_TOPIC, hint: markForTranslation('What you can type after /'), icon: 'icon-slash', tone: 'purple' },
   { topic: 'stop-and-steer', hint: markForTranslation('When it heads the wrong way'), icon: 'icon-thread', tone: 'green' },
   { topic: 'troubleshooting', hint: markForTranslation('No answer, slow, stuck, or asking too often'), icon: 'icon-live-help', tone: 'orange' },

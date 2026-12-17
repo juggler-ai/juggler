@@ -410,7 +410,7 @@ class UIEventManager {
       openSettings('shortcuts');
       return;
     }
-    void pinboardView.add('help', topic ? { topic } : {});
+    void pinboardView.add('help', topic ? { topic } : {}, { asUse: false });
   }
 
   /**

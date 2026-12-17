@@ -15,7 +15,7 @@
  * @module services/guidance/guide-state
  */
 
-import { cachedUserPref, setUserPref, notifyPrefChanged, reconcilePref } from '../prefs.js';
+import { cachedUserPref, getUserPref, setUserPref, notifyPrefChanged, reconcilePref, userPrefsReached } from '../prefs.js';
 
 /** @typedef {import('./feature-ranker.js').GuideState} GuideState */
 
@@ -72,16 +72,28 @@ function normaliseGuideState(raw) {
  * @param {(value: GuideState|null) => void} opts.save - Store it; null forgets it.
  * @param {() => void} [opts.onChange] - Called after every write.
  * @param {() => number} [opts.now]
+ * @param {Promise<unknown>} [opts.loaded] - Settles once `load` returns what
+ *   was stored. A change made sooner waits for it, so a write never starts from
+ *   an empty cache and replaces the stored state; one it rejects is dropped.
+ *   Absent, `load` is taken as ready.
  * @returns {GuideStore} The store.
  */
-export function createGuideStore({ load, save, onChange = () => {}, now = Date.now }) {
+export function createGuideStore({ load, save, onChange = () => {}, now = Date.now, loaded }) {
   const state = () => normaliseGuideState(load());
+  let ready = !loaded;
+  /** @type {Promise<unknown>|undefined} */
+  const read = loaded?.then(() => { ready = true; });
+  read?.catch(() => {});
   /** @param {(s: GuideState) => void} change */
   const update = (change) => {
-    const s = state();
-    change(s);
-    save(s);
-    onChange();
+    const apply = () => {
+      const s = state();
+      change(s);
+      save(s);
+      onChange();
+    };
+    if (ready || !read) apply();
+    else void read.then(apply, () => {});
   };
   return {
     state,
@@ -99,17 +111,25 @@ export function createGuideStore({ load, save, onChange = () => {}, now = Date.n
       update((s) => { for (const id of featureIds) s.shown[id] = (s.shown[id] ?? 0) + 1; });
     },
     reset() {
-      save(null);
-      onChange();
+      const apply = () => { save(null); onChange(); };
+      if (ready || !read) apply();
+      else void read.then(apply, () => {});
     },
   };
 }
 
-/** The app's store: the `User` preference, announced on {@link GUIDE_CHANGED_EVENT}. */
+/**
+ * The app's store: the `User` preference, announced on {@link GUIDE_CHANGED_EVENT}.
+ * A change waits for the preference to be read, and is dropped when that read
+ * never reached the server: an empty cache then says nothing about what is stored.
+ */
 export const appGuideStore = createGuideStore({
   load: () => cachedUserPref(PREF_NAME, null),
   save: (value) => { void setUserPref(PREF_NAME, value); },
   onChange: () => notifyPrefChanged(GUIDE_CHANGED_EVENT),
+  loaded: typeof document === 'undefined' ? undefined : getUserPref(PREF_NAME, null).then(() => {
+    if (!userPrefsReached()) throw new Error('settings could not be read');
+  }),
 });
 
 if (typeof document !== 'undefined') {

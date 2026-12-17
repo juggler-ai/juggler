@@ -314,6 +314,44 @@ export async function runTests() {
     m.teardown();
   });
 
+  // A click is dispatched on the text itself, not on the title: the app's press
+  // feedback scales the pressed button, so an overlay hung off the title shrinks
+  // to it mid-press and a real click lands on the text.
+  await test('a card or row opens its page from a click on its text, its buttons keeping their own', async () => {
+    const facts = { 'turn-running-ms': 5 * 60_000 };
+    const probe = await mount(fixtureGuide(VETERAN, { facts }).guide);
+    const ids = [...probe.body.querySelectorAll('.help-pin__right-now .help-pin__card, .help-pin__for-you .help-pin__card')]
+      .map((el) => /** @type {HTMLElement} */ (el).dataset.feature || '');
+    probe.teardown();
+    assert(ids.length > 0, 'home drew no cards');
+    for (const id of ids) {
+      const m = await mount(fixtureGuide(VETERAN, { facts }).guide);
+      const card = /** @type {HTMLElement} */ (m.body.querySelector(`.help-pin__card[data-feature="${id}"]`));
+      const button = /** @type {HTMLElement|null} */ (card.querySelector('[data-action="known"], [data-action="dismiss"]'));
+      if (button) {
+        button.click();
+        assert(!m.writes.some((w) => w.topic), `a click on ${id}'s button opened a page: ${JSON.stringify(m.writes)}`);
+      }
+      m.teardown();
+      const n = await mount(fixtureGuide(VETERAN, { facts }).guide);
+      /** @type {HTMLElement} */ (n.body.querySelector(`.help-pin__card[data-feature="${id}"] .help-pin__reason`)).click();
+      const topic = FEATURE_BY_ID.get(id)?.topic;
+      assert(n.writes.at(-1)?.topic === topic, `a click on ${id}'s text did not open ${topic}: ${JSON.stringify(n.writes)}`);
+      n.teardown();
+    }
+    const m = await mount(fixtureGuide(VETERAN).guide);
+    const meta = /** @type {HTMLElement} */ (m.body.querySelector('.help-pin__browse [data-feature="threads"] .help-pin__meta'));
+    // A press dragged across the text selects it, and its click opens nothing.
+    const selection = /** @type {Selection} */ (window.getSelection());
+    selection.selectAllChildren(meta);
+    meta.click();
+    assert(m.writes.length === 0, `a click ending a selection opened a page: ${JSON.stringify(m.writes)}`);
+    selection.removeAllRanges();
+    meta.click();
+    assert(m.writes.at(-1)?.topic === 'threads', `a click on a row's text did not open its page: ${JSON.stringify(m.writes)}`);
+    m.teardown();
+  });
+
   // --- what people come for ----------------------------------------------------
 
   await test('home leads with the same quick links for everyone, each opening its page', async () => {

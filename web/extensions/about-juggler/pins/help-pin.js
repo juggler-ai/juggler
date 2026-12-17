@@ -55,7 +55,7 @@ const HISTORY_LIMIT = 50;
 // readable measure (--help-pin-measure). Home lays its tiles, cards and groups
 // out in as many columns as fit, so a wide board shows more at once instead of
 // longer lines; a topic page, which is reading, keeps to one column of that
-// measure, as do search results and the toolbar.
+// measure, as do search results and the head line.
 injectStylesOnce('help-pin-styles', `
 .help-pin {
   --help-pin-measure: 48rem;
@@ -67,11 +67,42 @@ injectStylesOnce('help-pin-styles', `
   padding-bottom: var(--space-24);
 }
 
+/* The head line stands in for the host's item toolbar: the pin's name, its
+   glyph in the type's colour, then back, forward and home as one tight group,
+   then the search taking the rest. */
 .help-pin__head {
   display: flex;
   align-items: center;
-  gap: var(--toolbar-gap);
+  gap: var(--space-12);
   max-width: var(--help-pin-measure);
+}
+
+.help-pin__name {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-6);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.help-pin__name-glyph {
+  display: inline-flex;
+  color: var(--info);
+}
+
+.help-pin__name-glyph > span {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.help-pin__nav {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-2);
 }
 
 .help-pin[data-page="topic"] .help-pin__body > *,
@@ -273,6 +304,18 @@ injectStylesOnce('help-pin-styles', `
   font-size: var(--font-size-title);
 }
 
+/* A card or row that leads with a title link opens it from a click anywhere on
+   it (the pin's delegated click handler), as a row does. */
+.help-pin__card:has(.help-pin__title),
+.help-pin__row:has(.help-pin__title) {
+  cursor: pointer;
+}
+
+.help-pin__card:hover .help-pin__title {
+  color: var(--accent-blue);
+  text-decoration: underline;
+}
+
 .help-pin__card--known {
   border-style: dashed;
   border-color: var(--border-color);
@@ -305,15 +348,6 @@ injectStylesOnce('help-pin-styles', `
 .help-pin__row:hover .help-pin__title {
   color: var(--accent-blue);
   text-decoration: underline;
-}
-
-/* A row's title stretches its hit area over the whole row, so the row clicks
-   anywhere with the title's pointer, and the title stays the one thing the
-   keyboard reaches. (The row is the positioned box it covers.) */
-.help-pin__row .help-pin__title::after {
-  content: "";
-  position: absolute;
-  inset: 0;
 }
 
 .help-pin__label {
@@ -368,11 +402,8 @@ injectStylesOnce('help-pin-styles', `
 }
 
 /* What a "Try it" or a link would put in the message box, shown before it goes
-   there, and then where it went or why it didn't. Raised over a row's
-   stretched title, so a row's offer keeps its own buttons. */
+   there, and then where it went or why it didn't. */
 .help-pin__offer {
-  position: relative;
-  z-index: 1;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -749,6 +780,7 @@ class HelpPin extends PinboardItemType {
     description: 'A guide to Juggler that knows what you already use',
     instances: 'single',
     order: 90,
+    toolbar: false,
     icon: 'icon-question',
     color: 'var(--info)',
   };
@@ -844,7 +876,17 @@ class HelpPin extends PinboardItemType {
       if (at !== '') go('');
       else render();
     });
-    head.append(backButton, forwardButton, homeButton, search);
+    // The pin draws no host toolbar (MANIFEST.toolbar), so its own head line
+    // names it: the type's glyph and word, then the way around and the search.
+    const name = createElement('span', 'help-pin__name');
+    const nameGlyph = createElement('span', 'help-pin__name-glyph');
+    nameGlyph.setAttribute('aria-hidden', 'true');
+    nameGlyph.append(createElement('span', 'icon-question'));
+    const nameText = createElement('span', 'help-pin__name-text');
+    name.append(nameGlyph, nameText);
+    const nav = createElement('div', 'help-pin__nav');
+    nav.append(backButton, forwardButton, homeButton);
+    head.append(name, nav, search);
     const notice = createElement('p', 'help-pin__notice');
     notice.setAttribute('role', 'status');
     notice.hidden = true;
@@ -1106,6 +1148,20 @@ class HelpPin extends PinboardItemType {
       const action = parseAction(href);
       if (action) act(action, `link:${href}`);
       else say(t('That link doesn\u2019t lead anywhere.'));
+    });
+
+    // A card or row with a title link opens it from a click anywhere on it, so
+    // its whole area is the target while the title stays the one stop the
+    // keyboard makes. Its own controls keep their clicks, and a press that
+    // dragged out a selection was for the text, not the link.
+    root.addEventListener('click', (e) => {
+      const target = e.target instanceof Element ? e.target : null;
+      const area = target?.closest('.help-pin__row, .help-pin__card');
+      if (!target || !area || !root.contains(area)) return;
+      if (target.closest('button, a, input, summary, .help-pin__offer')) return;
+      const selection = window.getSelection();
+      if (selection && !selection.isCollapsed && area.contains(selection.anchorNode)) return;
+      /** @type {HTMLElement|null} */ (area.querySelector('.help-pin__title'))?.click();
     });
 
     /**
@@ -1509,6 +1565,7 @@ class HelpPin extends PinboardItemType {
     };
 
     const localiseChrome = () => {
+      nameText.textContent = t('Help');
       backButton.setAttribute('aria-label', t('Back'));
       backButton.title = t('Back');
       forwardButton.setAttribute('aria-label', t('Forward'));

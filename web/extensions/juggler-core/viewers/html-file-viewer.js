@@ -59,10 +59,11 @@ const STYLES = `
   background: var(--document-canvas);
 }
 
-/* In a pin, whose <file-view> is a column at least as tall as the pin
-   (file-pin.js), the frame takes the height that is left rather than a share
-   of the window's. */
-.file-pin .html-view-frame {
+/* In a pin, or a file browser's preview pane, whose <file-view> is a column at
+   least as tall as the pin or pane (file-pin.js, file-browser.js), the frame
+   takes the height that is left rather than a share of the window's. */
+.file-pin .html-view-frame,
+.file-browser__preview-body .html-view-frame {
   flex: 1 0 auto;
   height: auto;
 }
@@ -82,7 +83,8 @@ const STYLES = `
   background: var(--document-canvas);
 }
 
-.file-pin .svg-view {
+.file-pin .svg-view,
+.file-browser__preview-body .svg-view {
   flex: 1 0 auto;
   height: auto;
 }

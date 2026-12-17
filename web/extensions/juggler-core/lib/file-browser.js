@@ -527,11 +527,27 @@ injectStylesOnce('file-browser-styles', `
   filter: brightness(1.1);
 }
 
+/* A column, laid out as the File pin lays out its own view (file-pin.js), so a
+   viewer whose content has no height of its own (the HTML viewer's frame, the
+   SVG viewer's zoom stage) fills the pane rather than sitting at its minimum;
+   content taller than the pane grows past it and the body scrolls. */
 .file-browser__preview-body {
+  display: flex;
   flex: 1 1 auto;
+  flex-direction: column;
   min-height: 0;
   padding-top: var(--space-8);
   overflow: auto;
+}
+
+.file-browser__preview-body > file-view {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+}
+
+.file-browser__preview-body > file-view > :last-child {
+  flex: 1 0 auto;
 }
 
 .file-browser__placeholder {

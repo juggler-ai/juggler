@@ -321,7 +321,10 @@ func (r *Registry) Prune(keep map[string]bool, grace time.Duration) {
 	r.mu.Lock()
 	var doomed []string
 	for id, t := range r.terms {
-		if !keep[id] && time.Since(t.createdAt) > grace {
+		// Spared only while strictly inside grace: Windows' monotonic clock
+		// moves in coarse ticks, so a terminal pruned in the tick it started
+		// in has zero elapsed, and a zero grace must still take it.
+		if !keep[id] && time.Since(t.createdAt) >= grace {
 			doomed = append(doomed, id)
 		}
 	}

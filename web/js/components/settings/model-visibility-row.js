@@ -58,7 +58,9 @@ function isAssumedWindow(model) {
  * on a release to carry a new number.
  *
  * The filter isn't decoration: OpenRouter publishes several hundred models, and
- * an unfiltered list of that is unusable.
+ * an unfiltered list of that is unusable. The box in the list's header shows or
+ * hides every row the filter leaves in view at once, so pruning such a list is
+ * "hide all, filter, show these" rather than a click per model.
  *
  * The list opens on its own only when it holds a window the server didn't
  * report and the user hasn't corrected: a guess that decides when every
@@ -140,8 +142,18 @@ export function buildModelVisibilityRow(provider, registerUpdater) {
   // over the numbers they name however far the list is scrolled.
   const header = document.createElement('div');
   header.className = 'settings-model-visibility-header';
+
+  // Shows or hides every row the filter leaves in view, in one save. It sits
+  // over the rows' own boxes and reads ticked, unticked or mixed for those rows
+  // only. Only the box is the control: the word beside it is not a label, so a
+  // stray click on the heading can't hide hundreds of models.
+  const all = document.createElement('input');
+  all.type = 'checkbox';
+  all.className = 'settings-model-visibility-check settings-model-visibility-check-all';
+
   const nameHeading = document.createElement('span');
-  nameHeading.textContent = t('Model');
+  nameHeading.className = 'settings-model-visibility-header-name';
+  nameHeading.append(all, t('Model'));
   const windowHeading = document.createElement('span');
   windowHeading.className = 'settings-model-visibility-header-limit';
   windowHeading.textContent = t('Context window');
@@ -311,6 +323,70 @@ export function buildModelVisibilityRow(provider, registerUpdater) {
 
   /** @type {Array<{row: HTMLElement, haystack: string, id: string, box: HTMLInputElement, applyRowState: () => void, marker: HTMLButtonElement|null, fields: Record<string, HTMLInputElement>}>} */
   const rows = [];
+
+  /**
+   * Persist this provider's COMPLETE hidden list. The server merges the hidden
+   * map key by key, so an omitted provider keeps whatever it had and re-showing
+   * the last hidden model has to be an explicit [].
+   * @returns {Promise<any>} The settings PUT.
+   */
+  const saveHidden = () => settingsApi.updateSettings({ models: { hidden: { [provider.name]: [...hidden] } } });
+
+  /**
+   * Bring the header's box into line with the rows in view: ticked when all of
+   * them are shown, mixed when some are, and spelling out in its name what a
+   * click will do to how many. A mixed box reads unticked underneath, so the
+   * click that clears it shows them all.
+   */
+  const updateAll = () => {
+    const inView = rows.filter((entry) => !entry.row.hidden);
+    const shownInView = inView.filter((entry) => !hidden.has(entry.id)).length;
+    const everyShown = inView.length > 0 && shownInView === inView.length;
+    all.disabled = inView.length === 0;
+    all.checked = everyShown;
+    all.indeterminate = shownInView > 0 && !everyShown;
+    const count = inView.length;
+    let label;
+    if (count === rows.length) {
+      label = everyShown
+        ? t('{count, plural, one {Hide # model} other {Hide all # models}}', { count })
+        : t('{count, plural, one {Show # model} other {Show all # models}}', { count });
+    } else {
+      label = everyShown
+        ? t('{count, plural, one {Hide the # model matching the filter} other {Hide the # models matching the filter}}', { count })
+        : t('{count, plural, one {Show the # model matching the filter} other {Show the # models matching the filter}}', { count });
+    }
+    all.setAttribute('aria-label', label);
+    all.title = label;
+  };
+
+  all.addEventListener('change', async () => {
+    const show = all.checked;
+    // Only the rows in view whose state the click actually changes, so a
+    // failed save puts back exactly those and nothing a filter hid.
+    const changed = rows.filter((entry) => !entry.row.hidden && hidden.has(entry.id) === show);
+    /** @param {boolean} visible */
+    const apply = (visible) => {
+      for (const entry of changed) {
+        if (visible) hidden.delete(entry.id);
+        else hidden.add(entry.id);
+        entry.box.checked = visible;
+        entry.applyRowState();
+      }
+      updateSummary();
+      updateAll();
+    };
+    apply(show);
+    if (changed.length === 0) return;
+    try {
+      await saveHidden();
+      status.hidden = true;
+    } catch (err) {
+      apply(!show);
+      status.textContent = t("Couldn't save which models to show. {error}", { error: httpErrorText(err) });
+      status.hidden = false;
+    }
+  });
   // Same lineage grouping the model menu uses, so the two lists read alike.
   for (const model of sortModelsByVersion(models)) {
     const row = document.createElement('div');
@@ -354,11 +430,9 @@ export function buildModelVisibilityRow(provider, registerUpdater) {
       else hidden.add(model.id);
       updateSummary();
       applyRowState();
+      updateAll();
       try {
-        // Always send this provider's COMPLETE list. The server merges the
-        // hidden map key by key, so an omitted provider keeps whatever it had
-        // and re-showing the last hidden model has to be an explicit [].
-        await settingsApi.updateSettings({ models: { hidden: { [provider.name]: [...hidden] } } });
+        await saveHidden();
         status.hidden = true;
       } catch (err) {
         // Put the checkbox back where it was: the stored list is unchanged, so
@@ -368,6 +442,7 @@ export function buildModelVisibilityRow(provider, registerUpdater) {
         box.checked = !show;
         updateSummary();
         applyRowState();
+        updateAll();
         status.textContent = t("Couldn't save which models to show. {error}", { error: httpErrorText(err) });
         status.hidden = false;
       }
@@ -424,7 +499,9 @@ export function buildModelVisibilityRow(provider, registerUpdater) {
       if (hit) matches++;
     }
     empty.hidden = matches !== 0;
+    updateAll();
   });
+  updateAll();
 
   // Write a freshly published catalogue onto these controls, in place.
   //
@@ -470,6 +547,7 @@ export function buildModelVisibilityRow(provider, registerUpdater) {
       }
     }
     updateSummary();
+    updateAll();
   });
 
   // The empty state lives inside the scroller so a filter that matches nothing

@@ -480,6 +480,86 @@ export async function runTests(_ctx) {
     });
   });
 
+  /**
+   * @param {ReturnType<typeof installFetch>} backend
+   * @returns {Array<any>} Every PUT /api/settings body sent so far.
+   */
+  const settingsPuts = (backend) => backend.calls
+    .filter((c) => c.url === '/api/settings' && c.method === 'PUT')
+    .map((c) => c.body);
+
+  /**
+   * @param {HTMLElement} host
+   * @param {string} query - What to type into the model filter.
+   */
+  const typeFilter = (host, query) => {
+    const filter = /** @type {HTMLInputElement} */ (host.querySelector('.settings-model-visibility-filter'));
+    filter.value = query;
+    filter.dispatchEvent(new Event('input'));
+  };
+
+  /**
+   * @param {HTMLElement} host
+   * @returns {string[]} The ids whose visibility box is ticked, sorted.
+   */
+  const shownIDs = (host) => Array.from(host.querySelectorAll('.settings-model-visibility-row'))
+    .filter((row) => /** @type {HTMLInputElement} */ (row.querySelector('.settings-model-visibility-check')).checked)
+    .map((row) => /** @type {HTMLElement} */ (row).dataset.model || '')
+    .sort();
+
+  // A gateway lists hundreds of models, and unticking them one by one was the
+  // only way to prune it. The header's box acts on the rows the filter leaves
+  // in view, so "hide everything, filter to gpt, show those" is three gestures —
+  // and each is ONE save of the provider's complete list, which has to keep
+  // what the filter hid out of view exactly as it was.
+  await run('the header checkbox hides and shows the filtered rows in one save each', async () => {
+    await withTab({}, async (host, backend) => {
+      const all = host.querySelector('.settings-model-visibility-header .settings-model-visibility-check-all');
+      assert(all, 'no checkbox in the list header');
+      assert(all.checked && !all.indeterminate, 'with every model shown, the header box starts ticked');
+
+      all.click();
+      await settle();
+      let puts = settingsPuts(backend);
+      assert(puts.length === 1, `hiding all took ${puts.length} saves, want 1`);
+      assert(JSON.stringify(puts[0].models.hidden[PROVIDER].slice().sort())
+        === JSON.stringify(['fixed-model', 'guessed-model', 'measured-model', 'plain-model']),
+      `hide all sent ${JSON.stringify(puts[0].models.hidden)}`);
+      assert(shownIDs(host).length === 0, `boxes still ticked: ${shownIDs(host)}`);
+      assert(!all.checked && !all.indeterminate, 'the header box should read unticked');
+
+      typeFilter(host, 'fixed');
+      assert(!all.checked && !all.indeterminate, 'the one filtered row is hidden, so the header box is unticked');
+      all.click();
+      await settle();
+      puts = settingsPuts(backend);
+      assert(puts.length === 2, `showing the filtered rows took ${puts.length - 1} saves, want 1`);
+      assert(JSON.stringify(puts[1].models.hidden[PROVIDER].slice().sort())
+        === JSON.stringify(['guessed-model', 'measured-model', 'plain-model']),
+      `rows outside the filter must stay hidden; sent ${JSON.stringify(puts[1].models.hidden)}`);
+      assert(JSON.stringify(shownIDs(host)) === JSON.stringify(['fixed-model']), `shown = ${shownIDs(host)}`);
+
+      typeFilter(host, '');
+      assert(all.indeterminate, 'with one of four shown, the header box reads mixed');
+      const count = host.querySelector('.settings-model-visibility-count')?.textContent;
+      assert(count === '1 of 4 shown', `the summary reads ${JSON.stringify(count)}`);
+    });
+  });
+
+  await run('a rejected bulk save puts every box back', async () => {
+    await withTab({ reject: true }, async (host) => {
+      const all = host.querySelector('.settings-model-visibility-check-all');
+      assert(all, 'no checkbox in the list header');
+      all.click();
+      await settle();
+      assert(shownIDs(host).length === 4, `boxes left unticked after a failed save: shown = ${shownIDs(host)}`);
+      assert(all.checked && !all.indeterminate, 'the header box was not put back');
+      assert(host.querySelectorAll('.settings-model-visibility-row.is-hidden').length === 0, 'rows still read as hidden');
+      const status = host.querySelector('.settings-model-visibility-status');
+      assert(status && !status.hidden && (status.textContent || '').length > 0, 'no failure message is shown');
+    });
+  });
+
   // The deep link a compaction notice or the picker's "assumed" marker follows:
   // the model list starts collapsed, so landing on the tab alone would leave the
   // field to be found by hand.

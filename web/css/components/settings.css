@@ -161,6 +161,13 @@ settings-panel .settings-model-visibility-header {
     color: var(--text-secondary);
 }
 
+/* The show/hide-all box, spaced as a row's box is so it sits over that column. */
+settings-panel .settings-model-visibility-header-name {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+}
+
 settings-panel .settings-model-visibility-header-limit {
     text-align: right;
     white-space: nowrap;

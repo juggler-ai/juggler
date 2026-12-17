@@ -17,6 +17,7 @@ the current release). The project follows semantic versioning.
 - Fixed the context meter showing the pre-compaction size until the next turn
 - Fixed ctrl-click in the files browser opening the file as well as its menu on macOS
 - DuckDuckGo is listed with the other search services, under Web Search Services
+- Show or hide a provider's models all at once, or just those matching the filter
 
 ## [0.8.7] - 2026-12-15
 

@@ -142,6 +142,9 @@ export { hasNativeHost, pickFile } from './lib/window-control.js';
 // Clipboard, for a control that copies something without being a copy button
 export { copyToClipboard } from './lib/clipboard.js';
 
+// A link opened in the system browser from the desktop app, a new tab elsewhere
+export { openExternalURL } from './lib/window-control.js';
+
 // What "reveal" is called on this platform (Finder, Explorer, file manager)
 export { revealLabel } from '../js/components/reveal-button.js';
 

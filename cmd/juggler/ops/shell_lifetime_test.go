@@ -35,8 +35,8 @@ func startListedTask(t *testing.T, params map[string]any) ProcessInfo {
 func TestStartBackground_ListsItsLabelAndLifetime(t *testing.T) {
 	requirePOSIXShell(t)
 
-	viewed := startListedTask(t, map[string]any{"label": "808 Cmajor patch server", "lifetime": LifetimeViewed})
-	if viewed.Label != "808 Cmajor patch server" || viewed.Lifetime != LifetimeViewed || viewed.HoldsSession() {
+	viewed := startListedTask(t, map[string]any{"label": "808 Cmajor patch server", "lifetime": LifetimeViewed, "pinId": "pin808"})
+	if viewed.Label != "808 Cmajor patch server" || viewed.Lifetime != LifetimeViewed || viewed.PinID != "pin808" || viewed.HoldsSession() {
 		t.Fatalf("viewed task listed as %+v (holds=%v)", viewed, viewed.HoldsSession())
 	}
 	if got := viewed.Name(80); got != "808 Cmajor patch server" {
@@ -49,6 +49,44 @@ func TestStartBackground_ListsItsLabelAndLifetime(t *testing.T) {
 	}
 	if got := held.Name(80); got != "sleep 30" {
 		t.Fatalf("unlabelled task named %q, want its command", got)
+	}
+}
+
+// A process a pin runs is listed with its pin, and holds the session — is
+// asked about by a quit — by its lifetime, whatever its kind: a held command in
+// a terminal does, a viewed one does not. It goes when untracked, once.
+func TestTrackPinProcess_HoldsByLifetime(t *testing.T) {
+	root := t.TempDir()
+	stops := 0
+	untrackHeld := TrackPinProcess(PinProcess{
+		ID: "termA", Kind: ProcessTerminal, Command: "npm run dev", ProjectRoot: root,
+		PinID: "pinA", Lifetime: LifetimeHeld, Stop: func() { stops++ },
+	})
+	untrackViewed := TrackPinProcess(PinProcess{
+		ID: "termB", Kind: ProcessTerminal, Command: "top", ProjectRoot: root,
+		PinID: "pinB", Lifetime: LifetimeViewed, Stop: func() {},
+	})
+	defer untrackViewed()
+
+	listed := map[string]ProcessInfo{}
+	for _, p := range ListProcesses(root) {
+		listed[p.ID] = p
+	}
+	if a := listed["termA"]; a.Kind != ProcessTerminal || a.PinID != "pinA" || a.ConvID != "" || !a.HoldsSession() || a.Name(80) != "npm run dev" {
+		t.Fatalf("held terminal command listed as %+v (holds=%v)", a, a.HoldsSession())
+	}
+	if b := listed["termB"]; b.HoldsSession() {
+		t.Fatalf("viewed terminal command holds the session: %+v", b)
+	}
+	if !StopProcess(root, "termA") || stops != 1 {
+		t.Fatalf("stopping it from the inventory ran its stop %d times", stops)
+	}
+	untrackHeld()
+	untrackHeld()
+	for _, p := range ListProcesses(root) {
+		if p.ID == "termA" {
+			t.Fatalf("still listed after untrack: %+v", p)
+		}
 	}
 }
 

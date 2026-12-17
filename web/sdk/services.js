@@ -169,6 +169,72 @@
  */
 
 /**
+ * What a terminal prints, as one viewer is sent it. A `reset` frame replaces
+ * everything shown: `history` is what an earlier session printed (before the
+ * app last restarted), to show above a divider, then `data`, at `cols` x
+ * `rows`; `exitCode` is set when its shell has already ended. Any other frame's
+ * `data` follows on from the last.
+ * @typedef {object} TerminalOutput
+ * @property {string} termId - The terminal
+ * @property {string} data - Its output, as text
+ * @property {string} [history] - An earlier session's output (reset frames only)
+ * @property {boolean} [reset] - Replace everything shown
+ * @property {number} [cols] - Its width (reset frames only)
+ * @property {number} [rows] - Its height (reset frames only)
+ * @property {number} [exitCode] - Its shell's exit code, when it has ended (reset frames only)
+ * @property {string} [cwd] - Where its shell is (reset frames only)
+ */
+
+/**
+ * A terminal's shell moved to another directory — said by the shell (OSC 7),
+ * or seen by the server a moment after Enter was typed.
+ * @typedef {object} TerminalStatus
+ * @property {string} termId - The terminal
+ * @property {string} cwd - Where its shell is now
+ */
+
+/**
+ * A terminal's shell ended — or, `missing`, the server has no such terminal.
+ * @typedef {object} TerminalExit
+ * @property {string} termId - The terminal
+ * @property {number} exitCode - The shell's exit code
+ * @property {boolean} [missing] - There is no such terminal to watch
+ */
+
+/**
+ * One view of one terminal, from `TerminalsService.attach`.
+ * @typedef {object} TerminalStream
+ * @property {(data: string) => void} input - Type into it
+ * @property {(cols: number, rows: number) => void} resize - The size it is
+ *   shown at; the latest viewer to say decides it for every viewer
+ * @property {(bytes: number) => void} drawn - That this many more characters of
+ *   its output are on screen. The server paces the shell by these, so call it
+ *   once output is drawn, not as it arrives
+ * @property {() => void} close - Stop watching it; the host also does on teardown
+ */
+
+/**
+ * The terminals the server runs, which the `terminal` tool starts (through
+ * `ops.client`: `ensure`, `kill`, `profiles`, `list`), watched and typed into
+ * here. A terminal outlives every view of it.
+ * @typedef {object} TerminalsService
+ * @property {(termId: string, handlers: {output: (frame: TerminalOutput) => void, exit: (frame: TerminalExit) => void, status?: (frame: TerminalStatus) => void}) => TerminalStream} attach -
+ *   Watch a terminal: everything it holds arrives at once as a reset frame,
+ *   then its output as it comes, again after every reconnection. One view
+ *   per terminal per window; attaching again replaces the earlier view.
+ * @property {() => number} fontOffset - The pixels this machine adds to a
+ *   terminal's text size, which is otherwise the app's small monospace size
+ *   (`--font-size-sm`) and so follows the window's zoom. 0 when unchanged.
+ * @property {(offset: number) => void} setFontOffset - Set it, for every
+ *   terminal in every desktop window on this machine (a remote viewer keeps
+ *   its own). Clamped to the range it allows; 0 is the app's own size.
+ * @property {(listener: () => void) => (() => void)} onFontChange - Hear when
+ *   a terminal's text size may have changed: the offset, set in any window, or
+ *   this window's zoom. Carries nothing: measure again. Returns an unsubscribe
+ *   function; the host also drops it on teardown.
+ */
+
+/**
  * The question a running job is waiting on the user to answer: `text` in its
  * own words, to be typed in the open ('text'), typed masked ('secret'), or
  * answered yes or no ('confirm'). Gone once answered, from anywhere.
@@ -240,14 +306,19 @@
  */
 
 /**
- * One process a conversation in this project has running: a background task, or
- * a command a tool call is still waiting on.
+ * One process running in this project: a background task, a command a tool
+ * call is still waiting on, or a command typed into a terminal.
  * @typedef {object} Task
  * @property {string} taskId - The process's id, as `stop` takes it
- * @property {'background'|'foreground'|'python'} kind - How it was started: left
- *   running in the background (`bash` with `run_in_background`, `Monitor`, an
- *   extension's long-lived server), a shell command a tool call is waiting on, or
- *   python code
+ * @property {'background'|'foreground'|'python'|'terminal'} kind - How it was
+ *   started: left running in the background (`bash` with `run_in_background`,
+ *   `Monitor`, an extension's long-lived server), a shell command a tool call is
+ *   waiting on, python code, or typed at the prompt of a Terminal pin's shell
+ * @property {string} pinId - The pin it belongs to, whose removal stops it; ''
+ *   when no pin's does. `reveal` shows that pin.
+ * @property {boolean} held - Whether it is held: something a person started and
+ *   expects to finish, which anything that would stop it asks about first — a
+ *   quit, or removing the pin it belongs to
  * @property {string} conversationId - The conversation that started it; '' when
  *   nothing said (an extension that started a task for no conversation)
  * @property {string} conversationTitle - That conversation's name, for display.
@@ -510,6 +581,7 @@
  * @property {TasksService} tasks - The background tasks this conversation is running
  * @property {ReviewService} review - The unsent review comments on the thread being read
  * @property {TopicsService} topics - Events the server pushes, by topic and key
+ * @property {TerminalsService} terminals - The server's terminals, watched and typed into
  * @property {OpsService} ops - Registered tools' operations, called as the user's client
  * @property {WorkspacesService} workspaces - The session's workspaces, and what makes and finishes them
  * @property {AppService} app - Open Settings, draft a message, point at a control, open a pin

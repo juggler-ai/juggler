@@ -236,6 +236,11 @@ func (s *Server) Shutdown(ctx context.Context) error {
 			}
 		}},
 
+		// 4c. Terminals: each keeps a snapshot for its pin to come back to, and
+		// its shell and everything started in it are ended. The snapshot goes
+		// in the project's state folder, so before the session manager stops.
+		{"terminals", s.stopTerminals},
+
 		// 5. Session manager last, so everything above has finished routing its
 		// saves through it. The lock is released after this step rather than
 		// inside it: until the writing stops, another instance must not be able

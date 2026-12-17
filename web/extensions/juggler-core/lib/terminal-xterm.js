@@ -1,0 +1,151 @@
+//     ▄▄ ▄▄ ▄▄  ▄▄▄▄  ▄▄▄▄ ▄▄    ▄▄▄▄▄ ▄▄▄▄
+//     ██ ██ ██ ██ ▄▄ ██ ▄▄ ██    ██▄▄  ██▄█▄   Copyright (c) 2026 Julian Storer
+//   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   Apache-2.0 - see LICENSE
+// SPDX-License-Identifier: Apache-2.0
+
+/**
+ * The vendored xterm.js (MIT, web/js/vendor/README.md), loaded the first time
+ * a Terminal pin mounts, and the colours that make it match the app's theme.
+ * @module juggler-core/lib/terminal-xterm
+ */
+
+/**
+ * The xterm.js classes the Terminal pin uses.
+ * @typedef {object} XtermModules
+ * @property {any} Terminal - The terminal
+ * @property {any} FitAddon - Sizes it to its box
+ * @property {any} Unicode11Addon - Unicode 11 character widths, for emoji and CJK
+ * @property {any} WebLinksAddon - Makes the URLs it prints links
+ */
+
+/** @type {Promise<XtermModules>|null} */
+let loading = null;
+
+/**
+ * xterm.js and its addons, with its stylesheet in the document.
+ * @returns {Promise<XtermModules>} The classes.
+ */
+export function loadXterm() {
+  if (!loading) {
+    loading = (async () => {
+      const css = new URL('../../../js/vendor/xterm/xterm.css', import.meta.url).href;
+      if (!document.querySelector(`link[data-xterm-css]`)) {
+        const link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = css;
+        link.dataset.xtermCss = '';
+        document.head.append(link);
+      }
+      const [core, fit, unicode, links] = await Promise.all([
+        import('../../../js/vendor/xterm/xterm.mjs'),
+        import('../../../js/vendor/xterm/addon-fit.mjs'),
+        import('../../../js/vendor/xterm/addon-unicode11.mjs'),
+        import('../../../js/vendor/xterm/addon-web-links.mjs'),
+      ]);
+      return {
+        Terminal: core.Terminal,
+        FitAddon: fit.FitAddon,
+        Unicode11Addon: unicode.Unicode11Addon,
+        WebLinksAddon: links.WebLinksAddon,
+      };
+    })();
+    // A failed load is tried again by the next pin, not remembered.
+    loading.catch(() => { loading = null; });
+  }
+  return loading;
+}
+
+/** @type {CanvasRenderingContext2D|null} */
+let colorContext = null;
+
+/**
+ * A CSS colour as `[r, g, b, a]`, whatever syntax the theme wrote it in, by way
+ * of a canvas, which reads every syntax the page does.
+ * @param {string} value - The colour.
+ * @returns {[number, number, number, number]|null} Its channels, or null.
+ */
+function channels(value) {
+  if (!value) return null;
+  colorContext ??= document.createElement('canvas').getContext('2d');
+  if (!colorContext) return null;
+  colorContext.clearRect(0, 0, 1, 1);
+  colorContext.fillStyle = '#000';
+  colorContext.fillStyle = value;
+  colorContext.fillRect(0, 0, 1, 1);
+  const data = colorContext.getImageData(0, 0, 1, 1).data;
+  return [data[0] ?? 0, data[1] ?? 0, data[2] ?? 0, (data[3] ?? 255) / 255];
+}
+
+/**
+ * A colour as xterm.js reads one.
+ * @param {[number, number, number, number]} c - Its channels.
+ * @param {number} [alpha] - An opacity to give it instead of its own.
+ * @returns {string} `rgba(...)`.
+ */
+function rgba(c, alpha = c[3]) {
+  return `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${alpha})`;
+}
+
+/**
+ * The terminal's colours, from the theme tokens in effect on el.
+ * @param {HTMLElement} el - An element inside the pin.
+ * @returns {Record<string, string>} An xterm.js theme.
+ */
+export function themeFrom(el) {
+  const style = getComputedStyle(el);
+  const token = (/** @type {string} */ name) => channels(style.getPropertyValue(name).trim());
+  const background = token('--bg-primary');
+  const foreground = token('--text-primary');
+  const muted = token('--text-tertiary');
+  const accent = token('--accent-blue');
+  /** @type {Record<string, string>} */
+  const theme = {};
+  if (background) theme.background = rgba(background, 1);
+  if (foreground) {
+    theme.foreground = rgba(foreground);
+    theme.cursor = rgba(foreground);
+  }
+  if (background) theme.cursorAccent = rgba(background, 1);
+  if (accent) {
+    theme.selectionBackground = rgba(accent, 0.35);
+    theme.selectionInactiveBackground = rgba(accent, 0.2);
+  }
+  if (muted) theme.scrollbarSliderBackground = rgba(muted, 0.3);
+  return theme;
+}
+
+/**
+ * The monospace font and size the pin's stylesheet gives el.
+ * @param {HTMLElement} el - The terminal's screen.
+ * @returns {{fontFamily: string, fontSize: number}} The font.
+ */
+export function fontFrom(el) {
+  const style = getComputedStyle(el);
+  return {
+    fontFamily: style.fontFamily || 'monospace',
+    fontSize: Math.max(8, Math.round(parseFloat(style.fontSize) || 13)),
+  };
+}
+
+/**
+ * How many bytes text is in UTF-8: what the server counts a terminal's output
+ * in, and so what a viewer acknowledges drawing.
+ * @param {string} text - The text.
+ * @returns {number} Its length in UTF-8.
+ */
+export function utf8Length(text) {
+  let n = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c < 0x80) n += 1;
+    else if (c < 0x800) n += 2;
+    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < text.length) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        n += 4;
+        i++;
+      } else n += 3;
+    } else n += 3;
+  }
+  return n;
+}

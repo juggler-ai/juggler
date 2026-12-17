@@ -54,6 +54,7 @@ const (
 	ProcessBackground = "background" // startBackground: bash run_in_background, Monitor, extensions
 	ProcessForeground = "foreground" // a shell command the caller is waiting on
 	ProcessPython     = "python"     // python code run through the execute op
+	ProcessTerminal   = "terminal"   // a command running in a Terminal pin's shell (TrackPinProcess)
 )
 
 // ProcessOwner says what started a process: the conversation, the thread within
@@ -80,22 +81,26 @@ type ProcessInfo struct {
 	WorkspaceID string `json:"workspaceId,omitempty"` // The workspace whose tree it runs in, "" for the project's
 
 	Label    string `json:"label,omitempty"`    // What its starter called it, for a person asked about it; "" when it gave no name (Name falls back to the command)
-	Lifetime string `json:"lifetime,omitempty"` // A background task's LifetimeHeld or LifetimeViewed; "" for any other kind
+	Lifetime string `json:"lifetime,omitempty"` // LifetimeHeld or LifetimeViewed for a process that outlives the call that started it; "" for one a tool call waits on
+	PinID    string `json:"pinId,omitempty"`    // The pin it belongs to, whose removal stops it; "" when no pin's does
 }
 
-// Background task lifetimes: startBackground's "lifetime", which says what a
-// running task holds up.
+// Lifetimes, which say what a process that outlives the call that started it
+// holds up: a background task (startBackground's "lifetime") or a command
+// running in a pin (TrackPinProcess). A process a tool call waits on has none:
+// its call is what holds the session.
 //
-// A held task (the default) holds its session up as a running turn does — an
-// unviewed session is not retired under it — and a quit that would stop it asks
-// first. It is what a person started and expects to finish: a build, a dev
-// server, a Monitor.
+// A held process (a background task's default) holds its session up as a
+// running turn does — an unviewed session is not retired under it — and
+// anything that would stop it asks first: a quit, or removing the pin it
+// belongs to. It is what a person started and expects to finish: a build, a
+// dev server, a Monitor, a command typed into a terminal.
 //
-// A viewed task holds nothing up. It is there for something on screen — a pin
-// running the server its view shows — so it runs while its project is viewed and
-// goes when the session does: retired once nobody has looked for the grace, or
-// at a quit, which does not ask about it. Whatever starts one starts it again
-// when it is looked at next.
+// A viewed process holds nothing up. It is there for something on screen — a
+// pin running the server its view shows — so it runs while its project is
+// viewed and goes when the session does: retired once nobody has looked for the
+// grace, or at a quit, which does not ask about it. Whatever starts one starts
+// it again when it is looked at next.
 const (
 	LifetimeHeld   = "held"
 	LifetimeViewed = "viewed"
@@ -113,10 +118,10 @@ func backgroundLifetime(asked string) (string, error) {
 	return "", fmt.Errorf("lifetime %q is neither %q nor %q", asked, LifetimeHeld, LifetimeViewed)
 }
 
-// HoldsSession reports whether the process is a background task that holds its
-// session up: one a retirement must wait for and a quit must ask about.
+// HoldsSession reports whether the process is held (LifetimeHeld): one a
+// retirement must wait for and a quit must ask about, whatever its kind.
 func (p ProcessInfo) HoldsSession() bool {
-	return p.Kind == ProcessBackground && p.Lifetime != LifetimeViewed
+	return p.Lifetime == LifetimeHeld
 }
 
 // Name is what a person is shown for the process: its label, or failing that its
@@ -369,10 +374,42 @@ func trackCancellableProcess(id, kind, command string, scope PathScope, cwd stri
 // trackBackgroundProcess is trackProcess for a background task, which also
 // carries its label and lifetime. Unnumbered: a background task is never
 // superseded, so its order is never asked.
-func trackBackgroundProcess(id, command, label, lifetime string, scope PathScope, cwd string, owner ProcessOwner, stop func()) (untrack func()) {
+func trackBackgroundProcess(id, command, label, lifetime, pinID string, scope PathScope, cwd string, owner ProcessOwner, stop func()) (untrack func()) {
 	entry := newProcessEntry(id, ProcessBackground, command, scope, cwd, owner, 0, stop)
-	entry.info.Label, entry.info.Lifetime = label, lifetime
+	entry.info.Label, entry.info.Lifetime, entry.info.PinID = label, lifetime, pinID
 	return trackEntry(entry)
+}
+
+// PinProcess is a process something other than the shell tool runs on a
+// pin's behalf — a command typed into a Terminal pin — as TrackPinProcess
+// lists it.
+type PinProcess struct {
+	ID          string // unique among the inventory's ids
+	Kind        string // what runs it, e.g. ProcessTerminal
+	Command     string
+	Label       string
+	ProjectRoot string // the project it is listed under
+	Cwd         string
+	PinID       string // the pin it belongs to; "" for none
+	Lifetime    string // LifetimeHeld or LifetimeViewed
+	// Stop ends it. It must be safe to call more than once and after the
+	// process has gone.
+	Stop func()
+}
+
+// TrackPinProcess lists p until the returned untrack is called. It belongs to
+// no conversation, so it is never anyone's tool call to supersede or cancel;
+// what it holds up is its lifetime's to say. untrack is idempotent.
+func TrackPinProcess(p PinProcess) (untrack func()) {
+	return trackEntry(&processEntry{
+		info: ProcessInfo{
+			ID: p.ID, Kind: p.Kind, Command: p.Command, Label: p.Label,
+			StartedAt: time.Now().UnixMilli(), Cwd: p.Cwd,
+			Lifetime: p.Lifetime, PinID: p.PinID,
+		},
+		projectRoot: p.ProjectRoot,
+		stop:        p.Stop,
+	})
 }
 
 func newProcessEntry(id, kind, command string, scope PathScope, cwd string, owner ProcessOwner, order uint64, stop func()) *processEntry {

@@ -29,6 +29,7 @@ adds to its size.
 | `prism-core.js` | [Prism](https://github.com/PrismJS/prism) | 1.30.0 | jsDelivr (`npm/prismjs@1.30.0/prism.min.js`, minified by jsDelivr with Terser 5.39.0) | MIT | 2026-10-26 |
 | `prism-{markup,css,javascript,typescript,python,go,bash,json,markdown}.js` | Prism | 1.30.0 | jsDelivr (`npm/prismjs@1.30.0/components/prism-<lang>.min.js`) | MIT | before this file existed; unchanged by 1.30.0 |
 | `prism-{markup-templating,scss,sass,c,cpp,csharp,java,kotlin,ruby,rust,swift,php,yaml,toml,sql,diff,ini,docker,makefile,cmake,properties,groovy}.js` | Prism | 1.30.0 | jsDelivr (`npm/prismjs@1.30.0/components/prism-<lang>.min.js`) | MIT | 2026-09-09; unchanged by 1.30.0 |
+| `xterm/` | [xterm.js](https://github.com/xtermjs/xterm.js) | `@xterm/xterm` 6.0.0; addons fit 0.11.0, web-links 0.12.0, unicode11 0.9.0 | npm tarballs: `package/lib/*.mjs`, `package/css/xterm.css` (see xterm.js notes) | MIT (`xterm/LICENSE`) | 2026-12-17 |
 | `codemirror/` | [CodeMirror 6](https://codemirror.net) | view 6.44.2, state 6.7.6 (every package pinned in `tooling/vendor-codemirror/package.json`) | npm packages bundled by esbuild (see CodeMirror notes) | MIT (`codemirror/LICENSE`) | 2026-12-09 |
 
 The rows marked "before this file existed" were backfilled from the version
@@ -101,6 +102,21 @@ CMake, Dockerfile, diff). Which language id loads which file is
 
 Nothing here uses `eval` or `new Function`, and no worker, so it runs under the
 main page's CSP unchanged.
+
+## xterm.js notes
+
+The Terminal pin's emulator (`web/extensions/juggler-core/pins/terminal-pin.js`).
+Since 6.0 the package and every addon ship a self-contained ESM build
+(`lib/*.mjs`, no imports), so nothing is bundled: each `.mjs` is copied from its
+npm tarball with the `// @ts-nocheck` banner added, and `xterm.css` from
+`package/css/`. `LICENSE` is the main package's; each addon's is the same MIT
+text under the same authors, differing only in its copyright year.
+
+**Only the DOM renderer is used.** v6 removed the canvas renderer, and the
+WebGL addon has open rendering bugs in WKWebView and WebKitGTK (xterm.js
+#5816, #5847), the WebViews two of our three platforms draw with; it is
+deliberately not vendored. Each `.mjs` ends in a `sourceMappingURL` comment
+for a map we do not vendor, so the inspector logs a 404 per file.
 
 ## marked notes
 

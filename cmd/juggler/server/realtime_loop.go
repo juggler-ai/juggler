@@ -118,6 +118,12 @@ func (s *Server) runRealtimeClientLoop(ctx context.Context, client RealtimeClien
 	if role != ClientRoleEngine {
 		defer s.dropAgentRunsOf(client.ClientID(), false)
 	}
+	// And the terminals it was showing (terminals.go).
+	defer func() {
+		if reg := s.terms.Load(); reg != nil {
+			reg.DetachAll(client.ClientID())
+		}
+	}()
 
 	clientCtx, cancelClient := context.WithCancel(ctx)
 	defer cancelClient()
@@ -306,6 +312,9 @@ func (s *Server) runRealtimeClientLoop(ctx context.Context, client RealtimeClien
 					jlog.Info("Realtime: refused subscriptions to %q from a %s client %s (%s): %v", req.Topic, role, client.ClientID(), client.ClientInfo().Origin, err)
 				}
 
+			case frameTermAttach, frameTermDetach, frameTermInput, frameTermResize, frameTermAck:
+				s.handleTerminalFrame(client, frameType(generic.Type), msgBytes)
+
 			case frameWorkerMessage:
 				if s.workerManager == nil {
 					continue
@@ -457,6 +466,8 @@ func (s *Server) startShellRun(role ClientRole, clientCtx context.Context, clien
 //     progress and result go back to the requester alone (agent_runs.go).
 //   - agent-run-progress / agent-run-result speak for the engine carrying the
 //     run out, as one-shot-result does.
+//   - term-* are a person at a terminal: what they type, the size they see it
+//     at, and how much of it they have drawn. The engine has nobody at one.
 var inboundFrameRoles = map[frameType][]ClientRole{
 	frameEngineHeartbeat:  {ClientRoleEngine},
 	frameViewerHeartbeat:  {ClientRoleViewer},
@@ -473,6 +484,11 @@ var inboundFrameRoles = map[frameType][]ClientRole{
 	frameAgentRunCancel:   {ClientRoleViewer, ClientRoleEngine},
 	frameAgentRunProgress: {ClientRoleEngine},
 	frameAgentRunResult:   {ClientRoleEngine},
+	frameTermAttach:       {ClientRoleViewer},
+	frameTermDetach:       {ClientRoleViewer},
+	frameTermInput:        {ClientRoleViewer},
+	frameTermResize:       {ClientRoleViewer},
+	frameTermAck:          {ClientRoleViewer},
 }
 
 // inboundFrameAllowed reports whether t is an inbound frame type at all, and

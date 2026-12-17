@@ -422,6 +422,79 @@
  */
 
 /**
+ * TermRequest names a terminal a viewer attaches to ("term-attach") — to be
+ * sent everything it holds and then its output as it comes — or stops showing
+ * ("term-detach").
+ * @typedef {object} TermRequestFrame
+ * @property {'term-attach'|'term-detach'} type
+ * @property {string} termId - The terminal, as its pin names it
+ */
+
+/**
+ * TermInputRequest is what the user typed or pasted into a terminal.
+ * @typedef {object} TermInputFrame
+ * @property {'term-input'} type
+ * @property {string} termId
+ * @property {string} data
+ */
+
+/**
+ * TermResizeRequest is the size a viewer shows a terminal at. The latest to
+ * say decides it for every viewer.
+ * @typedef {object} TermResizeFrame
+ * @property {'term-resize'} type
+ * @property {string} termId
+ * @property {number} cols
+ * @property {number} rows
+ */
+
+/**
+ * TermAckRequest says how much of a terminal's output a viewer has drawn
+ * since it last said, which is what paces the shell (package term).
+ * @typedef {object} TermAckFrame
+ * @property {'term-ack'} type
+ * @property {string} termId
+ * @property {number} bytes
+ */
+
+/**
+ * termOutputFrame is a terminal's output, to one viewer attached to it. A
+ * Reset frame replaces all the viewer shows: History is an earlier session's
+ * output, drawn above a divider, then Data, at the size given; ExitCode is
+ * set when that terminal's shell has already ended. Otherwise Data follows on
+ * from what the viewer was last sent.
+ * @typedef {object} TermOutputFrame
+ * @property {'term-output'} type
+ * @property {string} termId
+ * @property {string} data
+ * @property {string} [history]
+ * @property {boolean} [reset]
+ * @property {number} [cols]
+ * @property {number} [rows]
+ * @property {number} [exitCode]
+ * @property {string} [cwd] - On a Reset frame, where the shell is
+ */
+
+/**
+ * termExitFrame says a terminal's shell has ended, with its exit code — or,
+ * Missing, that the server has no such terminal, for its pin to start.
+ * @typedef {object} TermExitFrame
+ * @property {'term-exit'} type
+ * @property {string} termId
+ * @property {number} exitCode
+ * @property {boolean} [missing]
+ */
+
+/**
+ * termStatusFrame says where a terminal's shell has moved to, to one viewer
+ * attached to it, for its pin to show.
+ * @typedef {object} TermStatusFrame
+ * @property {'term-status'} type
+ * @property {string} termId
+ * @property {string} cwd
+ */
+
+/**
  * FileChange represents a single file change event
  * @typedef {object} FileChange
  * @property {string} path - Relative path to the file; absolute for one in a state folder outside the project (watchedStateFiles)
@@ -462,7 +535,8 @@
  * @property {string} [cwd] - The directory it runs in
  * @property {string} [workspaceId] - The workspace whose tree it runs in, "" for the project's
  * @property {string} [label] - What its starter called it, for a person asked about it; "" when it gave no name (Name falls back to the command)
- * @property {string} [lifetime] - A background task's LifetimeHeld or LifetimeViewed; "" for any other kind
+ * @property {string} [lifetime] - LifetimeHeld or LifetimeViewed for a process that outlives the call that started it; "" for one a tool call waits on
+ * @property {string} [pinId] - The pin it belongs to, whose removal stops it; "" when no pin's does
  */
 
 /**

@@ -21,6 +21,7 @@ import (
 	"juggler/cmd/juggler/providers/accounts"
 	"juggler/cmd/juggler/server/handlers"
 	"juggler/cmd/juggler/syswake"
+	"juggler/cmd/juggler/term"
 	"juggler/cmd/juggler/worker"
 	"juggler/cmd/juggler/workspace"
 	"juggler/internal/jlog"
@@ -239,6 +240,11 @@ type Server struct {
 	// jobHub on first use.
 	jobs     *jobs.Hub
 	jobsOnce sync.Once
+	// terms is every terminal the Terminal pin shows (see terminals.go), made
+	// by terminals on first use; nil until then, which those that only act on
+	// existing terminals read as none.
+	terms     atomic.Pointer[term.Registry]
+	termsOnce sync.Once
 	// gitAskpassExe is the program git runs to ask the user a question
 	// (git_askpass.go); "" is this server's own binary.
 	gitAskpassExe string

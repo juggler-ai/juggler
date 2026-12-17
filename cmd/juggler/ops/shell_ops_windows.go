@@ -398,6 +398,32 @@ func gitInstallRoots() []string {
 	return roots
 }
 
+// GitBashPath is the bash.exe of a Git for Windows install, or "": the shell a
+// terminal runs as Git Bash. Unlike findGitBashShell it never settles for a
+// sh.exe, which is no interactive shell, nor for System32's bash.exe, which is
+// WSL's launcher.
+func GitBashPath() string {
+	for _, root := range gitInstallRoots() {
+		if p := filepath.Join(root, "bin", "bash.exe"); statIsFile(p) {
+			return p
+		}
+	}
+	return ""
+}
+
+// WSLDistros is the name of every installed WSL distro, without starting one;
+// none when WSL is absent or does not answer.
+func WSLDistros() []string {
+	if _, err := exec.LookPath("wsl.exe"); err != nil {
+		return nil
+	}
+	out, timedOut, err := runWSL(wslListTimeout, "-l", "-q")
+	if timedOut || err != nil {
+		return nil
+	}
+	return parseWSLDistroList(out)
+}
+
 // findWindowsPython locates a native Windows Python interpreter for the
 // stdin-fed code path, trying the usual executable names in priority order. It
 // skips the Microsoft Store execution-alias stub (under \WindowsApps\), which

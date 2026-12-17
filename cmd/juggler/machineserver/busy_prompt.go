@@ -40,27 +40,27 @@ func (b BusyWork) Prompt(action StoppingAction) msg.Message {
 		case tasks == 0:
 			return msg.New("{n, plural, one {A conversation is still working. Restarting to update will stop and discard it.} other {# conversations are still working. Restarting to update will stop and discard them.}}", "n", conversations)
 		case conversations == 0:
-			return msg.New("{n, plural, one {A background task is still running. Restarting to update will stop it.} other {# background tasks are still running. Restarting to update will stop them.}}\n\n{list}", "n", tasks, "list", list)
+			return msg.New("{n, plural, one {A task is still running. Restarting to update will stop it.} other {# tasks are still running. Restarting to update will stop them.}}\n\n{list}", "n", tasks, "list", list)
 		default:
-			return msg.New("{conversations, plural, one {A conversation is still working} other {# conversations are still working}} and {tasks, plural, one {a background task is running} other {# background tasks are running}}. Restarting to update will stop them all.\n\n{list}", "conversations", conversations, "tasks", tasks, "list", list)
+			return msg.New("{conversations, plural, one {A conversation is still working} other {# conversations are still working}} and {tasks, plural, one {a task is running} other {# tasks are running}}. Restarting to update will stop them all.\n\n{list}", "conversations", conversations, "tasks", tasks, "list", list)
 		}
 	case StopByRelaunching:
 		switch {
 		case tasks == 0:
 			return msg.New("{n, plural, one {A conversation is still working. Relaunching will stop and discard it.} other {# conversations are still working. Relaunching will stop and discard them.}}", "n", conversations)
 		case conversations == 0:
-			return msg.New("{n, plural, one {A background task is still running. Relaunching will stop it.} other {# background tasks are still running. Relaunching will stop them.}}\n\n{list}", "n", tasks, "list", list)
+			return msg.New("{n, plural, one {A task is still running. Relaunching will stop it.} other {# tasks are still running. Relaunching will stop them.}}\n\n{list}", "n", tasks, "list", list)
 		default:
-			return msg.New("{conversations, plural, one {A conversation is still working} other {# conversations are still working}} and {tasks, plural, one {a background task is running} other {# background tasks are running}}. Relaunching will stop them all.\n\n{list}", "conversations", conversations, "tasks", tasks, "list", list)
+			return msg.New("{conversations, plural, one {A conversation is still working} other {# conversations are still working}} and {tasks, plural, one {a task is running} other {# tasks are running}}. Relaunching will stop them all.\n\n{list}", "conversations", conversations, "tasks", tasks, "list", list)
 		}
 	default:
 		switch {
 		case tasks == 0:
 			return msg.New("{n, plural, one {A conversation is still working. Quitting will stop and discard it.} other {# conversations are still working. Quitting will stop and discard them.}}", "n", conversations)
 		case conversations == 0:
-			return msg.New("{n, plural, one {A background task is still running. Quitting will stop it.} other {# background tasks are still running. Quitting will stop them.}}\n\n{list}", "n", tasks, "list", list)
+			return msg.New("{n, plural, one {A task is still running. Quitting will stop it.} other {# tasks are still running. Quitting will stop them.}}\n\n{list}", "n", tasks, "list", list)
 		default:
-			return msg.New("{conversations, plural, one {A conversation is still working} other {# conversations are still working}} and {tasks, plural, one {a background task is running} other {# background tasks are running}}. Quitting will stop them all.\n\n{list}", "conversations", conversations, "tasks", tasks, "list", list)
+			return msg.New("{conversations, plural, one {A conversation is still working} other {# conversations are still working}} and {tasks, plural, one {a task is running} other {# tasks are running}}. Quitting will stop them all.\n\n{list}", "conversations", conversations, "tasks", tasks, "list", list)
 		}
 	}
 }

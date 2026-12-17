@@ -1,0 +1,103 @@
+//     ▄▄ ▄▄ ▄▄  ▄▄▄▄  ▄▄▄▄ ▄▄    ▄▄▄▄▄ ▄▄▄▄
+//     ██ ██ ██ ██ ▄▄ ██ ▄▄ ██    ██▄▄  ██▄█▄   Copyright (c) 2026 Julian Storer
+//   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   AGPL-3.0-or-later - see LICENSE
+
+//go:build !windows
+
+package term
+
+import (
+	"os/exec"
+	"strings"
+	"testing"
+	"time"
+)
+
+// A real shell is seen running a command, by its command line, and is seen
+// back at its prompt once a stop has interrupted it.
+func TestTerminalSeesWhatARealShellRuns(t *testing.T) {
+	useRealSh(t)
+	busy := newBusyLog()
+	reg := NewRegistry(Config{OnBusy: busy.onBusy, Env: func(*exec.Cmd, map[string]string) []string {
+		return []string{"PATH=/usr/bin:/bin", "PS1=$ ", "TERM=xterm-256color"}
+	}})
+	defer reg.Shutdown()
+	if _, err := reg.Ensure("real", EnsureOptions{Dir: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	until := func(what string, ok func() bool) {
+		t.Helper()
+		deadline, has := t.Deadline()
+		for !ok() {
+			if has && time.Until(deadline) < time.Second {
+				t.Fatalf("never saw %s; told %q", what, busy.said())
+			}
+			reg.checkBusy()
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	until("the shell's prompt", func() bool { return reg.List()[0].Running })
+	if err := reg.Input("real", "sleep 300\r"); err != nil {
+		t.Fatal(err)
+	}
+	until("sleep running", func() bool { return busy.said() == "busy sleep 300" })
+	busy.stop("sleep 300")
+	until("sleep stopped", func() bool { return busy.said() == "busy sleep 300, done sleep 300" })
+}
+
+// useRealSh makes /bin/sh the only shell there is, for this test.
+func useRealSh(t *testing.T) {
+	t.Helper()
+	profileCache.Lock()
+	prevList, prevAt := profileCache.list, profileCache.at
+	profileCache.list = []Profile{{ID: "sh", Label: "sh", Default: true, path: "/bin/sh"}}
+	profileCache.at = time.Now()
+	profileCache.Unlock()
+	t.Cleanup(func() {
+		profileCache.Lock()
+		profileCache.list, profileCache.at = prevList, prevAt
+		profileCache.Unlock()
+	})
+}
+
+// A real shell on a real pty: typed input runs, the terminal says how big it
+// is, and the shell's exit code comes back.
+func TestTerminalRunsARealShell(t *testing.T) {
+	profileCache.Lock()
+	prevList, prevAt := profileCache.list, profileCache.at
+	profileCache.list = []Profile{{ID: "sh", Label: "sh", Default: true, path: "/bin/sh"}}
+	profileCache.at = time.Now()
+	profileCache.Unlock()
+	t.Cleanup(func() {
+		profileCache.Lock()
+		profileCache.list, profileCache.at = prevList, prevAt
+		profileCache.Unlock()
+	})
+
+	dir := t.TempDir()
+	reg := NewRegistry(Config{Env: func(*exec.Cmd, map[string]string) []string {
+		return []string{"PATH=/usr/bin:/bin", "PS1=$ ", "TERM=xterm-256color"}
+	}})
+	defer reg.Shutdown()
+	if _, err := reg.Ensure("real", EnsureOptions{Dir: dir, Cols: 77, Rows: 19}); err != nil {
+		t.Fatal(err)
+	}
+	v := newRecorder()
+	if err := reg.Attach("real", "v", v.deliver); err != nil {
+		t.Fatal(err)
+	}
+	if err := reg.Input("real", "echo sum-$((40+2)); stty size; pwd\r"); err != nil {
+		t.Fatal(err)
+	}
+	v.waitFor(t, "the command's output", func(evs []Event) bool {
+		out := liveData(evs)
+		return strings.Contains(out, "sum-42") && strings.Contains(out, "19 77") && strings.Contains(out, dir[strings.LastIndex(dir, "/"):])
+	})
+	if err := reg.Input("real", "exit 7\r"); err != nil {
+		t.Fatal(err)
+	}
+	v.waitFor(t, "the exit", func(evs []Event) bool {
+		last := evs[len(evs)-1]
+		return last.Exited && last.ExitCode == 7
+	})
+}

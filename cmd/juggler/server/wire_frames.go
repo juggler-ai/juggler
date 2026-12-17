@@ -200,3 +200,37 @@ func shellOutputFrameOf(chunk ops.ShellStreamChunk) shellOutputFrame {
 func shellRefusedFrame(shellID, reason string) shellOutputFrame {
 	return shellOutputFrame{Type: frameShellOutput, ShellID: shellID, Done: true, Error: reason}
 }
+
+// termOutputFrame is a terminal's output, to one viewer attached to it. A
+// Reset frame replaces all the viewer shows: History is an earlier session's
+// output, drawn above a divider, then Data, at the size given; ExitCode is
+// set when that terminal's shell has already ended. Otherwise Data follows on
+// from what the viewer was last sent.
+type termOutputFrame struct {
+	Type     frameType `json:"type"`
+	TermID   string    `json:"termId"`
+	Data     string    `json:"data"`
+	History  string    `json:"history,omitempty"`
+	Reset    bool      `json:"reset,omitempty"`
+	Cols     int       `json:"cols,omitempty"`
+	Rows     int       `json:"rows,omitempty"`
+	ExitCode *int      `json:"exitCode,omitempty"`
+	Cwd      string    `json:"cwd,omitempty"` // On a Reset frame, where the shell is
+}
+
+// termStatusFrame says where a terminal's shell has moved to, to one viewer
+// attached to it, for its pin to show.
+type termStatusFrame struct {
+	Type   frameType `json:"type"`
+	TermID string    `json:"termId"`
+	Cwd    string    `json:"cwd"`
+}
+
+// termExitFrame says a terminal's shell has ended, with its exit code — or,
+// Missing, that the server has no such terminal, for its pin to start.
+type termExitFrame struct {
+	Type     frameType `json:"type"`
+	TermID   string    `json:"termId"`
+	ExitCode int       `json:"exitCode"`
+	Missing  bool      `json:"missing,omitempty"`
+}

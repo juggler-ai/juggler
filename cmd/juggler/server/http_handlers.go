@@ -28,11 +28,12 @@ import (
 // the attention report (handleHealthAttention), which the poller fetches only
 // when it moves; conversations is how many conversations the project has.
 //
-// backgroundTasks is how many held background tasks (bash run_in_background,
-// Monitor) are running in the project, and backgroundTaskNames what each is
-// called. They outlive the turn that started them, so no conversation reads as
-// active for them, but a quit that lets the server go stops them, and the quit
-// guard asks first, naming them. They are kept out of active, which the machine
+// backgroundTasks is how many held tasks are running in the project — of any
+// kind: a background task (bash run_in_background, Monitor), a command typed
+// into a terminal — and backgroundTaskNames what each is called. They outlive
+// the turn that started them, if one did, so no conversation reads as active
+// for them, but a quit that lets the server go stops them, and the quit guard
+// asks first, naming them. They are kept out of active, which the machine
 // server also reads as "may not retire". A viewed task is in neither: it holds
 // nothing up (ops.LifetimeViewed).
 func (s *Server) handleHealthActive(w http.ResponseWriter, r *http.Request) {
@@ -66,7 +67,7 @@ func (s *Server) handleHealthActive(w http.ResponseWriter, r *http.Request) {
 // maxTaskNameBytes caps a task's name where it must fit on a dialog's line.
 const maxTaskNameBytes = 80
 
-// heldBackgroundTasks is the background tasks running in the project,
+// heldBackgroundTasks is the tasks of any kind running in the project,
 // workspaces included, that hold the session up (ops.ProcessInfo.HoldsSession),
 // oldest first. Shutting the session down stops these and every viewed one.
 func (s *Server) heldBackgroundTasks() []ops.ProcessInfo {

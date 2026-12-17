@@ -102,7 +102,7 @@ const RECONNECT_JITTER = 0.25;
 const LINK_STABLE_AFTER_MS = 10000;
 
 /**
- * @typedef {'open'|'close'|'error'|'message'|'session'|'file-change'|'topic-event'|'agent-run-progress'|'agent-run-result'|'plugin-changed'|'providers-update'|'providers-ready'|'shell-output'|'reconnect-attempt'|'engine-bridge'|'update-status'|'clients-changed'|'pinboard-changed'|'pinboard-reveal'|'processes-changed'|'viewer-relay'|'workspaces-changed'|'settings-changed'|'server-full'|'stable'} WSEventType
+ * @typedef {'open'|'close'|'error'|'message'|'session'|'file-change'|'topic-event'|'agent-run-progress'|'agent-run-result'|'plugin-changed'|'providers-update'|'providers-ready'|'shell-output'|'reconnect-attempt'|'engine-bridge'|'update-status'|'clients-changed'|'pinboard-changed'|'pinboard-reveal'|'processes-changed'|'term-output'|'term-exit'|'term-status'|'viewer-relay'|'workspaces-changed'|'settings-changed'|'server-full'|'stable'} WSEventType
  */
 
 /**
@@ -162,6 +162,9 @@ const LINK_STABLE_AFTER_MS = 10000;
  *   |import('../protocol/server-wire-types.gen.js').CancelAgentRunFrame
  *   |import('../protocol/server-wire-types.gen.js').AgentRunProgressFrame
  *   |import('../protocol/server-wire-types.gen.js').AgentRunResultFrame
+ *   |import('../protocol/server-wire-types.gen.js').TermOutputFrame
+ *   |import('../protocol/server-wire-types.gen.js').TermExitFrame
+ *   |import('../protocol/server-wire-types.gen.js').TermStatusFrame
  *   |EngineBridgeFrame} ServerFrame
  */
 
@@ -327,6 +330,9 @@ class WebSocketService {
       'providers-update': [],
       'providers-ready': [],
       'shell-output': [],
+      'term-output': [],
+      'term-exit': [],
+      'term-status': [],
       'reconnect-attempt': [],
       'engine-bridge': [],
       'update-status': [],
@@ -797,6 +803,18 @@ class WebSocketService {
       ws._emit('shell-output', data);
     },
 
+    // A terminal's output, and its shell ending, sent only to the connections
+    // attached to it (services/terminals.js).
+    'term-output': (ws, data) => {
+      ws._emit('term-output', data);
+    },
+    'term-exit': (ws, data) => {
+      ws._emit('term-exit', data);
+    },
+    'term-status': (ws, data) => {
+      ws._emit('term-status', data);
+    },
+
     // Cross-origin engine→viewer event bridge. Each viewer's WS
     // sees this message exactly once, so it is emitted as a direct
     // wsService event, which is the only delivery there is. The
@@ -1025,6 +1043,18 @@ class WebSocketService {
     /** @type {import('../protocol/server-wire-types.gen.js').ShellCancelFrame} */
     const frame = { type: 'shell-cancel', shellId };
     return this._sendJson(frame, 'shell-cancel');
+  }
+
+  /**
+   * Drive a terminal this window shows (services/terminals.js): attach to it,
+   * detach, type into it, resize it, or say how much of its output has been
+   * drawn. Silent when there is no connection: the terminals service attaches
+   * again on every 'open', and what was typed meanwhile went nowhere.
+   * @param {import('../protocol/server-wire-types.gen.js').TermRequestFrame|import('../protocol/server-wire-types.gen.js').TermInputFrame|import('../protocol/server-wire-types.gen.js').TermResizeFrame|import('../protocol/server-wire-types.gen.js').TermAckFrame} frame - The frame.
+   * @returns {boolean} Whether it was sent
+   */
+  sendTerminal(frame) {
+    return this._sendJson(frame, frame.type, { silent: true });
   }
 
   /**

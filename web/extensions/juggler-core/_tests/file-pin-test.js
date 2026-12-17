@@ -815,7 +815,7 @@ export async function runTests(ctx) {
       await writeFile({ path, content: 'second' });
       const refresh = mounted.controller.getActions?.().find((a) => a.id === 'refresh');
       assert(!!refresh, 'the pin offers Refresh, because the watcher cannot see everything');
-      await refresh?.run();
+      await refresh?.run?.();
       assert((mounted.body.textContent || '').includes('second'),
         `Refresh must actually re-read, got "${mounted.body.textContent}"`);
     } finally {
@@ -874,7 +874,7 @@ export async function runTests(ctx) {
       assert(!!mounted.body.querySelector('.ci-line'), 'running it shows the source');
       assert(mounted.actionsChanged() > before, 'and tells the host the label changed');
       assert(mounted.controller.getActions?.()[0]?.label === 'Preview', 'which now offers the preview');
-      mounted.controller.getActions?.()[0]?.run();
+      mounted.controller.getActions?.()[0]?.run?.();
     } finally {
       mounted.teardown();
     }

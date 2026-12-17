@@ -42,10 +42,12 @@ type shellParams struct {
 	ThreadID  string   `param:"threadId"`
 	ToolUseID string   `param:"toolUseId"`
 
-	// Label and Lifetime are startBackground's alone: what the task is called
-	// where a person is asked about it, and what it holds up (ProcessInfo).
+	// Label, Lifetime and PinID are startBackground's alone: what the task is
+	// called where a person is asked about it, what it holds up, and the pin it
+	// belongs to (ProcessInfo).
 	Label    string `param:"label"`
 	Lifetime string `param:"lifetime"`
+	PinID    string `param:"pinId"`
 }
 
 // owner is what the process inventory lists this call's process under.
@@ -216,7 +218,7 @@ func (ops *ShellOperations) startBackground(params map[string]any) (any, error) 
 		// from the inventory is the kill op, so it reads on the tool action
 		// exactly as a TaskStop would; one arriving before the start cancels the
 		// context, so the command never starts.
-		untrack := trackBackgroundProcess(shellID, command, p.Label, lifetime, ops.scope, cmd.Dir, p.owner(),
+		untrack := trackBackgroundProcess(shellID, command, p.Label, lifetime, p.PinID, ops.scope, cmd.Dir, p.owner(),
 			func() { killShell(shellID) })
 		defer untrack()
 

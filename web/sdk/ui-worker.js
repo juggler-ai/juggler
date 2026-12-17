@@ -96,6 +96,7 @@ export const escapeXmlTagsForMarkdown = () => domUnavailable('escapeXmlTagsForMa
 export const buildPickerPanel = () => domUnavailable('buildPickerPanel');
 export const hasNativeHost = () => domUnavailable('hasNativeHost');
 export const pickFile = () => domUnavailable('pickFile');
+export const openExternalURL = () => domUnavailable('openExternalURL');
 export const copyToClipboard = () => domUnavailable('copyToClipboard');
 export const revealLabel = () => domUnavailable('revealLabel');
 export const createHighlightedCode = () => domUnavailable('createHighlightedCode');

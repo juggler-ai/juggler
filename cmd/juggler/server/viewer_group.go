@@ -302,6 +302,10 @@ func (b serverBroadcaster) BroadcastWorkspacesChanged(workspaces []workspace.Row
 // the answer would be.
 func (b serverBroadcaster) BroadcastPinboardChanged(board string, pins []core.Pin) {
 	b.srv.broadcastToAll(pinboardChangedFrame{Type: framePinboardChanged, Board: board, Pins: pins})
+	// A terminal whose pin this took off the board is closed (terminals.go).
+	if reg := b.srv.terms.Load(); reg != nil {
+		reg.PruneSoon()
+	}
 }
 
 // BroadcastPinboardReveal asks viewers to open one board on one pin. The request

@@ -515,6 +515,19 @@ pinboard-tabbar[orientation="vertical"] .pinboard-tabbar__group--files {
     min-width: 0;
 }
 
+/* Something the pin owns is running (a held task): a dot on the glyph's
+   foot, beside the name, which keeps saying what the pin is. */
+.pinboard-tab__running {
+    position: absolute;
+    right: -0.2rem;
+    bottom: -0.15rem;
+    width: 0.45rem;
+    height: 0.45rem;
+    border: 0.0625rem solid var(--bg-primary);
+    border-radius: var(--radius-pill);
+    background: var(--accent-green);
+}
+
 /* In the rail a name is only as wide as its text, so the text's width is what
    the rail measures (scrollWidth) whatever room the row has. The button still
    takes the room, so the close button stays at the far end. */
@@ -775,7 +788,8 @@ pinboard-content:focus {
     transform-origin: center;
 }
 
-.pinboard-item-toolbar__action:disabled {
+.pinboard-item-toolbar__action:disabled,
+.pinboard-item-toolbar__caret:disabled {
     opacity: var(--disabled-opacity);
     cursor: default;
 }
@@ -783,7 +797,50 @@ pinboard-content:focus {
 .pinboard-item-toolbar__more {
     width: 1.75rem;
     padding: 0;
-    font-size: var(--font-size-base);
+}
+
+/* The same 1rem as an action's glyph beside it. */
+.pinboard-item-toolbar__more .icon-more-horiz {
+    width: 1rem;
+    height: 1rem;
+}
+
+/* An action that only offers choices: its label, then a chevron. The chevron's
+   own box is half empty either side of its stroke, so the end padding is
+   smaller to leave as much visible space after it as before the label. */
+.pinboard-item-toolbar__action--menu {
+    gap: var(--space-2);
+    padding-inline-end: var(--space-8);
+}
+
+/* An action with a run of its own and further choices: its button, then a
+   narrow caret that opens them. Two ghost buttons joined into one control,
+   the inner corners squared so each half's hover is one side of the same
+   outline, and the label centred in its half. */
+.pinboard-item-toolbar__split {
+    display: inline-flex;
+    align-items: center;
+}
+
+.pinboard-item-toolbar__split > .pinboard-item-toolbar__action {
+    --btn-ghost-radius: var(--radius-2xl) 0 0 var(--radius-2xl);
+}
+
+.pinboard-item-toolbar__caret {
+    --btn-ghost-radius: 0 var(--radius-2xl) var(--radius-2xl) 0;
+
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.5rem;
+    height: 1.75rem;
+    margin-inline-start: -0.0625rem;
+    padding: 0;
+}
+
+/* An action's further choices, listed under it in the `⋯` menu. */
+.pinboard-item-toolbar-menu__choice {
+    padding-left: var(--space-24);
 }
 
 .pinboard-content__body {

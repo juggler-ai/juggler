@@ -27,6 +27,7 @@ import wsService from './websocket.js';
 import { clientOp } from './api.js';
 import jobsService from './jobs-service.js';
 import { createTopicsService } from './topics.js';
+import { createTerminalsService } from './terminals.js';
 import { visibleWorkspaceId, onVisibleWorkspaceChange } from './visible-workspace.js';
 import { shellListProcesses, shellStopProcess } from './ops-api.js';
 import { discardEditRecovery, loadEditRecovery, saveEditRecovery } from './edit-recovery.js';
@@ -48,6 +49,7 @@ import { openSettings } from './settings-launcher.js';
 import { spotlight } from './spotlight.js';
 import { draftInto, draftInNewConversation, savedDraftIsEmpty } from './composer-draft.js';
 import pinboardView from './pinboard-view.js';
+import pinboardStore from './pinboard-store.js';
 
 /** @typedef {import('juggler/services').Services} Services */
 /** @typedef {import('juggler/services').Task} Task */
@@ -308,6 +310,32 @@ export const taskInventory = {
     this.tell();
   },
 
+  /**
+   * The held processes that belong to a pin, as last heard: what a board
+   * watching the inventory shows running behind the pin. Empty when nothing
+   * has been heard.
+   * @param {string} pinId - The pin.
+   * @returns {ProcessInfo[]} Its held processes, oldest first.
+   */
+  heldBy(pinId) {
+    return (this.processes || []).filter((p) => p.pinId === pinId && p.lifetime === 'held');
+  },
+
+  /**
+   * The held processes that belong to a pin: what removing the pin would stop
+   * and should ask about first. As last heard while something watches, which
+   * the server keeps up to date; otherwise asked for now, and not kept — a
+   * list nobody is keeping up to date is not one to hand the next watcher.
+   * @param {string} pinId - The pin.
+   * @returns {Promise<ProcessInfo[]>} Its held processes, oldest first.
+   */
+  async heldByNow(pinId) {
+    /** @type {ProcessInfo[]} */
+    const processes = this.processes
+      ?? (await shellListProcesses().then((answer) => (Array.isArray(answer?.processes) ? answer.processes : [])));
+    return processes.filter((p) => p.pinId === pinId && p.lifetime === 'held');
+  },
+
   /** Tell every watcher the list may have changed. */
   tell() {
     for (const watcher of [...this.watchers]) watcher();
@@ -417,6 +445,8 @@ export function createExtensionServices(host) {
     return {
       taskId: process.id,
       kind: process.kind,
+      pinId: process.pinId || '',
+      held: process.lifetime === 'held',
       conversationId,
       conversationTitle: name ? displayConversationName(name) : '',
       threadId: process.threadId || null,
@@ -542,6 +572,11 @@ export function createExtensionServices(host) {
         if (typeof task === 'string') {
           reveal({ kind: 'item', id: task });
           return undefined;
+        }
+        // A pin's task is shown by its pin, when this board has it.
+        if (task?.pinId) {
+          if (pinboardStore.getPin(task.pinId)) pinboardView.reveal(task.pinId);
+          return Promise.resolve();
         }
         // Handed back so a caller can tell when the reveal has landed.
         return (async () => {
@@ -753,6 +788,8 @@ export function createExtensionServices(host) {
     },
 
     topics: createTopicsService(signal, { notify }),
+
+    terminals: createTerminalsService(signal),
 
     ops: {
       client: (toolId, operation, params, options) => linkedRequest(signal, options?.signal,

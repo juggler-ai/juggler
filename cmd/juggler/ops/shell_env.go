@@ -32,6 +32,22 @@ func (ops *ShellOperations) applyProjectEnv(cmd *exec.Cmd) {
 	cmd.Env = shellEnv(cmd, envWithOverrides(os.Environ(), overrides, runtime.GOOS == "windows"), overrides)
 }
 
+// ProjectEnv is the environment of a program the user runs in the project at
+// projectRoot — a terminal's shell: the server's own environment with extra set
+// over it, the project's variables over those (so a user can override even
+// what is set for them), and what the program's shell needs on top.
+func ProjectEnv(cmd *exec.Cmd, projectRoot string, extra map[string]string) []string {
+	overrides := projectenv.Overrides(projectRoot)
+	merged := make(map[string]string, len(extra)+len(overrides))
+	for k, v := range extra {
+		merged[k] = v
+	}
+	for k, v := range overrides {
+		merged[k] = v
+	}
+	return shellEnv(cmd, envWithOverrides(os.Environ(), merged, runtime.GOOS == "windows"), overrides)
+}
+
 // envWithOverrides returns base with overrides set, each replacing any entry of
 // the same name — case-insensitively where names are, as on Windows. Anything a
 // particular shell needs on top is shellEnv's, in the platform's shell_ops file.

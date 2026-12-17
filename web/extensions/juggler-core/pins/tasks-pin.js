@@ -193,6 +193,7 @@ function kindWord(kind) {
   switch (kind) {
     case 'background': return t('background');
     case 'python': return t('python');
+    case 'terminal': return t('terminal');
     default: return t('foreground');
   }
 }
@@ -290,19 +291,33 @@ function fillTaskRow(row, task, now) {
 }
 
 /**
+ * @typedef {object} TaskGroup
+ * @property {string} key - What tells it from the other groups
+ * @property {string} conversationId - The conversation its tasks are of; '' for none
+ * @property {string} title - That conversation's name
+ * @property {boolean} terminals - It is the commands typed into terminals, which
+ *   no conversation started
+ * @property {import('juggler/pinboard-item-type').PinTask[]} tasks - Its tasks
+ */
+
+/**
  * The tasks, in groups by the conversation that started them, in the order the
- * list put them — the conversation being read first.
+ * list put them — the conversation being read first. Commands typed into
+ * terminals are a group of their own.
  * @param {import('juggler/pinboard-item-type').PinTask[]} tasks - The running tasks.
- * @returns {{conversationId: string, title: string, tasks: import('juggler/pinboard-item-type').PinTask[]}[]} The groups.
+ * @returns {TaskGroup[]} The groups.
  */
 function groupByConversation(tasks) {
-  /** @type {Map<string, {conversationId: string, title: string, tasks: import('juggler/pinboard-item-type').PinTask[]}>} */
+  /** @type {Map<string, TaskGroup>} */
   const groups = new Map();
   for (const task of tasks) {
-    let group = groups.get(task.conversationId);
+    const terminals = !task.conversationId && task.kind === 'terminal';
+    // No conversation id starts with a space.
+    const key = terminals ? ' terminals' : task.conversationId;
+    let group = groups.get(key);
     if (!group) {
-      group = { conversationId: task.conversationId, title: task.conversationTitle, tasks: [] };
-      groups.set(task.conversationId, group);
+      group = { key, conversationId: task.conversationId, title: task.conversationTitle, terminals, tasks: [] };
+      groups.set(key, group);
     }
     group.tasks.push(task);
   }
@@ -483,7 +498,7 @@ class TasksPin extends PinboardItemType {
           fill: (el) => reconcileRows(
             el,
             groupByConversation(tasks),
-            (group) => group.conversationId,
+            (group) => group.key,
             () => {
               const section = createElement('section', 'tasks-pin__group');
               const heading = createElement('h3', 'tasks-pin__heading');
@@ -493,7 +508,7 @@ class TasksPin extends PinboardItemType {
             },
             (section, group) => {
               setText(/** @type {HTMLElement} */ (section.querySelector('.tasks-pin__title')),
-                group.title || (group.conversationId ? t('Untitled') : t('No conversation')));
+                group.terminals ? t('Terminals') : group.title || (group.conversationId ? t('Untitled') : t('No conversation')));
               const marker = /** @type {HTMLElement} */ (section.querySelector('.tasks-pin__here'));
               setText(marker, t('this conversation'));
               const isHere = Boolean(group.conversationId) && group.conversationId === here;

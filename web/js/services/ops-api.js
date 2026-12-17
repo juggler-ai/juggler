@@ -1299,6 +1299,9 @@ export async function shell(params, signal, workspaceId) {
  *   while its project is viewed and stopped, unasked, when the session ends —
  *   right for a process that exists to feed something on screen, such as a pin's
  *   server, provided its starter starts it again when next mounted.
+ * @property {string} [pinId] - The pin the task belongs to, for a pin that
+ *   stops it when removed. Removing that pin asks first while a held task of
+ *   its is running, and the Tasks pin reveals the pin for it.
  * @property {string} [convId] - Conversation ID for tracking ownership
  * @property {string} [threadId] - Thread within the conversation that started it ('' or absent is the root thread)
  * @property {string} [toolUseId] - Tool use ID for frontend correlation
@@ -1437,14 +1440,18 @@ export async function shellStatus(params) {
  * One shell process running in the session — the server's ops.ProcessInfo.
  * @typedef {object} ProcessInfo
  * @property {string} id - Inventory id: a background task's task_id, or a foreground command's own
- * @property {'background'|'foreground'|'python'} kind - How it was started
+ * @property {'background'|'foreground'|'python'|'terminal'} kind - How it was started;
+ *   'terminal' is a command typed into a Terminal pin's shell
  * @property {string} command - The command line (for python, its first line)
  * @property {string} [convId] - Conversation that started it
  * @property {string} [threadId] - Thread within that conversation; absent is the root thread
  * @property {string} [toolUseId] - Tool call that started it
  * @property {number} startedAt - Unix milliseconds
  * @property {string} [label] - What its starter called it (a background task's `label`)
- * @property {'held'|'viewed'} [lifetime] - A background task's lifetime (see ShellStartBackgroundParams)
+ * @property {'held'|'viewed'} [lifetime] - What it holds up, for a process that
+ *   outlives the call that started it (see ShellStartBackgroundParams); absent
+ *   for one a tool call waits on
+ * @property {string} [pinId] - The pin it belongs to, whose removal stops it
  */
 
 /**

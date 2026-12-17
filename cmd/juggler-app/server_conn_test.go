@@ -1375,8 +1375,8 @@ func TestQuitAsksForBackgroundTasksAlone(t *testing.T) {
 		t.Fatalf("update restart the user kept working through: %d %s, %d restarts; want 409 and none", rec.Code, rec.Body.String(), restarts)
 	}
 	want := []string{
-		"Quit Juggler?: A background task is still running. Quitting will stop it.\n\n• 808 Cmajor patch server — cmajor-dev",
-		"Restart to update?: A background task is still running. Restarting to update will stop it.\n\n• 808 Cmajor patch server — cmajor-dev",
+		"Quit Juggler?: A task is still running. Quitting will stop it.\n\n• 808 Cmajor patch server — cmajor-dev",
+		"Restart to update?: A task is still running. Restarting to update will stop it.\n\n• 808 Cmajor patch server — cmajor-dev",
 	}
 	if !slices.Equal(asked, want) {
 		t.Fatalf("asked %q, want %q", asked, want)

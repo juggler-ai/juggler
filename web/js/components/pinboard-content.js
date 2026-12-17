@@ -26,7 +26,8 @@ import JugglerElement from './juggler-element.js';
 import pinboardItemRegistry from '../registries/pinboard-item-registry.js';
 import pinboardStore from '../services/pinboard-store.js';
 import pinboardView from '../services/pinboard-view.js';
-import { createExtensionServices, findToolAction, registerServicesView } from '../services/extension-services.js';
+import { createExtensionServices, findToolAction, registerServicesView, taskInventory } from '../services/extension-services.js';
+import { shellStopProcess } from '../services/ops-api.js';
 import { presentPopup } from '../utils/popup-surface.js';
 import { applyMenuRoles, attachMenuKeyboard } from '../utils/menu-roles.js';
 import { extractErrorMessage } from '../../sdk/lib/error-utils.js';
@@ -35,7 +36,7 @@ import { formatDisplayPath } from '../../sdk/lib/context-item-utils.js';
 import { createFileActions } from '../utils/properties-panel-helpers.js';
 import { insertAtCaret } from './composer-paste-tokens.js';
 import findBar from './find-bar.js';
-import { REFRESH_SVG } from '../utils/icons.js';
+import { REFRESH_SVG, TEXT_DECREASE_SVG, TEXT_INCREASE_SVG } from '../utils/icons.js';
 import { PINBOARD_BODY_ID } from './pinboard-tabbar.js';
 import { whenTabShown } from './conversation-tab.js';
 import { raiseThisWindow } from '../../sdk/lib/window-control.js';
@@ -61,7 +62,43 @@ import { spotlightElement } from '../services/spotlight.js';
  * later Juggler loses its picture rather than its control.
  * @type {Record<string, string>}
  */
-const ACTION_ICONS = { refresh: REFRESH_SVG };
+const ACTION_ICONS = {
+  refresh: REFRESH_SVG,
+  'text-smaller': TEXT_DECREASE_SVG,
+  'text-larger': TEXT_INCREASE_SVG,
+};
+
+/**
+ * The first line of text, trimmed and capped where it must fit on a dialog's
+ * line.
+ * @param {string} text - A label or command line.
+ * @returns {string} Its first line.
+ */
+function firstLine(text) {
+  const line = (text.split('\n', 1)[0] ?? '').trim();
+  return line.length > 80 ? `${line.slice(0, 79)}…` : line;
+}
+
+/**
+ * What a task is called where a person is shown it: its label, else its
+ * command's first line.
+ * @param {import('../services/ops-api.js').ProcessInfo} task - The task.
+ * @returns {string} Its name.
+ */
+function taskName(task) {
+  return firstLine(task.label || '') || firstLine(task.command || '') || task.id;
+}
+
+/**
+ * The line under a pin's title while held tasks of its are running, or ''.
+ * @param {import('../services/ops-api.js').ProcessInfo[]} held - Its held tasks.
+ * @returns {string} The line.
+ */
+function runningLine(held) {
+  const only = held.length === 1 ? held[0] : null;
+  if (only) return t('Running {command}', { command: taskName(only) });
+  return held.length ? t('{n, plural, one {# task running} other {# tasks running}}', { n: held.length }) : '';
+}
 
 /**
  * How long a pin's news may wait when frames are not coming.
@@ -783,6 +820,7 @@ class PinboardContent extends JugglerElement {
     this.setAttribute('role', 'tabpanel');
     this.setAttribute('aria-labelledby', `pinboard-tab-${pin.id}`);
     const description = describePin(pin, this._active);
+    const live = this._liveDescription();
     const path = description.path || '';
     this._title.classList.toggle('pinboard-item-toolbar__title--path', !!path);
     if (path) {
@@ -790,11 +828,35 @@ class PinboardContent extends JugglerElement {
       this._writePathTitle(formatDisplayPath(path));
     } else {
       delete this._title.dataset.filePath;
-      this._title.textContent = description.title;
+      this._title.textContent = live.title || description.title;
     }
-    const subtitle = path ? '' : (description.subtitle || '');
+    // What is running behind the pin says more than where it is.
+    const subtitle = runningLine(taskInventory.heldBy(pin.id))
+      || (path ? '' : (live.subtitle || description.subtitle || ''));
     this._subtitle.textContent = subtitle;
     this._subtitle.hidden = !subtitle;
+  }
+
+  /**
+   * What the mounted pin says of itself as it runs, over what its config says:
+   * its controller's `describe()`. Best-effort, like every call into a type.
+   * @returns {{title?: string, subtitle?: string}} Its words; empty for none.
+   * @private
+   */
+  _liveDescription() {
+    const describe = this._controller?.describe;
+    if (typeof describe !== 'function' || !this._pin) return {};
+    try {
+      const said = describe();
+      if (!said || typeof said !== 'object') return {};
+      return {
+        title: typeof said.title === 'string' ? said.title : '',
+        subtitle: typeof said.subtitle === 'string' ? said.subtitle : '',
+      };
+    } catch (err) {
+      console.error(`[Pinboard] Item type "${this._pin.type}" failed to describe itself:`, err);
+      return {};
+    }
   }
 
   /**
@@ -823,14 +885,16 @@ class PinboardContent extends JugglerElement {
    * reveal are the same three buttons in the same order here as anywhere else a
    * path is shown. Then each action: one with a `primary` flag or an icon gets a
    * button of its own; the rest wait behind the `⋯`, which is not drawn at all
-   * when there is nothing to put in it.
+   * when there is nothing to put in it. A button whose action has choices is a
+   * split button when the action has a run of its own, and otherwise a menu
+   * button that only opens them.
    * @private
    */
   _renderActions() {
     const host = this._actions;
     if (!host) return;
 
-    const actions = this._pinActions();
+    const actions = [...this._hostActions(), ...this._pinActions()];
     const path = this._pin ? (describePin(this._pin, this._active).path || '') : '';
     // What the toolbar can be asked to do changes far less often than what the
     // pin is showing — most of the time, never. Throwing away every button and
@@ -839,10 +903,17 @@ class PinboardContent extends JugglerElement {
     // The list itself is always kept, because the buttons dispatch through it.
     const signature = [path, ...actions.map((action) => [
       action.label, action.title || '', action.disabled === true, !!action.primary, action.icon || '',
+      action.shortcut || '', typeof action.run === 'function',
+      ...(action.menu || []).map((item) => `${item.label}\u0002${item.disabled === true}`),
     ].join('\u0000'))].join('\u0001');
     this._actionList = actions;
     if (signature === this._actionSignature) return;
     this._actionSignature = signature;
+
+    // A press that changes what its own button says (a size it names) redraws
+    // the toolbar under the keyboard; the control the user was on keeps focus.
+    const focused = /** @type {HTMLElement|null} */ (document.activeElement);
+    const refocus = focused && host.contains(focused) ? focused.dataset.actionKey || '' : '';
 
     // The `⋯` it may hang from is about to be replaced.
     this._closeOverflow?.();
@@ -858,7 +929,8 @@ class PinboardContent extends JugglerElement {
     /** @type {number[]} */
     const overflow = [];
     actions.forEach((action, index) => {
-      const icon = ACTION_ICONS[action.icon || ''] || '';
+      const menuOnly = typeof action.run !== 'function';
+      const icon = menuOnly ? '' : ACTION_ICONS[action.icon || ''] || '';
       if (!icon && !action.primary) {
         overflow.push(index);
         return;
@@ -866,6 +938,25 @@ class PinboardContent extends JugglerElement {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'btn-ghost pinboard-item-toolbar__action';
+      button.dataset.actionKey = `${action.id || action.label}`;
+      button.disabled = action.disabled === true;
+      if (menuOnly) {
+        // Nothing to do but offer its choices: the label and a chevron, one
+        // button that opens them.
+        button.classList.add('pinboard-item-toolbar__action--menu');
+        const label = document.createElement('span');
+        label.textContent = action.label;
+        const chevron = document.createElement('span');
+        chevron.className = 'icon-chevron-down';
+        chevron.setAttribute('aria-hidden', 'true');
+        button.append(label, chevron);
+        if (action.title) button.title = action.title;
+        button.setAttribute('aria-haspopup', 'menu');
+        button.setAttribute('aria-expanded', 'false');
+        button.addEventListener('click', () => this._toggleChoices(button, index));
+        host.appendChild(button);
+        return;
+      }
       if (icon) {
         // The label is what the control is called, whether it is drawn as words
         // or as a picture — so it stays, as the tooltip and to a screen reader.
@@ -881,48 +972,148 @@ class PinboardContent extends JugglerElement {
           button.setAttribute('aria-label', action.title);
         }
       }
-      button.disabled = action.disabled === true;
+      if (action.shortcut) button.title = `${action.title || action.label} (${action.shortcut})`;
       button.addEventListener('click', () => this._runActionAt(index, button));
-      host.appendChild(button);
+      if (!action.menu?.length) {
+        host.appendChild(button);
+        return;
+      }
+      // An action with further choices is a split button: the button does the
+      // usual thing, the caret beside it offers the others.
+      const split = document.createElement('div');
+      split.className = 'pinboard-item-toolbar__split';
+      const caret = document.createElement('button');
+      caret.type = 'button';
+      caret.className = 'btn-ghost pinboard-item-toolbar__caret';
+      caret.innerHTML = '<span class="icon-chevron-down" aria-hidden="true"></span>';
+      caret.setAttribute('aria-label', t('More choices for {action}', { action: action.label }));
+      caret.setAttribute('aria-haspopup', 'menu');
+      caret.setAttribute('aria-expanded', 'false');
+      caret.dataset.actionKey = `${button.dataset.actionKey}\u0000caret`;
+      caret.disabled = button.disabled;
+      caret.addEventListener('click', () => this._toggleChoices(caret, index));
+      split.append(button, caret);
+      host.appendChild(split);
     });
-    if (!overflow.length) return;
+    if (overflow.length) host.appendChild(this._overflowButton(overflow));
+    if (refocus) {
+      /** @type {HTMLElement|undefined} */ ([...host.querySelectorAll('[data-action-key]')]
+        .find((el) => /** @type {HTMLElement} */ (el).dataset.actionKey === refocus))?.focus();
+    }
+  }
 
+  /**
+   * Open or close the menu of one action's further choices, from its caret or
+   * its menu button.
+   * @param {HTMLElement} control - The control pressed.
+   * @param {number} index - The action's place in the list last returned.
+   * @private
+   */
+  _toggleChoices(control, index) {
+    if (this._closeOverflow) {
+      this._closeOverflow();
+      return;
+    }
+    this._openMenu(control, (this._actionList[index]?.menu || []).map((_item, sub) => ({ index, sub })));
+  }
+
+  /**
+   * The `⋯` that holds the actions without a button of their own.
+   * @param {number[]} overflow - Their places in the list last returned.
+   * @returns {HTMLButtonElement} The button.
+   * @private
+   */
+  _overflowButton(overflow) {
     const more = document.createElement('button');
     more.type = 'button';
     more.className = 'btn-ghost pinboard-item-toolbar__more';
-    more.textContent = '⋯';
+    more.dataset.actionKey = '\u0000more';
+    // A glyph rather than the `⋯` character, which sits wherever the font's
+    // math axis puts it rather than in the middle of the button.
+    more.innerHTML = '<span class="icon-more-horiz" aria-hidden="true"></span>';
     more.setAttribute('aria-label', t('More actions'));
     more.setAttribute('aria-haspopup', 'menu');
     more.setAttribute('aria-expanded', 'false');
     more.addEventListener('click', () => {
       if (this._closeOverflow) this._closeOverflow();
-      else this._openOverflow(more, overflow);
+      // An action's further choices follow it in the menu, set in under it.
+      else this._openMenu(more, overflow.flatMap((index) => [
+        { index, sub: -1 },
+        ...(this._actionList[index]?.menu || []).map((_item, sub) => ({ index, sub })),
+      ]));
     });
-    host.appendChild(more);
+    return more;
   }
 
   /**
-   * Open the `⋯` menu under its button: one row per action behind it, read from
-   * the action list as it stands now.
-   * @param {HTMLElement} more - The `⋯` button.
-   * @param {number[]} overflow - Indexes into the action list.
+   * The actions the board itself adds for a pin: a Stop for the held tasks
+   * that belong to it, so whatever a pin has running can be stopped where it
+   * is shown, whatever its type.
+   * @returns {PinAction[]} The board's actions, before the pin's own.
    * @private
    */
-  _openOverflow(more, overflow) {
+  _hostActions() {
+    if (!this._pin) return [];
+    const held = taskInventory.heldBy(this._pin.id);
+    if (!held.length) return [];
+    const only = held.length === 1 ? held[0] : null;
+    return [{
+      id: 'board:stop',
+      label: t('Stop'),
+      title: only
+        ? t('Stop {command}', { command: taskName(only) })
+        : t('{n, plural, one {Stop the task running in it} other {Stop the # tasks running in it}}', { n: held.length }),
+      primary: true,
+      run: async () => {
+        await Promise.all(held.map((p) => shellStopProcess({ id: p.id })));
+      },
+    }];
+  }
+
+  /**
+   * Open a menu of actions under the control that asked: the `⋯`, or a split
+   * button's caret. One row per entry, read from the action list as it stands
+   * now; an entry with a `sub` of 0 or more is that action's further choice.
+   * @param {HTMLElement} more - The control it hangs from.
+   * @param {{index: number, sub: number}[]} entries - What to list.
+   * @private
+   */
+  _openMenu(more, entries) {
     const surface = document.createElement('nav');
     surface.className = 'dropdown-menu pinboard-item-toolbar-menu is-open';
     const list = document.createElement('menu');
-    for (const index of overflow) {
-      const action = this._actionList[index];
+    const nested = entries.some((entry) => entry.sub < 0);
+    for (const { index, sub } of entries) {
+      const parent = this._actionList[index];
+      const action = sub >= 0 ? parent?.menu?.[sub] : parent;
+      if (sub < 0 && typeof action?.run !== 'function') {
+        // An action that is only its choices heads them: a label, not a row.
+        const caption = document.createElement('li');
+        caption.className = 'menu-header menu-header-plain caps-label';
+        caption.textContent = action?.label || '';
+        list.appendChild(caption);
+        continue;
+      }
       const row = document.createElement('li');
       row.className = 'menu-item';
-      row.textContent = action?.label || '';
-      if (action?.disabled === true) {
+      if (sub >= 0 && nested) row.classList.add('pinboard-item-toolbar-menu__choice');
+      const name = document.createElement('span');
+      name.className = 'menu-item-name';
+      name.textContent = action?.label || '';
+      row.appendChild(name);
+      if (action?.shortcut) {
+        const keys = document.createElement('span');
+        keys.className = 'menu-item-shortcut';
+        keys.textContent = action.shortcut;
+        row.appendChild(keys);
+      }
+      if (action?.disabled === true || typeof action?.run !== 'function') {
         row.classList.add('menu-item-unavailable');
       } else {
         row.addEventListener('click', () => {
           this._closeOverflow?.();
-          this._runActionAt(index);
+          if (sub >= 0) this._runAction(/** @type {PinAction} */ (action));
+          else this._runActionAt(index);
         });
       }
       list.appendChild(row);
@@ -967,7 +1158,7 @@ class PinboardContent extends JugglerElement {
    */
   _runActionAt(index, button) {
     const action = this._actionList[index];
-    if (!action) return;
+    if (typeof action?.run !== 'function') return;
     const spins = !!button?.classList.contains('pinboard-item-toolbar__action--icon');
     if (spins && button?.classList.contains('is-spinning')) return;
     const settled = this._runAction(action);
@@ -1132,9 +1323,11 @@ class PinboardContent extends JugglerElement {
     try {
       const actions = getActions();
       if (!Array.isArray(actions)) return [];
+      // An action without a run is kept only for its choices, which are then
+      // all it offers.
       return actions.filter((action) => action
         && typeof action.label === 'string' && action.label
-        && typeof action.run === 'function');
+        && (typeof action.run === 'function' || (Array.isArray(action.menu) && action.menu.length > 0)));
     } catch (err) {
       console.error(`[Pinboard] Item type "${this._pin.type}" failed to list its actions:`, err);
       return [];
@@ -1152,6 +1345,8 @@ class PinboardContent extends JugglerElement {
    * @private
    */
   _runAction(action) {
+    const run = action.run;
+    if (typeof run !== 'function') return null;
     // The label is the pin's own, already in the active locale, and is quoted
     // as it stands: recasing it to fit a sentence is English-only grammar.
     const lead = t('“{action}” didn\'t work.', { action: action.label });
@@ -1161,7 +1356,7 @@ class PinboardContent extends JugglerElement {
       pinboardView.setStatus(`${lead} ${extractErrorMessage(err)}`);
     };
     try {
-      const result = action.run();
+      const result = run.call(action);
       if (result && typeof result.then === 'function') return result.then(() => {}, failed);
     } catch (err) {
       failed(err);
@@ -1418,6 +1613,9 @@ class PinboardContent extends JugglerElement {
           this._noteUnsaved();
         }
       },
+      descriptionChanged: () => {
+        if (!signal.aborted && this._abort === abort && this._controller) this._renderToolbar();
+      },
     };
   }
 
@@ -1551,6 +1749,36 @@ class PinboardContent extends JugglerElement {
     if (this._unsavedOnScreen?.id === pin.id && this._unsavedOnScreen.unsaved === unsaved) return;
     this._unsavedOnScreen = { id: pin.id, unsaved };
     this.dispatchEvent(new CustomEvent('pinboard-unsaved-change', { detail: { pinId: pin.id }, bubbles: true }));
+  }
+
+  /**
+   * What removing a pin would stop: the held tasks that belong to it, by the
+   * task inventory, and whatever its type's `removalWarning` adds.
+   * Best-effort, like hasUnsavedChanges: a type that throws adds nothing, and
+   * an inventory that cannot be read names no task.
+   * @param {{id: string, type: string}} pin - The pin about to be removed.
+   * @returns {Promise<{tasks: string[], warning: string}>} Each task's name,
+   *   oldest first, and the type's sentence or ''.
+   */
+  async whatRemovalStops(pin) {
+    const held = await taskInventory.heldByNow(pin.id).catch(() => []);
+    const tasks = held.map(taskName);
+    let warning = '';
+    const type = pinboardItemRegistry.getType(pin.type);
+    if (typeof type?.removalWarning === 'function') {
+      try {
+        const controller = this._pin?.id === pin.id ? this._controller : this._retained.get(pin.id)?.controller;
+        const state = typeof controller?.saveViewState === 'function'
+          ? controller.saveViewState()
+          : this._viewStates.get(pin.id);
+        const stored = pinboardStore.get().find((p) => p.id === pin.id);
+        const said = type.removalWarning(/** @type {Record<string, unknown>} */ (stored?.config ?? {}), state);
+        if (typeof said === 'string') warning = said;
+      } catch (err) {
+        console.error(`[Pinboard] Item type "${pin.type}" failed to say what removing it would stop:`, err);
+      }
+    }
+    return { tasks, warning };
   }
 
   /**

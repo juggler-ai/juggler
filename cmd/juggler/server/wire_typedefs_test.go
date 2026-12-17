@@ -85,6 +85,13 @@ var serverFrameTypedefs = []frameTypedef{
 	{entry: wireschema.Entry{Name: "GitJobDetail", Value: gitJobDetail{}}},
 	{entry: wireschema.Entry{Name: "AgentRunStartFrame", Value: AgentRunStart{}, Types: frameTypes(frameAgentRunStart)}, in: true},
 	{entry: wireschema.Entry{Name: "AgentRunCancelFrame", Value: AgentRunCancel{}, Types: frameTypes(frameAgentRunCancel)}, in: true},
+	{entry: wireschema.Entry{Name: "TermRequestFrame", Value: TermRequest{}, Types: frameTypes(frameTermAttach, frameTermDetach)}, in: true},
+	{entry: wireschema.Entry{Name: "TermInputFrame", Value: TermInputRequest{}, Types: frameTypes(frameTermInput)}, in: true},
+	{entry: wireschema.Entry{Name: "TermResizeFrame", Value: TermResizeRequest{}, Types: frameTypes(frameTermResize)}, in: true},
+	{entry: wireschema.Entry{Name: "TermAckFrame", Value: TermAckRequest{}, Types: frameTypes(frameTermAck)}, in: true},
+	{entry: wireschema.Entry{Name: "TermOutputFrame", Value: termOutputFrame{}, Types: frameTypes(frameTermOutput)}, out: true},
+	{entry: wireschema.Entry{Name: "TermExitFrame", Value: termExitFrame{}, Types: frameTypes(frameTermExit)}, out: true},
+	{entry: wireschema.Entry{Name: "TermStatusFrame", Value: termStatusFrame{}, Types: frameTypes(frameTermStatus)}, out: true},
 }
 
 // serverFramesUntyped is the frames with no struct to render. engine-bridge

@@ -28,6 +28,7 @@
 
 import JugglerElement from './juggler-element.js';
 import pinboardStore from '../services/pinboard-store.js';
+import { taskInventory } from '../services/extension-services.js';
 import pinboardView from '../services/pinboard-view.js';
 import pinboardItemRegistry from '../registries/pinboard-item-registry.js';
 import { REGISTRIES_RELOADED } from '../registries/reload-registries.js';
@@ -70,6 +71,26 @@ function draftRefusalStatus(reason) {
     case 'not-empty': return t("Didn't put that in the message box: it already has text in it.");
     default: return t("Couldn't put that in the message box: this window shows no box for it.");
   }
+}
+
+/**
+ * The question asked before removing a pin that something is running behind:
+ * the held tasks that belong to it, each on a line of its own as a quit names
+ * them, then what its type adds, then — if it also holds an unsaved edit —
+ * that too, so one question covers everything the removal would cost.
+ * @param {{tasks: string[], warning: string}} stops - What removing it would stop.
+ * @param {boolean} unsaved - Whether it also holds unsaved changes.
+ * @returns {string} The question's body.
+ */
+export function removalQuestion(stops, unsaved) {
+  const parts = [];
+  if (stops.tasks.length) {
+    const said = t('{n, plural, one {A task is still running in it. Closing it will stop it.} other {# tasks are still running in it. Closing it will stop them.}}', { n: stops.tasks.length });
+    parts.push(`${said}\n${stops.tasks.map((name) => `• ${name}`).join('\n')}`);
+  }
+  if (stops.warning) parts.push(stops.warning);
+  if (unsaved) parts.push(t('It also has unsaved changes, which closing it will lose.'));
+  return parts.join('\n\n');
 }
 
 class PinboardPanel extends JugglerElement {
@@ -147,6 +168,9 @@ class PinboardPanel extends JugglerElement {
     // Column selection is not session state, so this is the only notice the
     // board gets that the user has moved into or out of a sub-thread.
     this.onDocument(THREAD_FOCUS_CHANGED, () => this.render());
+    // What each pin has running is drawn on its tab and in its toolbar, so the
+    // task inventory is listened to for as long as the board is here.
+    this.addCleanup(taskInventory.watch(() => this.render()));
     // A board has no columns, so pointing at a thread is something it asks the
     // window it was detached from to do. That is all the link is for now, and it
     // is why a board with no owner left is a board that still works.
@@ -837,6 +861,7 @@ class PinboardPanel extends JugglerElement {
         title: described.title,
         badge: described.badge,
         unsaved: /** @type {any} */ (this._content).showsUnsaved?.(pin) === true,
+        running: taskInventory.heldBy(pin.id).length > 0,
         icon: described.icon,
         colour: described.colour,
         section: described.section,
@@ -946,14 +971,25 @@ class PinboardPanel extends JugglerElement {
    */
   async _removePin(pinId) {
     const pin = pinboardStore.get().find((p) => p.id === pinId);
-    if (pin && /** @type {any} */ (this._content)?.hasUnsavedChanges?.(pin)) {
+    const content = /** @type {any} */ (this._content);
+    if (pin) {
+      const unsaved = content?.hasUnsavedChanges?.(pin) === true;
+      /** @type {{tasks: string[], warning: string}} */
+      const stops = (await content?.whatRemovalStops?.(pin)) ?? { tasks: [], warning: '' };
       const name = describePin(pin, this._activeContext()).title;
-      const remove = await showConfirm(
-        t('{name} has unsaved changes. Remove it anyway?', { name }),
-        t('Unsaved changes'),
-        { confirmText: t('Remove'), danger: true },
-      );
-      if (!remove) return;
+      if (stops.tasks.length || stops.warning) {
+        const remove = await showConfirm(removalQuestion(stops, unsaved), t('Close {name}?', { name }), {
+          confirmText: t('Close'), danger: true,
+        });
+        if (!remove) return;
+      } else if (unsaved) {
+        const remove = await showConfirm(
+          t('{name} has unsaved changes. Remove it anyway?', { name }),
+          t('Unsaved changes'),
+          { confirmText: t('Remove'), danger: true },
+        );
+        if (!remove) return;
+      }
     }
     await pinboardView.remove(pinId, this._activeContext());
   }

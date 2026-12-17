@@ -83,6 +83,38 @@ type SubscriptionsRequest struct {
 	Keys  []string  `json:"keys"`  // What the topic keys its events by
 }
 
+// TermRequest names a terminal a viewer attaches to ("term-attach") — to be
+// sent everything it holds and then its output as it comes — or stops showing
+// ("term-detach").
+type TermRequest struct {
+	Type   frameType `json:"type"`   // "term-attach" | "term-detach"
+	TermID string    `json:"termId"` // The terminal, as its pin names it
+}
+
+// TermInputRequest is what the user typed or pasted into a terminal.
+type TermInputRequest struct {
+	Type   frameType `json:"type"` // "term-input"
+	TermID string    `json:"termId"`
+	Data   string    `json:"data"`
+}
+
+// TermResizeRequest is the size a viewer shows a terminal at. The latest to
+// say decides it for every viewer.
+type TermResizeRequest struct {
+	Type   frameType `json:"type"` // "term-resize"
+	TermID string    `json:"termId"`
+	Cols   int       `json:"cols"`
+	Rows   int       `json:"rows"`
+}
+
+// TermAckRequest says how much of a terminal's output a viewer has drawn
+// since it last said, which is what paces the shell (package term).
+type TermAckRequest struct {
+	Type   frameType `json:"type"` // "term-ack"
+	TermID string    `json:"termId"`
+	Bytes  int       `json:"bytes"`
+}
+
 // GenericWSMessage is used to determine message type before parsing
 type GenericWSMessage struct {
 	Type string `json:"type,omitempty"`

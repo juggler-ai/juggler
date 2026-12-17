@@ -35,6 +35,12 @@ const (
 	frameAgentRunCancel   frameType = "agent-run-cancel"
 	frameAgentRunProgress frameType = "agent-run-progress"
 	frameAgentRunResult   frameType = "agent-run-result"
+	// term-* drive a terminal a viewer shows (terminals.go).
+	frameTermAttach frameType = "term-attach"
+	frameTermDetach frameType = "term-detach"
+	frameTermInput  frameType = "term-input"
+	frameTermResize frameType = "term-resize"
+	frameTermAck    frameType = "term-ack"
 )
 
 // Frames the server sends. engine-bridge, viewer-relay, session-changed and
@@ -63,6 +69,9 @@ const (
 	frameTopicEvent             frameType = "topic-event"
 	frameRunAgent               frameType = "run-agent"
 	frameCancelAgentRun         frameType = "cancel-agent-run"
+	frameTermOutput             frameType = "term-output"
+	frameTermExit               frameType = "term-exit"
+	frameTermStatus             frameType = "term-status"
 )
 
 // allInboundFrames is every frame type a client sends.
@@ -70,6 +79,7 @@ var allInboundFrames = []frameType{
 	frameEngineHeartbeat, frameViewerHeartbeat, frameViewerFault, frameShellStart, frameShellCancel,
 	frameEngineBridge, frameViewerRelay, frameOneShotResult, frameSessionChanged, frameWorkerMessage,
 	frameSubscriptions, frameAgentRunStart, frameAgentRunCancel, frameAgentRunProgress, frameAgentRunResult,
+	frameTermAttach, frameTermDetach, frameTermInput, frameTermResize, frameTermAck,
 }
 
 // allOutboundFrames is every frame type the server sends.
@@ -81,4 +91,5 @@ var allOutboundFrames = []frameType{
 	frameWorkerMessage, frameConversationsChanged, frameNotice, frameSessionMetadataChanged,
 	frameSessionChanged, frameRunOneShot, frameError, frameServerFull, frameServerShutdown,
 	frameTopicEvent, frameRunAgent, frameCancelAgentRun, frameAgentRunProgress, frameAgentRunResult,
+	frameTermOutput, frameTermExit, frameTermStatus,
 }

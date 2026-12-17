@@ -27,6 +27,7 @@ import wsService from '../../js/services/websocket.js';
 import keyShortcutManager, { isMac } from '../../js/services/key-shortcut-manager.js';
 import { REGISTRIES_RELOADED } from '../../js/registries/reload-registries.js';
 import { listUnsavedWork } from '../../js/services/unsaved-work.js';
+import { taskInventory } from '../../js/services/extension-services.js';
 import { __resetPopupManagerForTests, isAnyPopupOpen } from '../../js/utils/popup-manager.js';
 import PinboardItemType from 'juggler/pinboard-item-type';
 import '../../js/components/pinboard-shell.js';
@@ -128,6 +129,9 @@ const actionCalls = { open: 0, refresh: 0, thrown: 0 };
 let actionsBehaviour = 'normal';
 
 /** A type with toolbar actions: one primary, two in the overflow, one that fails. */
+/** What the ActionsPin says of itself as it runs, and the context it was handed. */
+const actionsLive = { subtitle: '', context: /** @type {any} */ (null) };
+
 class ActionsPin extends PinboardItemType {
   static MANIFEST = {
     id: 'actions',
@@ -137,13 +141,32 @@ class ActionsPin extends PinboardItemType {
     instances: 'multiple',
   };
 
-  mount(container) {
+  mount(container, pinContext) {
     container.textContent = 'actions body';
+    actionsLive.context = pinContext;
     return {
       teardown: () => {},
+      describe: () => (actionsLive.subtitle ? { subtitle: actionsLive.subtitle } : null),
       getActions: () => {
         if (actionsBehaviour === 'throws') throw new Error('actions failure');
         if (actionsBehaviour === 'none') return [];
+        if (actionsBehaviour === 'menu') {
+          return [
+            {
+              id: 'open', label: 'Open', primary: true, run: () => { actionCalls.open++; },
+              menu: [{ id: 'open-with', label: 'Open with…', run: () => { actionCalls.open += 10; } }],
+            },
+            {
+              id: 'new', label: 'New', primary: true,
+              menu: [
+                { id: 'new-a', label: 'New A', run: () => { actionCalls.refresh++; } },
+                { id: 'new-b', label: 'New B', shortcut: '⌘B', run: () => { actionCalls.thrown++; } },
+              ],
+            },
+            { id: 'size', label: 'Size', menu: [{ id: 'bigger', label: 'Bigger', shortcut: '⌘+', run: () => {} }], run: () => {} },
+            { id: 'empty', label: 'Nothing to choose', primary: true, menu: [] },
+          ];
+        }
         if (actionsBehaviour === 'rubbish') {
           return /** @type {any} */ ([null, { label: 'no run' }, { run: () => {} }]);
         }
@@ -308,6 +331,10 @@ class StatefulPin extends PinboardItemType {
 
   hasUnsavedChanges(viewState) {
     return viewState?.unsaved === true;
+  }
+
+  removalWarning(config, viewState) {
+    return viewState?.warning || null;
   }
 }
 
@@ -2241,6 +2268,102 @@ export async function runTests(_ctx) {
       }
     });
 
+    await run('an action with choices and no run of its own is a menu button; with a run, a split button', async () => {
+      actionsBehaviour = 'menu';
+      actionCalls.open = 0;
+      actionCalls.refresh = 0;
+      actionCalls.thrown = 0;
+      const { shell, teardown } = await mountShell([{ id: 'pin_act', type: 'actions', config: {} }]);
+      try {
+        pinboardView.open();
+        const split = shell.querySelector('.pinboard-item-toolbar__split');
+        assert(!!split, 'a primary action with choices and a run is drawn as a split button');
+        split.querySelector('.pinboard-item-toolbar__action').click();
+        assert(actionCalls.open === 1, 'its button runs the action itself');
+        split.querySelector('.pinboard-item-toolbar__caret').click();
+        const splitRows = [...document.querySelectorAll('.pinboard-item-toolbar-menu .menu-item')];
+        assert(splitRows.map((r) => r.textContent).join(',') === 'Open with…', 'its caret lists its choices');
+        /** @type {any} */ (splitRows[0]).click();
+        assert(actionCalls.open === 11, 'and a choice runs');
+
+        const buttons = [...shell.querySelectorAll('.pinboard-item-toolbar__action')];
+        const menuButton = /** @type {HTMLButtonElement|undefined} */ (buttons.find((b) => b.textContent === 'New'));
+        assert(!!menuButton && !menuButton.closest('.pinboard-item-toolbar__split'),
+          `a run-less action with choices is one button, not a split: ${buttons.map((b) => b.textContent)}`);
+        assert(!buttons.some((b) => b.textContent === 'Nothing to choose'),
+          'a run-less action with no choices is dropped, like any action with nothing to do');
+        assert(menuButton.getAttribute('aria-haspopup') === 'menu' && menuButton.getAttribute('aria-expanded') === 'false',
+          'it says it opens a menu');
+        assert(!!menuButton.querySelector('.icon-chevron-down'), 'and shows a chevron beside its label');
+        menuButton.click();
+        const menu = document.querySelector('.pinboard-item-toolbar-menu');
+        assert(!!menu && menuButton.getAttribute('aria-expanded') === 'true', 'clicking it opens its menu');
+        assert(actionCalls.refresh === 0 && actionCalls.thrown === 0, 'and runs nothing on its own');
+        const rows = [...menu.querySelectorAll('.menu-item')];
+        assert(rows.map((r) => r.querySelector('.menu-item-name')?.textContent).join(',') === 'New A,New B',
+          `the menu lists the choices, got "${rows.map((r) => r.textContent).join(',')}"`);
+        assert(rows[1].querySelector('.menu-item-shortcut')?.textContent === '⌘B', 'with the keys that do the same');
+        menuButton.click();
+        assert(!document.querySelector('.pinboard-item-toolbar-menu') && menuButton.getAttribute('aria-expanded') === 'false',
+          'a second click closes it');
+        menuButton.click();
+        /** @type {any} */ ([...document.querySelectorAll('.pinboard-item-toolbar-menu .menu-item')][1]).click();
+        assert(actionCalls.thrown === 1 && !document.querySelector('.pinboard-item-toolbar-menu'), 'a choice runs, and the menu closes');
+
+        shell.querySelector('.pinboard-item-toolbar__more').click();
+        const overflow = [...document.querySelectorAll('.pinboard-item-toolbar-menu .menu-item')];
+        assert(overflow.map((r) => r.querySelector('.menu-item-name')?.textContent).join(',') === 'Size,Bigger',
+          `an overflow action's choices follow it, got "${overflow.map((r) => r.textContent).join(',')}"`);
+        assert(overflow[1].classList.contains('pinboard-item-toolbar-menu__choice'), 'set in under it');
+      } finally {
+        document.querySelector('.pinboard-item-toolbar-menu')?.remove();
+        actionsBehaviour = 'normal';
+        teardown();
+      }
+    });
+
+    await run('a pin says what it is doing under its title as it runs, and the board says what it has running', async () => {
+      actionsBehaviour = 'normal';
+      actionsLive.subtitle = '';
+      const unwatch = taskInventory.watch(() => {});
+      const { shell, teardown } = await mountShell([
+        { id: 'pin_act', type: 'actions', config: {} },
+        { id: 'pin_other', type: 'probe', config: { label: 'Other' } },
+      ]);
+      const subtitle = () => shell.querySelector('.pinboard-item-toolbar__subtitle');
+      const dot = (/** @type {string} */ id) => /** @type {HTMLElement|null} */ (
+        shell.querySelector(`#pinboard-tab-${id}`)?.closest('.pinboard-tab')?.querySelector('.pinboard-tab__running') ?? null);
+      const stop = () => [...shell.querySelectorAll('.pinboard-item-toolbar__action')].find((b) => b.textContent === t('Stop'));
+      try {
+        pinboardView.open();
+        pinboardView.setActivePin('pin_act');
+        await nextTask();
+        assert(subtitle().hidden, 'nothing said, nothing shown');
+        actionsLive.subtitle = '/srv/app';
+        actionsLive.context.descriptionChanged();
+        assert(subtitle().textContent === '/srv/app' && !subtitle().hidden, `the pin's own words, got "${subtitle().textContent}"`);
+
+        wsService._emit('processes-changed', { processes: [
+          { id: 'job', kind: 'terminal', command: 'npm run dev', pinId: 'pin_act', lifetime: 'held', startedAt: 1 },
+        ] });
+        await nextTask();
+        assert(subtitle().textContent === t('Running {command}', { command: 'npm run dev' }),
+          `a held task says itself over the pin's words, got "${subtitle().textContent}"`);
+        assert(!!stop(), 'with a Stop in the toolbar');
+        assert(dot('pin_act')?.hidden === false && dot('pin_other')?.hidden === true,
+          `the tab of the pin with it running has the dot, and no other: ${dot('pin_act')?.hidden}/${dot('pin_other')?.hidden}`);
+
+        wsService._emit('processes-changed', { processes: [] });
+        await nextTask();
+        assert(subtitle().textContent === '/srv/app' && !stop() && dot('pin_act')?.hidden === true,
+          'once it ends, the pin speaks again, and the Stop and the dot go');
+      } finally {
+        actionsLive.subtitle = '';
+        unwatch();
+        teardown();
+      }
+    });
+
     await run('a pin that names a file is titled by the path, with the file controls beside it', async () => {
       const { shell, teardown } = await mountShell([
         { id: 'pin_path', type: 'path', config: { path: '/proj/src/main.go' } },
@@ -2519,6 +2642,66 @@ export async function runTests(_ctx) {
         teardown();
       }
       assert(listUnsavedWork().length === 0, 'a board out of the document holds nothing a close must ask about');
+    });
+
+    await run('closing a pin asks about what it would stop: its held tasks, then what its type says', async () => {
+      // The same inventory a quit asks about: a held task that belongs to the
+      // pin is named, whatever its kind; a viewed one, or another pin's, is not.
+      const { shell, teardown } = await mountShell([
+        { id: 'pin_busy', type: 'stateful', config: { label: 'Terminal' } },
+        { id: 'pin_idle', type: 'stateful', config: { label: 'Other' } },
+      ]);
+      // Something on screen watches the inventory, so the frame below is heard.
+      const unwatch = taskInventory.watch(() => {});
+      const realModal = /** @type {any} */ (window).showModal;
+      /** @type {any[]} */
+      const asked = [];
+      let answer = false;
+      /** @type {any} */ (window).showModal = async (/** @type {any} */ opts) => { asked.push(opts); return answer; };
+      const close = async (/** @type {string} */ pinId) => {
+        shell.querySelector('pinboard-content')?.dispatchEvent(new CustomEvent('pinboard-remove', { detail: { pinId }, bubbles: true }));
+        await waitFor(() => asked.length > 0 || !pinboardStore.getPin(pinId), 'the close to ask or go');
+        await nextTask();
+      };
+      try {
+        pinboardView.open();
+        pinboardView.setActivePin('pin_busy');
+        await nextTask();
+        wsService._emit('processes-changed', { processes: [
+          { id: 'termbusy', kind: 'terminal', command: 'npm run dev', pinId: 'pin_busy', lifetime: 'held', startedAt: 1 },
+          { id: 'srv', kind: 'background', command: 'viewed-srv', pinId: 'pin_busy', lifetime: 'viewed', startedAt: 2 },
+          { id: 'elsewhere', kind: 'background', command: 'other-pins-make', pinId: 'pin_idle', lifetime: 'held', startedAt: 3 },
+        ] });
+        statefulCalls.holds = { warning: 'Its patch server will stop too.', unsaved: true };
+
+        await close('pin_busy');
+        assert(asked.length === 1, `one question, got ${asked.length}`);
+        const { title, message } = asked[0];
+        assert(title === t('Close {name}?', { name: 'Terminal' }), `titled by the pin, got "${title}"`);
+        assert(message.includes('• npm run dev') && !message.includes('viewed-srv') && !message.includes('other-pins-make'),
+          `names its held task alone, got "${message}"`);
+        assert(message.includes('Its patch server will stop too.'), `says what its type adds, got "${message}"`);
+        assert(message.includes(t('It also has unsaved changes, which closing it will lose.')),
+          `and its unsaved changes, in the same question, got "${message}"`);
+        assert(!!pinboardStore.getPin('pin_busy'), 'a declined close keeps the pin');
+
+        asked.length = 0;
+        answer = true;
+        await close('pin_busy');
+        assert(asked.length === 1 && !pinboardStore.getPin('pin_busy'), 'an agreed close removes it');
+
+        // A pin with nothing held behind it goes unasked.
+        asked.length = 0;
+        statefulCalls.holds = undefined;
+        wsService._emit('processes-changed', { processes: [] });
+        await close('pin_idle');
+        assert(asked.length === 0 && !pinboardStore.getPin('pin_idle'), `a pin holding nothing is closed unasked, asked ${asked.length}`);
+      } finally {
+        /** @type {any} */ (window).showModal = realModal;
+        statefulCalls.holds = undefined;
+        unwatch();
+        teardown();
+      }
     });
 
     await run('the surface stays away until something can fill it', async () => {

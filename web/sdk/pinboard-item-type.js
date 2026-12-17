@@ -236,6 +236,9 @@ import { validateManifest } from './lib/manifest.js';
  *   answer differently — a control appeared once the body had rendered, or a
  *   toggle's label flipped. The host asks again and redraws the toolbar if it
  *   changed. Harmless to call when nothing did.
+ * @property {() => void} [descriptionChanged] - Say that the controller's
+ *   `describe()` would now answer differently. The host redraws the toolbar's
+ *   words; harmless to call when nothing changed.
  * @property {unknown} [viewState] - What this pin's controller returned from
  *   `saveViewState()` the last time it was torn down in this viewer, or undefined.
  *   Treat it as a stranger's input: the files it names may have gone since.
@@ -276,16 +279,31 @@ import { validateManifest } from './lib/manifest.js';
  *   Everything else goes in the overflow menu, which is where most actions belong:
  *   a toolbar of five buttons is a toolbar nobody reads.
  * @property {string} [icon] - Draw it as a glyph the host knows by this name,
- *   rather than as its label. Currently only `'refresh'`. An icon action is always
- *   a button of its own and never joins the overflow menu, where a picture has
- *   nothing to say; a name the host does not know falls back to the label.
+ *   rather than as its label: `'refresh'`, `'text-smaller'` or `'text-larger'`.
+ *   An icon action is always a button of its own and never joins the overflow
+ *   menu, where a picture has nothing to say; a name the host does not know falls
+ *   back to the label. Its tooltip is its `title` (else its label) and `shortcut`.
  * @property {string} [title] - What it does, when the label alone leaves that open:
  *   the tooltip of its button, and what a screen reader says for it.
+ * @property {string} [shortcut] - The keys that do the same while the pin has
+ *   focus, as the user would read them (`⌘+`): shown beside it in the menu and
+ *   in its button's tooltip. Only a hint — the pin handles the keys itself.
+ * @property {PinAction[]} [menu] - Choices of the same kind — one shell or
+ *   another for a New terminal. Without a `run`, the action is only these
+ *   choices: a primary one is a menu button (its label and a chevron) that opens
+ *   them, and does nothing else. With a `run` as well, a primary action is a
+ *   split button: the button runs this action, the caret beside it lists them.
+ *   Prefer the menu button unless what the button does alone is plain from its
+ *   label. In the overflow menu they are listed under the action, which heads
+ *   them as a label when it has no `run`. Their own `primary`, `icon` and `menu`
+ *   are ignored.
  * @property {boolean} [disabled] - Show it, greyed, rather than hiding it. Prefer
  *   this to omitting an action that is temporarily unavailable — a control that
  *   comes and goes is harder to find than one that is briefly dim.
- * @property {() => void|Promise<void>} run - Do the thing. Anything thrown, or a
+ * @property {() => void|Promise<void>} [run] - Do the thing. Anything thrown, or a
  *   rejected promise, is reported in the board's status line with the error text intact.
+ *   Required unless the action has a non-empty `menu`; an action with neither is
+ *   not shown.
  */
 
 /**
@@ -316,6 +334,13 @@ import { validateManifest } from './lib/manifest.js';
  *   is the place for state that changes on every scroll tick; what should survive
  *   a reload belongs in config. Never called for a retained pin, which keeps its
  *   state by never being torn down.
+ * @property {() => {title?: string, subtitle?: string}|null} [describe] - What the
+ *   item toolbar says while this pin is mounted, over what `describe(config)`
+ *   says: for what changes as the pin runs and is not worth writing into its
+ *   config — the directory a terminal's shell is in. Asked when the toolbar is
+ *   drawn and when the pin calls `context.descriptionChanged()`. The tab keeps
+ *   `describe(config)`'s words. While a held task of the pin is running the
+ *   host's "Running …" line stands in place of the subtitle.
  * @property {() => PinAction[]} [getActions] - The actions the item toolbar offers for
  *   this pin. The host asks after `mount()`, after every `update()`, and when the
  *   pin calls `context.actionsChanged()`. Prefer `disabled` for one that cannot run
@@ -381,6 +406,15 @@ import { validateManifest } from './lib/manifest.js';
  *   }
  * }
  * ```
+ *
+ * ## Work running behind a pin
+ *
+ * A process can belong to a pin: a background task started with the pin's id
+ * as its `pinId`, or a command running in a Terminal pin's shell. While a held
+ * one is running (`juggler/services` Task: `pinId`, `held`) the host says so
+ * for the pin, whatever its type: a dot on its tab, "Running …" under its
+ * title, a Stop in its toolbar, and a question before the pin is removed,
+ * which stops it. A quit asks about it too. None of that is the type's to draw.
  *
  * ## State rules
  *
@@ -529,6 +563,33 @@ class PinboardItemType {
   hasUnsavedChanges(viewState) {
     void viewState;
     return false;
+  }
+
+  /**
+   * What removing this pin would stop, beyond what the host already knows to
+   * ask about — a sentence the host puts in the question it asks before
+   * removing the pin — or null for nothing.
+   *
+   * The host already asks about two things, so most types need not override
+   * this. Work kept in the view state is `hasUnsavedChanges`'s. And a held task
+   * that belongs to the pin — a process started with this pin's id as its
+   * `pinId`, or a command running in a Terminal pin — is named by the host from
+   * the task inventory (`juggler/services` Task: `pinId`, `held`), the same
+   * inventory a quit asks about, so a process is asked about wherever it would
+   * be stopped. This is for whatever else the type knows is running behind the
+   * pin and is not a task there.
+   *
+   * Asked only when the user removes the pin, never when they close a window:
+   * a pin's processes belong to the server and outlive the window. Synchronous
+   * and cheap, like `hasUnsavedChanges`.
+   * @param {Record<string, unknown>} config - The pin's normalized config.
+   * @param {unknown} viewState - What `saveViewState()` gave, or undefined.
+   * @returns {string|null} A whole sentence saying what would stop, or null.
+   */
+  removalWarning(config, viewState) {
+    void config;
+    void viewState;
+    return null;
   }
 
   /**

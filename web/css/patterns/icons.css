@@ -227,6 +227,7 @@
 .icon-dock-over,
 .icon-chevron-left,
 .icon-chevron-right,
+.icon-chevron-down,
 .icon-more-horiz {
     display: inline-block;
     width: 0.875rem;
@@ -286,6 +287,11 @@
 
 .icon-chevron-right {
     mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M504-480 320-664l56-56 240 240-240 240-56-56 184-184Z'/%3E%3C/svg%3E") center/contain no-repeat;
+}
+
+/* Chevron down (Material "expand_more") - a split button's other choices */
+.icon-chevron-down {
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M480-345 240-585l56-56 184 184 184-184 56 56-240 240Z'/%3E%3C/svg%3E") center/contain no-repeat;
 }
 
 /* More (Material "more_horiz") - an overflow menu */

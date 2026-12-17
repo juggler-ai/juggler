@@ -129,6 +129,15 @@
         "web/js/vendor/codemirror/legacy-modes.mjs"
       ]
     },
+    "web/extensions/juggler-core/lib/terminal-xterm.js": {
+      "why": "loads the vendored xterm.js (MIT, web/js/vendor/README.md) the first time a Terminal pin mounts; not app code",
+      "imports": [
+        "web/js/vendor/xterm/addon-fit.mjs",
+        "web/js/vendor/xterm/addon-unicode11.mjs",
+        "web/js/vendor/xterm/addon-web-links.mjs",
+        "web/js/vendor/xterm/xterm.mjs"
+      ]
+    },
     "web/extensions/juggler-core/strategies/auto-approve-strategy-type.js": {
       "why": "reads the host's file-editing permission toggle",
       "imports": ["web/js/services/file-editing-permission.js"]

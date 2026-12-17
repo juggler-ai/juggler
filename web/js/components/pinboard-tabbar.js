@@ -52,6 +52,8 @@ import { t } from '../../sdk/lib/i18n.js';
  * @property {string} title - What the tab says.
  * @property {string} [badge] - A compact count or status, drawn as a dot on the glyph.
  * @property {boolean} [unsaved] - The pin holds work that is not saved.
+ * @property {boolean} [running] - Something the pin owns is running: a held task
+ *   whose `pinId` is this pin's.
  * @property {string} icon - CSS class of the glyph.
  * @property {string} colour - CSS colour of the pin's type, or '' for none.
  * @property {string} section - 'files' for the lower group, '' for the rest.
@@ -514,7 +516,7 @@ class PinboardTabbar extends JugglerElement {
     // Reordering has to be reachable without a pointer, and the list is the
     // only place that says so.
     button.setAttribute('aria-keyshortcuts', vertical ? 'Alt+ArrowUp Alt+ArrowDown' : 'Alt+ArrowLeft Alt+ArrowRight');
-    button.innerHTML = '<span class="pinboard-tab__glyph"><span class="pinboard-tab__icon" aria-hidden="true"></span><span class="pinboard-tab__badge" hidden></span></span><span class="pinboard-tab__label text-truncate"></span>';
+    button.innerHTML = '<span class="pinboard-tab__glyph"><span class="pinboard-tab__icon" aria-hidden="true"></span><span class="pinboard-tab__badge" hidden></span><span class="pinboard-tab__running" hidden></span></span><span class="pinboard-tab__label text-truncate"></span>';
 
     const close = document.createElement('button');
     close.type = 'button';
@@ -545,6 +547,7 @@ class PinboardTabbar extends JugglerElement {
     const icon = /** @type {HTMLElement} */ (wrapper.querySelector('.pinboard-tab__icon'));
     const label = /** @type {HTMLElement} */ (wrapper.querySelector('.pinboard-tab__label'));
     const badge = /** @type {HTMLElement} */ (wrapper.querySelector('.pinboard-tab__badge'));
+    const running = /** @type {HTMLElement} */ (wrapper.querySelector('.pinboard-tab__running'));
     const close = /** @type {HTMLElement} */ (wrapper.querySelector('.pinboard-tab__close'));
 
     // The wrapper carries the look as well as the button its aria-selected:
@@ -571,6 +574,8 @@ class PinboardTabbar extends JugglerElement {
     label.toggleAttribute('data-tooltip-overflow', !tab.path);
     badge.textContent = tab.badge || '';
     badge.hidden = !tab.badge;
+    running.hidden = !tab.running;
+    wrapper.classList.toggle('is-running', !!tab.running);
     // A tooltip only where the tab is not already saying it: a file is given
     // its whole path, which no tab has room for whatever its width, and a bare
     // glyph is named.
@@ -582,8 +587,9 @@ class PinboardTabbar extends JugglerElement {
     // there — stays withdrawn.
     button.title = tab.path || (nameHidden ? tab.title : '');
     // An icon-only tab still has a name for anything that cannot see the glyph.
-    const name = tab.badge ? `${tab.title} (${tab.badge})` : tab.title;
-    button.setAttribute('aria-label', tab.unsaved ? t('{name}, unsaved changes', { name }) : name);
+    const named = tab.badge ? `${tab.title} (${tab.badge})` : tab.title;
+    const spoken = tab.running ? t('{name}, running', { name: named }) : named;
+    button.setAttribute('aria-label', tab.unsaved ? t('{name}, unsaved changes', { name: spoken }) : spoken);
     close.setAttribute('aria-label', t('Close {title}', { title: tab.title }));
     // Unsaved work is marked where the close button is, as editors mark a
     // modified file: a dot, the cross under the pointer.

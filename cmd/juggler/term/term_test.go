@@ -1,0 +1,645 @@
+//     ▄▄ ▄▄ ▄▄  ▄▄▄▄  ▄▄▄▄ ▄▄    ▄▄▄▄▄ ▄▄▄▄
+//     ██ ██ ██ ██ ▄▄ ██ ▄▄ ██    ██▄▄  ██▄█▄   Copyright (c) 2026 Julian Storer
+//   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   AGPL-3.0-or-later - see LICENSE
+
+package term
+
+import (
+	"io"
+	"os/exec"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// fakeProc is a shell the test scripts: what it prints is sent on out, what is
+// typed into it is kept, and it exits with what is sent on exit.
+type fakeProc struct {
+	out    chan []byte
+	exit   chan int
+	closed chan struct{}
+	once   sync.Once
+
+	mu      lock
+	typed   strings.Builder
+	sizes   [][2]int
+	fg      *job
+	signals []string
+}
+
+func newFakeProc() *fakeProc {
+	return &fakeProc{out: make(chan []byte, 16), exit: make(chan int, 1), closed: make(chan struct{}), mu: newLock()}
+}
+
+func (p *fakeProc) Read(b []byte) (int, error) {
+	select {
+	case chunk := <-p.out:
+		return copy(b, chunk), nil
+	case <-p.closed:
+		return 0, io.EOF
+	}
+}
+
+func (p *fakeProc) Write(b []byte) (int, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.typed.Write(b)
+	return len(b), nil
+}
+
+func (p *fakeProc) typedText() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.typed.String()
+}
+
+func (p *fakeProc) Resize(cols, rows int) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.sizes = append(p.sizes, [2]int{cols, rows})
+	return nil
+}
+
+func (p *fakeProc) Pid() int { return 0 }
+
+func (p *fakeProc) Wait() int {
+	select {
+	case code := <-p.exit:
+		return code
+	case <-p.closed:
+		return -1
+	}
+}
+
+func (p *fakeProc) Terminate() { p.Close() }
+func (p *fakeProc) Close()     { p.once.Do(func() { close(p.closed) }) }
+
+// running sets what the fake shell says it is running, nil for its prompt.
+func (p *fakeProc) running(j *job) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.fg = j
+}
+
+func (p *fakeProc) Foreground() (job, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.fg == nil {
+		return job{}, false
+	}
+	return *p.fg, true
+}
+
+func (p *fakeProc) Interrupt(j job) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.signals = append(p.signals, "INT "+j.command)
+}
+
+func (p *fakeProc) KillJob(j job) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.signals = append(p.signals, "KILL "+j.command)
+}
+
+// withFakeShell makes every terminal the test starts run on a fakeProc, handed
+// to the test on the returned channel as each starts.
+func withFakeShell(t *testing.T) <-chan *fakeProc {
+	t.Helper()
+	started := make(chan *fakeProc, 8)
+	prevStart := startProcess
+	startProcess = func(*exec.Cmd, int, int) (process, error) {
+		p := newFakeProc()
+		started <- p
+		return p, nil
+	}
+	profileCache.Lock()
+	prevList, prevAt := profileCache.list, profileCache.at
+	profileCache.list = []Profile{{ID: "fake", Label: "fake", Default: true, path: "/bin/sh"}}
+	profileCache.at = time.Now()
+	profileCache.Unlock()
+	t.Cleanup(func() {
+		startProcess = prevStart
+		profileCache.Lock()
+		profileCache.list, profileCache.at = prevList, prevAt
+		profileCache.Unlock()
+	})
+	return started
+}
+
+// recorder is a viewer that keeps every event it is sent.
+type recorder struct {
+	mu     lock
+	events []Event
+	signal chan struct{}
+}
+
+func newRecorder() *recorder { return &recorder{signal: make(chan struct{}, 1024), mu: newLock()} }
+
+func (r *recorder) deliver(ev Event) {
+	r.mu.Lock()
+	r.events = append(r.events, ev)
+	r.mu.Unlock()
+	select {
+	case r.signal <- struct{}{}:
+	default:
+	}
+}
+
+func (r *recorder) snapshot() []Event {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]Event{}, r.events...)
+}
+
+// waitFor waits until the events so far satisfy ok, failing at the test's
+// deadline rather than a span of its own.
+func (r *recorder) waitFor(t *testing.T, what string, ok func([]Event) bool) []Event {
+	t.Helper()
+	deadline, has := t.Deadline()
+	var expire <-chan time.Time
+	if has {
+		timer := time.NewTimer(time.Until(deadline) - time.Second)
+		defer timer.Stop()
+		expire = timer.C
+	}
+	for {
+		evs := r.snapshot()
+		if ok(evs) {
+			return evs
+		}
+		select {
+		case <-r.signal:
+		case <-expire:
+			t.Fatalf("never saw %s; events: %+v", what, evs)
+		}
+	}
+}
+
+func liveData(evs []Event) string {
+	var b strings.Builder
+	for _, ev := range evs {
+		if !ev.Reset {
+			b.WriteString(ev.Data)
+		}
+	}
+	return b.String()
+}
+
+func TestTerminalAttachReplaysThenStreams(t *testing.T) {
+	started := withFakeShell(t)
+	reg := NewRegistry(Config{})
+	defer reg.Shutdown()
+	if _, err := reg.Ensure("t1", EnsureOptions{Cols: 100, Rows: 30}); err != nil {
+		t.Fatal(err)
+	}
+	proc := <-started
+
+	early := newRecorder()
+	if err := reg.Attach("t1", "early", early.deliver); err != nil {
+		t.Fatal(err)
+	}
+	proc.out <- []byte("$ ls\r\nfile\r\n")
+	early.waitFor(t, "the first output", func(evs []Event) bool { return strings.Contains(liveData(evs), "file") })
+
+	// A viewer attaching later is sent all of it at once, at the terminal's size.
+	late := newRecorder()
+	if err := reg.Attach("t1", "late", late.deliver); err != nil {
+		t.Fatal(err)
+	}
+	first := late.snapshot()[0]
+	if !first.Reset || first.Data != "$ ls\r\nfile\r\n" || first.Cols != 100 || first.Rows != 30 {
+		t.Fatalf("replay = %+v", first)
+	}
+
+	// Then both hear what comes next, and typing reaches the shell.
+	proc.out <- []byte("more\r\n")
+	for _, r := range []*recorder{early, late} {
+		r.waitFor(t, "the next output", func(evs []Event) bool { return strings.Contains(liveData(evs), "more") })
+	}
+	if err := reg.Input("t1", "echo hi\r"); err != nil {
+		t.Fatal(err)
+	}
+	if got := proc.typedText(); got != "echo hi\r" {
+		t.Fatalf("typed = %q", got)
+	}
+
+	// The shell ending is told to every viewer, and the terminal stays to be read.
+	proc.exit <- 3
+	late.waitFor(t, "the exit", func(evs []Event) bool {
+		last := evs[len(evs)-1]
+		return last.Exited && last.ExitCode == 3
+	})
+	if info := reg.List(); len(info) != 1 || info[0].Running || info[0].ExitCode != 3 {
+		t.Fatalf("after exit: %+v", info)
+	}
+	again := newRecorder()
+	_ = reg.Attach("t1", "again", again.deliver)
+	if ev := again.snapshot()[0]; !ev.Reset || !ev.Exited || ev.ExitCode != 3 || !strings.Contains(ev.Data, "more") {
+		t.Fatalf("replay of an ended terminal = %+v", ev)
+	}
+
+	// Ensure without Restart leaves it ended; with Restart starts a new shell.
+	if info, _ := reg.Ensure("t1", EnsureOptions{}); info.Running {
+		t.Fatal("Ensure restarted an ended shell unasked")
+	}
+	if info, err := reg.Ensure("t1", EnsureOptions{Restart: true}); err != nil || !info.Running {
+		t.Fatalf("restart: %+v, %v", info, err)
+	}
+	<-started
+}
+
+// busyLog is a Config.OnBusy that keeps what it was told: "busy <command>" as
+// each command is listed, "done <command>" as it is unlisted.
+type busyLog struct {
+	mu    lock
+	lines []string
+	stops map[string]func()
+}
+
+func newBusyLog() *busyLog { return &busyLog{mu: newLock(), stops: map[string]func(){}} }
+
+func (b *busyLog) onBusy(busy Busy) func() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.lines = append(b.lines, "busy "+busy.Command)
+	b.stops[busy.Command] = busy.Stop
+	return func() {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		b.lines = append(b.lines, "done "+busy.Command)
+	}
+}
+
+func (b *busyLog) said() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return strings.Join(b.lines, ", ")
+}
+
+func (b *busyLog) stop(command string) {
+	b.mu.Lock()
+	stop := b.stops[command]
+	b.mu.Unlock()
+	stop()
+}
+
+// A command the shell runs in the foreground is told to OnBusy once, however
+// often it is looked at, and its end is told when the shell is back at its
+// prompt, moves on to another command, or goes.
+func TestTerminalTellsWhatItsShellIsRunning(t *testing.T) {
+	started := withFakeShell(t)
+	busy := newBusyLog()
+	reg := NewRegistry(Config{OnBusy: busy.onBusy})
+	defer reg.Shutdown()
+	if _, err := reg.Ensure("t1", EnsureOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	proc := <-started
+
+	reg.checkBusy()
+	if got := busy.said(); got != "" {
+		t.Fatalf("a shell at its prompt was told as %q", got)
+	}
+	proc.running(&job{id: 10, command: "make test"})
+	reg.checkBusy()
+	reg.checkBusy()
+	if info := reg.List()[0]; !info.Busy || info.Command != "make test" {
+		t.Fatalf("listed as %+v", info)
+	}
+	proc.running(&job{id: 11, command: "vim"})
+	reg.checkBusy()
+	proc.running(nil)
+	reg.checkBusy()
+	if got, want := busy.said(), "busy make test, done make test, busy vim, done vim"; got != want {
+		t.Fatalf("told %q, want %q", got, want)
+	}
+	if info := reg.List()[0]; info.Busy {
+		t.Fatalf("still listed busy: %+v", info)
+	}
+
+	proc.running(&job{id: 12, command: "top"})
+	reg.checkBusy()
+	reg.Kill("t1")
+	if got := busy.said(); !strings.HasSuffix(got, "busy top, done top") {
+		t.Fatalf("closing a busy terminal told %q", got)
+	}
+}
+
+// Stopping a command interrupts it, and kills it only if the shell is still
+// running it once it has had its grace.
+func TestTerminalStopInterruptsThenKills(t *testing.T) {
+	started := withFakeShell(t)
+	var graceUp func()
+	prevAfter := afterJobGrace
+	afterJobGrace = func(f func()) { graceUp = f }
+	t.Cleanup(func() { afterJobGrace = prevAfter })
+	busy := newBusyLog()
+	reg := NewRegistry(Config{OnBusy: busy.onBusy})
+	defer reg.Shutdown()
+	if _, err := reg.Ensure("t1", EnsureOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	proc := <-started
+
+	signals := func() string {
+		proc.mu.Lock()
+		defer proc.mu.Unlock()
+		return strings.Join(proc.signals, ", ")
+	}
+	expect := func(want string) {
+		t.Helper()
+		if got := signals(); got != want {
+			t.Fatalf("signals = %q, want %q", got, want)
+		}
+	}
+
+	// It does not stop: interrupted, then killed.
+	proc.running(&job{id: 10, command: "stubborn"})
+	reg.checkBusy()
+	busy.stop("stubborn")
+	expect("INT stubborn")
+	graceUp()
+	expect("INT stubborn, KILL stubborn")
+
+	// It stops when interrupted: never killed.
+	proc.running(&job{id: 11, command: "polite"})
+	reg.checkBusy()
+	busy.stop("polite")
+	proc.running(nil)
+	graceUp()
+	expect("INT stubborn, KILL stubborn, INT polite")
+}
+
+// Where the shell is goes to its viewers as it moves: said by the shell (OSC
+// 7), or seen a moment after Enter is typed. It comes with the replay too.
+func TestTerminalTellsWhereItsShellIs(t *testing.T) {
+	started := withFakeShell(t)
+	dirMu := newLock()
+	dir := "/start"
+	prevLookup := lookupDir
+	lookupDir = func(int) string {
+		dirMu.Lock()
+		defer dirMu.Unlock()
+		return dir
+	}
+	t.Cleanup(func() { lookupDir = prevLookup })
+	reg := NewRegistry(Config{})
+	defer reg.Shutdown()
+	if _, err := reg.Ensure("t1", EnsureOptions{Dir: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	proc := <-started
+	v := newRecorder()
+	_ = reg.Attach("t1", "v", v.deliver)
+	moves := func(evs []Event) []string {
+		var out []string
+		for _, ev := range evs {
+			if !ev.Reset && ev.Data == "" && ev.Cwd != "" {
+				out = append(out, ev.Cwd)
+			}
+		}
+		return out
+	}
+
+	proc.out <- []byte("\x1b]7;file://host/srv/app\x07$ ")
+	v.waitFor(t, "the move the shell said", func(evs []Event) bool { return strings.Join(moves(evs), ",") == "/srv/app" })
+
+	dirMu.Lock()
+	dir = "/srv/app/web"
+	dirMu.Unlock()
+	if err := reg.Input("t1", "cd web\r"); err != nil {
+		t.Fatal(err)
+	}
+	v.waitFor(t, "the move seen after Enter", func(evs []Event) bool { return strings.Join(moves(evs), ",") == "/srv/app,/srv/app/web" })
+
+	late := newRecorder()
+	_ = reg.Attach("t1", "late", late.deliver)
+	if first := late.snapshot()[0]; !first.Reset || first.Cwd != "/srv/app/web" {
+		t.Fatalf("the replay says the shell is in %q", first.Cwd)
+	}
+}
+
+func TestTerminalPacesTheShellByItsViewers(t *testing.T) {
+	withFakeShell(t)
+	reg := NewRegistry(Config{})
+	defer reg.Shutdown()
+	if _, err := reg.Ensure("t1", EnsureOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	term := reg.get("t1")
+	term.mu.Lock()
+	gen := term.gen
+	term.mu.Unlock()
+
+	slow, fast := newRecorder(), newRecorder()
+	_ = reg.Attach("t1", "slow", slow.deliver)
+	_ = reg.Attach("t1", "fast", fast.deliver)
+
+	chunk := []byte(strings.Repeat("x", highWater/2) + "\n")
+	term.output(chunk, gen) // under the high water for both: returns at once
+
+	// Past it for both: output waits, until one of them catches up.
+	returned := make(chan struct{})
+	go func() {
+		term.output(chunk, gen)
+		close(returned)
+	}()
+	fast.waitFor(t, "the second chunk", func(evs []Event) bool { return len(liveData(evs)) == 2*len(chunk) })
+	term.mu.Lock()
+	waiting := term.mustWaitLocked()
+	term.mu.Unlock()
+	if !waiting {
+		t.Fatal("two viewers past the high water, and the shell is not held")
+	}
+	reg.Ack("t1", "fast", 2*len(chunk))
+	<-returned
+
+	// The fast viewer paces the shell; the slow one, far enough behind, is
+	// stopped being sent to.
+	for sent := 2 * len(chunk); sent <= lagLimit; sent += len(chunk) {
+		term.output(chunk, gen)
+		reg.Ack("t1", "fast", len(chunk))
+	}
+	term.mu.Lock()
+	lagging := term.viewers["slow"].lagging
+	term.mu.Unlock()
+	if !lagging {
+		t.Fatal("a viewer past the lag limit is still being sent output")
+	}
+	before := len(slow.snapshot())
+	term.output([]byte("ignored by the laggard\n"), gen)
+	if len(slow.snapshot()) != before {
+		t.Fatal("a lagging viewer was sent output")
+	}
+
+	// Once it has drawn everything it was sent, it is sent the whole screen.
+	slow.mu.Lock()
+	owed := len(liveData(slow.events)) + len(slow.events[0].Data)
+	slow.mu.Unlock()
+	reg.Ack("t1", "slow", owed)
+	evs := slow.snapshot()
+	last := evs[len(evs)-1]
+	if !last.Reset || !strings.HasSuffix(last.Data, "ignored by the laggard\n") {
+		t.Fatalf("resync = reset %v, %d bytes", last.Reset, len(last.Data))
+	}
+}
+
+func TestTerminalHoldsBackASplitCharacter(t *testing.T) {
+	withFakeShell(t)
+	reg := NewRegistry(Config{})
+	defer reg.Shutdown()
+	_, _ = reg.Ensure("t1", EnsureOptions{})
+	term := reg.get("t1")
+	term.mu.Lock()
+	gen := term.gen
+	term.mu.Unlock()
+	v := newRecorder()
+	_ = reg.Attach("t1", "v", v.deliver)
+
+	euro := []byte("€") // three bytes
+	term.output(append([]byte("price "), euro[:2]...), gen)
+	term.output(append(euro[2:], " ok"...), gen)
+	if got := liveData(v.snapshot()); got != "price € ok" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestTerminalTypesInOnceAtTheShellsPrompt(t *testing.T) {
+	started := withFakeShell(t)
+	reg := NewRegistry(Config{})
+	defer reg.Shutdown()
+	in := &TypeIn{Text: "git status\n", Nonce: "n1"}
+	if _, err := reg.Ensure("t1", EnsureOptions{TypeIn: in}); err != nil {
+		t.Fatal(err)
+	}
+	proc := <-started
+	if got := proc.typedText(); got != "" {
+		t.Fatalf("typed %q before the shell was ready", got)
+	}
+
+	// A shell that turns bracketed paste on is ready: the text goes in as a
+	// paste, without the line break that would run it.
+	v := newRecorder()
+	_ = reg.Attach("t1", "v", v.deliver)
+	proc.out <- []byte("\x1b[?2004h$ ")
+	v.waitFor(t, "the prompt", func(evs []Event) bool { return strings.Contains(liveData(evs), "$ ") })
+	if got := proc.typedText(); got != "\x1b[200~git status\x1b[201~" {
+		t.Fatalf("typed %q", got)
+	}
+
+	// Asked again — another window mounting the same pin — it is not typed twice.
+	if _, err := reg.Ensure("t1", EnsureOptions{TypeIn: in}); err != nil {
+		t.Fatal(err)
+	}
+	if got := proc.typedText(); strings.Count(got, "git status") != 1 {
+		t.Fatalf("typed twice: %q", got)
+	}
+}
+
+func TestTypedTextNeverRunsAnything(t *testing.T) {
+	if got := typedText("a\nb\r\n", false); got != "a b" {
+		t.Fatalf("unbracketed = %q", got)
+	}
+	if got := typedText("a\nb\n", true); got != "\x1b[200~a\nb\x1b[201~" {
+		t.Fatalf("bracketed = %q", got)
+	}
+}
+
+func TestModesAreRestoredForALateViewer(t *testing.T) {
+	var m modes
+	m.scan([]byte("\x1b[?1049h\x1b[?25l\x1b[?10"))
+	m.scan([]byte("06h\x1b[?1;2004h text \x1b[?2004l"))
+	if !m.altScreen() || m.bracketedPaste() {
+		t.Fatalf("alt %v, paste %v", m.altScreen(), m.bracketedPaste())
+	}
+	if got := m.restore(); got != "\x1b[?1h\x1b[?25l\x1b[?1006h\x1b[?1049h" {
+		t.Fatalf("restore = %q", got)
+	}
+}
+
+func TestOSCReportsTheShellsDirectory(t *testing.T) {
+	var s oscScanner
+	if got := s.scan([]byte("\x1b]7;file://host/Users/me/my%20proj\x07")); got != "/Users/me/my proj" {
+		t.Fatalf("OSC 7 = %q", got)
+	}
+	s.scan([]byte("\x1b]9;9;\"C:\\code\""))
+	if got := s.scan([]byte("\x1b\\")); got != `C:\code` {
+		t.Fatalf("OSC 9;9 split across reads = %q", got)
+	}
+	if got := s.scan([]byte("\x1b]0;a title\x07")); got != "" {
+		t.Fatalf("a title is no directory: %q", got)
+	}
+}
+
+func TestTerminalComesBackAfterARestart(t *testing.T) {
+	started := withFakeShell(t)
+	dir := t.TempDir()
+	cwd := t.TempDir()
+	reg := NewRegistry(Config{Dir: dir})
+	if _, err := reg.Ensure("t1", EnsureOptions{Dir: cwd, Cols: 90, Rows: 20, TypeIn: &TypeIn{Text: "x", Nonce: "n1"}}); err != nil {
+		t.Fatal(err)
+	}
+	proc := <-started
+	v := newRecorder()
+	_ = reg.Attach("t1", "v", v.deliver)
+	proc.out <- []byte("\x1b[?2004hbefore the restart\r\n")
+	v.waitFor(t, "output", func(evs []Event) bool { return strings.Contains(liveData(evs), "restart") })
+	reg.Shutdown()
+
+	again := NewRegistry(Config{Dir: dir})
+	defer again.Shutdown()
+	info, err := again.Ensure("t1", EnsureOptions{Dir: t.TempDir(), TypeIn: &TypeIn{Text: "x", Nonce: "n1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.Restored || !info.Running || info.Cwd != cwd {
+		t.Fatalf("restored = %+v", info)
+	}
+	proc = <-started
+	r := newRecorder()
+	_ = again.Attach("t1", "r", r.deliver)
+	ev := r.snapshot()[0]
+	if !strings.Contains(ev.History, "before the restart") || ev.Data != "" || ev.Cols != 90 || ev.Rows != 20 {
+		t.Fatalf("replay after restart = %+v", ev)
+	}
+	// What was typed before the restart is not typed again.
+	proc.out <- []byte("\x1b[?2004h$ ")
+	r.waitFor(t, "the prompt", func(evs []Event) bool { return strings.Contains(liveData(evs), "$ ") })
+	if got := proc.typedText(); got != "" {
+		t.Fatalf("typed %q again after the restart", got)
+	}
+
+	// Killed, it leaves nothing to restore.
+	again.Kill("t1")
+	if _, ok := again.loadSnapshot("t1"); ok {
+		t.Fatal("a killed terminal's snapshot is still there")
+	}
+}
+
+func TestPruneClosesTerminalsWhosePinsAreGone(t *testing.T) {
+	started := withFakeShell(t)
+	reg := NewRegistry(Config{Dir: t.TempDir()})
+	defer reg.Shutdown()
+	for _, id := range []string{"kept", "gone"} {
+		if _, err := reg.Ensure(id, EnsureOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		<-started
+	}
+	reg.Prune(map[string]bool{"kept": true}, 0)
+	if list := reg.List(); len(list) != 1 || list[0].ID != "kept" {
+		t.Fatalf("after prune: %+v", list)
+	}
+}
+
+func TestTrimToLineNeverStartsMidLine(t *testing.T) {
+	b := []byte("one\ntwo\nthree\n")
+	if got := string(trimToLine(b, 7)); got != "three\n" {
+		t.Fatalf("got %q", got)
+	}
+	if got := string(trimToLine(b, 100)); got != string(b) {
+		t.Fatalf("got %q", got)
+	}
+}

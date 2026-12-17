@@ -1079,7 +1079,7 @@ export async function runTests() {
     // The refusal carries the question in the server's words
     // (machineserver.BusyWork.Prompt), naming each task and its project.
     const api = withRelaunch(stubApi(sessions), { conversations: 1, tasks: 1, named: [{ name: 'dev server', project: '/work/web' }] }, {
-      key: '{conversations, plural, one {A conversation is still working} other {# conversations are still working}} and {tasks, plural, one {a background task is running} other {# background tasks are running}}. Relaunching will stop them all.\n\n{list}',
+      key: '{conversations, plural, one {A conversation is still working} other {# conversations are still working}} and {tasks, plural, one {a task is running} other {# tasks are running}}. Relaunching will stop them all.\n\n{list}',
       params: { conversations: 1, tasks: 1, list: '• dev server — web' },
     });
     const m = await mount(api, { config: local });

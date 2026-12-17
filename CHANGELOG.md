@@ -14,6 +14,7 @@ the current release). The project follows semantic versioning.
 - The file editor has a status line, a Markdown/HTML preview (⇧⌘V), and an unsaved-changes dot
 - Leaving the file editor with unsaved changes offers to save them, not just discard
 - Fixed the context meter showing the pre-compaction size until the next turn
+- Fixed ctrl-click in the files browser opening the file as well as its menu on macOS
 
 ## [0.8.7] - 2026-12-15
 

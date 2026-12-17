@@ -41,7 +41,7 @@ import { directorySize, expandDirectory, glob, openPath } from 'juggler/ops';
 import { translator, formatDate, formatNumber, formatRelativeTime } from 'juggler/i18n';
 import { basename, formatFileSizeForDisplay } from 'juggler/item-utils';
 import {
-  attachSplitDrag, canPinSource, createElement, createFileActions, errorText, injectStylesOnce, pinSource, showFormDialog,
+  attachSplitDrag, canPinSource, createElement, createFileActions, errorText, injectStylesOnce, isMac, pinSource, showFormDialog,
 } from 'juggler/ui';
 import { debounce } from 'juggler/utils/debounce';
 import { REFRESH_DEBOUNCE_MS, REFRESH_MAX_WAIT_MS } from './pin-refresh.js';
@@ -2264,7 +2264,12 @@ export function createFileBrowser(options) {
     const row = /** @type {HTMLElement|null} */ (/** @type {HTMLElement} */ (event.target).closest('.file-browser__row'));
     const entry = row?.dataset.filePath ? known.get(row.dataset.filePath) : null;
     if (!row || !entry) return;
-    if ((event.metaKey || event.ctrlKey) && !entry.isDir) {
+    const mac = isMac();
+    // macOS ctrl-click is a secondary click: WebKit fires `contextmenu` (which
+    // opens the row's menu) and a plain `click` alongside it, so on a Mac only
+    // ⌘ opens the file and a ctrl-click is left to the menu.
+    if (mac && event.ctrlKey) return;
+    if ((mac ? event.metaKey : event.ctrlKey) && !entry.isDir) {
       void openFile(entry.path);
       return;
     }

@@ -16,6 +16,7 @@ the current release). The project follows semantic versioning.
 - Leaving the file editor with unsaved changes offers to save them, not just discard
 - Fixed the context meter showing the pre-compaction size until the next turn
 - Fixed ctrl-click in the files browser opening the file as well as its menu on macOS
+- DuckDuckGo is listed with the other search services, under Web Search Services
 
 ## [0.8.7] - 2026-12-15
 

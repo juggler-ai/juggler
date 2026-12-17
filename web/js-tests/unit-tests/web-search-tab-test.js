@@ -27,7 +27,7 @@ import { ExtensionSettingsEditor } from '../../js/components/settings/extensions
 import searchBackendRegistry from '../../js/registries/search-backend-registry.js';
 
 // The keys the setting stores the backends under.
-const DDG = '@juggler/core/duckduckgo';
+const DDG = '@juggler/search-backends/duckduckgo';
 const TAVILY = '@juggler/search-backends/tavily';
 const BRAVE = '@juggler/search-backends/brave';
 

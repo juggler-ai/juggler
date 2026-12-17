@@ -4,16 +4,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * DuckDuckGo HTML scraping, and the domain filtering the WebSearch item
- * applies to every search backend's results.
+ * DuckDuckGo HTML scraping.
  *
  * Every function here is pure: HTML in, results out. That is the point of the
- * split — the DuckDuckGo backend owns the request and the retry ladder, the
- * item the fallback and the rendering, and none of those are needed to test
- * the scraper. This is a RELATIVE import
- * inside the extension — never a `juggler/*` SDK bare specifier — so it works
- * in the engine worker without touching the SDK import-map seams.
- * @module juggler-core/context-items/web-search/ddg-parser
+ * split — the DuckDuckGo backend owns the request and the retry ladder, and
+ * neither is needed to test the scraper. It lives outside `search-backends/`,
+ * so the extension's backend glob never loads it, and is reached by a
+ * RELATIVE import — never a `juggler/*` SDK bare specifier — so it works in
+ * the engine worker without touching the SDK import-map seams.
+ * @module search-backends/lib/ddg-parser
  */
 
 /**
@@ -158,61 +157,4 @@ function decodeEntities(s) {
     .replace(/&gt;/g, '>')
     .replace(/&nbsp;/g, ' ')
     .replace(/&amp;/g, '&');
-}
-
-/**
- * Check if host matches domain pattern (ported from Go)
- * @param {string} host - Hostname to check
- * @param {string} pattern - Domain pattern
- * @returns {boolean} True if matches
- */
-export function matchesDomain(host, pattern) {
-  if (host === pattern) {
-    return true;
-  }
-  return host.endsWith('.' + pattern);
-}
-
-/**
- * Apply domain filters to results. A result whose URL does not parse is
- * dropped, since neither filter can be answered for it.
- * @template {{url: string}} T
- * @param {T[]} results - Search results
- * @param {string[]} [allowedDomains] - Allowed domains
- * @param {string[]} [blockedDomains] - Blocked domains
- * @returns {T[]} Filtered results
- */
-export function filterResults(results, allowedDomains, blockedDomains) {
-  return results.filter(result => {
-    try {
-      const resultUrl = new URL(result.url);
-      const host = resultUrl.hostname.toLowerCase();
-
-      // Check blocked domains
-      if (blockedDomains && blockedDomains.length > 0) {
-        for (const domain of blockedDomains) {
-          if (matchesDomain(host, domain.toLowerCase())) {
-            return false;
-          }
-        }
-      }
-
-      // Check allowed domains
-      if (allowedDomains && allowedDomains.length > 0) {
-        let allowed = false;
-        for (const domain of allowedDomains) {
-          if (matchesDomain(host, domain.toLowerCase())) {
-            allowed = true;
-            break;
-          }
-        }
-        if (!allowed) return false;
-      }
-
-      return true;
-    } catch {
-      // Invalid URL, filter out
-      return false;
-    }
-  });
 }

@@ -626,8 +626,8 @@ func TestIsValidWebSearchOrder(t *testing.T) {
 	}{
 		{nil, true},
 		{[]string{}, true},
-		{[]string{"@juggler/core/duckduckgo"}, true},
-		{[]string{ext + "tavily", "@juggler/core/duckduckgo", "@me/searx/my-searx-2"}, true},
+		{[]string{"@juggler/search-backends/duckduckgo"}, true},
+		{[]string{ext + "tavily", "@juggler/search-backends/duckduckgo", "@me/searx/my-searx-2"}, true},
 		{[]string{"plain-ext/acme"}, true},
 		{[]string{"duckduckgo"}, false},
 		{[]string{"/duckduckgo"}, false},

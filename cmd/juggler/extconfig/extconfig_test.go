@@ -214,7 +214,7 @@ func TestUpgradeExaToWebSearch(t *testing.T) {
 	}
 
 	// A chosen order, and a key set since in the new place, both win.
-	chosen := []string{"@juggler/core/duckduckgo"}
+	chosen := []string{"@juggler/search-backends/duckduckgo"}
 	if _, err := core.UpdateGlobalSettings(func(gs *core.GlobalSettings) bool {
 		gs.WebSearch.Order = &chosen
 		return true
@@ -233,5 +233,55 @@ func TestUpgradeExaToWebSearch(t *testing.T) {
 	}
 	if got := storedOrder(); got == nil || !slices.Equal(*got, chosen) {
 		t.Fatalf("the upgrade replaced a chosen order with %v", got)
+	}
+}
+
+// A user who put DuckDuckGo in their Web search order keeps it there, in the
+// same place, under the key of the extension that provides it now; an order
+// naming it under both keys keeps the one already moved. No stored order, or
+// one without the old key, is left exactly as it was.
+func TestUpgradeDuckDuckGoKey(t *testing.T) {
+	userpathstest.Isolate(t)
+	storedOrder := func() *[]string {
+		t.Helper()
+		gs, err := core.LoadGlobalSettings()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return gs.WebSearch.Order
+	}
+	store := func(order []string) {
+		t.Helper()
+		if _, err := core.UpdateGlobalSettings(func(gs *core.GlobalSettings) bool {
+			gs.WebSearch.Order = &order
+			return true
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const before, after = "@juggler/core/duckduckgo", "@juggler/search-backends/duckduckgo"
+	const exa = "@juggler/search-backends/exa"
+
+	UpgradeDuckDuckGoKey()
+	if got := storedOrder(); got != nil {
+		t.Fatalf("an upgrade with no stored order wrote one: %q", *got)
+	}
+
+	for _, tc := range []struct{ stored, want []string }{
+		{[]string{exa, before}, []string{exa, after}},
+		{[]string{before, exa}, []string{after, exa}},
+		{[]string{before, exa, after}, []string{exa, after}},
+		{[]string{exa}, []string{exa}},
+		{[]string{}, []string{}},
+	} {
+		store(tc.stored)
+		UpgradeDuckDuckGoKey()
+		UpgradeDuckDuckGoKey() // a second start changes nothing more
+		if got := storedOrder(); got == nil || !slices.Equal(*got, tc.want) {
+			t.Fatalf("order %q after the upgrade = %v, want %q", tc.stored, got, tc.want)
+		}
+		if !core.IsValidWebSearchOrder(tc.want) {
+			t.Fatalf("the upgrade's result %q is not a valid order", tc.want)
+		}
 	}
 }

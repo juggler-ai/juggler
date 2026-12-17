@@ -15,7 +15,7 @@
  * one of them reads or writes item state — `data.text`, `data.selectedPresetId`,
  * the `_dropdownRelease` handle and the `_dropdownAnchor` whose `aria-expanded`
  * it keeps — rather than being pure the way
- * web-search/ddg-parser.js was. The item keeps `_dropdownRelease` as its own
+ * web-search/result-filter.js is. The item keeps `_dropdownRelease` as its own
  * field: presentPopup hands back one release per surface, and both this module's
  * surfaces (browser and manage) share the slot so opening either closes the
  * other.

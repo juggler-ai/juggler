@@ -6,7 +6,7 @@
 import ContextItem from 'juggler/context-item';
 import { resolveSearchBackends } from '../../../js/services/web-search-backends.js';
 import { translator, markUntranslated } from 'juggler/i18n';
-import { filterResults } from './web-search/ddg-parser.js';
+import { filterResults } from './web-search/result-filter.js';
 
 const t = translator('@juggler/core');
 

@@ -349,7 +349,7 @@ type WebSearchSettings struct {
 }
 
 // DefaultWebSearchOrder is the order WebSearch uses while none is stored.
-var DefaultWebSearchOrder = []string{"@juggler/core/duckduckgo"}
+var DefaultWebSearchOrder = []string{"@juggler/search-backends/duckduckgo"}
 
 // IsValidWebSearchOrder reports whether order could have come from the Web
 // search setting: at most 64 distinct WebSearchBackendKeys.

@@ -41,7 +41,6 @@
     "pinboardItemMeta": ["pins/*-pin.meta.js"],
     "fileViewers": ["viewers/*-file-viewer.js"],
     "workspaceProviders": ["workspaces/*-workspace-provider.js"],
-    "searchBackends": ["search-backends/*-backend.js"],
     "systemPrompt": "system-prompt-contribution.js",
     "tests": ["_tests/*-test.js"],
     "integrationTests": ["_tests/integration/*-tests.js"]

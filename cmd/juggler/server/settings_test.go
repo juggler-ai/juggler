@@ -751,8 +751,8 @@ func TestPutSettingsWebSearchOrder(t *testing.T) {
 	if got := order(); got != nil {
 		t.Fatalf("a fresh settings file has an order: %q", *got)
 	}
-	putSettings(t, s, `{"webSearch":{"order":["@juggler/search-backends/tavily","@juggler/core/duckduckgo"]}}`, http.StatusOK)
-	want := []string{"@juggler/search-backends/tavily", "@juggler/core/duckduckgo"}
+	putSettings(t, s, `{"webSearch":{"order":["@juggler/search-backends/tavily","@juggler/search-backends/duckduckgo"]}}`, http.StatusOK)
+	want := []string{"@juggler/search-backends/tavily", "@juggler/search-backends/duckduckgo"}
 	if got := order(); got == nil || !slices.Equal(*got, want) {
 		t.Fatalf("stored order = %v, want %q", got, want)
 	}

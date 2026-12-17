@@ -34,7 +34,7 @@ import { extractErrorMessage } from '../../sdk/lib/error-utils.js';
  * The order used while none is stored: DuckDuckGo, which needs no key.
  * @type {readonly string[]}
  */
-const DEFAULT_SEARCH_ORDER = Object.freeze(['@juggler/core/duckduckgo']);
+const DEFAULT_SEARCH_ORDER = Object.freeze(['@juggler/search-backends/duckduckgo']);
 
 /**
  * A search backend ready to be asked, in the user's order.

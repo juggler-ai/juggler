@@ -212,6 +212,7 @@ func Run(cfg Config) int {
 	customprovider.RegisterOps()
 	accounts.RegisterOps()
 	extconfig.UpgradeExaToWebSearch()
+	extconfig.UpgradeDuckDuckGoKey()
 	if err := extconfig.RegisterOps(); err != nil {
 		fmt.Fprintf(os.Stderr, "failed to register extension config: %v\n", err)
 		return 1

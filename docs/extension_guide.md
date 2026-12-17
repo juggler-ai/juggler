@@ -1404,8 +1404,8 @@ don't know: later versions may add optional ones. `provides.searchBackends`
 needs `engineApi` `^1.3.0`.
 
 Full reference: **`web/sdk/search-backend.js`**. Examples:
-`web/extensions/search-backends/` (Tavily, Brave, SearXNG, DeepSeek, Bocha,
-Zhipu, Exa) and `web/extensions/juggler-core/search-backends/duckduckgo-backend.js`.
+`web/extensions/search-backends/` (DuckDuckGo, Tavily, Brave, SearXNG,
+DeepSeek, Bocha, Zhipu, Exa).
 
 ### System-prompt contribution
 

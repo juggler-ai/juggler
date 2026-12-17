@@ -5,7 +5,7 @@
 
 import SearchBackend, { SearchBlockedError } from 'juggler/search-backend';
 import { webSearch } from 'juggler/ops';
-import { parseDuckDuckGoResponse, looksLikeNoResults } from '../context-items/web-search/ddg-parser.js';
+import { parseDuckDuckGoResponse, looksLikeNoResults } from '../lib/ddg-parser.js';
 
 /**
  * DuckDuckGoSearchBackend - DuckDuckGo's HTML results page, scraped.

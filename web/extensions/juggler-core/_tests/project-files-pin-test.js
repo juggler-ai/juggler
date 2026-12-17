@@ -855,11 +855,14 @@ export async function runTests(ctx) {
     const root = await makeTree('bin', ['box'], ['a.txt', 'b.txt', 'box/in.txt']);
     /** @type {{tool: string, op: string, params: any}[]} */
     const calls = [];
+    /** @type {string} */
+    let refusal = '';
     // The real client entry: a test server's trash deletes outright, so what
     // the tree reads back afterwards is what is on disk.
     const ops = {
       client: (/** @type {string} */ tool, /** @type {string} */ op, /** @type {any} */ params, /** @type {any} */ options) => {
         calls.push({ tool, op, params });
+        if (refusal) return Promise.reject(new Error(refusal));
         return clientOp(tool, op, params, options?.workspace || '', options?.signal);
       },
     };
@@ -867,9 +870,13 @@ export async function runTests(ctx) {
     const list = /** @type {HTMLElement} */ (mounted.list);
     const win = /** @type {any} */ (window);
     const realConfirm = win.showConfirm;
+    const realAlert = win.showAlert;
     let answer = false;
     let asked = 0;
     win.showConfirm = async () => { asked++; return answer; };
+    /** @type {string[]} */
+    const alerts = [];
+    win.showAlert = async (/** @type {string} */ message) => { alerts.push(message); };
     /**
      * @param {string} name - A row's name.
      * @returns {HTMLElement} Its row.
@@ -910,8 +917,21 @@ export async function runTests(ctx) {
       await settled(mounted.body);
       assert(JSON.stringify(namesOf(mounted.body)) === JSON.stringify(['b.txt']),
         `only b.txt is left on disk, got ${JSON.stringify(namesOf(mounted.body))}`);
+      assert(alerts.length === 0, `a trash that worked warns of nothing, got ${JSON.stringify(alerts)}`);
+
+      // A trash the OS refuses is a warning the user cannot miss, naming the
+      // entry and saying why, and the entry stays.
+      refusal = 'access denied';
+      rowOf('b.txt').click();
+      list.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true }));
+      await waitForPin(() => alerts.length === 1, 'a refused trash to warn', mounted.body);
+      const warning = alerts[0] || '';
+      assert(warning.includes('b.txt') && warning.includes('access denied'),
+        `the warning names the entry and the reason, got "${warning}"`);
+      assert(namesOf(mounted.body).includes('b.txt'), 'a refused trash leaves the entry in the tree');
     } finally {
       win.showConfirm = realConfirm;
+      win.showAlert = realAlert;
       mounted.teardown();
     }
 

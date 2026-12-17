@@ -1466,9 +1466,15 @@ export function createFileBrowser(options) {
       await client('trash', 'trash', { path, ...(userInitiated ? { userInitiated: true } : {}) });
       statusText = '';
     } catch (err) {
-      if (!live()) return;
-      statusText = t("Couldn't move that to the Trash. {error}", { error: errorText(err) });
-      render();
+      // A warning, not the status line: the user has just confirmed, and is
+      // looking at the dialog that answered them, not at the foot of the tree.
+      const warn = /** @type {any} */ (window).showAlert;
+      void warn?.(
+        entry.isDir
+          ? t("Couldn't move the folder “{name}” to the Trash. {error}", { name: entry.name, error: errorText(err) })
+          : t("Couldn't move “{name}” to the Trash. {error}", { name: entry.name, error: errorText(err) }),
+        t('Move to Trash'),
+      );
       return;
     }
     if (!live()) return;

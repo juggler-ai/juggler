@@ -78,19 +78,12 @@ func (p *winProcess) Terminate() {
 	_ = windows.TerminateProcess(p.handle, 1)
 }
 
-// Foreground is a child process of the shell, if it has one. A console has no
-// foreground job to ask about: whatever the shell started and has not seen end
-// is taken to be what it is running. A WSL shell's commands run inside Linux,
-// where none of them is a child of it here, so such a shell never reads as busy.
+// Foreground is a process the shell started, if it has one (procTree.foreground
+// says which count). A WSL shell's commands run inside Linux, where none of
+// them is a process here; its profile says so (Profile.noJobs), and it is
+// never asked.
 func (p *winProcess) Foreground() (job, bool) {
-	tree := processTree()
-	kids := tree.children[uint32(p.pid)] //nolint:gosec // a pid
-	if len(kids) == 0 {
-		return job{}, false
-	}
-	// The last listed is the likeliest to be the command typed last.
-	child := kids[len(kids)-1]
-	return job{id: int(child), command: joinArgs([]string{tree.names[child]})}, true
+	return processTree().foreground(uint32(p.pid)) //nolint:gosec // a pid
 }
 
 // Interrupt is Ctrl-C typed into the console, which every process attached to
@@ -107,7 +100,8 @@ func (p *winProcess) KillJob(j job) {
 	tree := processTree()
 	var kill func(pid uint32)
 	kill = func(pid uint32) {
-		for _, kid := range tree.children[pid] {
+		// Only what it started: never an older process listing a reused pid.
+		for _, kid := range tree.kidsOf(pid) {
 			kill(kid)
 		}
 		if h, err := windows.OpenProcess(windows.PROCESS_TERMINATE, false, pid); err == nil {
@@ -118,16 +112,18 @@ func (p *winProcess) KillJob(j job) {
 	kill(uint32(j.id)) //nolint:gosec // a pid
 }
 
-// procTree is every process's children, in the order the system lists them —
-// roughly the order they started — and every process's executable name.
-type procTree struct {
-	children map[uint32][]uint32
-	names    map[uint32]string
-}
-
-// processTree reads the system's processes, or none when it cannot.
+// processTree reads the system's processes, or none when it cannot. When each
+// started is read only when asked, and kept for the snapshot's life.
 func processTree() procTree {
-	tree := procTree{children: map[uint32][]uint32{}, names: map[uint32]string{}}
+	started := map[uint32]int64{}
+	tree := procTree{children: map[uint32][]uint32{}, names: map[uint32]string{}, started: func(pid uint32) (int64, bool) {
+		if at, ok := started[pid]; ok {
+			return at, at != 0
+		}
+		at := processStarted(pid)
+		started[pid] = at
+		return at, at != 0
+	}}
 	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
 		return tree
@@ -144,6 +140,21 @@ func processTree() procTree {
 		tree.names[pid] = windows.UTF16ToString(entry.ExeFile[:])
 	}
 	return tree
+}
+
+// processStarted is when a process started, in 100ns units since 1601, or 0
+// when it cannot be opened.
+func processStarted(pid uint32) int64 {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return 0
+	}
+	defer windows.CloseHandle(h) //nolint:errcheck // a query handle
+	var created, exited, kernel, user windows.Filetime
+	if windows.GetProcessTimes(h, &created, &exited, &kernel, &user) != nil {
+		return 0
+	}
+	return int64(created.HighDateTime)<<32 | int64(created.LowDateTime)
 }
 
 // Close closes the pseudo console, which is also what ends a Read: ConPTY's

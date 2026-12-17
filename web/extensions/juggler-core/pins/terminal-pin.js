@@ -237,9 +237,7 @@ class TerminalView {
 
     this.fitNow(false);
     await this.ensure(false);
-    if (this.disposed) return;
-    this.stream = this.attach();
-    this.fitNow(true);
+    this.watch();
   }
 
   /**
@@ -354,10 +352,11 @@ class TerminalView {
   onExit(frame) {
     if (frame.missing) {
       // The server has no such terminal — it was closed elsewhere and this
-      // pin is still here. Start it again.
-      void this.ensure(false).then(() => {
-        if (!this.disposed) this.stream = this.attach();
-      }).catch((err) => this.showError(err));
+      // pin is still here. Start it again; until then nothing is watched, so
+      // a Try again after a failure starts and watches it (restart).
+      this.stream?.close();
+      this.stream = null;
+      void this.ensure(false).then(() => this.watch()).catch((err) => this.showError(err));
       return;
     }
     this.showExited(frame.exitCode);
@@ -451,10 +450,30 @@ class TerminalView {
     return true;
   }
 
-  /** Start a new shell in a terminal whose shell has ended. */
+  /**
+   * Watch the terminal, unless this view already does, at the size it is
+   * shown at.
+   */
+  watch() {
+    if (this.disposed || this.stream) return;
+    this.stream = this.attach();
+    this.fitNow(true);
+  }
+
+  /**
+   * Start a new shell in a terminal whose shell has ended — or, after a
+   * failure, whatever did not happen: the whole start when the terminal never
+   * got going here, and watching it when nothing does.
+   */
   async restart() {
     try {
-      await this.ensure(true);
+      if (!this.term) {
+        await this.start();
+      } else {
+        await this.ensure(true);
+        this.watch();
+      }
+      if (this.disposed) return;
       this.hideBanner();
       this.term?.focus();
     } catch (err) {
@@ -630,10 +649,13 @@ class TerminalView {
       );
       if (restart !== true || this.disposed) return;
     }
+    // Stop watching first: the kill tells every viewer the terminal has gone,
+    // and this one starts the next itself.
+    this.stream?.close();
+    this.stream = null;
     await this.ctx.services.ops.client('terminal', 'kill', { termId: this.config.termId });
     await this.ensure(false);
-    this.stream = this.attach();
-    this.fitNow(true);
+    this.watch();
     this.term?.focus();
   }
 

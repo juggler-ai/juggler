@@ -31,6 +31,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"juggler/internal/jlog"
@@ -76,7 +77,9 @@ var ErrNoTerminal = errors.New("no such terminal")
 // divider), Data what this one has. Otherwise Data is new output to append.
 // Exited events say the shell has ended; the terminal stays until killed, so
 // its output can still be read and a new shell started in it. Cwd is where the
-// shell is: on a Reset event, and alone on an event saying it has moved.
+// shell is: on a Reset event, and alone on an event saying it has moved. Gone
+// events say the terminal was closed (Registry.Kill), and are the last a viewer
+// is sent: a viewer still showing it starts it again if it should exist.
 type Event struct {
 	Data     string
 	History  string
@@ -86,11 +89,13 @@ type Event struct {
 	Exited   bool
 	ExitCode int
 	Cwd      string
+	Gone     bool
 }
 
 // Deliver hands one event to a viewer. It is called with the terminal's lock
-// held, in the order the events happened, and must not call back into the
-// registry.
+// held, in the order the events happened, so it must not block — a viewer's
+// connection is written to elsewhere, or one stalled link stops the terminal
+// for everyone — and must not call back into the registry.
 type Deliver func(Event)
 
 // Config is how a registry finds what it needs from the server.
@@ -286,14 +291,14 @@ func (r *Registry) Ack(id, viewer string, n int) {
 }
 
 // Kill ends a terminal for good: its shell and everything started from it,
-// its viewers' attachments, and its snapshot.
+// its viewers' attachments, and its snapshot. Each viewer is told it has gone.
 func (r *Registry) Kill(id string) {
 	r.mu.Lock()
 	t := r.terms[id]
 	delete(r.terms, id)
 	r.mu.Unlock()
 	if t != nil {
-		t.kill()
+		t.kill(true)
 	}
 	r.removeSnapshot(id)
 }
@@ -391,7 +396,7 @@ func (r *Registry) Shutdown() {
 	close(r.stopSaver)
 	for _, t := range terms {
 		r.saveSnapshot(t)
-		t.kill()
+		t.kill(false)
 	}
 }
 
@@ -636,8 +641,9 @@ func (r *Registry) checkBusy() {
 func (t *Terminal) checkBusy() {
 	t.mu.Lock()
 	proc := t.proc
+	noJobs := t.profile.noJobs
 	t.mu.Unlock()
-	if proc == nil {
+	if proc == nil || noJobs {
 		return
 	}
 	var now *job
@@ -1078,20 +1084,27 @@ func (t *Terminal) flushPendingLocked() {
 	_, _ = t.proc.Write([]byte(typedText(in.Text, t.modes.bracketedPaste())))
 }
 
-// typedText is text as it should be typed: inside a bracketed paste when the
-// shell has asked for one, so that a line break in it does not run anything;
-// otherwise with its line breaks made spaces, for the same reason.
+// typedText is text as it should be typed, so that typing it runs nothing: no
+// control character survives — not ESC, which could end a bracketed paste
+// early, nor a key such as Ctrl-O, which runs the line in bash and zsh. Inside
+// a bracketed paste, when the shell has asked for one, line breaks and tabs
+// stay, being pasted rather than pressed; otherwise each is a space.
 func typedText(text string, bracketed bool) string {
 	text = trimTrailingNewlines(text)
-	if bracketed {
-		return "\x1b[200~" + text + "\x1b[201~"
-	}
 	out := make([]rune, 0, len(text))
 	for _, r := range text {
-		if r == '\r' || r == '\n' {
-			r = ' '
+		switch {
+		case r == '\r' || r == '\n' || r == '\t':
+			if !bracketed {
+				r = ' '
+			}
+		case unicode.IsControl(r):
+			continue
 		}
 		out = append(out, r)
+	}
+	if bracketed {
+		return "\x1b[200~" + string(out) + "\x1b[201~"
 	}
 	return string(out)
 }
@@ -1103,13 +1116,20 @@ func trimTrailingNewlines(s string) string {
 	return s
 }
 
-// kill ends the shell and every attachment.
-func (t *Terminal) kill() {
+// kill ends the shell and every attachment. tell sends each viewer a Gone
+// event first, as closing a terminal does; a shutdown tells nobody, its
+// viewers attaching afresh to the next server.
+func (t *Terminal) kill(tell bool) {
 	t.mu.Lock()
 	proc := t.proc
 	t.proc = nil
 	t.running = false
 	t.gen++
+	if tell {
+		for _, v := range t.viewers {
+			v.deliver(Event{Gone: true})
+		}
+	}
 	t.viewers = map[string]*viewer{}
 	if t.quietTime != nil {
 		t.quietTime.Stop()

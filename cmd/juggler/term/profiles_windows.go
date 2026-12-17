@@ -40,6 +40,7 @@ func detectProfiles() []Profile {
 			list = append(list, Profile{
 				ID: "wsl:" + d, Label: d + " (WSL)", path: wsl, args: []string{"-d", d},
 				dirArgs: func(dir string) []string { return []string{"--cd", dir} },
+				noJobs:  true,
 			})
 		}
 	}

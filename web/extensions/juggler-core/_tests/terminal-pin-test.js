@@ -112,9 +112,11 @@ export async function runTests() {
   /**
    * Mount the pin over stand-ins for the terminal tool and the terminals service.
    * @param {Record<string, unknown>} config - The pin's config.
+   * @param {{failEnsures?: number}} [options] - How many `ensure`s fail first.
    * @returns {any} Its body, controller, and what it asked for.
    */
-  function mount(config) {
+  function mount(config, { failEnsures = 0 } = {}) {
+    let failsLeft = failEnsures;
     const body = document.createElement('div');
     body.style.cssText = 'width: 40rem; height: 20rem;';
     document.body.appendChild(body);
@@ -136,6 +138,10 @@ export async function runTests() {
           assert(tool === 'terminal', `called ${tool}`);
           calls.push({ operation, params, options });
           if (operation === 'profiles') return { profiles: [{ id: '/bin/zsh', label: 'zsh', default: true }, { id: '/bin/bash', label: 'bash' }] };
+          if (operation === 'ensure' && failsLeft > 0) {
+            failsLeft--;
+            throw new Error('Couldn\u2019t start the terminal: no shell');
+          }
           if (operation === 'ensure') return { termId: params.termId, label: 'zsh', running: true };
           return {};
         },
@@ -182,6 +188,7 @@ export async function runTests() {
       descriptionsAsked: () => descriptionsAsked,
       stream: () => streams[streams.length - 1],
       ensures: () => calls.filter((c) => c.operation === 'ensure'),
+      failNext: () => { failsLeft++; },
       teardown: () => {
         controller.teardown?.();
         abort.abort();
@@ -245,6 +252,40 @@ export async function runTests() {
       await waitFor(() => m.stream() || null, 'the pin to attach');
       m.stream().handlers.exit({ termId: 'term3', exitCode: 0, missing: true });
       await waitFor(() => (m.ensures().length === 2 && m.streams.length === 2) || null, 'it to be ensured and attached again');
+      assert(m.streams[0].closed, 'the view of the terminal that went is closed');
+    } finally {
+      m.teardown();
+    }
+  });
+
+  await test('Try again after a terminal failed to start shows the terminal it starts', async () => {
+    const m = mount({ termId: 'term8' }, { failEnsures: 1 });
+    try {
+      const banner = /** @type {HTMLElement} */ (m.body.querySelector('.terminal-pin__banner'));
+      await waitFor(() => (banner.classList.contains('terminal-pin__banner--error') && !banner.classList.contains('hidden')) || null,
+        'the failure to be shown');
+      assert(m.streams.length === 0, 'nothing to watch yet');
+      /** @type {HTMLButtonElement} */ (banner.querySelector('button')).click();
+      await waitFor(() => m.stream() || null, () => `the terminal to be watched once started (ensured ${m.ensures().length} times)`);
+      await waitFor(() => (m.stream().sizes.length > 0) || null, 'the terminal to be told its size');
+      assert(banner.classList.contains('hidden'), 'the failure is no longer shown');
+    } finally {
+      m.teardown();
+    }
+  });
+
+  await test('a terminal that went and then failed to start is watched once Try again starts it', async () => {
+    const m = mount({ termId: 'term9' });
+    try {
+      await waitFor(() => m.stream() || null, 'the pin to attach');
+      // The pin's terminal went, and could not be started again.
+      m.failNext();
+      m.stream().handlers.exit({ termId: 'term9', exitCode: 0, missing: true });
+      const banner = /** @type {HTMLElement} */ (m.body.querySelector('.terminal-pin__banner'));
+      await waitFor(() => (banner.classList.contains('terminal-pin__banner--error') && !banner.classList.contains('hidden')) || null,
+        'the failure to be shown');
+      /** @type {HTMLButtonElement} */ (banner.querySelector('button')).click();
+      await waitFor(() => (m.streams.length === 2 && !m.stream().closed) || null, 'the started terminal to be watched again');
     } finally {
       m.teardown();
     }

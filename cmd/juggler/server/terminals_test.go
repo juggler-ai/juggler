@@ -142,6 +142,60 @@ func TestBusyTerminalIsAHeldTaskOfItsPin(t *testing.T) {
 	}
 }
 
+// stalledClient is a viewer whose connection has stopped taking frames: every
+// Send waits until the test ends, as WSClient.Send does while its queue is full.
+type stalledClient struct {
+	termClient
+	release chan struct{}
+}
+
+func (c *stalledClient) Send(any) bool { <-c.release; return false }
+
+// A viewer whose link has stalled holds up nobody else: another viewer of the
+// same terminal attaches, types into it and sees what it prints.
+func TestAStalledViewerHoldsUpNoOther(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("runs /bin/sh")
+	}
+	s := &Server{}
+	t.Cleanup(s.stopTerminals)
+	tool := terminalTool{s: s, scope: ops.NewPathScope(t.TempDir(), nil)}
+	if _, err := tool.Execute(context.Background(), "ensure", map[string]any{"termId": "tt2", "profile": "/bin/sh"}); err != nil {
+		t.Fatal(err)
+	}
+	// Released before the terminals are stopped (cleanups run last first).
+	stalled := &stalledClient{termClient: termClient{id: "stalled"}, release: make(chan struct{})}
+	t.Cleanup(func() { close(stalled.release) })
+
+	// Each frame is handled as the socket's loop would, and must come back.
+	handled := func(client RealtimeClient, typ frameType, v any) {
+		t.Helper()
+		done := make(chan struct{})
+		go func() {
+			s.handleTerminalFrame(client, typ, frameJSON(t, v))
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(time.Until(testDeadline(t))):
+			t.Fatalf("a %s from %s never came back while another viewer's link was stalled", typ, client.ClientID())
+		}
+	}
+	handled(stalled, frameTermAttach, TermRequest{Type: frameTermAttach, TermID: "tt2"})
+	viewer := &termClient{id: "v1", frames: make(chan any, 4096)}
+	handled(viewer, frameTermAttach, TermRequest{Type: frameTermAttach, TermID: "tt2"})
+	handled(viewer, frameTermInput, TermInputRequest{Type: frameTermInput, TermID: "tt2", Data: "echo stall-$((6*7))\r"})
+	viewer.awaitOutput(t, "stall-42")
+}
+
+// Closing a terminal is told to its viewers as a missing terminal, which its
+// pin starts again.
+func TestTermFrameForGone(t *testing.T) {
+	if f, ok := termFrameFor("t1", term.Event{Gone: true}).(termExitFrame); !ok || !f.Missing {
+		t.Fatalf("a closed terminal framed as %#v", termFrameFor("t1", term.Event{Gone: true}))
+	}
+}
+
 // A move of the shell on its own is a status frame; a replay carries where the
 // shell is on its output frame.
 func TestTermFrameForCwd(t *testing.T) {

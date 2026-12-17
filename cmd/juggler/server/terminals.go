@@ -214,8 +214,9 @@ func (s *Server) handleTerminalFrame(client RealtimeClient, typ frameType, raw [
 			return
 		}
 		termID := req.TermID
+		box := &termMailbox{client: client, mu: make(chan struct{}, 1)}
 		err := reg.Attach(termID, clientID, func(ev term.Event) {
-			client.Send(termFrameFor(termID, ev))
+			box.post(termFrameFor(termID, ev))
 		})
 		if err != nil {
 			// Its pin will start it and attach again; say it is not there.
@@ -244,8 +245,58 @@ func (s *Server) handleTerminalFrame(client RealtimeClient, typ frameType, raw [
 	}
 }
 
+// termMailbox carries one attachment's frames to its connection, in order, on
+// a goroutine of its own, started when there is something to send and gone
+// when there is not. A terminal delivers with its lock held, and a
+// connection's Send waits while its queue is full; sent from here, a stalled
+// link holds up only its own frames, never the terminal, its other viewers or
+// the socket loop that typed into it. What waits here is bounded by the
+// terminal's pacing (package term), which stops sending to a viewer that has
+// stopped acknowledging.
+type termMailbox struct {
+	client   RealtimeClient
+	mu       chan struct{} // held by sending into it
+	queue    []any
+	draining bool
+}
+
+// post queues a frame, and starts the goroutine that sends if none is running.
+func (m *termMailbox) post(frame any) {
+	m.mu <- struct{}{}
+	m.queue = append(m.queue, frame)
+	start := !m.draining
+	m.draining = true
+	<-m.mu
+	if start {
+		go m.drain()
+	}
+}
+
+// drain sends what is queued, oldest first, until nothing is.
+func (m *termMailbox) drain() {
+	for {
+		m.mu <- struct{}{}
+		if len(m.queue) == 0 {
+			m.queue = nil
+			m.draining = false
+			<-m.mu
+			return
+		}
+		frame := m.queue[0]
+		m.queue[0] = nil
+		m.queue = m.queue[1:]
+		<-m.mu
+		// False once the connection has closed: the rest go nowhere, quickly.
+		m.client.Send(frame)
+	}
+}
+
 // termFrameFor is the frame that carries one terminal event.
 func termFrameFor(termID string, ev term.Event) any {
+	if ev.Gone {
+		// Closed: its pin, if still shown, starts it again.
+		return termExitFrame{Type: frameTermExit, TermID: termID, Missing: true}
+	}
 	if ev.Exited && !ev.Reset {
 		return termExitFrame{Type: frameTermExit, TermID: termID, ExitCode: ev.ExitCode}
 	}

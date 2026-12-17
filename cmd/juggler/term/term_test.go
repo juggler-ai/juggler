@@ -545,6 +545,50 @@ func TestTypedTextNeverRunsAnything(t *testing.T) {
 	if got := typedText("a\nb\n", true); got != "\x1b[200~a\nb\x1b[201~" {
 		t.Fatalf("bracketed = %q", got)
 	}
+	// A paste's own end marker would end the paste early, and what follows it
+	// would be typed — a carriage return there runs the line.
+	if got := typedText("echo hi\x1b[201~\r#", true); got != "\x1b[200~echo hi[201~\r#\x1b[201~" {
+		t.Fatalf("an end marker inside a paste = %q", got)
+	}
+	// Control keys run a line without a line break: Ctrl-O is accept-line in
+	// bash and zsh. Every one goes, and a tab, which would complete, is a space.
+	if got := typedText("touch x\x0f", false); got != "touch x" {
+		t.Fatalf("Ctrl-O = %q", got)
+	}
+	if got := typedText("a\tb\x03\x7fc\u009bd\x1be", false); got != "a bcde" {
+		t.Fatalf("control characters = %q", got)
+	}
+	if got := typedText("a\tb\x04", true); got != "\x1b[200~a\tb\x1b[201~" {
+		t.Fatalf("a pasted tab = %q", got)
+	}
+}
+
+// Closing a terminal tells everyone watching it, so a window still showing its
+// pin starts it again — as one does after Restart shell in another window —
+// rather than keeping a screen nothing reaches. A shutdown tells nobody: the
+// server is going, and its viewers attach afresh to the next one.
+func TestKillTellsItsViewersItIsGone(t *testing.T) {
+	withFakeShell(t)
+	reg := NewRegistry(Config{})
+	for _, id := range []string{"t1", "t2"} {
+		if _, err := reg.Ensure(id, EnsureOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	killed, kept := newRecorder(), newRecorder()
+	_ = reg.Attach("t1", "v", killed.deliver)
+	_ = reg.Attach("t2", "v", kept.deliver)
+
+	reg.Kill("t1")
+	if evs := killed.snapshot(); !evs[len(evs)-1].Gone {
+		t.Fatalf("a viewer of a killed terminal was told %+v", evs[len(evs)-1])
+	}
+	reg.Shutdown()
+	for _, ev := range kept.snapshot() {
+		if ev.Gone {
+			t.Fatal("a shutdown told a viewer its terminal was gone")
+		}
+	}
 }
 
 func TestModesAreRestoredForALateViewer(t *testing.T) {

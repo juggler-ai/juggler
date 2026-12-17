@@ -21,6 +21,9 @@ type Profile struct {
 	args    []string
 	env     map[string]string
 	dirArgs func(dir string) []string // arguments that say where to start, for a shell that ignores its working directory
+	// noJobs is a shell whose commands are no process here — WSL's run inside
+	// Linux — so what it is running cannot be told, and it never reads as busy.
+	noJobs bool
 }
 
 // command is the command that starts this shell in dir.

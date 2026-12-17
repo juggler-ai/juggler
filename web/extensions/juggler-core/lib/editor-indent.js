@@ -55,7 +55,7 @@ const TWO_SPACE_LANGUAGES = new Set([
  * @param {string} language - A language id from `sdk/lib/languages.js`.
  * @returns {Indentation} The usual indentation.
  */
-export function defaultIndentation(language) {
+function defaultIndentation(language) {
   if (TAB_LANGUAGES.has(language)) return { tabs: true, size: TAB_WIDTH };
   return { tabs: false, size: TWO_SPACE_LANGUAGES.has(language) ? 2 : 4 };
 }

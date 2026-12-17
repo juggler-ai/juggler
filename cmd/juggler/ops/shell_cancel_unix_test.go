@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -129,6 +130,42 @@ func TestKilledBackgroundTaskTakesChildrenOffThePipe(t *testing.T) {
 
 	awaitFile(t, root, "caught", "a child of the stopped task was never sent a SIGTERM it could answer")
 	awaitGone(t, ignorer, "a child of the stopped task that ignores SIGTERM outlived the stop")
+}
+
+// TestStopBeforeTheRegistryHoldsTheCommandSignalsItsChildren is the user's Stop
+// landing after the command has started but before its spawner has handed it to
+// the registry, which then holds no command to signal. The spawner, told that a
+// stop came first, owes the children the same polite SIGTERM a stop gives.
+func TestStopBeforeTheRegistryHoldsTheCommandSignalsItsChildren(t *testing.T) {
+	root := t.TempDir()
+	shellOps := NewShellOperations(NewPathScope(root, nil))
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	letSpawnerOn := func() { releaseOnce.Do(func() { close(release) }) }
+	shellOps.afterStart = func() { <-release }
+	t.Cleanup(letSpawnerOn)
+
+	res, err := shellOps.startBackground(map[string]any{
+		"command": catcherScript + " " + ignorerScript + " wait",
+	})
+	if err != nil {
+		t.Fatalf("startBackground failed: %v", err)
+	}
+	id, _ := res.(map[string]any)["task_id"].(string)
+	if id == "" {
+		t.Fatalf("startBackground returned no task_id: %+v", res)
+	}
+	t.Cleanup(func() { KillTask(id) })
+	readPid(t, root, "catcher.pid")
+	ignorer := readPid(t, root, "ignorer.pid")
+
+	if !KillTask(id) {
+		t.Fatalf("KillTask did not stop a running task")
+	}
+	letSpawnerOn()
+
+	awaitFile(t, root, "caught", "a child of a task stopped before the registry held it was never sent a SIGTERM it could answer")
+	awaitGone(t, ignorer, "a child of a task stopped before the registry held it that ignores SIGTERM outlived the stop")
 }
 
 // TestCancelledStreamingCommandSignalsItsChildren is the streaming path's

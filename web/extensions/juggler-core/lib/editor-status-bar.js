@@ -117,7 +117,7 @@ button.editor-status__item[aria-expanded="true"] {
  * @param {string} id - The command.
  * @returns {string} Its first key, or '' when it has none here.
  */
-export function shortcutKeys(id) {
+function shortcutKeys(id) {
   for (const group of shortcutTableForPlatform(isMac())) {
     const found = group.shortcuts.find((shortcut) => shortcut.id === id);
     if (found) return found.keys[0] || '';

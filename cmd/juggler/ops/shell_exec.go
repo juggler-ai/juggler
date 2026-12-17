@@ -237,13 +237,17 @@ func (ops *ShellOperations) startBackground(params map[string]any) (any, error) 
 				// puts the handle in reach of a reader with nothing ordering it
 				// after that write. A kill arriving in the gap reaches only the
 				// context: before Start that is enough, since a command built with
-				// CommandContext dies there; after it, the context's cancel goes
-				// to the whole tree, but the registry, which held no command to
-				// stop, armed no escalation of its own. So a task stopped before
-				// the registry held its command has its group taken here — at
-				// once, since the stop has already been asked for.
+				// CommandContext dies there; after it, the context's cancel
+				// runs on os/exec's own goroutine at no set time, and the
+				// registry, which held no command to stop, signalled nothing and
+				// armed no escalation. So a task stopped before the registry held
+				// its command gets the stop's treatment here: the polite SIGTERM
+				// to its group, then the group taken after killEscalationGrace.
+				// Taking the group at once would SIGKILL children before they
+				// could answer the stop's SIGTERM.
 				if updateShellCmd(shellID, cmd) {
-					task.forceKillGroup()
+					terminateTree(task, killEscalationGrace)
+					time.AfterFunc(killEscalationGrace, task.forceKillGroup)
 				}
 
 				// Head/tail-capped, UTF-8-safe forwarder: publishes output to the

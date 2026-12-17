@@ -82,7 +82,7 @@ function draftRefusalStatus(reason) {
  * @param {boolean} unsaved - Whether it also holds unsaved changes.
  * @returns {string} The question's body.
  */
-export function removalQuestion(stops, unsaved) {
+function removalQuestion(stops, unsaved) {
   const parts = [];
   if (stops.tasks.length) {
     const said = t('{n, plural, one {A task is still running in it. Closing it will stop it.} other {# tasks are still running in it. Closing it will stop them.}}', { n: stops.tasks.length });

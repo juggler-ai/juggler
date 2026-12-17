@@ -94,7 +94,7 @@ function guarded(fn) {
  * @param {TerminalHandlers} handlers - What to tell.
  * @returns {TerminalStream} The stream.
  */
-export function attachTerminal(termId, handlers) {
+function attachTerminal(termId, handlers) {
   if (typeof termId !== 'string' || !termId) throw new TypeError('attachTerminal needs a terminal id');
   /** @type {Attachment} */
   const me = { handlers, unsentAck: 0, ackTimer: null, size: null };
@@ -204,7 +204,7 @@ function clampFontOffset(raw) {
  * The pixels added to every terminal's text size on this machine.
  * @returns {number} The offset; 0 for the app's own size.
  */
-export function terminalFontOffset() {
+function terminalFontOffset() {
   return clampFontOffset(cachedMachinePref(FONT_OFFSET_PREF, 0));
 }
 
@@ -213,7 +213,7 @@ export function terminalFontOffset() {
  * every terminal on screen. 0 is the app's own size.
  * @param {number} offset - The offset, clamped to its range.
  */
-export function setTerminalFontOffset(offset) {
+function setTerminalFontOffset(offset) {
   const next = clampFontOffset(offset);
   if (next === terminalFontOffset()) return;
   void setMachinePref(FONT_OFFSET_PREF, next === 0 ? null : next);

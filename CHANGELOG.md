@@ -9,6 +9,9 @@ the current release). The project follows semantic versioning.
 - Fixed Claude Code sub-threads reporting a false "Compaction can't make room" error
 - Fixed window shortcuts like ⌘K and ⇧⌘J not working while the Pinboard is open
 - ⌘1–9 now switch between windows, remote servers' included, rather than sessions
+- The Pinboard's file editor matches each file's indentation and can wrap long lines
+- The file editor has a status line, a Markdown/HTML preview (⇧⌘V), and an unsaved-changes dot
+- Leaving the file editor with unsaved changes offers to save them, not just discard
 
 ## [0.8.7] - 2026-12-15
 

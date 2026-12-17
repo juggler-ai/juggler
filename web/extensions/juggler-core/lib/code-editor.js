@@ -194,6 +194,15 @@ injectStylesOnce('code-editor-styles', `
 `);
 
 /**
+ * Where the caret is, for a status line.
+ * @typedef {object} CodeEditorCursor
+ * @property {number} line - The caret's line, from 1.
+ * @property {number} column - Its column, from 1, with tabs counted at their shown width.
+ * @property {number} selected - Characters selected, over every selection.
+ * @property {number} carets - How many selections there are (multiple cursors).
+ */
+
+/**
  * @typedef {object} CodeEditor
  * @property {HTMLElement} element - The editor, to put in the page.
  * @property {() => string} getText - The document, with LF line endings.
@@ -202,6 +211,10 @@ injectStylesOnce('code-editor-styles', `
  * @property {() => void} markClean - Call the document as it stands saved.
  * @property {() => {anchor: number, head: number, scrollTop: number}} getPosition - Where the reader is, to hand to a later editor of the same file.
  * @property {(position: {anchor?: number, head?: number, scrollTop?: number}) => void} setPosition - Go back to a place {@link getPosition} gave.
+ * @property {() => CodeEditorCursor} getCursor - Where the caret is.
+ * @property {(wrap: boolean) => void} setWrap - Wrap long lines at the editor's edge, or scroll them sideways.
+ * @property {(indentation: import('./editor-indent.js').Indentation) => void} setIndentation - What Tab and auto-indent write, and how wide a tab is shown.
+ * @property {(show: boolean) => void} setWhitespace - Mark spaces and tabs, or leave them blank.
  * @property {() => void} focus - Put the caret in the editor.
  * @property {() => void} destroy - Release the editor.
  */
@@ -250,8 +263,12 @@ function phrases() {
  * @param {string} options.language - Its language id, from `sdk/lib/languages.js`.
  * @param {string} options.label - What the editor is, for a screen reader: usually the file's name.
  * @param {() => void} [options.onChange] - Heard after every change to the document.
+ * @param {() => void} [options.onCursor] - Heard after the caret or selection moves, or the document changes.
  * @param {() => void} [options.onSave] - Heard on the save key (Ctrl/Cmd-S).
  * @param {string} [options.className] - A class for the editor's element, beside `code-editor`.
+ * @param {boolean} [options.wrap] - Wrap long lines; absent, they scroll sideways.
+ * @param {import('./editor-indent.js').Indentation} [options.indentation] - How to indent; absent, two spaces.
+ * @param {boolean} [options.whitespace] - Mark spaces and tabs.
  * @returns {Promise<CodeEditor>} The editor.
  */
 export async function createCodeEditor(options) {
@@ -261,6 +278,42 @@ export async function createCodeEditor(options) {
   const element = document.createElement('div');
   element.className = 'code-editor';
   if (options.className) element.classList.add(options.className);
+
+  // The settings a reader changes while editing, each in a compartment of its
+  // own so it can be swapped without a new state. The values are kept here
+  // too, because `setText` builds a new state and must build it as they are.
+  let wrap = options.wrap === true;
+  let indentation = options.indentation || { tabs: false, size: 2 };
+  let whitespace = options.whitespace === true;
+  const wrapping = new cm.Compartment();
+  const indenting = new cm.Compartment();
+  const marking = new cm.Compartment();
+  const wrapExtension = () => (wrap ? cm.EditorView.lineWrapping : []);
+  const indentExtension = () => [
+    cm.EditorState.tabSize.of(indentation.size),
+    cm.indentUnit.of(indentation.tabs ? '\t' : ' '.repeat(indentation.size)),
+  ];
+  const whitespaceExtension = () => (whitespace ? cm.highlightWhitespace() : []);
+
+  /**
+   * Tab with nothing selected puts one level of indentation at the caret, as
+   * every editor does; with a selection it indents the lines selected. A
+   * space-indented file gets spaces to the next stop, not a fixed count.
+   * @param {any} view - The editor.
+   * @returns {boolean} True: the key was used.
+   */
+  const insertIndent = (view) => {
+    const { state } = view;
+    if (state.readOnly) return false;
+    if (state.selection.ranges.some((/** @type {any} */ range) => !range.empty)) return cm.indentMore(view);
+    view.dispatch(state.changeByRange((/** @type {any} */ range) => {
+      const line = state.doc.lineAt(range.head);
+      const column = cm.countColumn(line.text.slice(0, range.head - line.from), indentation.size);
+      const insert = indentation.tabs ? '\t' : ' '.repeat(indentation.size - (column % indentation.size));
+      return { changes: { from: range.head, insert }, range: cm.EditorSelection.cursor(range.head + insert.length) };
+    }), { scrollIntoView: true, userEvent: 'input.indent' });
+    return true;
+  };
 
   const extensions = () => [
     cm.lineNumbers(),
@@ -288,11 +341,15 @@ export async function createCodeEditor(options) {
       ...cm.searchKeymap,
       ...cm.historyKeymap,
       ...cm.foldKeymap,
-      cm.indentWithTab,
+      { key: 'Tab', run: insertIndent, shift: cm.indentLess },
     ]),
     cm.EditorView.updateListener.of((/** @type {any} */ update) => {
       if (update.docChanged) options.onChange?.();
+      if (update.docChanged || update.selectionSet) options.onCursor?.();
     }),
+    wrapping.of(wrapExtension()),
+    indenting.of(indentExtension()),
+    marking.of(whitespaceExtension()),
     ...language,
   ];
 
@@ -334,6 +391,30 @@ export async function createCodeEditor(options) {
       const head = Math.min(position.head ?? anchor, length);
       view.dispatch({ selection: { anchor, head } });
       if (typeof position.scrollTop === 'number') view.scrollDOM.scrollTop = position.scrollTop;
+    },
+    getCursor() {
+      const { selection, doc } = view.state;
+      const head = selection.main.head;
+      const line = doc.lineAt(head);
+      return {
+        line: line.number,
+        column: cm.countColumn(line.text.slice(0, head - line.from), indentation.size) + 1,
+        selected: selection.ranges.reduce((/** @type {number} */ sum, /** @type {any} */ range) => sum + range.to - range.from, 0),
+        carets: selection.ranges.length,
+      };
+    },
+    setWrap(next) {
+      wrap = next;
+      view.dispatch({ effects: wrapping.reconfigure(wrapExtension()) });
+    },
+    setIndentation(next) {
+      indentation = next;
+      view.dispatch({ effects: indenting.reconfigure(indentExtension()) });
+      options.onCursor?.();
+    },
+    setWhitespace(next) {
+      whitespace = next;
+      view.dispatch({ effects: marking.reconfigure(whitespaceExtension()) });
     },
     focus: () => view.focus(),
     destroy: () => view.destroy(),

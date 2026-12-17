@@ -223,6 +223,9 @@ function rootedArgs(signal, allowedPaths, workspaceId) {
  * @property {string} [warning] - Warning message (e.g., binary file detected)
  * @property {string} [mime] - Mime type of the file ('' when unknown)
  * @property {boolean} [isBinary] - True when the bytes are not text; reported, not judged — the file's viewer decides what can be shown
+ * @property {{encoding: string, lineEndings: string}} [textFormat] - Raw reads only: how the file is laid
+ *   out on disk, which `content` (UTF-8, LF) does not show and a `keepFormat` write puts back. Encoding is
+ *   'utf-8', 'utf-8-bom', 'utf-16le' or 'utf-16be'; line endings 'lf', 'crlf' or 'mixed'.
  */
 
 /**

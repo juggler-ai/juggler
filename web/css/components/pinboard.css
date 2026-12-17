@@ -578,6 +578,37 @@ pinboard-rail .pinboard-tab__label {
     height: 0.65rem;
 }
 
+/* A pin holding unsaved work: a dot where the cross is, shown whether or not
+   the tab is selected, and the cross again under the pointer or the keyboard. */
+.pinboard-tab.is-unsaved .pinboard-tab__close {
+    opacity: 0.75;
+}
+
+/* The close button lays its children out in a row, so the dot is a box. Each
+   pair below is the same weight, the later winning: the dot and no cross,
+   then the cross and no dot under the pointer or the keyboard. */
+.pinboard-tab:where(.is-unsaved) .pinboard-tab__close::before {
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background: currentcolor;
+    content: "";
+}
+
+.pinboard-tab:where(.is-unsaved) .pinboard-tab__close > .icon-close {
+    display: none;
+}
+
+.pinboard-tab:where(.is-unsaved:hover) .pinboard-tab__close > .icon-close,
+.pinboard-tab:where(.is-unsaved) .pinboard-tab__close:where(:focus-visible) > .icon-close {
+    display: inline-block;
+}
+
+.pinboard-tab:where(.is-unsaved:hover) .pinboard-tab__close::before,
+.pinboard-tab:where(.is-unsaved) .pinboard-tab__close:where(:focus-visible)::before {
+    display: none;
+}
+
 .pinboard-tab:hover .pinboard-tab__close,
 .pinboard-tab.is-selected .pinboard-tab__close,
 .pinboard-tab__close:focus-visible {

@@ -20,6 +20,7 @@ import { fileHash, readFile, writeFile } from '../../../js/services/ops-api.js';
 import { assert, waitFor } from '../../../js-tests/utilities/test-helpers.js';
 import { underPseudoLocale } from '../../../js-tests/utilities/pseudo-locale.js';
 import { isPseudoLocalized } from '../../../sdk/lib/i18n.js';
+import { isMac } from '../../../js/services/key-shortcut-manager.js';
 
 /** juggler-core's English for edit mode, standing in for its catalogue. */
 const EDIT_TEXT = [
@@ -27,6 +28,7 @@ const EDIT_TEXT = [
   'This file changed on disk while you were editing it.', 'Reload', 'Overwrite',
   'Your unsaved changes to this file were restored.', 'Discard them',
   'This file no longer exists. Save to create it again.',
+  'Ln {line}, Col {column}', 'Spaces: {size}', 'Tabs: {size}', 'Wrap',
 ];
 
 /**
@@ -42,6 +44,7 @@ const EDIT_TEXT = [
  * @property {any} controller - What mount returned.
  * @property {(path: string) => void} fireChange - Tell the pin its file changed.
  * @property {(id: string) => any} action - The pin's action with this id, if it offers one.
+ * @property {Record<string, any>[]} writes - The configs the pin wrote, in order.
  * @property {() => void} teardown - Tear the pin down and abort its signal.
  */
 
@@ -126,6 +129,8 @@ export async function runTests(ctx) {
     const abort = new AbortController();
     /** @type {((changes: any[]) => void)[]} */
     const listeners = [];
+    /** @type {Record<string, any>[]} */
+    const writes = [];
     const controller = /** @type {any} */ (pin.mount(body, {
       pin: { id: 'pin_edit_test', type: 'file', config },
       active: { project: { path: ctx.fixtureDir, displayName: 'fixture' }, conversation: null, thread: null },
@@ -140,13 +145,14 @@ export async function runTests(ctx) {
       }),
       signal: abort.signal,
       visibility: { isVisible: () => true, onChange: () => () => {} },
-      updateConfig: async () => {},
+      updateConfig: async (/** @type {Record<string, any>} */ next) => { writes.push(next); },
       actionsChanged: () => {},
       viewState,
     }));
     return {
       body,
       controller,
+      writes,
       fireChange: (path) => { for (const listener of [...listeners]) listener([{ path, event: 'write' }]); },
       action: (id) => controller.getActions?.().find((/** @type {any} */ a) => a.id === id),
       teardown: () => {
@@ -163,10 +169,11 @@ export async function runTests(ctx) {
   /**
    * Mount a file and open it for editing.
    * @param {string} path - The file.
+   * @param {Record<string, any>} [config] - More of the pin's config.
    * @returns {Promise<MountedPin>} The pin, in edit mode.
    */
-  async function editing(path) {
-    const mounted = mount({ path });
+  async function editing(path, config = {}) {
+    const mounted = mount({ ...config, path });
     const edit = await waitFor(() => mounted.action('edit'), () => 'the pin to offer Edit');
     await edit.run();
     await waitFor(() => mounted.body.querySelector('.cm-editor'), () => 'the editor to open');
@@ -224,6 +231,8 @@ export async function runTests(ctx) {
       assert(bar(mounted) === null, `no bar after a clean save (says "${bar(mounted)?.textContent}")`);
       const hash = (await fileHash({ path })).contentHash;
       assert(hash === await sha256('one\r\ntwo\r\nthree\r\n'), 'the bytes on disk are the document with CRLF endings');
+      const endings = mounted.body.querySelector('.editor-status__endings')?.textContent;
+      assert(endings === 'CRLF', `the status line says the endings a save keeps (says "${endings}")`);
       assert(mounted.action('save')?.disabled === true, 'Save greys again once saved');
     } finally {
       mounted.teardown();
@@ -322,26 +331,52 @@ export async function runTests(ctx) {
     assert(pin.hasUnsavedChanges(undefined) === false, 'a pin with no state holds no unsaved work');
   });
 
-  await test('Done asks before discarding unsaved work', async () => {
-    const path = await writeFixture('done.txt', 'base\n');
-    const mounted = await editing(path);
+  await test('Done asks about unsaved work: Cancel stays, Don\'t Save discards, Save saves', async () => {
     const win = /** @type {any} */ (window);
-    const realConfirm = win.showConfirm;
+    const realAsk = win.showSaveChanges;
     let asked = 0;
-    let answer = false;
-    win.showConfirm = async () => { asked++; return answer; };
+    /** @type {'save'|'discard'|null} */
+    let answer = null;
+    win.showSaveChanges = async () => { asked++; return answer; };
+    const discarded = await editing(await writeFixture('done.txt', 'base\n'));
     try {
-      type(mounted, 'unsaved\n');
-      await mounted.action('done').run();
+      type(discarded, 'unsaved\n');
+      await discarded.action('done').run();
       assert(asked === 1, 'Done asked');
-      assert(!!mounted.body.querySelector('.cm-editor'), 'declining keeps the editor');
-      answer = true;
-      await mounted.action('done').run();
-      await waitFor(() => !mounted.body.querySelector('.cm-editor') && mounted.action('edit'), () => 'the viewer to come back');
-      assert(await onDisk(path) === 'base\n', 'discarding wrote nothing');
+      assert(!!discarded.body.querySelector('.cm-editor'), 'Cancel keeps the editor');
+      answer = 'discard';
+      await discarded.action('done').run();
+      await waitFor(() => !discarded.body.querySelector('.cm-editor') && discarded.action('edit'), () => 'the viewer to come back');
+      assert(await onDisk(`${ctx.fixtureDir}/_filepinedit_done.txt`) === 'base\n', 'Don\'t Save wrote nothing');
     } finally {
-      win.showConfirm = realConfirm;
-      mounted.teardown();
+      discarded.teardown();
+    }
+    const savedPath = await writeFixture('done-save.txt', 'base\n');
+    const saved = await editing(savedPath);
+    try {
+      answer = 'save';
+      type(saved, 'kept\n');
+      await saved.action('done').run();
+      await waitFor(() => !saved.body.querySelector('.cm-editor') && saved.action('edit'), () => 'the viewer to come back after saving');
+      assert(await onDisk(savedPath) === 'base\nkept\n', 'Save wrote the work before leaving');
+      assert(!kept.has(savedPath), 'and the kept copy is gone');
+    } finally {
+      saved.teardown();
+    }
+    const refusedPath = await writeFixture('done-refused.txt', 'base\n');
+    const refused = await editing(refusedPath);
+    try {
+      type(refused, 'mine\n');
+      // Changed under the editor without its hearing: the save is refused.
+      await writeFile({ path: refusedPath, content: 'theirs\n' });
+      await refused.action('done').run();
+      assert(!!refused.body.querySelector('.cm-editor'), 'a refused save stays in the editor');
+      assert(/changed on disk/.test(bar(refused)?.textContent || ''), 'with the bar saying why');
+      assert(await onDisk(refusedPath) === 'theirs\n', 'and nothing written over the change');
+    } finally {
+      win.showSaveChanges = realAsk;
+      refused.teardown();
+      kept.delete(refusedPath);
     }
   });
 
@@ -349,8 +384,8 @@ export async function runTests(ctx) {
     const path = await writeFixture('kept.txt', 'base\n');
     const mounted = await editing(path);
     const win = /** @type {any} */ (window);
-    const realConfirm = win.showConfirm;
-    win.showConfirm = async () => true;
+    const realAsk = win.showSaveChanges;
+    win.showSaveChanges = async () => 'discard';
     try {
       assert(!kept.has(path), 'no copy while nothing has changed');
       type(mounted, 'one\n');
@@ -374,7 +409,7 @@ export async function runTests(ctx) {
         again.teardown();
       }
     } finally {
-      win.showConfirm = realConfirm;
+      win.showSaveChanges = realAsk;
       mounted.teardown();
       kept.delete(path);
     }
@@ -433,6 +468,126 @@ export async function runTests(ctx) {
     }
   });
 
+  /**
+   * Press a key where focus would be, as the keyboard does: a keydown that
+   * bubbles up through the pin.
+   * @param {Element} target - Where the key lands.
+   * @param {{key: string, code: string, mod?: boolean, shift?: boolean, alt?: boolean}} press - The key.
+   */
+  function press(target, { key, code, mod = false, shift = false, alt = false }) {
+    target.dispatchEvent(new KeyboardEvent('keydown', {
+      key, code, shiftKey: shift, altKey: alt,
+      metaKey: mod && isMac(), ctrlKey: mod && !isMac(),
+      bubbles: true, cancelable: true,
+    }));
+  }
+  const PREVIEW_KEY = { key: 'V', code: 'KeyV', mod: true, shift: true };
+  const WRAP_KEY = { key: 'z', code: 'KeyZ', alt: true };
+
+  /**
+   * @param {MountedPin} mounted - A pin in edit mode.
+   * @returns {boolean} Whether the editor wraps long lines.
+   */
+  function wraps(mounted) {
+    return viewOf(mounted).contentDOM.classList.contains('cm-lineWrapping');
+  }
+
+  await test('Tab writes what the file is indented with, and the status line says which', async () => {
+    const tabbed = await editing(await writeFixture('tabs.go', 'func f() {\n\treturn\n}\n'));
+    try {
+      const view = viewOf(tabbed);
+      view.dispatch({ selection: { anchor: view.state.doc.length } });
+      cm.runScopeHandlers(view, new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab' }), 'editor');
+      assert(view.state.doc.toString().endsWith('}\n\t'), `Tab in a tab-indented file writes a tab (got ${JSON.stringify(view.state.doc.toString())})`);
+      const shown = tabbed.body.querySelector('.editor-status__indent')?.textContent;
+      assert(shown === 'Tabs: 4', `the status line says tabs (says "${shown}")`);
+    } finally {
+      tabbed.teardown();
+    }
+    const spaced = await editing(await writeFixture('spaces.py', 'def f():\n    if x:\n        pass\n'));
+    try {
+      const view = viewOf(spaced);
+      view.dispatch({ selection: { anchor: view.state.doc.length } });
+      cm.runScopeHandlers(view, new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab' }), 'editor');
+      assert(view.state.doc.toString().endsWith('pass\n    '), `Tab in a four-space file writes four spaces (got ${JSON.stringify(view.state.doc.toString())})`);
+      const shown = spaced.body.querySelector('.editor-status__indent')?.textContent;
+      assert(shown === 'Spaces: 4', `the status line says four spaces (says "${shown}")`);
+    } finally {
+      spaced.teardown();
+    }
+  });
+
+  await test('Markdown wraps unless told otherwise; code wraps once switched, and the pin keeps the choice', async () => {
+    const prose = await editing(await writeFixture('wrap.md', '# A long paragraph\n'));
+    try {
+      assert(wraps(prose), 'a Markdown file wraps by default');
+    } finally {
+      prose.teardown();
+    }
+    const path = await writeFixture('wrap.js', 'const a = 1;\n');
+    const code = await editing(path);
+    /** @type {Record<string, any>|undefined} */
+    let written;
+    try {
+      assert(!wraps(code), 'a code file does not wrap by default');
+      /** @type {HTMLElement} */ (code.body.querySelector('.editor-status__wrap')).click();
+      assert(wraps(code), 'the status line\'s Wrap switches it on');
+      written = code.writes.at(-1);
+      assert(written?.wrap === true, `the pin wrote the choice down (wrote ${JSON.stringify(written)})`);
+      assert(pin.normalizeConfig(written || {})?.wrap === true, 'in a field the pin\'s config keeps');
+      press(viewOf(code).contentDOM, WRAP_KEY);
+      assert(!wraps(code), 'the wrap key switches it off again');
+      assert(code.writes.at(-1)?.wrap === false, 'and that is written down too');
+    } finally {
+      code.teardown();
+    }
+    const again = await editing(path, written);
+    try {
+      assert(wraps(again), 'the pin reopens with the choice it kept');
+    } finally {
+      again.teardown();
+    }
+  });
+
+  await test('the preview key opens the editor, then flips to a preview of the unsaved text and back', async () => {
+    const path = await writeFixture('preview.md', '# Title\n');
+    const mounted = mount({ path });
+    try {
+      await waitFor(() => mounted.action('edit'), () => 'the pin to offer Edit');
+      const body = /** @type {HTMLElement} */ (mounted.body.querySelector('.file-pin'));
+      body.focus();
+      press(body, PREVIEW_KEY);
+      await waitFor(() => mounted.body.querySelector('.cm-editor'), () => 'the key to open the editor');
+      type(mounted, '\nunsaved words\n');
+      press(viewOf(mounted).contentDOM, PREVIEW_KEY);
+      const preview = /** @type {HTMLElement} */ (mounted.body.querySelector('.file-pin-editor__preview'));
+      assert(!preview.hidden, 'the preview shows');
+      assert(/** @type {HTMLElement} */ (mounted.body.querySelector('.code-editor')).hidden === true, 'in the editor\'s place');
+      await waitFor(() => preview.querySelector('h1') && /unsaved words/.test(preview.textContent || ''),
+        () => `the preview to render the document as it stands (shows "${preview.textContent}")`);
+      assert(mounted.action('toggle-preview')?.label === 'Edit', 'the toolbar offers the way back');
+
+      // Put away while previewing, it comes back previewing, with the work.
+      const state = mounted.controller.saveViewState();
+      mounted.teardown();
+      const again = mount({ path }, state);
+      try {
+        const back = await waitFor(() => {
+          const host = /** @type {HTMLElement|null} */ (again.body.querySelector('.file-pin-editor__preview'));
+          return host && !host.hidden && /unsaved words/.test(host.textContent || '') ? host : null;
+        }, () => 'the remounted pin to come back previewing');
+        press(/** @type {HTMLElement} */ (back), PREVIEW_KEY);
+        assert(!/** @type {HTMLElement} */ (again.body.querySelector('.code-editor')).hidden, 'the key goes back to the editor');
+        assert(viewOf(again).state.doc.toString() === '# Title\n\nunsaved words\n', 'with the work as it was');
+      } finally {
+        again.teardown();
+      }
+    } finally {
+      mounted.teardown();
+      kept.delete(path);
+    }
+  });
+
   await test('en-XA: the edit toolbar and the changed-on-disk bar are translated', async () => {
     await underPseudoLocale('file-pin-edit-test', async () => {
       const path = await writeFixture('pseudo.txt', 'base\n');
@@ -447,6 +602,9 @@ export async function runTests(ctx) {
           save: String(mounted.action('save')?.label),
           done: String(mounted.action('done')?.label),
           bar: String(shown.querySelector('.file-pin-editor__bar-text')?.textContent),
+          cursor: String(mounted.body.querySelector('.editor-status__cursor')?.textContent),
+          indent: String(mounted.body.querySelector('.editor-status__indent')?.textContent),
+          wrap: String(mounted.body.querySelector('.editor-status__wrap')?.textContent),
         };
         for (const button of shown.querySelectorAll('button')) words[`button ${button.textContent}`] = String(button.textContent);
         const raw = Object.entries(words).filter(([, s]) => !isPseudoLocalized(s));

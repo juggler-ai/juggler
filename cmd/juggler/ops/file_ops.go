@@ -380,6 +380,13 @@ func (ops *FileOperations) loadFile(params map[string]any) (any, error) {
 	// as permanently stale.
 	rawHashBytes := sha256.Sum256(content)
 
+	// A raw read is the whole text for an editor, which shows what the
+	// normalizing below hides and a keepFormat save puts back.
+	var format map[string]string
+	if p.Raw {
+		format = detectTextFormat(content).report()
+	}
+
 	// Transcode Windows text encodings to UTF-8 (UTF-16 BOM → UTF-8) and strip a
 	// UTF-8 BOM, so the properties panel and the model always see clean UTF-8
 	// regardless of how the file was saved. IsBinaryFile above already whitelists
@@ -538,7 +545,7 @@ func (ops *FileOperations) loadFile(params map[string]any) (any, error) {
 	// read as permanently stale.
 	contentHash := hex.EncodeToString(rawHashBytes[:])
 
-	return map[string]any{
+	result := map[string]any{
 		"content":     resultContent,
 		"path":        path,
 		"language":    detectLanguage(path),
@@ -551,7 +558,11 @@ func (ops *FileOperations) loadFile(params map[string]any) (any, error) {
 		"lineOffset":  lineOffset,  // 1-indexed start line
 		"lineCount":   lineCount,   // Number of lines in content
 		"contentHash": contentHash, // SHA-256 for detecting external changes
-	}, nil
+	}
+	if format != nil {
+		result["textFormat"] = format
+	}
+	return result, nil
 }
 
 // loadFiles reads several files in one call: one answer per path, in the order

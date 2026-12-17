@@ -51,6 +51,7 @@ import { t } from '../../sdk/lib/i18n.js';
  * @property {string} id - The pin's id.
  * @property {string} title - What the tab says.
  * @property {string} [badge] - A compact count or status, drawn as a dot on the glyph.
+ * @property {boolean} [unsaved] - The pin holds work that is not saved.
  * @property {string} icon - CSS class of the glyph.
  * @property {string} colour - CSS colour of the pin's type, or '' for none.
  * @property {string} section - 'files' for the lower group, '' for the rest.
@@ -581,8 +582,12 @@ class PinboardTabbar extends JugglerElement {
     // there — stays withdrawn.
     button.title = tab.path || (nameHidden ? tab.title : '');
     // An icon-only tab still has a name for anything that cannot see the glyph.
-    button.setAttribute('aria-label', tab.badge ? `${tab.title} (${tab.badge})` : tab.title);
+    const name = tab.badge ? `${tab.title} (${tab.badge})` : tab.title;
+    button.setAttribute('aria-label', tab.unsaved ? t('{name}, unsaved changes', { name }) : name);
     close.setAttribute('aria-label', t('Close {title}', { title: tab.title }));
+    // Unsaved work is marked where the close button is, as editors mark a
+    // modified file: a dot, the cross under the pointer.
+    wrapper.classList.toggle('is-unsaved', tab.unsaved === true);
   }
 
   /**

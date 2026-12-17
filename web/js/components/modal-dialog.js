@@ -19,6 +19,9 @@
  * @property {() => boolean|Promise<boolean>} [onConfirm] - For 'form': run on the
  *   confirm button, or Enter in a field; the dialog closes with true when it
  *   answers true and stays open otherwise. The button is disabled while it runs.
+ * @property {string} [alternativeText] - For 'confirm': a third button, drawn first,
+ *   which answers 'alternative' (Don't Save, beside Cancel and Save).
+ * @property {boolean} [alternativeDanger] - For 'confirm': the third button is a danger one.
  */
 
 /**
@@ -231,7 +234,9 @@ class ModalDialog extends JugglerElement {
       noneText = t('None of the above'),
       duration = 5000,
       content = null,
-      onConfirm = () => true
+      onConfirm = () => true,
+      alternativeText = '',
+      alternativeDanger = false
     } = options;
 
     // Per-show reset: this is a reused singleton, so clear any stale key handler
@@ -320,6 +325,14 @@ class ModalDialog extends JugglerElement {
       const confirmButton = this.createButton(confirmText, danger ? 'danger' : 'primary', () => {
         this.close(true);
       });
+      // A third answer goes first, apart from the pair: "Don't Save" beside
+      // Cancel and Save, where a desktop app puts it.
+      if (alternativeText) {
+        const alternativeButton = this.createButton(alternativeText, alternativeDanger ? 'danger' : 'secondary', () => {
+          this.close('alternative');
+        });
+        footer.appendChild(alternativeButton);
+      }
       footer.appendChild(cancelButton);
       footer.appendChild(confirmButton);
       focusWhenShown(confirmButton);
@@ -723,6 +736,31 @@ export async function showConfirm(message, title = t('Confirm'), options = {}) {
 }
 // @ts-ignore - Extending window object
 window.showConfirm = showConfirm;
+
+/**
+ * Ask what to do with unsaved work before leaving it: save it, throw it away,
+ * or stay. Save is the default; Don't Save stands apart from it.
+ * @param {string} message - Body text, naming the work.
+ * @param {string} [title] - Modal title
+ * @returns {Promise<'save'|'discard'|null>} The answer; null to stay where they are.
+ */
+export async function showSaveChanges(message, title = t('Unsaved changes')) {
+  // @ts-ignore - showModal is defined above
+  const answer = await window.showModal({
+    title,
+    message,
+    type: 'confirm',
+    confirmText: t('Save'),
+    cancelText: t('Cancel'),
+    alternativeText: t("Don't Save"),
+    alternativeDanger: true,
+  });
+  if (answer === true) return 'save';
+  if (answer === 'alternative') return 'discard';
+  return null;
+}
+// @ts-ignore - Extending window object
+window.showSaveChanges = showSaveChanges;
 
 /**
  * Show a prompt modal with a single text field.

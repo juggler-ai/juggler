@@ -718,6 +718,36 @@ const SHORTCUT_DEFS = [
     allowInInput: false,
   },
   {
+    id: 'file-toggle-preview',
+    label: markForTranslation('Edit or preview a pinned file'),
+    description: markForTranslation('In a File pin, open the file for editing, or switch between the editor '
+      + 'and the preview of a Markdown or HTML file. Works while focus is in the pin.'),
+    category: markForTranslation('Editing'),
+    // ⇧⌘V / Ctrl+Shift+V is the Markdown preview key of the editors people
+    // know it from. In a text field it is the browser's paste-as-plain-text,
+    // which a code editor's paste already is, and the native Edit menu's
+    // Paste and Match Style is ⌥⇧⌘V, so nothing is lost by taking it there.
+    defaultBinding: { mod: true, shift: true, key: 'v' },
+    allowInInput: true,
+    // Dispatched by the File pin, which owns the key while focus is inside it
+    // and only then: anywhere else it is the field's paste.
+    external: true,
+  },
+  {
+    id: 'file-toggle-wrap',
+    label: markForTranslation('Wrap long lines'),
+    description: markForTranslation('In a File pin\u2019s editor, wrap long lines at the edge of the pin, '
+      + 'or let them run on and scroll sideways. Works while focus is in the editor.'),
+    category: markForTranslation('Editing'),
+    // ⌥Z / Alt+Z, the word-wrap toggle of the editors people know it from. On
+    // macOS it would type Ω, which nobody means in a code editor; the Option
+    // binding matches by physical key there (eventMatchesBinding).
+    defaultBinding: { alt: true, shift: false, key: 'z' },
+    allowInInput: true,
+    // Dispatched by the File pin's editor, and only while focus is in it.
+    external: true,
+  },
+  {
     id: 'zoom-in',
     label: markForTranslation('Zoom in'),
     description: markForTranslation('Increase the interface zoom level.'),

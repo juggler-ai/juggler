@@ -470,18 +470,21 @@ func TestWriteFileKeepFormat(t *testing.T) {
 	}
 	long := strings.Repeat("x", MaxLineLength+50)
 
+	// format is what the raw read reports of the file, "encoding/lineEndings":
+	// what an editor shows of the layout the save keeps.
 	for _, tc := range []struct {
 		name       string
 		seed, want []byte
+		format     string
 	}{
-		{"lf", []byte("alpha\nbeta\n"), []byte("alpha\nBETA\n")},
-		{"crlf", []byte("alpha\r\nbeta\r\n"), []byte("alpha\r\nBETA\r\n")},
-		{"mixed endings go to LF", []byte("alpha\r\nbeta\n"), []byte("alpha\nBETA\n")},
-		{"utf-8 bom", []byte("\xEF\xBB\xBFalpha\nbeta\n"), []byte("\xEF\xBB\xBFalpha\nBETA\n")},
-		{"utf-8 bom crlf", []byte("\xEF\xBB\xBFalpha\r\nbeta\r\n"), []byte("\xEF\xBB\xBFalpha\r\nBETA\r\n")},
-		{"utf-16le crlf", utf16(unicode.LittleEndian, "alpha\r\nbeta\r\n"), utf16(unicode.LittleEndian, "alpha\r\nBETA\r\n")},
-		{"utf-16be", utf16(unicode.BigEndian, "alpha\nbeta\n"), utf16(unicode.BigEndian, "alpha\nBETA\n")},
-		{"long line", []byte(long + "\nbeta\n"), []byte(long + "\nBETA\n")},
+		{"lf", []byte("alpha\nbeta\n"), []byte("alpha\nBETA\n"), "utf-8/lf"},
+		{"crlf", []byte("alpha\r\nbeta\r\n"), []byte("alpha\r\nBETA\r\n"), "utf-8/crlf"},
+		{"mixed endings go to LF", []byte("alpha\r\nbeta\n"), []byte("alpha\nBETA\n"), "utf-8/mixed"},
+		{"utf-8 bom", []byte("\xEF\xBB\xBFalpha\nbeta\n"), []byte("\xEF\xBB\xBFalpha\nBETA\n"), "utf-8-bom/lf"},
+		{"utf-8 bom crlf", []byte("\xEF\xBB\xBFalpha\r\nbeta\r\n"), []byte("\xEF\xBB\xBFalpha\r\nBETA\r\n"), "utf-8-bom/crlf"},
+		{"utf-16le crlf", utf16(unicode.LittleEndian, "alpha\r\nbeta\r\n"), utf16(unicode.LittleEndian, "alpha\r\nBETA\r\n"), "utf-16le/crlf"},
+		{"utf-16be", utf16(unicode.BigEndian, "alpha\nbeta\n"), utf16(unicode.BigEndian, "alpha\nBETA\n"), "utf-16be/lf"},
+		{"long line", []byte(long + "\nbeta\n"), []byte(long + "\nBETA\n"), "utf-8/lf"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			name := strings.NewReplacer(" ", "-").Replace(tc.name) + ".txt"
@@ -498,6 +501,10 @@ func TestWriteFileKeepFormat(t *testing.T) {
 			loaded := read.(map[string]any)
 			content := loaded["content"].(string)
 			baseline := loaded["contentHash"].(string)
+			format, _ := loaded["textFormat"].(map[string]string)
+			if got := format["encoding"] + "/" + format["lineEndings"]; got != tc.format {
+				t.Fatalf("textFormat: got %q, want %q", got, tc.format)
+			}
 
 			// A stale baseline is refused, by code, and leaves the bytes alone.
 			_, err = ops.Execute(context.Background(), "writeFile", map[string]any{

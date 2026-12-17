@@ -6,10 +6,15 @@
 import PinboardItemType from 'juggler/pinboard-item-type';
 import { translator } from 'juggler/i18n';
 import { basename } from 'juggler/item-utils';
-import { buildPickerPanel, createElement, injectStylesOnce, languageForPath } from 'juggler/ui';
+import {
+  buildPickerPanel, createElement, createFileView, injectStylesOnce, languageForPath, shortcutMatches,
+} from 'juggler/ui';
+import { createFileSource } from 'juggler/file-source';
 import { stat } from 'juggler/ops';
 import { fetchLiveFile, renderLiveFileBody } from '../lib/live-file.js';
-import { MAX_EDITABLE_BYTES, openFileEditSession } from '../lib/file-pin-editor.js';
+import { MAX_EDITABLE_BYTES, openFileEditSession, wrapsByDefault } from '../lib/file-pin-editor.js';
+import { formatIndentation, parseIndentation } from '../lib/editor-indent.js';
+import { withShortcut } from '../lib/editor-status-bar.js';
 import { absoluteFilePinPath, comparablePath, filePinPath, normalizeFilePinParameters } from '../lib/file-pin-config.js';
 import { pathPinController } from '../lib/path-pin.js';
 import { createPinRefresh } from '../lib/pin-refresh.js';
@@ -23,6 +28,11 @@ injectStylesOnce('file-pin-styles', `
   flex-direction: column;
   gap: var(--space-8);
   height: 100%;
+}
+
+/* Focusable only so a click in the file keeps the pin's keys in the pin. */
+.file-pin:focus {
+  outline: none;
 }
 
 /* The view is at least as tall as the pin, so a viewer whose content has no
@@ -187,8 +197,8 @@ class FilePin extends PinboardItemType {
   normalizeConfig(config) {
     const base = normalizeFilePinParameters(config);
     // A folder is shown in a file browser, whose arrangement is kept beside
-    // the path; a file has none to keep.
-    return base ? { ...base, ...browserFieldsOf(config) } : null;
+    // the path; a file keeps the editor's settings instead.
+    return base ? { ...base, ...browserFieldsOf(config), ...editorFieldsOf(config) } : null;
   }
 
   /**
@@ -274,6 +284,7 @@ class FilePin extends PinboardItemType {
     let context = pinContext;
 
     const body = createElement('div', 'file-pin');
+    body.tabIndex = -1;
     container.replaceChildren(body);
 
     /** Stops whatever the arrival check is waiting on: its next round's timer, or the watch for the pin being shown. */
@@ -562,14 +573,22 @@ class FilePin extends PinboardItemType {
       if (resume?.dirty) reopening = resume;
       const path = absoluteFilePinPath(context.pin.config, context.active);
       try {
+        const userInitiated = userMade(context.pin.config);
         const session = await openFileEditSession({
           path,
           language: languageForPath(path),
-          userInitiated: userMade(context.pin.config),
+          userInitiated,
           resume,
           restored,
           recovery: context.services.editRecovery,
           signal: context.signal,
+          settings: editorSettingsOf(context.pin.config),
+          // In place: the editor already shows what it is writing down.
+          onSettingsChange: (settings) => {
+            if (!live()) return;
+            void context.updateConfig(withEditorSettings(context.pin.config, settings), { inPlace: true });
+          },
+          preview: previewFor(path, userInitiated),
           onStateChange: () => { if (live()) context.actionsChanged?.(); },
         });
         if (!live()) {
@@ -599,25 +618,60 @@ class FilePin extends PinboardItemType {
     };
 
     /**
-     * Leave edit mode, asking first when that would lose unsaved work.
+     * Leave edit mode, asking first when that would lose unsaved work: save
+     * it, throw it away, or stay.
      * @returns {Promise<void>}
      */
     const stopEditing = async () => {
-      if (!editing) return;
-      if (editing.isDirty()) {
+      const session = editing;
+      if (!session) return;
+      if (session.isDirty()) {
         const name = basename(editingPath) || editingPath;
-        const confirm = /** @type {any} */ (window).showConfirm;
-        const discard = await confirm?.(
-          t('Discard your unsaved changes to {name}?', { name }),
-          t('Unsaved changes'),
-          { confirmText: t('Discard'), danger: true },
-        );
-        if (discard !== true || !live()) return;
-        editing?.forget();
+        const ask = /** @type {any} */ (window).showSaveChanges;
+        const answer = await ask?.(t('Save your changes to {name}?', { name }), t('Unsaved changes'));
+        if (!live() || editing !== session) return;
+        if (answer === 'save') {
+          await session.save();
+          // A save that was refused (the file changed on disk, or could not be
+          // written) leaves the work unsaved, and the bar says why: stay with it.
+          if (!live() || editing !== session || session.isDirty()) return;
+        } else if (answer === 'discard') {
+          session.forget();
+        } else {
+          return;
+        }
       }
+      // The editor had the keys; the pin keeps them, so the same key opens it again.
+      const hadFocus = body.contains(document.activeElement);
       dropEditor();
+      if (hadFocus) body.focus();
       await refresh.now();
     };
+
+    // The pin's own keys, while focus is anywhere in it: the editor, the
+    // preview, or the file shown read-only.
+    body.addEventListener('keydown', (event) => {
+      if (event.isComposing) return;
+      /** @type {(() => void)|null} */
+      let act = null;
+      if (shortcutMatches('file-toggle-preview', event)) {
+        // To the editor from the file as shown, and between the editor and
+        // its preview; a file with no preview has nowhere else to go.
+        if (editing?.canPreview()) {
+          const session = editing;
+          act = () => session.togglePreview();
+        } else if (!editing && editable) {
+          act = () => { void startEditing(); };
+        }
+      } else if (shortcutMatches('file-toggle-wrap', event) && editing && !editing.isPreviewing()) {
+        const session = editing;
+        act = () => session.toggleWrap();
+      }
+      if (!act) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) act();
+    });
 
     /**
      * Reopen the editor on unsaved work the host kept a copy of, when no
@@ -665,6 +719,7 @@ class FilePin extends PinboardItemType {
       getActions: () => {
         if (editing) {
           const session = editing;
+          const previewing = session.isPreviewing();
           return [
             {
               id: 'save',
@@ -673,13 +728,27 @@ class FilePin extends PinboardItemType {
               disabled: !session.isDirty() || session.isSaving(),
               run: () => session.save(),
             },
-            { id: 'done', label: t('Done'), primary: true, run: stopEditing },
+            // Labelled for where it goes, as the viewer's Source/Preview is.
+            ...(session.canPreview() ? [{
+              id: 'toggle-preview',
+              label: previewing ? t('Edit') : t('Preview'),
+              title: withShortcut(previewing ? t('Back to editing') : t('Preview your changes'), 'file-toggle-preview'),
+              primary: true,
+              run: () => session.togglePreview(),
+            }] : []),
+            { id: 'done', label: t('Done'), title: t('Stop editing'), primary: true, run: stopEditing },
             ...(controller.getActions?.() || []),
           ];
         }
         return [
           ...viewActions.map((action) => ({ ...action, primary: true })),
-          ...(editable ? [{ id: 'edit', label: t('Edit'), primary: true, run: () => startEditing() }] : []),
+          ...(editable ? [{
+            id: 'edit',
+            label: t('Edit'),
+            title: withShortcut(t('Edit this file'), 'file-toggle-preview'),
+            primary: true,
+            run: () => startEditing(),
+          }] : []),
           ...(controller.getActions?.() || []),
         ];
       },
@@ -718,6 +787,92 @@ function projectRelative(path, project) {
  */
 function userMade(config) {
   return config?.agentRequested !== true;
+}
+
+/**
+ * The editor's fields of a pin config, cleaned, or nothing when it has none:
+ * `wrap` once the reader has switched it either way, `indent` (`tabs:4`) once
+ * they have picked one, `whitespace` while it is on. Config is persisted state,
+ * so anything else is dropped.
+ * @param {Record<string, unknown>|null|undefined} config - A stored config.
+ * @returns {{wrap?: boolean, indent?: string, whitespace?: true}} The editor's fields.
+ */
+function editorFieldsOf(config) {
+  const indentation = parseIndentation(config?.indent);
+  return {
+    ...(typeof config?.wrap === 'boolean' ? { wrap: config.wrap } : {}),
+    ...(indentation ? { indent: formatIndentation(indentation) } : {}),
+    ...(config?.whitespace === true ? { whitespace: true } : {}),
+  };
+}
+
+/**
+ * The settings the editor opens with, from the pin's config; nothing when
+ * the reader has never changed one, so the editor uses the language's own.
+ * @param {Record<string, unknown>} config - The pin's config.
+ * @returns {import('../lib/file-pin-editor.js').FileEditSettings|undefined} The settings.
+ */
+function editorSettingsOf(config) {
+  const fields = editorFieldsOf(config);
+  if (!Object.keys(fields).length) return undefined;
+  return {
+    wrap: fields.wrap ?? wrapsByDefault(languageForPath(filePinPath(config))),
+    indentation: parseIndentation(fields.indent),
+    whitespace: fields.whitespace === true,
+  };
+}
+
+/**
+ * A pin's config with the editor's settings written in.
+ * @param {Record<string, unknown>} config - The pin's config.
+ * @param {import('../lib/file-pin-editor.js').FileEditSettings} settings - What the editor reported.
+ * @returns {Record<string, unknown>} The config to store.
+ */
+function withEditorSettings(config, settings) {
+  const rest = Object.fromEntries(Object.entries(config || {})
+    .filter(([key]) => key !== 'wrap' && key !== 'indent' && key !== 'whitespace'));
+  return {
+    ...rest,
+    wrap: settings.wrap,
+    ...(settings.indentation ? { indent: formatIndentation(settings.indentation) } : {}),
+    ...(settings.whitespace ? { whitespace: true } : {}),
+  };
+}
+
+/**
+ * How the editor previews a file that has a rendered form: as its viewer
+ * draws it, with no Source/Preview switch of the viewer's own, since the
+ * editor is the source. Markdown is drawn from the document as it stands; a
+ * page is loaded from disk, beside the files it links to, so its preview is of
+ * the file as last saved.
+ * @param {string} path - The file.
+ * @param {boolean} userInitiated - Whether the user named it, so it may be read outside the project.
+ * @returns {import('../lib/file-pin-editor.js').FileEditPreview|undefined} The preview, or none.
+ */
+function previewFor(path, userInitiated) {
+  const markdown = /\.(md|markdown|mdx)$/i.test(path);
+  if (!markdown && !/\.html?$/i.test(path)) return undefined;
+  return {
+    live: markdown,
+    render: (host, text) => {
+      const view = /** @type {any} */ (createFileView());
+      view.showPath = false;
+      view.viewActions = null;
+      view.setSource(createFileSource({
+        path,
+        absPath: path,
+        text,
+        size: text.length,
+        isBinary: false,
+        exists: true,
+        lineOffset: 1,
+        totalLines: text.split('\n').length,
+        access: userInitiated ? { userInitiated: true } : {},
+      }));
+      host.replaceChildren(view);
+      return () => view.remove();
+    },
+  };
 }
 
 /**

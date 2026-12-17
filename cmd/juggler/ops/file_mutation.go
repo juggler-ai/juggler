@@ -178,6 +178,32 @@ const (
 type textFormat struct {
 	encoding textEncoding
 	crlf     bool
+	// mixed is some lines CRLF and some LF: written back LF-normalized, like
+	// any file that is not pure-CRLF, but worth telling a reader apart from LF.
+	mixed bool
+}
+
+// report is the format as a raw read gives it to an editor, to say what a save
+// will keep: the encoding ("utf-8", "utf-8-bom", "utf-16le", "utf-16be") and
+// the line endings ("lf", "crlf", "mixed").
+func (f textFormat) report() map[string]string {
+	encoding := "utf-8"
+	switch f.encoding {
+	case encodingUTF8BOM:
+		encoding = "utf-8-bom"
+	case encodingUTF16LE:
+		encoding = "utf-16le"
+	case encodingUTF16BE:
+		encoding = "utf-16be"
+	}
+	endings := "lf"
+	switch {
+	case f.crlf:
+		endings = "crlf"
+	case f.mixed:
+		endings = "mixed"
+	}
+	return map[string]string{"encoding": encoding, "lineEndings": endings}
 }
 
 // detectTextFormat reads the layout of an existing file's raw bytes. Line
@@ -196,6 +222,7 @@ func detectTextFormat(raw []byte) textFormat {
 	text := string(decodeTextBytes(raw))
 	crlfCount := strings.Count(text, "\r\n")
 	f.crlf = crlfCount > 0 && crlfCount == strings.Count(text, "\n")
+	f.mixed = crlfCount > 0 && !f.crlf
 	return f
 }
 

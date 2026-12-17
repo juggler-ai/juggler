@@ -510,6 +510,8 @@ class PinboardPanel extends JugglerElement {
     this.on(this, 'pinboard-add', (e) => this._openPicker(/** @type {CustomEvent} */ (e).detail?.anchor || null));
     // A card the empty board draws in place of a pin.
     this.on(this, 'pinboard-pick', (e) => { void this._add(/** @type {CustomEvent} */ (e).detail.typeId); });
+    // A pin started or stopped holding unsaved work: its tab says so.
+    this.on(this, 'pinboard-unsaved-change', () => this.render());
 
     // On the panel rather than the document, which is the whole of how the board
     // and its pins share a keyboard: a pin's own handler sits deeper in the tree,
@@ -834,6 +836,7 @@ class PinboardPanel extends JugglerElement {
         id: pin.id,
         title: described.title,
         badge: described.badge,
+        unsaved: /** @type {any} */ (this._content).showsUnsaved?.(pin) === true,
         icon: described.icon,
         colour: described.colour,
         section: described.section,

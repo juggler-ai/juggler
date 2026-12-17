@@ -361,6 +361,12 @@ class PinboardContent extends JugglerElement {
      */
     this._viewStates = new Map();
     /**
+     * Whether the pin on screen holds unsaved work, as it last said
+     * ({@link showsUnsaved}); null until it is first asked.
+     * @type {{id: string, unsaved: boolean}|null} @private
+     */
+    this._unsavedOnScreen = null;
+    /**
      * The configs the mounted pin has written `inPlace` and whose echo from the
      * store has not come back yet, oldest first, each in {@link canonicalConfig}
      * form. An echo of one of these is the pin's own state coming home, and must
@@ -1407,7 +1413,10 @@ class PinboardContent extends JugglerElement {
       // Only the pin on screen has a toolbar to redraw; a retained one is asked
       // again when it is shown.
       actionsChanged: () => {
-        if (!signal.aborted && this._abort === abort && this._controller) this._renderActions();
+        if (!signal.aborted && this._abort === abort && this._controller) {
+          this._renderActions();
+          this._noteUnsaved();
+        }
       },
     };
   }
@@ -1514,6 +1523,34 @@ class PinboardContent extends JugglerElement {
       console.error(`[Pinboard] Item type "${pin.type}" failed to say whether it holds unsaved work:`, err);
       return false;
     }
+  }
+
+  /**
+   * Whether a pin's tab marks it as holding unsaved work. For the pin on
+   * screen this is what it last said when its actions changed — the moment a
+   * pin's unsaved state can change — rather than asked on every redraw of the
+   * board, since asking means its view state, which may be a whole document.
+   * @param {{id: string, type: string}} pin - A pin on the board.
+   * @returns {boolean} True when its tab should say so.
+   */
+  showsUnsaved(pin) {
+    if (this._pin?.id !== pin.id || !this._controller) return this.hasUnsavedChanges(pin);
+    if (this._unsavedOnScreen?.id !== pin.id) this._unsavedOnScreen = { id: pin.id, unsaved: this.hasUnsavedChanges(pin) };
+    return this._unsavedOnScreen.unsaved;
+  }
+
+  /**
+   * Ask the pin on screen again whether it holds unsaved work, and tell the
+   * board when the answer changed, for its tab to say so.
+   * @private
+   */
+  _noteUnsaved() {
+    const pin = this._pin;
+    if (!pin) return;
+    const unsaved = this.hasUnsavedChanges(pin);
+    if (this._unsavedOnScreen?.id === pin.id && this._unsavedOnScreen.unsaved === unsaved) return;
+    this._unsavedOnScreen = { id: pin.id, unsaved };
+    this.dispatchEvent(new CustomEvent('pinboard-unsaved-change', { detail: { pinId: pin.id }, bubbles: true }));
   }
 
   /**

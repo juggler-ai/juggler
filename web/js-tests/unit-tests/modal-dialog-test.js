@@ -20,7 +20,9 @@ import { assert, waitFor } from '../utilities/test-helpers.js';
 import { isolateFocus } from '../utilities/isolate-focus.js';
 import { underPseudoLocale, assertPseudoLocalized } from '../utilities/pseudo-locale.js';
 import { pseudoLocalize } from '../../sdk/lib/i18n.js';
-import { showAlert, showConfirm, showPrompt, showChoice, showFormDialog } from '../../js/components/modal-dialog.js';
+import {
+  showAlert, showConfirm, showPrompt, showChoice, showFormDialog, showSaveChanges,
+} from '../../js/components/modal-dialog.js';
 
 /** Remove every dialog, answering any that is open so no caller is left waiting. */
 function clearAllDialogs() {
@@ -101,6 +103,19 @@ export async function runTests() {
     const buttons = [...el.querySelectorAll('.modal-footer button')].map((b) => b.textContent);
     assert(JSON.stringify(buttons) === JSON.stringify(['Keep', 'Delete']),
       `expected the caller's labels, got ${JSON.stringify(buttons)}`);
+  });
+
+  await run('the save-changes dialog offers Don\'t Save, Cancel and Save, and says which was pressed', async () => {
+    for (const [label, want] of [['Save', 'save'], ["Don't Save", 'discard'], ['Cancel', null]]) {
+      const answer = showSaveChanges('Save your changes?');
+      const el = await openDialog();
+      const buttons = /** @type {HTMLButtonElement[]} */ ([...el.querySelectorAll('.modal-footer button')]);
+      assert(JSON.stringify(buttons.map((b) => b.textContent)) === JSON.stringify(["Don't Save", 'Cancel', 'Save']),
+        `the three answers, Don't Save apart: got ${JSON.stringify(buttons.map((b) => b.textContent))}`);
+      buttons.find((b) => b.textContent === label)?.click();
+      const got = await answer;
+      assert(got === want, `${label} answers ${JSON.stringify(want)}, got ${JSON.stringify(got)}`);
+    }
   });
 
   await run('a form dialog tags its buttons, restyles its confirm live, and tells its Cancel', async () => {

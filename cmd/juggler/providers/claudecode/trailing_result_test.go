@@ -21,7 +21,9 @@ const queryTrailer = `{"type":"result","subtype":"success","result":"first run's
 	`"usage":{"input_tokens":104,"cache_read_input_tokens":5882974,"cache_creation_input_tokens":165590,"output_tokens":54949}}`
 
 // oneCallTurnLines is one complete API call ending at end_turn, with per-call
-// usage on message_start and message_delta as the real CLI reports it.
+// usage on message_start and message_delta as the real CLI reports it, closed by
+// the message_stop the API always sends after message_delta. A read returns at
+// message_delta, so that message_stop is still waiting when the next read starts.
 func oneCallTurnLines(text string, cacheRead int) []string {
 	mk := func(v map[string]any) string { b, _ := json.Marshal(v); return string(b) }
 	usage := map[string]any{"input_tokens": 2, "cache_read_input_tokens": cacheRead, "cache_creation_input_tokens": 4434, "output_tokens": 332}
@@ -31,6 +33,7 @@ func oneCallTurnLines(text string, cacheRead int) []string {
 		mk(map[string]any{"type": "stream_event", "event": map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "text_delta", "text": text}}}),
 		mk(map[string]any{"type": "stream_event", "event": map[string]any{"type": "content_block_stop", "index": 0}}),
 		mk(map[string]any{"type": "stream_event", "event": map[string]any{"type": "message_delta", "delta": map[string]any{"stop_reason": "end_turn"}, "usage": usage}}),
+		mk(map[string]any{"type": "stream_event", "event": map[string]any{"type": "message_stop"}}),
 	}
 }
 
@@ -93,8 +96,10 @@ func TestQueryTrailerIsNotTheNextTurn(t *testing.T) {
 		t.Fatalf("second read usage = cacheRead %d, output %d; want this call's 179333 / 332, not the previous query's totals",
 			second.CacheReadTokens, second.OutputTokens)
 	}
-	if len(content) != 0 {
-		t.Fatalf("%d line(s) left unread after the resumed turn", len(content))
+	// Only the resumed call's own message_stop may be left: it follows the
+	// message_delta the read returned at.
+	if len(content) != 1 {
+		t.Fatalf("%d line(s) left unread after the resumed turn, want only its message_stop", len(content))
 	}
 }
 

@@ -6,6 +6,8 @@ the current release). The project follows semantic versioning.
 
 ## [Unreleased]
 
+- Fixed Claude Code sub-threads reporting a false "Compaction can't make room" error
+
 ## [0.8.7] - 2026-12-15
 
 - GPT-6.2 and GPT-6.3 models available through Codex (ChatGPT plan)

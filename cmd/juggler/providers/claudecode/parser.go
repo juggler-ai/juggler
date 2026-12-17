@@ -154,7 +154,8 @@ type turnResult struct {
 	// stream-event numbers and ignore the result-envelope ones.
 	usageFromStream bool
 
-	// streamed records that this read has seen a stream_event, and resultSeen
+	// streamed records that this read has seen a stream_event other than a
+	// leftover message_stop, and resultSeen
 	// that it has seen a `result` envelope — between them, whether the read
 	// ended in a way that leaves the query's envelope still to come.
 	streamed   bool
@@ -597,10 +598,14 @@ func (c *Client) processStreamLineWithEarlyReturn(line string, result *turnResul
 		return false, 0, c.onResultLine(&msg, result)
 	case "stream_event":
 		// A new query is streaming, so any envelope owed by the last one is not
-		// coming: the CLI writes it before anything of the next.
-		result.streamed = true
-		if live := c.liveProcess(); live != nil {
-			live.resultOwed = false
+		// coming: the CLI writes it before anything of the next. message_stop is
+		// the exception: it closes the call whose message_delta ended the last
+		// read, so it arrives between that read and the envelope it still owes.
+		if msg.Event == nil || msg.Event.Type != "message_stop" {
+			result.streamed = true
+			if live := c.liveProcess(); live != nil {
+				live.resultOwed = false
+			}
 		}
 		return c.handleStreamEvent(msg.Event, result, callback)
 	case "control_request", "control_response", "control_cancel_request":

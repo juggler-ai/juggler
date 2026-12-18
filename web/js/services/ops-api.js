@@ -1849,6 +1849,19 @@ export async function revealPath(params) {
 }
 
 // ============================================================================
+// Machine Operations
+// ============================================================================
+
+/**
+ * Read what the server's machine is and how busy it is.
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<import('juggler/services').MachineStatus>} One reading.
+ */
+export async function machineStatus(signal) {
+  return callOp('machine', 'status', {}, signal);
+}
+
+// ============================================================================
 // Project Environment Operations
 // ============================================================================
 

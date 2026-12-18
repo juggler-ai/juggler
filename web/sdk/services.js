@@ -385,6 +385,56 @@
  */
 
 /**
+ * One reading of the machine the server runs on — for a window on another
+ * computer, the remote one. A figure the platform cannot give is absent, never
+ * zero: say nothing about it rather than showing an idle CPU or an empty disk.
+ * @typedef {object} MachineStatus
+ * @property {string} [hostname] - The machine's host name
+ * @property {string} os - Go's name for the OS: 'darwin', 'linux', 'windows'…
+ * @property {string} [osName] - How the OS names itself: 'macOS', 'Ubuntu', 'Windows'
+ * @property {string} [osVersion] - Its version: '26.1', '24.04', '11 (26100)'
+ * @property {string} arch - Go's name for the architecture: 'arm64', 'amd64'
+ * @property {string} [cpuModel] - The processor's name
+ * @property {number} cpus - Logical cores
+ * @property {number} [uptimeSeconds] - Since the machine booted
+ * @property {number} [cpuPercent] - How much of all the cores was busy, 0-100, over the last few seconds
+ * @property {[number, number, number]} [load] - The 1, 5 and 15 minute load averages (not on Windows)
+ * @property {number} [memoryUsed] - Bytes in use, not counting cache the system can give back
+ * @property {number} [memoryTotal] - Bytes of RAM
+ * @property {number} [diskFree] - Bytes still writable on the volume the project is on
+ * @property {number} [diskTotal] - That volume's size in bytes
+ * @property {number} [netRxRate] - Bytes per second received over the physical interfaces
+ * @property {number} [netTxRate] - Bytes per second sent over them
+ */
+
+/**
+ * One reading, as kept for drawing how the machine has been doing: the
+ * figures that move, each absent where the reading lacked it.
+ * @typedef {object} MachineSample
+ * @property {number} at - When it was read, Unix ms
+ * @property {number} [cpuPercent] - As in {@link MachineStatus}
+ * @property {number} [memoryPercent] - Memory in use, 0-100
+ * @property {number} [netRxRate] - As in {@link MachineStatus}
+ * @property {number} [netTxRate] - As in {@link MachineStatus}
+ */
+
+/**
+ * The machine the server runs on, read every few seconds while something
+ * watches and the window is visible — one reader for the window, however many
+ * surfaces watch.
+ * @typedef {object} MachineService
+ * @property {() => MachineStatus|null} status - The latest reading; null until one has come back.
+ * @property {() => MachineSample[]} history - The last few minutes of readings,
+ *   oldest first. It restarts after a gap — a window hidden for a while — rather
+ *   than joining across it.
+ * @property {() => string} error - The last reading's failure, or ''. The previous
+ *   reading is kept beside it.
+ * @property {(listener: () => void) => (() => void)} onChange - Called after each
+ *   reading. Watching is what makes it read; returns an unsubscribe function,
+ *   and the host also drops the subscription on teardown.
+ */
+
+/**
  * One comment written against a diff, on its way to the conversation. A superset
  * of what the diff renderer draws: it also carries where the comment came from
  * and when, which is what it takes to find it again and to send it.
@@ -580,6 +630,7 @@
  * @property {ContextItemsService} contextItems - The conversation's context items
  * @property {JobsService} jobs - The server's jobs, of every kind
  * @property {TasksService} tasks - The background tasks this conversation is running
+ * @property {MachineService} machine - The server's machine: what it is and how busy
  * @property {ReviewService} review - The unsent review comments on the thread being read
  * @property {TopicsService} topics - Events the server pushes, by topic and key
  * @property {TerminalsService} terminals - The server's terminals, watched and typed into

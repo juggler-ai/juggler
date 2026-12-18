@@ -31,6 +31,10 @@ const CORE_TEXT = [
   'Commands running in this project appear here.', "Couldn't check what's running. {error}",
   "Couldn't stop it. {error}", "Only what this project's conversations started, and only while it runs.",
   'background', 'foreground', 'python', 'this conversation', 'Untitled', 'No conversation',
+  '{days}d {hours}h', 'Uptime', '{model}, {count, plural, one {# core} other {# cores}}',
+  '{count, plural, one {# core} other {# cores}}', '{size} RAM', 'CPU', 'Load average {one}, {five}, {fifteen}',
+  'Memory', '{used} of {total}', 'Disk', '{free} free of {total}', 'The volume this project is on', 'Network',
+  '↓ {rate}/s', '↑ {rate}/s', 'This machine', "Couldn't read this machine's status. {error}",
 ];
 
 /**
@@ -104,6 +108,10 @@ export async function runTests(_ctx) {
    * @param {object} [options] - Failure levers.
    * @param {string} [options.error] - What `tasks.error` should report.
    * @param {Error} [options.stopFails] - Make `tasks.stop` reject with this.
+   * @param {any} [options.machine] - What `machine.status` should return; no
+   *   `machine` service at all when absent.
+   * @param {string} [options.machineError] - What `machine.error` should report.
+   * @param {any[]} [options.history] - What `machine.history` should return.
    * @returns {any} The body, controller and the levers a test needs.
    */
   function mount(list, options = {}) {
@@ -118,7 +126,11 @@ export async function runTests(_ctx) {
     const stopped = [];
     let current = list;
     let error = options.error || '';
+    /** @type {(() => void)[]} */
+    const machineListeners = [];
+    let machineStatus = options.machine ?? null;
 
+    /** @type {any} */
     const services = {
       files: { onChange: () => () => {} },
       contextItems: { find: () => null, onChange: () => () => {}, reveal: () => {} },
@@ -153,6 +165,24 @@ export async function runTests(_ctx) {
         },
       },
     };
+    if ('machine' in options || 'machineError' in options) {
+      services.machine = {
+        status: () => machineStatus,
+        history: () => options.history ?? [],
+        error: () => options.machineError || '',
+        /**
+         * @param {() => void} listener - Called after a reading.
+         * @returns {() => void} Unsubscribe.
+         */
+        onChange: (listener) => {
+          machineListeners.push(listener);
+          return () => {
+            const at = machineListeners.indexOf(listener);
+            if (at >= 0) machineListeners.splice(at, 1);
+          };
+        },
+      };
+    }
 
     const controller = /** @type {any} */ (pin.mount(body, /** @type {any} */ ({
       pin: { id: 'pin_test', type: 'tasks', config: {} },
@@ -182,6 +212,27 @@ export async function runTests(_ctx) {
       /** @param {string} next - The new check failure. */
       setError: (next) => { error = next; },
       fireChange: () => { for (const listener of [...listeners]) listener(); },
+      machineWatchers: () => machineListeners.length,
+      /** @param {any} next - The machine's next reading. */
+      readMachine: (next) => {
+        machineStatus = next;
+        for (const listener of [...machineListeners]) listener();
+      },
+      /**
+       * @returns {Record<string, {value: string, detail: string, bar: number|null, graph: boolean, high: boolean}>}
+       *   The tiles shown, by name.
+       */
+      meters: () => Object.fromEntries([...body.querySelectorAll('.tasks-pin__tile')].map((el) => {
+        const tile = /** @type {HTMLElement} */ (el);
+        const fill = /** @type {HTMLElement|null} */ (tile.querySelector('.tasks-pin__bar-fill'));
+        return [tile.dataset.meter, {
+          value: tile.querySelector('.tasks-pin__tile-value')?.textContent || '',
+          detail: tile.querySelector('.tasks-pin__tile-detail')?.textContent || '',
+          bar: fill ? parseFloat(fill.style.width) : null,
+          graph: tile.querySelector('.tasks-pin__graph') !== null,
+          high: tile.classList.contains('tasks-pin__tile--high'),
+        }];
+      })),
       teardown: () => {
         try {
           controller.teardown?.();
@@ -502,6 +553,142 @@ export async function runTests(_ctx) {
     assert(m.watchers() === 0, `expected none after teardown, got ${m.watchers()}`);
   });
 
+  // --- the machine ----------------------------------------------------------
+
+  const GB = 1024 ** 3;
+  /**
+   * A whole reading, as the server sends one.
+   * @param {object} [overrides] - What this case changes.
+   * @returns {any} The reading.
+   */
+  const reading = (overrides = {}) => ({
+    hostname: 'build-box', os: 'linux', osName: 'Ubuntu', osVersion: '24.04', arch: 'amd64',
+    cpuModel: 'AMD EPYC 7763', cpus: 16, uptimeSeconds: 3 * 86400 + 4 * 3600 + 120,
+    cpuPercent: 42.4, load: [1.5, 2.25, 3],
+    memoryUsed: 8 * GB, memoryTotal: 16 * GB,
+    diskFree: 5 * GB, diskTotal: 100 * GB,
+    netRxRate: 2048, netTxRate: 512,
+    ...overrides,
+  });
+
+  await test('the machine is named and measured above the tasks', () => {
+    const m = mount([task('npm run build')], { machine: reading() });
+    const section = m.body.querySelector('.tasks-pin__machine');
+    if (!section) throw new Error('expected the machine section');
+    assert(m.body.querySelector('.tasks-pin')?.firstElementChild === section, 'the machine comes before the list');
+    assert(section.querySelector('.tasks-pin__host')?.textContent === 'build-box', 'the host is named');
+    const identity = section.querySelector('.tasks-pin__identity')?.textContent || '';
+    for (const words of ['Ubuntu 24.04 amd64', 'AMD EPYC 7763, 16 cores', '16.0 GB RAM']) {
+      assert(identity.includes(words), `expected ${JSON.stringify(words)} in ${JSON.stringify(identity)}`);
+    }
+    const uptime = [...section.querySelectorAll('.tasks-pin__uptime > *')].map((el) => el.textContent);
+    assert(JSON.stringify(uptime) === '["Uptime","3d 4h"]', `uptime: ${JSON.stringify(uptime)}`);
+    const meters = m.meters();
+    assert(JSON.stringify(Object.keys(meters)) === '["cpu","memory","disk","network"]',
+      `expected the four tiles in order, got ${JSON.stringify(Object.keys(meters))}`);
+    assert(meters.cpu.value === '42%' && meters.cpu.detail === '16 cores' && meters.cpu.graph && !meters.cpu.high,
+      `cpu: ${JSON.stringify(meters.cpu)}`);
+    assert(meters.memory.value === '50%' && meters.memory.detail === '8.0 GB of 16.0 GB' && meters.memory.graph,
+      `memory: ${JSON.stringify(meters.memory)}`);
+    // The disk is how full it is, not how free, and too slow-moving to graph.
+    assert(meters.disk.value === '95%' && meters.disk.detail === '5.0 GB free of 100.0 GB'
+      && meters.disk.bar === 95 && !meters.disk.graph && meters.disk.high,
+    `disk: ${JSON.stringify(meters.disk)}`);
+    assert(meters.network.value === '↓ 2.0 KB/s' && meters.network.detail === '↑ 512 B/s' && meters.network.graph,
+      `network: ${JSON.stringify(meters.network)}`);
+    const cpuHint = /** @type {HTMLElement} */ (m.body.querySelector('[data-meter="cpu"]')).title;
+    assert(cpuHint === 'Load average 1.50, 2.25, 3.00', `cpu hint: ${JSON.stringify(cpuHint)}`);
+    assert(m.rows().length === 1, 'and the task list is still there');
+    m.teardown();
+  });
+
+  await test('a figure the platform cannot give has no meter, rather than one reading zero', () => {
+    const m = mount([], {
+      machine: reading({ cpuPercent: undefined, load: undefined, netRxRate: undefined, netTxRate: undefined, cpuModel: '', hostname: '' }),
+    });
+    assert(JSON.stringify(Object.keys(m.meters())) === '["memory","disk"]',
+      `expected only memory and disk, got ${JSON.stringify(Object.keys(m.meters()))}`);
+    assert(/** @type {HTMLElement} */ (m.body.querySelector('.tasks-pin__host')).hidden === true, 'no host name, nothing in its place');
+    const identity = m.body.querySelector('.tasks-pin__identity')?.textContent || '';
+    assert(identity.includes('16 cores') && !identity.includes(','),
+      `cores without a model name: ${JSON.stringify(identity)}`);
+    m.teardown();
+  });
+
+  await test('a new reading rewrites the meters in place', () => {
+    const m = mount([], { machine: reading() });
+    const before = m.body.querySelector('[data-meter="cpu"]');
+    m.readMachine(reading({ cpuPercent: 95 }));
+    const after = m.body.querySelector('[data-meter="cpu"]');
+    assert(before === after, 'a reading must not rebuild the meter');
+    assert(m.meters().cpu.value === '95%' && m.meters().cpu.high, `cpu: ${JSON.stringify(m.meters().cpu)}`);
+    m.teardown();
+  });
+
+  await test('the graphs draw the recent readings, newest at the right edge', () => {
+    const history = [
+      { at: 1, cpuPercent: 0, memoryPercent: 50, netRxRate: 0, netTxRate: 0 },
+      { at: 2, cpuPercent: 50, memoryPercent: 50, netRxRate: 4096, netTxRate: 1024 },
+      { at: 3, cpuPercent: 100, memoryPercent: 50, netRxRate: 8192, netTxRate: 2048 },
+    ];
+    const m = mount([], { machine: reading(), history });
+    const paths = (/** @type {string} */ key) => [...m.body.querySelectorAll(`[data-meter="${key}"] .tasks-pin__graph path`)]
+      .map((p) => p.getAttribute('d') || '');
+    const [, cpuLine] = paths('cpu');
+    // Three readings: the last at x 39 (the right edge), 100% near the top.
+    assert(cpuLine === 'M37,100.0L38,53.0L39,6.0', `cpu line: ${JSON.stringify(cpuLine)}`);
+    // Network scales to its busiest reading, and draws sent as a second line.
+    const [, received, sent] = paths('network');
+    assert(received.endsWith('L39,6.0') && sent.endsWith('L39,76.5'), `network: ${JSON.stringify([received, sent])}`);
+    m.teardown();
+  });
+
+  await test('with one reading there is nothing to draw yet', () => {
+    const m = mount([], { machine: reading(), history: [{ at: 1, cpuPercent: 40 }] });
+    const d = m.body.querySelector('[data-meter="cpu"] .tasks-pin__graph-line')?.getAttribute('d');
+    assert(d === '', `a single point is not a line: ${JSON.stringify(d)}`);
+    m.teardown();
+  });
+
+  await test('the list is headed and counted, since the board draws no title bar', () => {
+    assert(TasksPin.MANIFEST.toolbar === false, 'the pin heads itself');
+    const m = mount([task('a'), task('b')]);
+    const head = m.body.querySelector('.tasks-pin__section-head');
+    const count = /** @type {HTMLElement} */ (head?.querySelector('.tasks-pin__count'));
+    assert(head?.querySelector('.tasks-pin__section-title')?.textContent === 'Running tasks', 'expected the title');
+    assert(!count.hidden && count.textContent === '2', `expected a count of two, got ${JSON.stringify(count.textContent)}`);
+    m.setTasks([]);
+    m.fireChange();
+    assert(count.hidden === true, 'no count with nothing running');
+    m.teardown();
+  });
+
+  await test('before the first reading, and without a machine service, there is no machine section', () => {
+    const waiting = mount([], { machine: null });
+    assert(waiting.body.querySelector('.tasks-pin__machine') === null, 'nothing to show yet');
+    waiting.teardown();
+    const without = mount([]);
+    assert(without.body.querySelector('.tasks-pin__machine') === null, 'a host without the service');
+    without.teardown();
+  });
+
+  await test("a failed reading is reported beside the last one, and the tasks stay", () => {
+    const m = mount([task('npm run build')], { machine: reading(), machineError: 'op timed out' });
+    const text = m.text();
+    assert(text.includes("Couldn't read this machine's status") && text.includes('op timed out'),
+      `expected the failure in plain English with its own words:\n${text}`);
+    assert(m.body.querySelector('.tasks-pin__machine') !== null, 'the last reading is kept');
+    assert(m.rows().length === 1, 'the task list is untouched');
+    m.teardown();
+  });
+
+  await test('teardown stops reading the machine', () => {
+    const m = mount([], { machine: reading() });
+    assert(m.machineWatchers() === 1, `expected one machine watcher, got ${m.machineWatchers()}`);
+    m.teardown();
+    assert(m.machineWatchers() === 0, `expected none after teardown, got ${m.machineWatchers()}`);
+  });
+
   // --- en-XA ----------------------------------------------------------------
 
   await test('en-XA: the tab, every state, groups, row controls, kinds, elapsed times and errors are translated', async () => {
@@ -515,7 +702,10 @@ export async function runTests(_ctx) {
        * @param {HTMLElement} body - The pin's body.
        */
       const collect = (where, body) => {
-        shownStrings(body, '.tasks-pin__command, .tasks-pin__tool, .tasks-pin__label, .tasks-pin__title')
+        shownStrings(body, '.tasks-pin__command, .tasks-pin__tool, .tasks-pin__label, .tasks-pin__title, .tasks-pin__host, .tasks-pin__os, '
+          // Percentages and counts are numbers in the locale's format, not messages.
+          + '[data-meter="cpu"] .tasks-pin__tile-value, [data-meter="memory"] .tasks-pin__tile-value, '
+          + '[data-meter="disk"] .tasks-pin__tile-value, .tasks-pin__count')
           .forEach((s, i) => { shown[`${where} ${i}`] = s; });
       };
 
@@ -548,6 +738,14 @@ export async function runTests(_ctx) {
       assert(running.body.querySelector('.tasks-pin__error'), 'expected the check error');
       collect('running', running.body);
       running.teardown();
+
+      const machine = mount([], { machine: reading({ hostname: '7', osName: '7', osVersion: '7', arch: '7', cpuModel: '7' }), machineError: '7' });
+      assert(machine.body.querySelectorAll('.tasks-pin__tile').length === 4, 'expected four tiles');
+      collect('machine', machine.body);
+      const hours = mount([], { machine: reading({ uptimeSeconds: 7200 }) });
+      shown['uptime hours'] = hours.body.querySelector('.tasks-pin__uptime-value')?.textContent || '';
+      hours.teardown();
+      machine.teardown();
 
       const failing = mount([task('7')], { stopFails: new Error('7') });
       failing.stopButtons()[0].click();

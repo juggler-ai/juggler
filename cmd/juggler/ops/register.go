@@ -32,6 +32,9 @@ func RegisterAll() {
 	Register("os", func(scope PathScope) Operations {
 		return NewOSOperations(scope)
 	})
+	Register("machine", func(scope PathScope) Operations {
+		return NewMachineOperations(scope)
+	})
 	RegisterWith("trash", trashRegistration)
 	RegisterWith("rename", renameRegistration)
 	Register("webfetch", func(scope PathScope) Operations {

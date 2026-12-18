@@ -7,6 +7,6 @@
 export default {
   id: 'tasks',
   single: true,
-  description: "Every command this project's conversations are running, background or foreground, grouped by conversation.",
+  description: "Every command this project's conversations are running, background or foreground, grouped by conversation, beneath the machine's CPU, memory, disk and network status.",
   parameters: { type: 'object', properties: {}, required: [] },
 };

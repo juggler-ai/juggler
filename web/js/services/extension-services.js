@@ -29,7 +29,7 @@ import jobsService from './jobs-service.js';
 import { createTopicsService } from './topics.js';
 import { createTerminalsService } from './terminals.js';
 import { visibleWorkspaceId, onVisibleWorkspaceChange } from './visible-workspace.js';
-import { shellListProcesses, shellStopProcess } from './ops-api.js';
+import { machineStatus, shellListProcesses, shellStopProcess } from './ops-api.js';
 import { discardEditRecovery, loadEditRecovery, saveEditRecovery } from './edit-recovery.js';
 import { findNearestContextItem, focusedThreadItemId, THREAD_FOCUS_CHANGED } from './nearest-context-item.js';
 import { satelliteLink } from './pinboard-link.js';
@@ -376,6 +376,125 @@ export const taskInventory = {
   },
 };
 
+// --- the machine reader ------------------------------------------------------
+
+/** How often the machine is read while something watches. */
+const MACHINE_POLL_MS = 3000;
+
+/** How many readings are kept for graphs: three minutes' worth. */
+const MACHINE_HISTORY = 60;
+
+/**
+ * How long a gap between readings may be before the history behind it is
+ * dropped — a window that was hidden for a while would otherwise draw the
+ * minutes it did not watch as one straight line.
+ */
+const MACHINE_HISTORY_GAP_MS = 10 * MACHINE_POLL_MS;
+
+/**
+ * The server's machine, as last read: one reader for the window, however many
+ * surfaces watch it. It reads only while something watches and the document is
+ * visible — figures nobody can see are not worth a request every few seconds —
+ * and reads at once when the document comes back. What was read is forgotten
+ * when the last watcher leaves.
+ */
+export const machineReader = {
+  /** @type {import('juggler/services').MachineStatus|null} */
+  status: null,
+  error: '',
+  /** @type {import('juggler/services').MachineSample[]} The recent readings, oldest first. */
+  history: [],
+  /** @type {Set<() => void>} */
+  watchers: new Set(),
+  /** @type {ReturnType<typeof setTimeout>|null} */
+  timer: null,
+  /** True while a reading is out, so a slow server gets one request at a time. */
+  reading: false,
+  /** Counts starts, so a reading that outlives its watchers is not kept. */
+  generation: 0,
+  /** @type {(() => void)|null} */
+  unlisten: null,
+  /** @type {(signal?: AbortSignal) => Promise<any>} Swapped by tests. */
+  read: machineStatus,
+
+  async poll() {
+    this.timer = null;
+    if (this.reading || !this.watchers.size) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    const generation = this.generation;
+    this.reading = true;
+    try {
+      const answer = await this.read();
+      if (generation !== this.generation) return;
+      this.status = answer && typeof answer === 'object' ? answer : null;
+      this.error = '';
+      if (this.status) this.remember(this.status, Date.now());
+    } catch (err) {
+      if (generation !== this.generation) return;
+      this.error = errorText(err);
+    } finally {
+      this.reading = false;
+    }
+    for (const watcher of [...this.watchers]) watcher();
+    this.schedule();
+  },
+
+  /**
+   * Add a reading to the history the graphs are drawn from.
+   * @param {import('juggler/services').MachineStatus} status - The reading.
+   * @param {number} at - When it came back, Unix ms.
+   * @returns {void}
+   */
+  remember(status, at) {
+    const last = this.history[this.history.length - 1];
+    if (last && at - last.at > MACHINE_HISTORY_GAP_MS) this.history = [];
+    this.history.push({
+      at,
+      cpuPercent: status.cpuPercent,
+      memoryPercent: status.memoryTotal && status.memoryUsed ? (100 * status.memoryUsed) / status.memoryTotal : undefined,
+      netRxRate: status.netRxRate,
+      netTxRate: status.netTxRate,
+    });
+    if (this.history.length > MACHINE_HISTORY) this.history.splice(0, this.history.length - MACHINE_HISTORY);
+  },
+
+  schedule() {
+    if (this.timer === null && this.watchers.size) this.timer = setTimeout(() => { void this.poll(); }, MACHINE_POLL_MS);
+  },
+
+  /**
+   * Watch it. Reading starts with the first watcher and stops after the last.
+   * @param {() => void} watcher - Called after each reading.
+   * @returns {() => void} Stop watching.
+   */
+  watch(watcher) {
+    this.watchers.add(watcher);
+    if (!this.unlisten) {
+      const onVisible = () => {
+        if (document.hidden) return;
+        if (this.timer !== null) clearTimeout(this.timer);
+        void this.poll();
+      };
+      document.addEventListener('visibilitychange', onVisible);
+      this.unlisten = () => document.removeEventListener('visibilitychange', onVisible);
+      void this.poll();
+    }
+    return () => {
+      this.watchers.delete(watcher);
+      if (this.watchers.size || !this.unlisten) return;
+      this.unlisten();
+      this.unlisten = null;
+      if (this.timer !== null) clearTimeout(this.timer);
+      this.timer = null;
+      this.generation++;
+      this.reading = false;
+      this.status = null;
+      this.error = '';
+      this.history = [];
+    };
+  },
+};
+
 // --- the services ------------------------------------------------------------
 
 /**
@@ -605,6 +724,16 @@ export function createExtensionServices(host) {
           if (thread?.cancelTaskOutputDelivery?.(taskId)) return;
         }
         await shellStopProcess({ id: taskId });
+      },
+    },
+
+    machine: {
+      status: () => (machineReader.status ? { ...machineReader.status } : null),
+      history: () => machineReader.history.map((sample) => ({ ...sample })),
+      error: () => machineReader.error,
+      onChange: (listener) => {
+        const unwatch = machineReader.watch(() => notify(listener, [], 'a machine reading'));
+        return tiedTo(signal, unwatch);
       },
     },
 

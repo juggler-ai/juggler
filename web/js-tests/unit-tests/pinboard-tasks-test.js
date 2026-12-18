@@ -34,7 +34,7 @@ import pinboardItemRegistry from '../../js/registries/pinboard-item-registry.js'
 import wsService, { WebSocketService } from '../../js/services/websocket.js';
 import PinboardItemType from 'juggler/pinboard-item-type';
 import { resolveToolTarget } from '../../js/components/pinboard-content.js';
-import { taskInventory } from '../../js/services/extension-services.js';
+import { machineReader, taskInventory } from '../../js/services/extension-services.js';
 
 /** The context the probe was mounted with. */
 const probe = { context: /** @type {any} */ (null) };
@@ -533,6 +533,100 @@ export async function runTests() {
       probe.context = null;
     }
   }
+
+  // --- the machine reader ---------------------------------------------------
+  // One reader serves the window. Reading too much has no symptom — a request
+  // every few seconds from a hidden window, or from a board nobody has open —
+  // so what it must not do is asserted here, against a stand-in for the op.
+
+  /**
+   * Swap the reader's op for one the case answers by hand.
+   * @returns {{calls: number, answer: (value: any) => void, restore: () => void}} The levers.
+   */
+  const stubMachine = () => {
+    const original = machineReader.read;
+    /** @type {((value: any) => void)[]} */
+    const pending = [];
+    const lever = {
+      calls: 0,
+      /** @param {any} value - Settle the oldest outstanding read with this. */
+      answer: (value) => { pending.shift()?.(value); },
+      restore: () => { machineReader.read = original; },
+    };
+    machineReader.read = () => {
+      lever.calls++;
+      return new Promise((resolve) => { pending.push(resolve); });
+    };
+    return lever;
+  };
+
+  await run('the machine is read at once for the first watcher, one request at a time', async () => {
+    const op = stubMachine();
+    let told = 0;
+    const unwatch = machineReader.watch(() => { told++; });
+    try {
+      assert(op.calls === 1, `expected one read on watching, got ${op.calls}`);
+      const second = machineReader.watch(() => {});
+      void machineReader.poll();
+      assert(op.calls === 1, `a read while one is out must wait for it, got ${op.calls}`);
+      second();
+      op.answer({ os: 'linux', arch: 'amd64', cpus: 4 });
+      await waitFor(() => told === 1, 'the watcher to hear the reading');
+      assert(machineReader.status?.cpus === 4, `expected the reading kept, got ${JSON.stringify(machineReader.status)}`);
+      assert(machineReader.timer !== null, 'the next reading should be scheduled');
+      assert(machineReader.history.length === 1, `expected the reading kept for the graphs, got ${machineReader.history.length}`);
+    } finally {
+      unwatch();
+      op.restore();
+    }
+  });
+
+  await run('when the last watcher leaves, reading stops and a late answer is not kept', async () => {
+    const op = stubMachine();
+    const unwatch = machineReader.watch(() => {});
+    try {
+      unwatch();
+      assert(machineReader.timer === null, 'nothing should be scheduled with nobody watching');
+      op.answer({ os: 'linux', arch: 'amd64', cpus: 4 });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      assert(machineReader.status === null, `a reading nobody waited for was kept: ${JSON.stringify(machineReader.status)}`);
+      assert(machineReader.history.length === 0, 'a reading nobody waited for must not reach the graphs');
+      assert(machineReader.timer === null, 'a late answer must not start the clock again');
+    } finally {
+      op.restore();
+    }
+  });
+
+  await run('the graphs restart after a gap rather than joining across it, and keep only the recent past', () => {
+    const saved = machineReader.history;
+    try {
+      machineReader.history = [];
+      const reading = /** @type {any} */ ({ os: 'linux', arch: 'amd64', cpus: 1, cpuPercent: 10, memoryUsed: 1, memoryTotal: 4 });
+      for (let i = 0; i < 70; i++) machineReader.remember(reading, i * 3000);
+      assert(machineReader.history.length === 60, `expected three minutes kept, got ${machineReader.history.length}`);
+      assert(machineReader.history[0].memoryPercent === 25, `memory as a share: ${machineReader.history[0].memoryPercent}`);
+      machineReader.remember(reading, 69 * 3000 + 60000);
+      assert(machineReader.history.length === 1, `a minute unwatched should restart the graph, got ${machineReader.history.length}`);
+    } finally {
+      machineReader.history = saved;
+    }
+  });
+
+  await run('a hidden window does not read the machine', () => {
+    const op = stubMachine();
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    let unwatch = () => {};
+    try {
+      unwatch = machineReader.watch(() => {});
+      assert(op.calls === 0, `a hidden window read the machine ${op.calls} time(s)`);
+    } finally {
+      unwatch();
+      // The own property shadows Document.prototype's getter; removing it
+      // puts the real one back.
+      delete (/** @type {any} */ (document)).hidden;
+      op.restore();
+    }
+  });
 
   return { passed, failed, errors };
 }

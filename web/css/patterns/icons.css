@@ -112,6 +112,7 @@
 
 /* Plugin icons - shared base styles (size controlled by parent context) */
 .icon-terminal,
+.icon-chip,
 .icon-document,
 .icon-grep,
 .icon-checklist,
@@ -135,6 +136,12 @@
 /* Terminal - execute action, python context item */
 .icon-terminal {
     mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M480-160v-80h320v80H480ZM220-320l-56-56 183-184-183-184 56-56 240 240-240 240Z'/%3E%3C/svg%3E") center/contain no-repeat;
+}
+
+/* Chip (Material Symbols "memory") - Running tasks pin: the machine and what
+   it is running, told apart from the terminal's prompt */
+.icon-chip {
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M360-360v-240h240v240H360Zm80-80h80v-80h-80v80Zm-80 320v-80h-80q-33 0-56.5-23.5T200-280v-80h-80v-80h80v-80h-80v-80h80v-80q0-33 23.5-56.5T280-760h80v-80h80v80h80v-80h80v80h80q33 0 56.5 23.5T760-680v80h80v80h-80v80h80v80h-80v80q0 33-23.5 56.5T680-200h-80v80h-80v-80h-80v80h-80Zm320-160v-400H280v400h400ZM480-480Z'/%3E%3C/svg%3E") center/contain no-repeat;
 }
 
 /* Document - file-content context item */

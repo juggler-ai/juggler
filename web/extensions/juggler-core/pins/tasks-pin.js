@@ -4,7 +4,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import PinboardItemType from 'juggler/pinboard-item-type';
-import { translator } from 'juggler/i18n';
+import { formatNumber, translator } from 'juggler/i18n';
+import { formatFileSizeForDisplay } from 'juggler/item-utils';
 import { createElement, errorText, injectStylesOnce } from 'juggler/ui';
 import { reconcileParts, reconcileRows, setText } from '../lib/reconcile.js';
 import { pinEmpty } from '../lib/pin-empty.js';
@@ -17,6 +18,178 @@ injectStylesOnce('tasks-pin-styles', `
   flex-direction: column;
   gap: var(--space-12);
   height: 100%;
+}
+
+.tasks-pin__machine {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.tasks-pin__hero {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-16);
+  min-width: 0;
+}
+
+.tasks-pin__hero-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.tasks-pin__host {
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tasks-pin__identity {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-6);
+  color: var(--text-tertiary);
+  font-size: var(--font-size-xs);
+}
+
+.tasks-pin__identity > * + *::before {
+  content: "·";
+  margin-right: var(--space-6);
+}
+
+.tasks-pin__uptime {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.tasks-pin__uptime-label {
+  color: var(--text-tertiary);
+  font-size: var(--font-size-xs);
+}
+
+.tasks-pin__uptime-value {
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* A strip of readings ruled like a table. Each cell draws the rule on its
+   left and top; the strip clips the ones that would fall outside it, so the
+   rules stay between cells however the grid wraps. */
+.tasks-pin__tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  overflow: hidden;
+  border-block: 0.0625rem solid var(--border-subtle);
+}
+
+.tasks-pin__tile {
+  --tone: var(--text-secondary);
+
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-12) var(--space-14);
+  box-shadow: -0.0625rem 0 0 var(--border-subtle), 0 -0.0625rem 0 var(--border-subtle);
+}
+
+.tasks-pin__tile--high {
+  --tone: var(--warning);
+}
+
+.tasks-pin__tile-label {
+  color: var(--text-tertiary);
+  font-size: var(--font-size-xs);
+}
+
+.tasks-pin__tile-value {
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-medium);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--leading-snug);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tasks-pin__tile--high .tasks-pin__tile-value {
+  color: var(--warning);
+}
+
+.tasks-pin__tile-detail {
+  overflow: hidden;
+  color: var(--text-tertiary);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tasks-pin__graph {
+  display: block;
+  width: 100%;
+  height: 1.75rem;
+  margin-top: auto;
+  padding-top: var(--space-8);
+  overflow: visible;
+}
+
+.tasks-pin__graph-area {
+  fill: color-mix(in srgb, var(--tone) 8%, transparent);
+}
+
+.tasks-pin__graph-line {
+  fill: none;
+  stroke: var(--tone);
+  stroke-linejoin: round;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.tasks-pin__graph-line--second {
+  stroke: var(--text-tertiary);
+  stroke-dasharray: 2 2;
+}
+
+.tasks-pin__bar {
+  height: 0.125rem;
+  margin-top: auto;
+  overflow: hidden;
+  background: var(--border-subtle);
+}
+
+.tasks-pin__bar-fill {
+  height: 100%;
+  background: var(--tone);
+  transition: width var(--duration-slower) var(--ease-out);
+}
+
+.tasks-pin__section-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-8);
+  margin: var(--space-4) 0 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+
+.tasks-pin__count {
+  color: var(--text-tertiary);
+  font-weight: var(--font-weight-normal);
+  font-variant-numeric: tabular-nums;
 }
 
 .tasks-pin__groups {
@@ -198,6 +371,292 @@ function kindWord(kind) {
   }
 }
 
+/** A tile at or past this share of full is drawn in the warning colour. */
+const HIGH_SHARE = 0.9;
+
+/** How many readings a graph spans: two minutes at one every three seconds. */
+const GRAPH_POINTS = 40;
+
+/** The smallest rate a network graph's height stands for, so an idle line lies flat. */
+const NETWORK_FLOOR = 1024;
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/**
+ * How long the machine has been up, in the two coarsest units that say
+ * something: "22d 22h", "3h 5m", "12m".
+ * @param {number} seconds - Since boot.
+ * @returns {string} The words.
+ */
+function uptimeWords(seconds) {
+  const minutes = Math.floor(seconds / 60);
+  const hours = Math.floor(minutes / 60);
+  const days = Math.floor(hours / 24);
+  let duration;
+  if (days > 0) duration = t('{days}d {hours}h', { days, hours: hours % 24 });
+  else if (hours > 0) duration = t('{hours}h {minutes}m', { hours, minutes: minutes % 60 });
+  else duration = t('{minutes}m', { minutes });
+  return duration;
+}
+
+/**
+ * A share of a whole as a percentage in the UI language, to the whole number.
+ * @param {number} share - 0 to 1.
+ * @returns {string} The percentage.
+ */
+function percent(share) {
+  return formatNumber(share, { style: 'percent', maximumFractionDigits: 0 });
+}
+
+/**
+ * The words under the host name, each its own field so the line can wrap
+ * between them: OS, processor, memory. A field the server could not read is
+ * left out.
+ * @param {import('juggler/services').MachineStatus} status - The reading.
+ * @returns {import('../lib/reconcile.js').PartSpec[]} The fields.
+ */
+function identityFields(status) {
+  /** @type {import('../lib/reconcile.js').PartSpec[]} */
+  const fields = [];
+  const addIdentityField = (/** @type {string} */ key, /** @type {string} */ className, /** @type {string} */ text) => {
+    fields.push({ key, build: () => createElement('span', className), fill: (el) => setText(el, text) });
+  };
+  const os = [status.osName || status.os, status.osVersion, status.arch].filter(Boolean).join(' ');
+  if (os) addIdentityField('os', 'tasks-pin__os', os);
+  if (status.cpus > 0) {
+    addIdentityField('cpu', 'tasks-pin__cpu', status.cpuModel
+      ? t('{model}, {count, plural, one {# core} other {# cores}}', { model: status.cpuModel, count: status.cpus })
+      : t('{count, plural, one {# core} other {# cores}}', { count: status.cpus }));
+  }
+  if (status.memoryTotal) addIdentityField('ram', 'tasks-pin__ram', t('{size} RAM', { size: formatFileSizeForDisplay(status.memoryTotal) }));
+  return fields;
+}
+
+/**
+ * @typedef {object} Graph
+ * @property {number[][]} series - One or two lines, oldest reading first
+ * @property {number} max - The value the graph's full height stands for
+ */
+
+/**
+ * @typedef {object} Tile
+ * @property {string} key - Which one
+ * @property {string} label - What it measures
+ * @property {string} value - Its headline figure
+ * @property {string} detail - The line under it
+ * @property {string} [hint] - More about it, on hover
+ * @property {boolean} high - Past HIGH_SHARE, so drawn in the warning colour
+ * @property {Graph} [graph] - Its recent history, for a figure that moves
+ * @property {number} [bar] - How full it is, 0 to 1, for one that barely does
+ */
+
+/**
+ * The machine's tiles, for the figures the reading has: a figure the platform
+ * could not give has no tile rather than one that reads zero.
+ * @param {import('juggler/services').MachineStatus} status - The latest reading.
+ * @param {import('juggler/services').MachineSample[]} history - Recent readings, oldest first.
+ * @returns {Tile[]} The tiles, in a fixed order.
+ */
+function machineTiles(status, history) {
+  const recent = history.slice(-GRAPH_POINTS);
+  /**
+   * @param {(sample: import('juggler/services').MachineSample) => number|undefined} pick - The figure to draw.
+   * @returns {number[]} That figure across the recent readings that have it.
+   */
+  const line = (pick) => /** @type {number[]} */ (recent.map(pick).filter((n) => typeof n === 'number'));
+  const size = (/** @type {number} */ bytes) => formatFileSizeForDisplay(Math.round(bytes));
+  /** @type {Tile[]} */
+  const tiles = [];
+  if (typeof status.cpuPercent === 'number') {
+    const share = Math.min(1, Math.max(0, status.cpuPercent / 100));
+    const load = status.load;
+    const average = (/** @type {number} */ n) => formatNumber(n, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    tiles.push({
+      key: 'cpu',
+      label: t('CPU'),
+      value: percent(share),
+      detail: t('{count, plural, one {# core} other {# cores}}', { count: status.cpus }),
+      hint: load
+        ? t('Load average {one}, {five}, {fifteen}', { one: average(load[0]), five: average(load[1]), fifteen: average(load[2]) })
+        : undefined,
+      high: share >= HIGH_SHARE,
+      graph: { series: [line((s) => s.cpuPercent)], max: 100 },
+    });
+  }
+  if (status.memoryTotal && status.memoryUsed) {
+    const share = Math.min(1, status.memoryUsed / status.memoryTotal);
+    tiles.push({
+      key: 'memory',
+      label: t('Memory'),
+      value: percent(share),
+      detail: t('{used} of {total}', { used: size(status.memoryUsed), total: size(status.memoryTotal) }),
+      high: share >= HIGH_SHARE,
+      graph: { series: [line((s) => s.memoryPercent)], max: 100 },
+    });
+  }
+  if (status.diskTotal && typeof status.diskFree === 'number') {
+    const share = Math.min(1, Math.max(0, 1 - status.diskFree / status.diskTotal));
+    tiles.push({
+      key: 'disk',
+      label: t('Disk'),
+      value: percent(share),
+      detail: t('{free} free of {total}', { free: size(status.diskFree), total: size(status.diskTotal) }),
+      hint: t('The volume this project is on'),
+      high: share >= HIGH_SHARE,
+      bar: share,
+    });
+  }
+  if (typeof status.netRxRate === 'number' && typeof status.netTxRate === 'number') {
+    const received = line((s) => s.netRxRate);
+    const sent = line((s) => s.netTxRate);
+    tiles.push({
+      key: 'network',
+      label: t('Network'),
+      value: t('↓ {rate}/s', { rate: size(status.netRxRate) }),
+      detail: t('↑ {rate}/s', { rate: size(status.netTxRate) }),
+      high: false,
+      graph: { series: [received, sent], max: Math.max(NETWORK_FLOOR, ...received, ...sent) },
+    });
+  }
+  return tiles;
+}
+
+/**
+ * The path data for one line of a graph, and for the area under it. The newest
+ * reading sits at the right edge, so a graph with little history yet fills in
+ * from the right rather than stretching a few points across the width.
+ * @param {number[]} values - The line, oldest first.
+ * @param {number} max - What the full height stands for.
+ * @returns {{line: string, area: string}} Path data in a (GRAPH_POINTS - 1) by
+ *   100 box; both empty for fewer than two points.
+ */
+export function graphPaths(values, max) {
+  const points = values.slice(-GRAPH_POINTS);
+  if (points.length < 2 || !(max > 0)) return { line: '', area: '' };
+  const right = GRAPH_POINTS - 1;
+  const first = right - (points.length - 1);
+  // A little headroom, so a line at full height is not cut by the edge.
+  const xy = points.map((v, i) => `${first + i},${(100 - Math.min(1, Math.max(0, v / max)) * 94).toFixed(1)}`);
+  return { line: `M${xy.join('L')}`, area: `M${first},100L${xy.join('L')}L${right},100Z` };
+}
+
+/**
+ * One tile's element: label, headline figure, detail line, and along the
+ * bottom either a graph or a bar. Which of the two is fixed per tile.
+ * @param {Tile} tile - The tile.
+ * @returns {HTMLElement} Its element.
+ */
+function buildTile(tile) {
+  const el = createElement('div', 'tasks-pin__tile');
+  el.append(
+    createElement('div', 'tasks-pin__tile-label'),
+    createElement('div', 'tasks-pin__tile-value'),
+    createElement('div', 'tasks-pin__tile-detail')
+  );
+  if (tile.graph) {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.classList.add('tasks-pin__graph');
+    svg.setAttribute('viewBox', `0 0 ${GRAPH_POINTS - 1} 100`);
+    svg.setAttribute('preserveAspectRatio', 'none');
+    svg.setAttribute('aria-hidden', 'true');
+    const area = document.createElementNS(SVG_NS, 'path');
+    area.classList.add('tasks-pin__graph-area');
+    const first = document.createElementNS(SVG_NS, 'path');
+    first.classList.add('tasks-pin__graph-line');
+    const second = document.createElementNS(SVG_NS, 'path');
+    second.classList.add('tasks-pin__graph-line', 'tasks-pin__graph-line--second');
+    svg.append(area, first, second);
+    el.appendChild(svg);
+  } else {
+    const bar = createElement('div', 'tasks-pin__bar');
+    bar.appendChild(createElement('div', 'tasks-pin__bar-fill'));
+    el.appendChild(bar);
+  }
+  return el;
+}
+
+/**
+ * Set an attribute only when it differs, so a reading that changed nothing
+ * touches nothing.
+ * @param {Element} el - The element.
+ * @param {string} name - The attribute.
+ * @param {string} value - Its value.
+ * @returns {void}
+ */
+function setAttr(el, name, value) {
+  if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+}
+
+/**
+ * Write a tile's reading into its element.
+ * @param {HTMLElement} el - The tile's element.
+ * @param {Tile} tile - Its reading.
+ * @returns {void}
+ */
+function fillTile(el, tile) {
+  if (el.dataset.meter !== tile.key) el.dataset.meter = tile.key;
+  el.classList.toggle('tasks-pin__tile--high', tile.high);
+  setText(/** @type {HTMLElement} */ (el.querySelector('.tasks-pin__tile-label')), tile.label);
+  setText(/** @type {HTMLElement} */ (el.querySelector('.tasks-pin__tile-value')), tile.value);
+  setText(/** @type {HTMLElement} */ (el.querySelector('.tasks-pin__tile-detail')), tile.detail);
+  if (tile.hint) {
+    if (el.title !== tile.hint) el.title = tile.hint;
+  } else if (el.hasAttribute('title')) {
+    el.removeAttribute('title');
+  }
+  if (tile.graph) {
+    // buildTile made all three for every tile with a graph.
+    const [area, first, second] = /** @type {[Element, Element, Element]} */ (/** @type {unknown} */ (
+      Array.from(el.querySelectorAll('.tasks-pin__graph path'))));
+    const [main = [], other = []] = tile.graph.series;
+    const drawn = graphPaths(main, tile.graph.max);
+    setAttr(area, 'd', drawn.area);
+    setAttr(first, 'd', drawn.line);
+    setAttr(second, 'd', graphPaths(other, tile.graph.max).line);
+  }
+  if (typeof tile.bar === 'number') {
+    const fill = /** @type {HTMLElement} */ (el.querySelector('.tasks-pin__bar-fill'));
+    const width = `${(tile.bar * 100).toFixed(1)}%`;
+    if (fill.style.width !== width) fill.style.width = width;
+  }
+}
+
+/**
+ * The machine's header: the host's name over what it is, and opposite them
+ * how long it has been up.
+ * @returns {HTMLElement} The header.
+ */
+function buildHero() {
+  const hero = createElement('div', 'tasks-pin__hero');
+  const text = createElement('div', 'tasks-pin__hero-text');
+  text.append(createElement('div', 'tasks-pin__host'), createElement('div', 'tasks-pin__identity'));
+  const uptime = createElement('div', 'tasks-pin__uptime');
+  uptime.append(createElement('span', 'tasks-pin__uptime-label'), createElement('span', 'tasks-pin__uptime-value'));
+  hero.append(text, uptime);
+  return hero;
+}
+
+/**
+ * Write a reading into the header. A host name or uptime the server could not
+ * read leaves its place empty and hidden.
+ * @param {HTMLElement} hero - The header.
+ * @param {import('juggler/services').MachineStatus} status - The reading.
+ * @returns {void}
+ */
+function fillHero(hero, status) {
+  const host = /** @type {HTMLElement} */ (hero.querySelector('.tasks-pin__host'));
+  const hostname = status.hostname || '';
+  setText(host, hostname);
+  if (host.title !== hostname) host.title = hostname;
+  if (host.hidden === Boolean(hostname)) host.hidden = !hostname;
+  reconcileParts(/** @type {HTMLElement} */ (hero.querySelector('.tasks-pin__identity')), identityFields(status));
+  const uptime = /** @type {HTMLElement} */ (hero.querySelector('.tasks-pin__uptime'));
+  const up = status.uptimeSeconds ? uptimeWords(status.uptimeSeconds) : '';
+  setText(/** @type {HTMLElement} */ (uptime.querySelector('.tasks-pin__uptime-label')), t('Uptime'));
+  setText(/** @type {HTMLElement} */ (uptime.querySelector('.tasks-pin__uptime-value')), up);
+  if (uptime.hidden === Boolean(up)) uptime.hidden = !up;
+}
+
 /**
  * One task's card: the command it is running, then a line of what is known about
  * it — the tool it came from, what it was for, how long it has been at it — and
@@ -345,6 +804,11 @@ function groupByConversation(tasks) {
  * It lists what Juggler started. A shell command that daemonised something, or
  * anything started outside Juggler, is not here and cannot be — nothing ties a
  * process on this machine to a conversation unless Juggler started it.
+ *
+ * Above the list is the machine those tasks run on — the server's, which for a
+ * window on another computer is the remote one: what it is, and how busy its
+ * CPU, memory, the project's disk and its network are. It is read every few
+ * seconds only while the pin is open and the window visible.
  * @class
  * @augments PinboardItemType
  */
@@ -354,11 +818,15 @@ class TasksPin extends PinboardItemType {
     id: 'tasks',
     name: 'Running tasks',
     version: '2.0.0',
-    description: 'Every command the conversations are running, each with a Stop',
+    description: "Every command the conversations are running, each with a Stop, and the machine's status",
     order: 30,
-    icon: 'icon-terminal',
+    icon: 'icon-chip',
     color: 'var(--pin-colour-tasks)',
     defaultPin: true,
+    // The pin heads itself: the machine it describes, then its own list's
+    // title. It holds no processes, so the board's bar would carry only a
+    // repeat of the tab's name.
+    toolbar: false,
   };
 
   /**
@@ -480,6 +948,60 @@ class TasksPin extends PinboardItemType {
       /** @type {import('../lib/reconcile.js').PartSpec[]} */
       const parts = [];
 
+      // The machine first: on a window onto another computer it says which
+      // one, and how much room it has left for what is running below.
+      const machine = context.services.machine;
+      const status = machine?.status() ?? null;
+      const machineError = machine?.error() || '';
+      if (status) {
+        const history = machine?.history?.() ?? [];
+        parts.push({
+          key: 'machine',
+          build: () => {
+            const section = createElement('section', 'tasks-pin__machine');
+            section.append(buildHero(), createElement('div', 'tasks-pin__tiles'));
+            return section;
+          },
+          fill: (el) => {
+            const label = t('This machine');
+            if (el.getAttribute('aria-label') !== label) el.setAttribute('aria-label', label);
+            fillHero(/** @type {HTMLElement} */ (el.querySelector('.tasks-pin__hero')), status);
+            reconcileRows(
+              /** @type {HTMLElement} */ (el.querySelector('.tasks-pin__tiles')),
+              machineTiles(status, history),
+              (tile) => tile.key,
+              buildTile,
+              fillTile
+            );
+          },
+        });
+      }
+      if (machineError) {
+        parts.push({
+          key: 'machine-error',
+          build: () => createElement('div', 'tasks-pin__error'),
+          fill: (el) => setText(el, t("Couldn't read this machine's status. {error}", { error: machineError })),
+        });
+      }
+
+      // The board draws no title bar for this pin, so the list names itself,
+      // with how many there are once there are any.
+      const count = tasks ? tasks.length : 0;
+      parts.push({
+        key: 'tasks-head',
+        build: () => {
+          const head = createElement('h2', 'tasks-pin__section-head');
+          head.append(createElement('span', 'tasks-pin__section-title'), createElement('span', 'tasks-pin__count'));
+          return head;
+        },
+        fill: (el) => {
+          setText(/** @type {HTMLElement} */ (el.querySelector('.tasks-pin__section-title')), t(this.name));
+          const badge = /** @type {HTMLElement} */ (el.querySelector('.tasks-pin__count'));
+          setText(badge, count ? formatNumber(count) : '');
+          if (badge.hidden === Boolean(count)) badge.hidden = !count;
+        },
+      });
+
       if (!tasks || !tasks.length) {
         // A null list is not the same as an empty one, and saying what the card
         // holds before anything has been asked would be a guess.
@@ -558,6 +1080,7 @@ class TasksPin extends PinboardItemType {
     };
 
     const stopWatching = context.services.tasks.onChange(render);
+    const stopReading = context.services.machine?.onChange(render) ?? (() => {});
     render();
 
     return {
@@ -568,6 +1091,7 @@ class TasksPin extends PinboardItemType {
       teardown: () => {
         stopClock();
         stopWatching();
+        stopReading();
       },
     };
   }

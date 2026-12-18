@@ -46,6 +46,20 @@ func TestWindowsMenuLeavesEditingKeysToTheWebview(t *testing.T) {
 	}
 }
 
+// TestMenuEventsBubbleFromTheDocument: a surface that takes a menu command over
+// (a terminal's Zoom In, the session switcher's Open…) stops it in the window's
+// capture phase. Dispatched at the window itself, WebView2 runs the page's own
+// listener, added at boot, first; only an event dispatched below the window and
+// bubbling up to it reaches every capture listener there first. The browser
+// suites (unit:terminal-pin, unit:image-lightbox) dispatch the same way.
+func TestMenuEventsBubbleFromTheDocument(t *testing.T) {
+	got := menuEventJS("juggler:zoom-in")
+	want := "document.dispatchEvent(new CustomEvent('juggler:zoom-in',{bubbles:true}))"
+	if got != want {
+		t.Errorf("menuEventJS = %s, want %s", got, want)
+	}
+}
+
 // pageChords are the menu accelerators whose keys the page binds itself
 // (key-shortcut-manager.js: new-conversation, new-window, zoom-in, zoom-out).
 var pageChords = map[string]bool{

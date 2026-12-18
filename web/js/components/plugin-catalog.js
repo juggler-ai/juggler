@@ -18,6 +18,7 @@ import {
   fetchPluginAttribution,
 } from '../services/extensions.js';
 import { fetchJson, httpErrorText } from '../services/http.js';
+import { clientOp } from '../services/api.js';
 import { showConfirm, showNotice } from './modal-dialog.js';
 import { addFilePath } from '../utils/properties-panel-helpers.js';
 import JugglerElement from './juggler-element.js';
@@ -1335,7 +1336,7 @@ class PluginCatalog extends JugglerElement {
         .filter((cap) => owners.has(`${cap.itemType}:${cap.id}`))
         .map((cap) => this._classFor(cap));
       content.appendChild(new ExtensionSettingsEditor(card.manifest, {},
-        { view: this._settingsViewFor(classes) }).render());
+        { view: this._settingsViewFor(classes), choices: this._settingChoicesFor(classes) }).render());
     }
     if (card.caps.length > 0) content.appendChild(this._renderBundledCaps(card));
     container.appendChild(content);
@@ -1488,7 +1489,11 @@ class PluginCatalog extends JugglerElement {
     if (card.extId && cap.id
       && (card.manifest?.settings || []).some((setting) => setting.capability === capKey)) {
       content.appendChild(new ExtensionSettingsEditor(card.manifest, {},
-        { capability: capKey, view: this._settingsViewFor([ItemClass]) }).render());
+        {
+          capability: capKey,
+          view: this._settingsViewFor([ItemClass]),
+          choices: this._settingChoicesFor([ItemClass]),
+        }).render());
     }
 
     if (ItemClass) {
@@ -1554,6 +1559,24 @@ class PluginCatalog extends JugglerElement {
     const views = classes.filter((C) => typeof C?.settingsView === 'function');
     if (views.length === 0) return undefined;
     return (values) => Object.assign({}, ...views.map((C) => C.settingsView(values) || {}));
+  }
+
+  /**
+   * The settings-editor `choices` hook for a set of capability classes: each
+   * class that defines a static `settingChoices({client})` answers, keyed by
+   * setting, the values its `string` settings may take that only this computer
+   * knows (see `SettingChoice` in `extensions-settings.js`). `client` calls one
+   * operation of a tool for the user, as a pin's `services.ops.client` does.
+   * @param {any[]} classes - Loaded capability classes (undefined entries ignored)
+   * @returns {(() => Promise<Record<string, any>>)|undefined} The hook, or undefined when no class offers one
+   * @private
+   */
+  _settingChoicesFor(classes) {
+    const owners = classes.filter((C) => typeof C?.settingChoices === 'function');
+    if (owners.length === 0) return undefined;
+    const client = (/** @type {string} */ toolId, /** @type {string} */ operation, /** @type {Record<string, any>} */ params) =>
+      clientOp(toolId, operation, params || {});
+    return async () => Object.assign({}, ...(await Promise.all(owners.map((C) => C.settingChoices({ client })))));
   }
 
   /**

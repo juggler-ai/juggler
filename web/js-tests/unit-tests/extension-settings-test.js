@@ -245,6 +245,67 @@ export async function runTests(_ctx) {
     }
   });
 
+  await run('a string setting with choices becomes a list of them, keeping a stored value it lacks', async () => {
+    /** @type {any} */
+    let request = null;
+    const manifest = {
+      id: '@test/settings', name: 'Settings', version: '1.0.0',
+      settings: [
+        { key: 'shell', type: 'string', label: 'Shell' },
+        { key: 'other', type: 'string', label: 'Other' },
+      ],
+    };
+    const editor = new ExtensionSettingsEditor(/** @type {any} */ (manifest), {
+      get: async () => ({ shell: 'gone', other: 'x' }),
+      set: async (params) => { request = params; return params.values; },
+    }, { choices: async () => ({ shell: [{ value: 'pwsh', label: 'PowerShell' }, { value: 'cmd', label: 'Command Prompt' }] }) });
+    const root = editor.render();
+    document.body.appendChild(root);
+    try {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      const select = /** @type {HTMLSelectElement|null} */ (root.querySelector('[data-setting-key="shell"] select'));
+      assert(!!select, 'the setting with choices is a list');
+      assert(!!root.querySelector('[data-setting-key="other"] input[type="text"]'), 'a setting without choices stays a text field');
+      const rows = [...select.options].map((o) => `${o.value}=${o.textContent}`);
+      assert(rows.join('|') === '=Use default|pwsh=PowerShell|cmd=Command Prompt|gone=gone (not available)',
+        `rows: ${JSON.stringify(rows)}`);
+      assert(select.value === 'gone' && !select.disabled, `the stored value is selected: ${select.value}`);
+      const label = /** @type {HTMLLabelElement} */ (root.querySelector('[data-setting-key="shell"] label'));
+      assert(label.htmlFor === select.id, 'the label still names the field');
+
+      /** @type {HTMLButtonElement} */ (root.querySelector('.extension-settings-save')).click();
+      await new Promise(resolve => setTimeout(resolve, 0));
+      assert(request?.values.shell === 'gone', `saving keeps a value the list lacks: ${JSON.stringify(request?.values)}`);
+
+      select.value = 'cmd';
+      /** @type {HTMLButtonElement} */ (root.querySelector('.extension-settings-save')).click();
+      await new Promise(resolve => setTimeout(resolve, 0));
+      assert(request?.values.shell === 'cmd', `the chosen value is saved: ${JSON.stringify(request?.values)}`);
+    } finally {
+      root.remove();
+    }
+  });
+
+  await run('choices that fail leave the text field', async () => {
+    const manifest = {
+      id: '@test/settings', name: 'Settings', version: '1.0.0',
+      settings: [{ key: 'shell', type: 'string', label: 'Shell' }],
+    };
+    const editor = new ExtensionSettingsEditor(/** @type {any} */ (manifest), {
+      get: async () => ({ shell: 'pwsh' }),
+      set: async () => ({}),
+    }, { choices: async () => { throw new Error('no project'); } });
+    const root = editor.render();
+    document.body.appendChild(root);
+    try {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      const input = /** @type {HTMLInputElement|null} */ (root.querySelector('input[type="text"]'));
+      assert(input?.value === 'pwsh' && !root.querySelector('select'), 'a plain field holding the value');
+    } finally {
+      root.remove();
+    }
+  });
+
   await run('a view that throws leaves a plain editable field', async () => {
     const manifest = {
       id: '@test/settings', name: 'Settings', version: '1.0.0',

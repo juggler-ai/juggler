@@ -302,6 +302,12 @@ import { validateManifest } from './lib/manifest.js';
  *   label. In the overflow menu they are listed under the action, which heads
  *   them as a label when it has no `run`. Their own `primary`, `icon` and `menu`
  *   are ignored.
+ * @property {string} [group] - For a choice in a `menu`: a caption to list it
+ *   under. Consecutive choices with the same `group` share one caption; a choice
+ *   without one is listed as it is. For a second set of choices beside the first
+ *   — the shell a New terminal opens, then which shell is the default.
+ * @property {boolean} [checked] - For a choice in a `menu`: it is one of a set,
+ *   ticked when true. Give every choice of the set a boolean, so they line up.
  * @property {boolean} [disabled] - Show it, greyed, rather than hiding it. Prefer
  *   this to omitting an action that is temporarily unavailable — a control that
  *   comes and goes is harder to find than one that is briefly dim.

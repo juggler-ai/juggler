@@ -28,6 +28,13 @@
       "label": "Auto-approve custom policy",
       "help": "Shows the selected level's policy; choose custom to edit it. The reviewer always sees only your messages and the agent's tool calls, and always answers allow or deny.",
       "capability": "strategy:auto-approve"
+    },
+    {
+      "key": "defaultShell",
+      "type": "string",
+      "label": "Default shell",
+      "help": "The shell a new terminal starts when none is chosen. Left on Use default, that is the first shell found on this computer.",
+      "capability": "pinboard-item:terminal"
     }
   ],
   "provides": {

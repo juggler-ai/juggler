@@ -2738,6 +2738,7 @@
   "{type}: {summary}": "{type}: {summary}",
   "{url} is not a URL a remote can have.": "{url} no es una URL válida para un remoto.",
   "{used} used · {returned} returned": "{used} usados · {returned} devueltos",
+  "{value} (not available)": "{value} (no disponible)",
   "{where, select, root {the project repository} other {{repo}}}: more changes than could be read in one pass": "{where, select, root {el repositorio del proyecto} other {{repo}}}: más cambios de los que se pueden leer de una vez",
   "{where, select, root {the project repository} other {{repo}}}: {listed} of {total} changed files listed": "{where, select, root {el repositorio del proyecto} other {{repo}}}: se listan {listed} de {total} archivos modificados",
   "~{estimated} estimated": "~{estimated} estimados",

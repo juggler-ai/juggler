@@ -790,11 +790,14 @@ func installAppMenu(app *application.App, win *application.WebviewWindow, devMod
 	// macOS application menu (About / Services / Hide / Quit). No-op elsewhere.
 	menu.AddRole(application.AppMenu)
 
+	// Each command is dispatched at the document and bubbles to the window, as
+	// the desktop app's menu does (menuEventJS, cmd/juggler-app/menu.go), so a
+	// surface's capture listener on the window runs ahead of the page's own.
 	sessionMenu := menu.AddSubmenu("Session")
 	sessionMenu.Add("Open...").
 		SetAccelerator("CmdOrCtrl+o").
 		OnClick(func(_ *application.Context) {
-			win.ExecJS("window.dispatchEvent(new CustomEvent('juggler:open-project'))")
+			win.ExecJS("document.dispatchEvent(new CustomEvent('juggler:open-project',{bubbles:true}))")
 		})
 	sessionMenu.AddSeparator()
 	sessionMenu.AddRole(application.CloseWindow)
@@ -809,12 +812,12 @@ func installAppMenu(app *application.App, win *application.WebviewWindow, devMod
 	viewMenu.Add("Zoom In").
 		SetAccelerator("CmdOrCtrl+plus").
 		OnClick(func(_ *application.Context) {
-			win.ExecJS("window.dispatchEvent(new CustomEvent('juggler:zoom-in'))")
+			win.ExecJS("document.dispatchEvent(new CustomEvent('juggler:zoom-in',{bubbles:true}))")
 		})
 	viewMenu.Add("Zoom Out").
 		SetAccelerator("CmdOrCtrl+-").
 		OnClick(func(_ *application.Context) {
-			win.ExecJS("window.dispatchEvent(new CustomEvent('juggler:zoom-out'))")
+			win.ExecJS("document.dispatchEvent(new CustomEvent('juggler:zoom-out',{bubbles:true}))")
 		})
 	viewMenu.AddSeparator()
 	if devMode {

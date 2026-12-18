@@ -63,6 +63,13 @@ export function decodeExtensionSettingValue(setting, rawValue, namespace) {
  */
 
 /**
+ * One value a capability offers for a `string` setting whose sensible values
+ * are only known at run time (the shells this computer has): `value` is what
+ * is stored, `label` what the list shows for it.
+ * @typedef {{value: string, label: string}} SettingChoice
+ */
+
+/**
  * Generic manifest-driven settings editor embedded in an extension's catalog
  * detail. The injected operations keep the DOM behavior unit-testable without
  * writing the user's real configuration.
@@ -71,12 +78,15 @@ export class ExtensionSettingsEditor {
   /**
    * @param {import('../../services/extensions.js').ExtensionManifest} manifest
    * @param {{get?: typeof extensionConfigGet, set?: typeof extensionConfigSet}} [operations]
-   * @param {{capability?: string, view?: (values: Record<string, unknown>) => Record<string, SettingView>|null|undefined}} [options] -
+   * @param {{capability?: string, view?: (values: Record<string, unknown>) => Record<string, SettingView>|null|undefined, choices?: () => Promise<Record<string, SettingChoice[]>|null|undefined>}} [options] -
    *   `capability` (`<itemType>:<id>`) limits the editor to the settings
    *   declared for that capability, for its own page; omitted, every setting of
    *   the extension is shown. `view` is consulted whenever a value changes and
    *   says what each `text` setting should show (a capability's static
-   *   `settingsView`).
+   *   `settingsView`). `choices` is asked once, as the form is drawn, for the
+   *   values each `string` setting may take (a capability's static
+   *   `settingChoices`): such a setting becomes a list of them once they
+   *   arrive, and stays a text field if they never do.
    */
   constructor(manifest, operations = {}, options = {}) {
     this.manifest = manifest;
@@ -84,6 +94,7 @@ export class ExtensionSettingsEditor {
     this.setConfig = operations.set || extensionConfigSet;
     this.capability = options.capability || '';
     this.view = options.view || null;
+    this.choices = options.choices || null;
     /**
      * The real values of fields currently showing a read-only preview.
      * @type {Record<string, string>}
@@ -174,7 +185,69 @@ export class ExtensionSettingsEditor {
     section.appendChild(form);
     this._setBusy(true);
     this._load();
+    void this._loadChoices();
     return section;
+  }
+
+  /**
+   * Ask the `choices` hook what each `string` setting may be, and turn every
+   * setting it answers for into a list of those values, keeping what the field
+   * held. A hook that fails leaves the text fields, which take any value.
+   */
+  async _loadChoices() {
+    if (!this.choices) return;
+    /** @type {Record<string, SettingChoice[]>} */
+    let answer;
+    try {
+      answer = (await this.choices()) || {};
+    } catch (error) {
+      console.warn('[extension-settings] setting choices failed:', error);
+      return;
+    }
+    for (const setting of this.settings) {
+      const list = answer[setting.key];
+      const input = this.controls[setting.key];
+      if (setting.type !== 'string' || !Array.isArray(list) || list.length === 0 || !input) continue;
+      const select = document.createElement('select');
+      select.id = input.id;
+      select.className = 'settings-select field-input extension-setting-input';
+      select.required = !!setting.required;
+      select.disabled = input.disabled;
+      const blank = document.createElement('option');
+      blank.value = '';
+      blank.textContent = setting.required ? t('Choose an option') : t('Use default');
+      select.appendChild(blank);
+      for (const choice of list) {
+        const el = document.createElement('option');
+        el.value = choice.value;
+        // The capability's own words, already in the UI language.
+        el.textContent = choice.label || choice.value;
+        select.appendChild(el);
+      }
+      this._showValue(setting, select, input.value);
+      if (this.view) select.addEventListener('change', () => this._refreshViews(false));
+      input.replaceWith(select);
+      this.controls[setting.key] = select;
+    }
+  }
+
+  /**
+   * Put a stored value in a field. A list of a string setting's choices that
+   * does not offer it gains a row for it, so that saving the form keeps it
+   * rather than clearing it.
+   * @param {ExtensionSetting} setting - The field's setting
+   * @param {HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement} control - The field
+   * @param {string} value - The value
+   */
+  _showValue(setting, control, value) {
+    if (setting.type === 'string' && control.localName === 'select' && value
+      && ![.../** @type {HTMLSelectElement} */ (control).options].some((o) => o.value === value)) {
+      const el = document.createElement('option');
+      el.value = value;
+      el.textContent = t('{value} (not available)', { value });
+      control.appendChild(el);
+    }
+    control.value = value;
   }
 
   /**
@@ -358,7 +431,7 @@ export class ExtensionSettingsEditor {
       } else if (setting.type === 'boolean') {
         /** @type {HTMLInputElement} */ (control).checked = value === true;
       } else {
-        control.value = value === undefined || value === null ? '' : String(value);
+        this._showValue(setting, control, value === undefined || value === null ? '' : String(value));
       }
     }
     this._refreshViews(true);

@@ -36,7 +36,7 @@ import { formatDisplayPath } from '../../sdk/lib/context-item-utils.js';
 import { createFileActions } from '../utils/properties-panel-helpers.js';
 import { insertAtCaret } from './composer-paste-tokens.js';
 import findBar from './find-bar.js';
-import { REFRESH_SVG, TEXT_DECREASE_SVG, TEXT_INCREASE_SVG } from '../utils/icons.js';
+import { CHECK_SVG, REFRESH_SVG, TEXT_DECREASE_SVG, TEXT_INCREASE_SVG } from '../utils/icons.js';
 import { PINBOARD_BODY_ID } from './pinboard-tabbar.js';
 import { whenTabShown } from './conversation-tab.js';
 import { raiseThisWindow } from '../../sdk/lib/window-control.js';
@@ -904,7 +904,7 @@ class PinboardContent extends JugglerElement {
     const signature = [path, ...actions.map((action) => [
       action.label, action.title || '', action.disabled === true, !!action.primary, action.icon || '',
       action.shortcut || '', typeof action.run === 'function',
-      ...(action.menu || []).map((item) => `${item.label}\u0002${item.disabled === true}`),
+      ...(action.menu || []).map((item) => `${item.label}\u0002${item.disabled === true}\u0002${item.checked ?? ''}\u0002${item.group || ''}`),
     ].join('\u0000'))].join('\u0001');
     this._actionList = actions;
     if (signature === this._actionSignature) return;
@@ -1083,20 +1083,38 @@ class PinboardContent extends JugglerElement {
     surface.className = 'dropdown-menu pinboard-item-toolbar-menu is-open';
     const list = document.createElement('menu');
     const nested = entries.some((entry) => entry.sub < 0);
+    /** @param {string} text */
+    const heading = (text) => {
+      const caption = document.createElement('li');
+      caption.className = 'menu-header menu-header-plain caps-label';
+      caption.textContent = text;
+      list.appendChild(caption);
+    };
     for (const { index, sub } of entries) {
       const parent = this._actionList[index];
       const action = sub >= 0 ? parent?.menu?.[sub] : parent;
       if (sub < 0 && typeof action?.run !== 'function') {
         // An action that is only its choices heads them: a label, not a row.
-        const caption = document.createElement('li');
-        caption.className = 'menu-header menu-header-plain caps-label';
-        caption.textContent = action?.label || '';
-        list.appendChild(caption);
+        heading(action?.label || '');
         continue;
       }
+      // Choices of a group of their own follow a caption naming it.
+      const group = sub >= 0 ? action?.group || '' : '';
+      if (group && group !== (sub > 0 ? parent?.menu?.[sub - 1]?.group || '' : '')) heading(group);
       const row = document.createElement('li');
       row.className = 'menu-item';
       if (sub >= 0 && nested) row.classList.add('pinboard-item-toolbar-menu__choice');
+      if (sub >= 0 && typeof action?.checked === 'boolean') {
+        // One of a set, the chosen one ticked — `aria-checked` greens the row
+        // and its tick (patterns/menus.css); unticked rows keep the gutter.
+        row.setAttribute('role', 'menuitemradio');
+        row.setAttribute('aria-checked', String(action.checked));
+        const tick = document.createElement('span');
+        tick.className = 'pinboard-item-toolbar-menu__check';
+        tick.setAttribute('aria-hidden', 'true');
+        if (action.checked) tick.innerHTML = CHECK_SVG;
+        row.appendChild(tick);
+      }
       const name = document.createElement('span');
       name.className = 'menu-item-name';
       name.textContent = action?.label || '';

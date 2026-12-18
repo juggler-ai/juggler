@@ -17,7 +17,7 @@
  * @module _tests/terminal-pin-test
  */
 
-import TerminalPin from '../pins/terminal-pin.js';
+import TerminalPin, { __setShellSettingForTests } from '../pins/terminal-pin.js';
 import descriptor from '../pins/terminal-pin.meta.js';
 import { fittedFontSize, loadXterm, terminalOptions, utf8Length } from '../lib/terminal-xterm.js';
 import { assert, waitFor } from '../../../js-tests/utilities/test-helpers.js';
@@ -99,6 +99,23 @@ export async function runTests() {
   });
 
   // --- the pin --------------------------------------------------------------
+
+  // The Default shell setting, kept here rather than in the user's settings.
+  /** @type {Record<string, any>} */
+  const settings = {};
+  /** @type {any[]} */
+  const settingWrites = [];
+  const restoreShellSetting = __setShellSettingForTests({
+    get: async ({ extId }) => {
+      assert(extId === '@juggler/core', `read the settings of ${extId}`);
+      return { ...settings };
+    },
+    set: async (params) => {
+      settingWrites.push(params);
+      Object.assign(settings, params.values);
+      return { ...settings };
+    },
+  });
 
   const pin = new TerminalPin();
 
@@ -411,7 +428,7 @@ export async function runTests() {
       const fresh = m.controller.getActions().find((/** @type {any} */ a) => a.id === 'new');
       assert(fresh?.primary, `New is shown: ${JSON.stringify(fresh)}`);
       assert(typeof fresh.run !== 'function', 'New does nothing on its own: it only opens its menu');
-      assert(fresh.menu.map((/** @type {any} */ a) => a.id).join(',') === 'new:/bin/zsh,new:/bin/bash',
+      assert(fresh.menu.filter((/** @type {any} */ a) => !a.group).map((/** @type {any} */ a) => a.id).join(',') === 'new:/bin/zsh,new:/bin/bash',
         `one choice per shell: ${fresh.menu.map((/** @type {any} */ a) => a.id)}`);
       const [zsh, bash] = fresh.menu;
       await zsh.run();
@@ -423,6 +440,58 @@ export async function runTests() {
     } finally {
       m.teardown();
     }
+  });
+
+  await test('New also chooses the default shell, ticking the one in effect and saving the setting', async () => {
+    for (const key of Object.keys(settings)) delete settings[key];
+    settingWrites.length = 0;
+    const m = mount({ termId: 'term13', profile: '/bin/zsh' });
+    const other = mount({ termId: 'term14', profile: '/bin/zsh' });
+    try {
+      await waitFor(() => (m.actionsAsked() > 0 && other.actionsAsked() > 0) || null, 'the shells to be listed');
+      const defaults = () => m.controller.getActions().find((/** @type {any} */ a) => a.id === 'new')
+        .menu.filter((/** @type {any} */ a) => a.group);
+      const listed = defaults();
+      assert(listed.map((/** @type {any} */ a) => `${a.label}:${a.checked}`).join(',') === 'zsh:true,bash:false',
+        `with none chosen, the server's default is ticked: ${JSON.stringify(listed)}`);
+      assert(listed.every((/** @type {any} */ a) => a.group === 'Default shell'), 'under one caption');
+      const told = other.actionsAsked();
+      await listed[1].run();
+      assert(settingWrites.length === 1 && settingWrites[0].extId === '@juggler/core' && settingWrites[0].scope === 'global'
+        && settingWrites[0].values.defaultShell === '/bin/bash', `saved as the setting: ${JSON.stringify(settingWrites)}`);
+      assert(defaults().map((/** @type {any} */ a) => a.checked).join(',') === 'false,true', 'the tick moves');
+      assert(other.actionsAsked() > told, 'every terminal\u2019s menu is told');
+    } finally {
+      m.teardown();
+      other.teardown();
+    }
+  });
+
+  await test('a terminal that names no shell starts the default shell chosen, and one that names a shell starts that', async () => {
+    for (const key of Object.keys(settings)) delete settings[key];
+    settings.defaultShell = '/bin/bash';
+    const m = mount({ termId: 'term15' });
+    const named = mount({ termId: 'term16', profile: '/bin/zsh' });
+    try {
+      await waitFor(() => (m.ensures().length && named.ensures().length) || null, 'both terminals to be started');
+      assert(m.ensures()[0].params.profile === '/bin/bash', `started ${JSON.stringify(m.ensures()[0].params.profile)}`);
+      assert(named.ensures()[0].params.profile === '/bin/zsh', `the named shell: ${JSON.stringify(named.ensures()[0].params.profile)}`);
+    } finally {
+      m.teardown();
+      named.teardown();
+      delete settings.defaultShell;
+    }
+  });
+
+  await test('the settings page lists the shells this computer has for Default shell', async () => {
+    const choices = await TerminalPin.settingChoices({
+      client: async (/** @type {string} */ tool, /** @type {string} */ operation) => {
+        assert(tool === 'terminal' && operation === 'profiles', `asked ${tool} ${operation}`);
+        return { profiles: [{ id: 'pwsh', label: 'PowerShell', default: true }, { id: 'wsl:Ubuntu', label: 'Ubuntu (WSL)' }] };
+      },
+    });
+    assert(JSON.stringify(choices) === JSON.stringify({ defaultShell: [{ value: 'pwsh', label: 'PowerShell' }, { value: 'wsl:Ubuntu', label: 'Ubuntu (WSL)' }] }),
+      `choices: ${JSON.stringify(choices)}`);
   });
 
   await test('the text size is −, 100% and + buttons, and the − and + say the size', async () => {
@@ -513,11 +582,14 @@ export async function runTests() {
       assert(cols() === plain, `zoomed back: ${cols()} of ${plain}`);
 
       // The menu's Zoom In sizes the terminal's text while it has the keys.
+      // Dispatched as the menu does (menuEventJS, cmd/juggler-app/menu.go);
+      // the page's listener was added before the pin's, as the app's is at boot.
+      const menuZoomIn = () => document.dispatchEvent(new CustomEvent('juggler:zoom-in', { bubbles: true }));
       textarea.focus();
-      window.dispatchEvent(new CustomEvent('juggler:zoom-in'));
+      menuZoomIn();
       assert(m.font.offset === 1 && !reachedPage.includes('juggler:zoom-in'), `the menu stepped it to ${m.font.offset}, page heard ${reachedPage}`);
       textarea.blur();
-      window.dispatchEvent(new CustomEvent('juggler:zoom-in'));
+      menuZoomIn();
       assert(m.font.offset === 1 && reachedPage.includes('juggler:zoom-in'), 'without the keys, the menu zooms the window');
     } finally {
       root.style.fontSize = rootSize;
@@ -527,6 +599,9 @@ export async function runTests() {
     }
     assert(m.font.listeners.size === 0, 'teardown stops listening for the size');
   });
+
+  // Each test catches its own failure, so this is always reached.
+  restoreShellSetting();
 
   return { passed, failed, errors };
 }

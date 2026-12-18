@@ -64,6 +64,22 @@ func installAppMenu(a *appState, devMode bool) {
 	a.app.Menu.Set(menu)
 }
 
+// menuEventJS is the script a menu item runs to hand its command to the page:
+// a CustomEvent named event, dispatched at the document and bubbling to the
+// window, where the page listens for it.
+//
+// Not at the window itself. A surface that takes a command over while it is up
+// — a terminal or the image lightbox taking Zoom In, the session switcher
+// taking Open… — listens on the window in the capture phase and stops the
+// event there, ahead of the page's own listener, which was added at boot. At
+// its own target an event reaches capture and bubble listeners alike, and
+// WebView2 runs them in the order they were added, so the page's ran first.
+// Dispatched at the document, the window's capture listeners run in the
+// capture phase, before the event reaches its target, in every engine.
+func menuEventJS(event string) string {
+	return "document.dispatchEvent(new CustomEvent('" + event + "',{bubbles:true}))"
+}
+
 // menuSpec is the menu after the application menu (buildAppMenu), for goos.
 func menuSpec(a *appState, devMode bool, goos string) []menuNode {
 	exec := func(script string) func(*application.Context) {
@@ -74,7 +90,7 @@ func menuSpec(a *appState, devMode bool, goos string) []menuNode {
 		}
 	}
 	dispatch := func(event string) func(*application.Context) {
-		return exec("window.dispatchEvent(new CustomEvent('" + event + "'))")
+		return exec(menuEventJS(event))
 	}
 	// pageKey is the accelerator of an item whose chord the page binds itself
 	// (key-shortcut-manager.js). On macOS the menu accelerator preempts the
@@ -212,7 +228,7 @@ func appMenuNode(a *appState, afterAbout ...menuNode) menuNode {
 func aboutItem(a *appState) menuNode {
 	return menuNode{label: msg.New("About Juggler"), onClick: func(_ *application.Context) {
 		if win := a.app.Window.Current(); win != nil {
-			win.ExecJS("window.dispatchEvent(new CustomEvent('juggler:open-about'))")
+			win.ExecJS(menuEventJS("juggler:open-about"))
 		}
 	}}
 }

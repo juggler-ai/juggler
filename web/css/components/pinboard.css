@@ -843,6 +843,23 @@ pinboard-content:focus {
     padding-left: var(--space-24);
 }
 
+/* The tick of a choice that is one of a set. The surface is hosted on <body>,
+   so this is unscoped; a fixed-width gutter keeps unticked rows aligned with
+   the ticked one, which `aria-checked="true"` greens with its row. */
+.pinboard-item-toolbar-menu__check {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 0.875rem;
+}
+
+.pinboard-item-toolbar-menu__check svg {
+    width: 0.875rem;
+    height: 0.875rem;
+    fill: currentcolor;
+}
+
 .pinboard-content__body {
     flex: 1 1 auto;
     min-height: 0;

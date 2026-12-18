@@ -2738,6 +2738,7 @@
   "{type}: {summary}": "{type}: {summary}",
   "{url} is not a URL a remote can have.": "{url} はリモートに使える URL ではありません。",
   "{used} used · {returned} returned": "{used} 使用 · {returned} 返却",
+  "{value} (not available)": "{value}（利用不可）",
   "{where, select, root {the project repository} other {{repo}}}: more changes than could be read in one pass": "{where, select, root {プロジェクトのリポジトリ} other {{repo}}}: 1 回で読み取れる以上の変更があります",
   "{where, select, root {the project repository} other {{repo}}}: {listed} of {total} changed files listed": "{where, select, root {プロジェクトのリポジトリ} other {{repo}}}: 変更されたファイル {total} 個中 {listed} 個を表示",
   "~{estimated} estimated": "約 {estimated}（推定）",

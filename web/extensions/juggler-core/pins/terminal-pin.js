@@ -5,6 +5,7 @@
 
 import PinboardItemType from 'juggler/pinboard-item-type';
 import { formatNumber, translator } from 'juggler/i18n';
+import { extensionConfigGet, extensionConfigSet } from 'juggler/ops';
 import { createElement, copyToClipboard, errorText, injectStylesOnce, isMac, openExternalURL } from 'juggler/ui';
 import { loadXterm, terminalOptions, themeFrom, fontFrom, fittedFontSize, utf8Length } from '../lib/terminal-xterm.js';
 import { isTerminalId, newTerminalId } from '../lib/terminal-ids.js';
@@ -138,6 +139,65 @@ function shellProfiles(services) {
   return profilesOnce;
 }
 
+/** The extension whose settings hold the default shell, and its key there. */
+const SETTINGS_EXT = '@juggler/core';
+const DEFAULT_SHELL = 'defaultShell';
+
+/** How the setting is read and written; a test swaps in its own. */
+let shellSetting = { get: extensionConfigGet, set: extensionConfigSet };
+
+/** The default shell the user chose, as this window last read or wrote it; '' for none. */
+let chosenShell = '';
+/** @type {Set<() => void>} Views to tell when it changes. */
+const shellWatchers = new Set();
+
+/**
+ * Read and write the default shell through stand-ins rather than the user's
+ * real extension settings.
+ * @param {{get: (p: {extId: string}) => Promise<Record<string, any>>, set: (p: {extId: string, values: Record<string, any>, scope?: string}) => Promise<any>}} ops - The stand-ins.
+ * @returns {() => void} Puts the real ones back.
+ */
+export function __setShellSettingForTests(ops) {
+  const before = shellSetting;
+  shellSetting = /** @type {typeof shellSetting} */ (/** @type {unknown} */ (ops));
+  chosenShell = '';
+  return () => {
+    shellSetting = before;
+    chosenShell = '';
+  };
+}
+
+/**
+ * Remember the chosen default shell, telling every view if it moved.
+ * @param {string} shell - The shell's id, or ''.
+ */
+function noteChosenShell(shell) {
+  if (shell === chosenShell) return;
+  chosenShell = shell;
+  for (const watcher of shellWatchers) watcher();
+}
+
+/**
+ * The default shell the user chose, read from the settings.
+ * @returns {Promise<string>} Its id, or '' for none.
+ */
+async function readChosenShell() {
+  const values = /** @type {Record<string, unknown>|null} */ (await shellSetting.get({ extId: SETTINGS_EXT }));
+  const value = values?.[DEFAULT_SHELL];
+  const shell = typeof value === 'string' ? value.trim() : '';
+  noteChosenShell(shell);
+  return shell;
+}
+
+/**
+ * Make a shell the default, in the setting the Settings page shows too.
+ * @param {string} shell - Its id.
+ */
+async function saveChosenShell(shell) {
+  await shellSetting.set({ extId: SETTINGS_EXT, values: { [DEFAULT_SHELL]: shell || null }, scope: 'global' });
+  noteChosenShell(shell);
+}
+
 /**
  * One mounted Terminal pin.
  */
@@ -183,6 +243,13 @@ class TerminalView {
     this.disposed = false;
     /** @type {(() => void)[]} */
     this.cleanups = [];
+
+    // The menu ticks the default shell, whichever window chose it.
+    const onShellChosen = () => ctx.actionsChanged?.();
+    shellWatchers.add(onShellChosen);
+    this.cleanups.push(() => shellWatchers.delete(onShellChosen));
+    // A terminal that starts its default shell reads the setting then.
+    if (this.config.profile) this.refreshChosenShell();
 
     void this.start().catch((err) => this.showError(err));
     void shellProfiles(ctx.services).then((profiles) => {
@@ -295,10 +362,13 @@ class TerminalView {
    */
   async ensure(restart) {
     const cfg = this.config;
+    // A terminal that names no shell starts the one the user made the default;
+    // with none, or one the server does not have, the server picks its own.
+    const profile = cfg.profile || await readChosenShell().catch(() => chosenShell);
     const box = this.measureBox();
     const answer = /** @type {{label?: string}} */ (await this.ctx.services.ops.client('terminal', 'ensure', {
       termId: cfg.termId,
-      profile: cfg.profile || '',
+      profile,
       cwd: cfg.cwd || '',
       cols: box?.cols || 80,
       rows: box?.rows || 24,
@@ -655,16 +725,28 @@ class TerminalView {
     if (this.exited !== null) {
       list.push({ id: 'restart-ended', label: t('Restart'), title: t('Start a new shell here'), primary: true, run: () => this.restart() });
     }
+    const defaultShell = this.defaultShell();
     list.push({
       id: 'new',
       label: t('New'),
       title: t('New terminal'),
       primary: true,
-      menu: this.profiles.map((profile) => ({
-        id: `new:${profile.id}`,
-        label: t('New {shell} terminal', { shell: profile.label }),
-        run: () => this.openNew(profile.id),
-      })),
+      menu: [
+        ...this.profiles.map((profile) => ({
+          id: `new:${profile.id}`,
+          label: t('New {shell} terminal', { shell: profile.label }),
+          run: () => this.openNew(profile.id),
+        })),
+        // Which of them a terminal that names none starts: the Default shell
+        // setting, which the Terminal's settings page shows as well.
+        ...this.profiles.map((profile) => ({
+          id: `default:${profile.id}`,
+          label: profile.label,
+          group: t('Default shell'),
+          checked: profile.id === defaultShell,
+          run: () => saveChosenShell(profile.id),
+        })),
+      ],
     });
     list.push(
       { id: 'clear', label: t('Clear'), title: t('Clear the screen and what scrolled back'), run: () => this.term?.clear() },
@@ -691,6 +773,21 @@ class TerminalView {
       { id: 'restart', label: t('Restart shell'), title: t('End this shell and everything it started, and start a new one'), run: () => this.killAndRestart() },
     );
     return list;
+  }
+
+  /**
+   * The shell a terminal that names none starts: the one the user chose, if
+   * this computer has it, else the server's own default.
+   * @returns {string} Its id, or '' before the shells are known.
+   */
+  defaultShell() {
+    if (chosenShell && this.profiles.some((profile) => profile.id === chosenShell)) return chosenShell;
+    return (this.profiles.find((profile) => profile.default) ?? this.profiles[0])?.id ?? '';
+  }
+
+  /** Read the chosen default shell again, which another window may have changed. */
+  refreshChosenShell() {
+    void readChosenShell().catch(() => {});
   }
 
   /**
@@ -777,6 +874,18 @@ export default class TerminalPin extends PinboardItemType {
   };
 
   /**
+   * What the settings page lists for the Default shell setting: the shells
+   * this computer has.
+   * @param {{client: (toolId: string, operation: string, params?: Record<string, unknown>) => Promise<any>}} host - Calls a tool for the user.
+   * @returns {Promise<Record<string, {value: string, label: string}[]>>} The choices, by setting.
+   */
+  static async settingChoices({ client }) {
+    const answer = /** @type {{profiles?: ShellProfile[]}} */ (await client('terminal', 'profiles', {}));
+    const profiles = Array.isArray(answer?.profiles) ? answer.profiles : [];
+    return { [DEFAULT_SHELL]: profiles.map((profile) => ({ value: profile.id, label: profile.label })) };
+  }
+
+  /**
    * @param {import('juggler/pinboard-item-type').PinActiveContext} active - The active context.
    * @returns {true|string} Whether one can be added.
    */
@@ -833,7 +942,10 @@ export default class TerminalPin extends PinboardItemType {
       teardown: () => view.dispose(),
       focus: () => view.focus(),
       // Shown again: the user turned to it.
-      show: () => view.reportBox(true),
+      show: () => {
+        view.reportBox(true);
+        view.refreshChosenShell();
+      },
       getActions: () => view.actions(),
       describe: () => view.describe(),
     };

@@ -167,9 +167,11 @@ export async function runTests() {
   await test('menu zoom events and keys zoom the image, not the app', (root, img) => {
     let appZoomed = 0;
     const appHandler = () => { appZoomed++; };
+    // Dispatched as the desktop menu does (menuEventJS, cmd/juggler-app/menu.go).
+    const menuZoomIn = () => document.dispatchEvent(new CustomEvent('juggler:zoom-in', { bubbles: true }));
     window.addEventListener('juggler:zoom-in', appHandler);
     try {
-      window.dispatchEvent(new CustomEvent('juggler:zoom-in'));
+      menuZoomIn();
       assert(scaleOf(img) > 1, 'juggler:zoom-in zooms the image');
       assert(appZoomed === 0, 'juggler:zoom-in must not reach the app font zoom while open');
       const s = scaleOf(img);
@@ -189,7 +191,7 @@ export async function runTests() {
     let reached = 0;
     const after = () => { reached++; };
     window.addEventListener('juggler:zoom-in', after);
-    window.dispatchEvent(new CustomEvent('juggler:zoom-in'));
+    menuZoomIn();
     window.removeEventListener('juggler:zoom-in', after);
     assert(reached === 1, 'once closed, juggler:zoom-in reaches the app again');
   });

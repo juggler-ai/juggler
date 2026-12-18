@@ -2738,6 +2738,7 @@
   "{type}: {summary}": "{type}: {summary}",
   "{url} is not a URL a remote can have.": "{url}은(는) 원격에 사용할 수 있는 URL이 아닙니다.",
   "{used} used · {returned} returned": "{used} 사용 · {returned} 반환",
+  "{value} (not available)": "{value} (사용할 수 없음)",
   "{where, select, root {the project repository} other {{repo}}}: more changes than could be read in one pass": "{where, select, root {프로젝트 저장소} other {{repo}}}: 한 번에 읽을 수 있는 것보다 변경 사항이 많습니다",
   "{where, select, root {the project repository} other {{repo}}}: {listed} of {total} changed files listed": "{where, select, root {프로젝트 저장소} other {{repo}}}: 변경된 파일 {total}개 중 {listed}개 나열됨",
   "~{estimated} estimated": "약 {estimated} 추정",

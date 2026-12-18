@@ -2738,6 +2738,7 @@
   "{type}: {summary}": "{type}：{summary}",
   "{url} is not a URL a remote can have.": "{url} 不是远程可用的 URL。",
   "{used} used · {returned} returned": "已用 {used} · 已返回 {returned}",
+  "{value} (not available)": "{value}（不可用）",
   "{where, select, root {the project repository} other {{repo}}}: more changes than could be read in one pass": "{where, select, root {项目仓库} other {{repo}}}：更改太多，无法一次读完",
   "{where, select, root {the project repository} other {{repo}}}: {listed} of {total} changed files listed": "{where, select, root {项目仓库} other {{repo}}}：已列出 {listed} / {total} 个更改的文件",
   "~{estimated} estimated": "约 {estimated}（估算）",

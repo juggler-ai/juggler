@@ -83,10 +83,12 @@ export async function chooseProject(open = (url, target) => { window.open(url, t
 
 /**
  * The window's own answer to Session ▸ Open… (`juggler:open-project`). While
- * the session switcher is up, Open… is its Open folder… and this stands down:
- * it is added at boot, ahead of the switcher's listener, and an engine that
- * runs a target's listeners in the order they were added (WebView2) runs it
- * first whatever the switcher does with the event.
+ * the session switcher is up, Open… is its Open folder… and this stands down.
+ * The menu's event bubbles up from the document (menuEventJS,
+ * cmd/juggler-app/menu.go), so the switcher's capture listener stops it first;
+ * one dispatched at the window itself reaches this, added at boot, first in an
+ * engine that runs a target's listeners in the order they were added
+ * (WebView2), whatever the switcher does with it.
  * @param {() => unknown} [choose] - What it does; chooseProject by default.
  * @returns {() => void} The listener.
  */

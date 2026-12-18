@@ -100,29 +100,37 @@ injectStylesOnce('github-pin-styles', `
   max-width: 16rem;
 }
 
+/* The same segmented control as the Git pin's places switcher
+   (.git-pin__tabs), so the board's two switchers read alike. */
 .github-pin__tabs {
   display: flex;
   flex-shrink: 0;
   gap: var(--space-2);
   padding: var(--space-2);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  background: var(--bg-tertiary);
+  border-radius: var(--radius-lg);
 }
 
 .github-pin__tab {
-  padding: var(--space-2) var(--space-8);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--text-secondary);
   font: inherit;
   font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-10);
   cursor: pointer;
 }
 
-.github-pin__tab[aria-selected="true"] {
-  background: var(--bg-tertiary);
+.github-pin__tab:hover {
   color: var(--text-primary);
+}
+
+.github-pin__tab[aria-selected="true"] {
+  color: var(--text-primary);
+  background: var(--bg-secondary);
+  font-weight: var(--font-weight-semibold);
+  box-shadow: var(--shadow-sm);
 }
 
 .github-pin__search {

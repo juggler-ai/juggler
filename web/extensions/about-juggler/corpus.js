@@ -102,6 +102,18 @@ Pop out moves it into a window of its own. Built-in pins:
   unsaved edits are kept, and closing asks before losing them. **Project files** — the
   project's files as a tree, with folder sizes and Move to Trash.
 - **Environment** — the variables commands get, and approval of the project's env.json.
+- **Web preview** (the + menu's "Web preview…", which offers the ports already listening;
+  or /preview <port> [page]) — a page a dev server on a loopback port of the server's
+  machine is serving, live, with Reload, Width, Open in browser and Copy URL. A window on
+  that machine frames the port itself; any other gets it through Juggler's server,
+  sandboxed, so the port need not be reachable; a window reached over a peer-to-peer link
+  can't show it. A plain click on a localhost link in the conversation, a command's output
+  or a terminal opens it (a modifier-click opens the browser); Running tasks shows a button
+  for each port a background task listens on (found on macOS and Linux). Every command gets
+  JUGGLER_PREVIEW_PREFIX: an app started with base path $JUGGLER_PREVIEW_PREFIX/<port>/
+  loads in full from another device. The agent opens it with pin_to_pinboard, type
+  web-preview, parameters {"port": 5173, "path": "/optional/page"}. Removing it leaves the
+  server running.
 - **Help** — the guide to Juggler, opened by the header's ? (Mod+/ opens it on Keyboard
   shortcuts). Its home leads with links to Keyboard shortcuts, Slash commands, Stop or
   steer a turn, Fix a problem and What's new; then what fits the conversation in front of them, what
@@ -125,6 +137,7 @@ button; SVG previews fit the view and zoom by pinch, Ctrl/⌘-scroll or buttons.
 - models — choosing the model for a conversation
 - threads — sub-threads for side tasks
 - pinboard — the Pinboard and its pins
+- web-preview — a dev server's page live in a pin, from any device
 - workspaces — worktrees, copies, groups and subfolders
 - attachments — pasting screenshots and dropping in files
 - branching — branching a conversation from any message

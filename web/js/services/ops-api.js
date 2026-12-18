@@ -17,7 +17,7 @@
  */
 
 import { extractHttpErrorParts, withApiToken, withDeadline } from './http.js';
-import { apiUrl } from '../utils/api-url.js';
+import { apiUrl, basePath } from '../utils/api-url.js';
 import { base64ToBytes } from '../utils/base64.js';
 
 // ============================================================================
@@ -1465,6 +1465,18 @@ export async function shellListProcesses() {
 }
 
 /**
+ * The TCP ports each background task in this project listens on where a
+ * connection to the server's loopback reaches them, read from the system when
+ * asked (on macOS and Linux; Windows answers none). Nothing pushes them: a port
+ * opens some time after its task is listed.
+ * @returns {Promise<{ports: Record<string, number[]>}>} By task id, each
+ *   ascending; a task listening on nothing is absent
+ */
+export async function shellListeningPorts() {
+  return callOp('shell', 'listeningPorts', {});
+}
+
+/**
  * Stop one process: a listed one by its inventory id, or the one a tool call
  * started by its conversation, thread and tool-use id. A background task is
  * killed as {@link shellKill} kills it; a foreground command ends "Killed by
@@ -1859,6 +1871,65 @@ export async function revealPath(params) {
  */
 export async function machineStatus(signal) {
   return callOp('machine', 'status', {}, signal);
+}
+
+// ============================================================================
+// Web Preview Operations
+// ============================================================================
+
+/**
+ * A port on the server's machine, opened for previewing.
+ * @typedef {object} PreviewStatus
+ * @property {boolean} listening - Something answered on the port when it was opened.
+ * @property {string} url - The server-relative URL its pages are served at,
+ *   through this server, ending in a slash: a page a remote viewer can frame.
+ * @property {boolean} keep - The app there is served below the preview prefix
+ *   (it was started with `$JUGGLER_PREVIEW_PREFIX/<port>/` as its base), so a
+ *   direct URL to the port carries that path too.
+ * @property {string} prefix - `$JUGGLER_PREVIEW_PREFIX` as the server's shell
+ *   commands have it.
+ */
+
+/**
+ * Open a loopback port on the server's machine for previewing through this
+ * server, and ask whether anything is listening there. Opening an open port
+ * again only asks again.
+ * @param {number} port - The TCP port.
+ * @param {AbortSignal} [signal] - Abort signal.
+ * @returns {Promise<PreviewStatus>} What the server found.
+ */
+export async function previewOpen(port, signal) {
+  const response = await fetch(apiUrl(`/session/preview/${encodeURIComponent(String(port))}`), {
+    method: 'POST',
+    headers: withApiToken({}),
+    signal,
+  });
+  if (!response.ok) {
+    throw new Error(`Could not open port ${port} for previewing (HTTP ${response.status})`);
+  }
+  const body = await response.json();
+  return {
+    listening: body?.listening === true,
+    url: `${basePath()}/${String(body?.path || '')}`,
+    keep: body?.keep === true,
+    prefix: typeof body?.prefix === 'string' ? body.prefix : '',
+  };
+}
+
+/**
+ * Close a port opened by {@link previewOpen}: the server stops forwarding to
+ * it. Closing one that is not open does nothing.
+ * @param {number} port - The TCP port.
+ * @returns {Promise<void>} Resolves once the server has closed it.
+ */
+export async function previewClose(port) {
+  const response = await fetch(apiUrl(`/session/preview/${encodeURIComponent(String(port))}`), {
+    method: 'DELETE',
+    headers: withApiToken({}),
+  });
+  if (!response.ok && response.status !== 404) {
+    throw new Error(`Could not close port ${port} (HTTP ${response.status})`);
+  }
 }
 
 // ============================================================================

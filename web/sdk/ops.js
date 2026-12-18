@@ -102,6 +102,8 @@ export {
   // and stopping one of them by its inventory id
   shellListProcesses,
   shellStopProcess,
+  // The loopback ports each background task listens on, read when asked
+  shellListeningPorts,
   // Web
   httpRequest,
   webFetch,
@@ -119,6 +121,9 @@ export {
   // OS integration
   openPath,
   revealPath,
+  // Loopback ports on the server machine, served through this server for previewing
+  previewOpen,
+  previewClose,
   // Environment variables shell commands get in this project
   projectEnvGet,
   projectEnvApprove,

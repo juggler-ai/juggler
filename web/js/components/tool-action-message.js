@@ -19,6 +19,7 @@ import { plain, yGet, yGetRecord } from '../model/item-accessor.js';
 import JugglerElement from './juggler-element.js';
 import { capabilityLabel } from '../utils/capability-label.js';
 import { decorateTextFileRefs, fileRefContext } from '../utils/file-refs.js';
+import { decorateLoopbackLinks } from '../utils/loopback-links.js';
 import { t, htmlSlots, withHtml, formatList } from '../../sdk/lib/i18n.js';
 import { recordUsage } from '../services/guidance/usage-signals.js';
 
@@ -458,7 +459,9 @@ class ToolActionMessage extends JugglerElement {
     }
 
     // A plugin's status line can opt text into data-file-refs (the shell tool's
-    // command line); the paths in it become links to the files.
+    // command line); the paths in it become links to the files, and the
+    // addresses of servers on the machine links to those.
+    decorateLoopbackLinks(this);
     void decorateTextFileRefs(this, fileRefContext(this._getMessageThread(), this._getConversation()));
   }
 

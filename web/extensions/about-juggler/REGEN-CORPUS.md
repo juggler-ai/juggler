@@ -290,6 +290,7 @@ same subject lists above, plus:
 | strategies, models, model-tiers | the strategy files; `services/strategy-switcher.js`, `services/model-cycler.js`; `components/settings/models-tab.js`, `subagents-tab.js`; `cmd/juggler/server/model_policy.go` |
 | threads, background-tasks | `juggler-core/context-items/thread-context-item.js`, the thread command; `juggler-core/pins/tasks-pin.js` |
 | pinboard, workspaces, attachments | `components/pinboard-rail.js`, `pinboard-add-picker.js`; the workspace providers; `components/composer-attachments.js`, `cmd/juggler/core/drops.go` |
+| web-preview | `juggler-core/pins/web-preview-pin.js` and its `.meta.js`, `lib/web-preview.js`, `commands/preview-command-type.js`; `services/link-guard.js`, `pins/tasks-pin.js` (the port buttons); `cmd/juggler/server/preview.go`, `cmd/juggler/ops/listen_ports.go` |
 | instruction-files, fast-tests | `internal/instructionfiles/`, `web/js/model/conversation-seeder.js`, `web/js/services/instruction-files.js` (which files, when they are read, that a conversation keeps its snapshot) |
 | memory, skills | `juggler-core/context-items/memory-context-item.js`, `pins/memory-pin.js`; `cmd/juggler/core/skills.go`, `components/settings/skills-tab.js` |
 | slash-commands, custom-commands | the command files; `docs/custom-commands.md`, `cmd/juggler/core/user_commands.go` |

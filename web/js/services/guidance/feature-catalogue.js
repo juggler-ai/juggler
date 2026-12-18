@@ -223,6 +223,13 @@ export const FEATURES = Object.freeze([
     requires: ['send-message'], relevantWhen: [], topic: 'pinboard',
   },
   {
+    id: 'web-preview', group: 'everyday', weight: 5,
+    title: markForTranslation('Web preview'),
+    pitch: markForTranslation('See the app a dev server is serving, live in a pin, even from another computer or your phone.'),
+    knownWhen: [{ event: 'pin:web-preview', days: 1 }, { event: 'slash:preview', days: 1 }],
+    requires: ['pinboard'], relevantWhen: [], topic: 'web-preview', tryIt: { kind: 'command', id: 'preview' },
+  },
+  {
     id: 'workspaces', group: 'everyday', weight: 6,
     title: markForTranslation('Workspaces'),
     pitch: markForTranslation('A workspace is a custom environment for the LLM to work in — e.g. a git worktree, or a copy to try '

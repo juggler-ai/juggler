@@ -446,6 +446,39 @@ func TestOriginGuardRejectsCrossOrigin(t *testing.T) {
 	}
 }
 
+// TestOriginGuardAdmitsNullOnlyOnAPreview: a previewed app is framed without
+// an origin, so its requests say Origin "null", which the guard admits on a
+// project's preview and nowhere else — not on the session's own surface, nor
+// on the control API, which a sandboxed frame of any web page would also reach
+// as "null".
+func TestOriginGuardAdmitsNullOnlyOnAPreview(t *testing.T) {
+	var reached []string
+	guarded := originGuard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reached = append(reached, r.URL.Path)
+	}))
+	for _, c := range []struct {
+		path, origin string
+		admit        bool
+	}{
+		{"/p/proj-1234abcd/preview/secret/5173/src/main.js", "null", true},
+		{"/p/proj-1234abcd/preview/secret/5173/", "null", true},
+		{"/p/proj-1234abcd/preview/secret/5173/", "http://evil.example", false},
+		{"/p/proj-1234abcd/api/ops/call", "null", false},
+		{"/p/proj-1234abcd/", "null", false},
+		{"/p/preview/x", "null", false},
+		{"/api/server/status", "null", false},
+	} {
+		reached = nil
+		req := httptest.NewRequest(http.MethodGet, c.path, nil)
+		req.Header.Set("Origin", c.origin)
+		rec := httptest.NewRecorder()
+		guarded.ServeHTTP(rec, req)
+		if got := len(reached) == 1; got != c.admit {
+			t.Errorf("%s with Origin %q: admitted=%v (code %d), want %v", c.path, c.origin, got, rec.Code, c.admit)
+		}
+	}
+}
+
 // TestProxiedRequestRenewsAnUnviewedGrace: a page still loading its session —
 // fetching through the proxy, its socket not yet open — is a viewer on its way,
 // so each request it makes renews the grace, and a slow load is not retired

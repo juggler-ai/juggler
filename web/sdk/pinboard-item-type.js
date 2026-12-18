@@ -104,6 +104,10 @@ import { validateManifest } from './lib/manifest.js';
  *   was made to hold, when its provider names one
  * @property {string} [base] - For `kind: 'workspace'`: the branch it was made
  *   from, when its provider names one
+ * @property {string} [url] - An absolute URL, for `kind: 'url'`: a link the user
+ *   followed with a plain click. A type that claims one is shown in place of the
+ *   browser, so claim only what the Pinboard shows better than a browser tab
+ *   would; a modified click on the same link still goes to the browser.
  */
 
 /**

@@ -87,6 +87,7 @@ import { initViewportFit } from './utils/viewport-fit.js';
 import { installPressFeedback } from './utils/press-feedback.js';
 import { reportDraftsFlushed, hasNativeHost, closeThisWindow } from '../sdk/lib/window-control.js';
 import { installLinkGuard } from './services/link-guard.js';
+import pinboardView from './services/pinboard-view.js';
 import { installFileRefLinks } from './services/file-ref-links.js';
 import { installSelectionContainment } from './services/selection-containment.js';
 import { installFocusModality } from './services/focus-modality.js';
@@ -442,7 +443,16 @@ class JugglerApp {
 
     // Safety net for anchors in rendered markdown: without it a click on one
     // navigates the app's window off its own page. See services/link-guard.js.
-    installLinkGuard(document);
+    // A link the Pinboard shows — a dev server's page on the machine — opens
+    // there.
+    installLinkGuard(document, {
+      pinURL: (url) => {
+        const source = { kind: 'url', url };
+        if (!pinboardView.canPin(source)) return false;
+        void pinboardView.addSource(source);
+        return true;
+      },
+    });
 
     // File paths a reply names in backticks pin that file when clicked. See
     // services/file-ref-links.js.
@@ -684,6 +694,12 @@ class JugglerApp {
       else if (event.type === 'conversation-export:open-requested') {
         const conversation = session.getConversation(event.data?.conversationId || '');
         if (conversation) void exportConversation(conversation);
+      }
+      // A command (/preview) asked for a pin, which the board adds. The person
+      // typed it, so it counts as their use of the pin.
+      else if (event.type === 'pin:open-requested') {
+        const { type, config } = event.data || {};
+        if (type) void pinboardView.add(type, config || {});
       }
     });
     syncWindowTitle();

@@ -53,10 +53,12 @@ import { createBoundOps } from './ops.js';
  * A declarative side-effect that the host application handles after command execution.
  * Commands never perform these operations directly — they declare intent and the host dispatches.
  * @typedef {object} CommandSideEffect
- * @property {'openThread'|'setDraft'|'openCommandManager'|'openExportDialog'|'runShell'} type - Side effect type.
+ * @property {'openThread'|'setDraft'|'openCommandManager'|'openExportDialog'|'runShell'|'openPin'} type - Side effect type.
  *   `runShell` (`data: {command}`) posts a shell command the user typed to the
  *   thread the command was invoked for, as an ordinary bash tool call that is
- *   already approved and starts no model turn.
+ *   already approved and starts no model turn. `openPin` (`data: {type, config}`)
+ *   adds a pin of that pinboard item type with that config to the board, or
+ *   shows the pin already there that the type says is the same.
  * @property {Record<string, unknown>} [data] - Side effect payload
  */
 

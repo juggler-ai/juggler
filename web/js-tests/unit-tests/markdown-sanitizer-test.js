@@ -141,6 +141,13 @@ export async function runTests(_ctx) {
     assert(html.includes('<em>italic</em>'), `italic should render: ${html}`);
   });
 
+  run('a dev server address in a reply stays a link', () => {
+    // The link guard opens a plain click on it on the Pinboard, so it must
+    // reach the page as an anchor, port and path intact.
+    const html = renderMarkdown('It is running at http://localhost:5173/admin now.');
+    assert(html.includes('href="http://localhost:5173/admin"'), `bare loopback URL must autolink: ${html}`);
+  });
+
   run('autolink does not break on javascript: URLs', () => {
     const html = renderMarkdown('[click](javascript:alert(1))');
     assert(!/href="javascript:/i.test(html), `javascript: URL must not appear in href: ${html}`);

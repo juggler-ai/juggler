@@ -3095,6 +3095,14 @@ class Conversation {
           this._session?.events.notify('conversation-export:open-requested', { conversationId: this.id });
           break;
         }
+        case 'openPin': {
+          // A pin is the board's to add, and the board is app-level UI.
+          if (typeof data.type === 'string' && data.type) {
+            const config = data.config && typeof data.config === 'object' ? /** @type {Record<string, unknown>} */ (data.config) : {};
+            this._session?.events.notify('pin:open-requested', { conversationId: this.id, type: data.type, config });
+          }
+          break;
+        }
       }
     }
   }

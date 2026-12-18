@@ -127,7 +127,8 @@
 .icon-check,
 .icon-warning,
 .icon-search,
-.icon-live-help {
+.icon-live-help,
+.icon-web {
     display: inline-block;
     flex-shrink: 0;
     background-color: currentcolor;
@@ -142,6 +143,11 @@
    it is running, told apart from the terminal's prompt */
 .icon-chip {
     mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M360-360v-240h240v240H360Zm80-80h80v-80h-80v80Zm-80 320v-80h-80q-33 0-56.5-23.5T200-280v-80h-80v-80h80v-80h-80v-80h80v-80q0-33 23.5-56.5T280-760h80v-80h80v80h80v-80h80v80h80q33 0 56.5 23.5T760-680v80h80v80h-80v80h80v80h-80v80q0 33-23.5 56.5T680-200h-80v80h-80v-80h-80v80h-80Zm320-160v-400H280v400h400ZM480-480Z'/%3E%3C/svg%3E") center/contain no-repeat;
+}
+
+/* Web (Material Symbols "web") - Web preview pin: a page from a server on the machine */
+.icon-web {
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M160-160q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800h640q33 0 56.5 23.5T880-720v480q0 33-23.5 56.5T800-160H160Zm0-80h420v-140H160v140Zm500 0h140v-360H660v360ZM160-460h420v-140H160v140Z'/%3E%3C/svg%3E") center/contain no-repeat;
 }
 
 /* Document - file-content context item */

@@ -401,9 +401,15 @@ func (s *Server) hostGuard(next http.Handler) http.Handler {
 // one) passes; a cross-origin page's fetch/POST against the loopback control
 // API is refused. The session children keep their own per-instance API-token
 // auth behind the proxy — this guard is the machine server's own surface.
+//
+// The one exception is Origin "null" on a session's web preview
+// (isPreviewPath): a previewed app is framed sandboxed, without an origin of
+// its own, so every module script, fetch and socket it opens says "null". The
+// child forwards those only for a preview's secret (server/preview.go), so
+// what this admits is the previewed app talking to itself.
 func originGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if o := r.Header.Get("Origin"); o != "" {
+		if o := r.Header.Get("Origin"); o != "" && (o != "null" || !isPreviewPath(r.URL.Path)) {
 			u, err := url.Parse(o)
 			if err != nil || u.Host != r.Host {
 				http.Error(w, "cross-origin request rejected", http.StatusForbidden)

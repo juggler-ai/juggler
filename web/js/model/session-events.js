@@ -47,7 +47,7 @@ import { reportFault } from '../utils/fault-report.js';
  *
  * A model asking for a view, which the model may not reach itself:
  * `conversation:turn-requested`, `command-manager:open-requested`,
- * `conversation-export:open-requested`, `conversation:thread-open-requested`,
+ * `conversation-export:open-requested`, `pin:open-requested`, `conversation:thread-open-requested`,
  * `conversation:warning-requested`, and the three a conversation's tab answers
  * in its composer: `composer:clear-requested`, `composer:restore-requested`,
  * `composer:draft-requested`. A warning request is the one that carries an
@@ -85,6 +85,7 @@ import { reportFault } from '../utils/fault-report.js';
  *   'conversation:turn-requested': {conversationId: string},
  *   'command-manager:open-requested': {conversationId: string},
  *   'conversation-export:open-requested': {conversationId: string},
+ *   'pin:open-requested': {conversationId: string, type: string, config: Record<string, unknown>},
  *   'conversation:thread-open-requested': {conversationId: string, threadId: string},
  *   'conversation:warning-requested': {conversationId: string, message: string, duration: number, heard: boolean, shown: boolean},
  *   'composer:clear-requested': {conversationId: string, threadId: string|null, onlyIfText?: string},

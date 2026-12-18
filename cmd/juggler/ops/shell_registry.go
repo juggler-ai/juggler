@@ -133,6 +133,7 @@ const (
 	regKillMatching
 	regSetObserver
 	regPersistenceState
+	regRunningGroups
 )
 
 // registryOp is a request sent to the global registry goroutine
@@ -169,6 +170,8 @@ type registryResp struct {
 	// stoppedFirst answers regUpdateCmd: the task was stopped before the
 	// registry held its command.
 	stoppedFirst bool
+	// groups answers regRunningGroups: each running task's process group, by id.
+	groups map[string]int
 }
 
 var (
@@ -285,6 +288,23 @@ func runShellRegistry() {
 			// Escalation is the caller's: it happens off the actor so a slow
 			// process group cannot stall every other task's reads behind it.
 			op.resp <- registryResp{stopping: stopping, stopped: stopped}
+
+		case regRunningGroups:
+			// A task's command is the leader of its own group, so the leader's pid
+			// is the group's id — while it is unreaped and the number still ours.
+			groups := map[string]int{}
+			for _, shell := range shells {
+				if shell.status != TaskRunning || shell.cmd == nil || shell.cmd.Process == nil ||
+					!sameProject(shell.ProjectRoot, op.projectRoot) {
+					continue
+				}
+				select {
+				case <-shell.reaped:
+				default:
+					groups[shell.ID] = shell.cmd.Process.Pid
+				}
+			}
+			op.resp <- registryResp{groups: groups}
 
 		case regGetState:
 			shell := shells[op.id]

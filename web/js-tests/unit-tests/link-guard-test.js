@@ -140,8 +140,68 @@ export async function runTests(_ctx) {
     });
   } finally {
     uninstall();
+  }
+
+  // A plain click on a link the Pinboard shows goes there. The pinner here
+  // takes every link, so no case below reaches the browser; which links the
+  // Pinboard takes is the web-preview pin's to say (unit:web-preview-pin).
+  const { isPlainClick } = await import('../../js/services/link-guard.js');
+  /** @type {string[]} */
+  const pinned = [];
+  const uninstallPinning = installLinkGuard(document, {
+    pinURL: (url) => {
+      pinned.push(url);
+      return true;
+    },
+  });
+  try {
+    run('a plain click on an external link is offered to the Pinboard', () => {
+      assert(dispatch('http://localhost:5173/admin', 'click'), 'the click is consumed');
+      assert(pinned.length === 1 && pinned[0] === 'http://localhost:5173/admin', `offered ${JSON.stringify(pinned)}`);
+    });
+
+    run('a project-file link is never offered to the Pinboard', () => {
+      pinned.length = 0;
+      dispatch(LINK_TARGET, 'click');
+      assert(pinned.length === 0, `offered ${JSON.stringify(pinned)}`);
+    });
+
+    run('only a plain left click is plain', () => {
+      assert(isPlainClick(new MouseEvent('click', { button: 0 })), 'a plain click');
+      for (const init of [{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }]) {
+        assert(!isPlainClick(new MouseEvent('click', init)), `${JSON.stringify(init)} goes to the browser`);
+      }
+    });
+  } finally {
+    uninstallPinning();
     host.remove();
   }
+
+  // Terminal output carries a dev server's address as text; it becomes a link
+  // for the guard to route.
+  const { decorateLoopbackLinks, findLoopbackURLs } = await import('../../js/utils/loopback-links.js');
+  const { FILE_REFS_ATTR } = await import('../../js/utils/file-refs.js');
+
+  run('a server address in output is found, and the sentence around it is not', () => {
+    const text = '  ➜  Local:   http://localhost:5173/p/x/preview/s/5173/, and http://127.0.0.1:3000. Also [http://[::1]:8080/a?b=1] '
+      + 'but not https://example.com:443/x, http://localhost/ or http://192.168.1.2:5173/';
+    const urls = findLoopbackURLs(text).map((hit) => hit.url);
+    const want = ['http://localhost:5173/p/x/preview/s/5173/', 'http://127.0.0.1:3000', 'http://[::1]:8080/a?b=1'];
+    assert(JSON.stringify(urls) === JSON.stringify(want), `found ${JSON.stringify(urls)}`);
+  });
+
+  run('only opted-in text is linked, once, with its styling kept', () => {
+    const scope = document.createElement('div');
+    scope.innerHTML = `<pre ${FILE_REFS_ATTR}>ready: <span class="ansi">http://localhost:5173/</span> ok</pre>`
+      + '<p>http://localhost:4000/</p>';
+    decorateLoopbackLinks(scope);
+    decorateLoopbackLinks(scope);
+    const links = [...scope.querySelectorAll('a')];
+    assert(links.length === 1, `${links.length} links: ${scope.innerHTML}`);
+    assert(links[0]?.getAttribute('href') === 'http://localhost:5173/', `href ${links[0]?.getAttribute('href')}`);
+    assert(links[0]?.parentElement?.classList.contains('ansi') === true, `the colour around it is kept: ${scope.innerHTML}`);
+    assert(scope.querySelector('pre')?.textContent === 'ready: http://localhost:5173/ ok', 'the text is unchanged');
+  });
 
   return { passed, failed, errors };
 }

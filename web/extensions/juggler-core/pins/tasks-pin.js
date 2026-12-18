@@ -292,9 +292,16 @@ injectStylesOnce('tasks-pin-styles', `
 
 .tasks-pin__actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
+  gap: var(--space-4);
 }
 
+.tasks-pin__previews {
+  display: contents;
+}
+
+.tasks-pin__preview,
 .tasks-pin__stop {
   padding: var(--space-4) var(--space-8);
   border: 0.0625rem solid var(--border-color);
@@ -304,6 +311,18 @@ injectStylesOnce('tasks-pin-styles', `
   font: inherit;
   font-size: var(--font-size-sm);
   cursor: pointer;
+}
+
+.tasks-pin__preview {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  font-family: var(--font-mono);
+}
+
+.tasks-pin__preview:hover {
+  border-color: var(--accent-blue);
+  color: var(--text-primary);
 }
 
 .tasks-pin__stop:hover:not(:disabled) {
@@ -330,6 +349,13 @@ injectStylesOnce('tasks-pin-styles', `
 
 /** How much of a command line to show before it is cut short. */
 const COMMAND_LIMIT = 160;
+
+/**
+ * How often the ports the background tasks listen on are read, while any is
+ * running and the window is visible. The server reads them from the system on
+ * each ask and pushes nothing, because nothing announces a port opening.
+ */
+const PORTS_POLL_MS = 3000;
 
 /**
  * How often the elapsed times are redrawn. The host speaks only when the set of
@@ -688,8 +714,9 @@ function buildTaskRow(task, reveal, stop) {
   stopBtn.textContent = t('Stop');
   stopBtn.addEventListener('click', () => stop(taskId, stopBtn));
 
+  // The ports it listens on, each a way to preview it, go before the Stop.
   const actions = createElement('div', 'tasks-pin__actions');
-  actions.appendChild(stopBtn);
+  actions.append(createElement('div', 'tasks-pin__previews'), stopBtn);
 
   row.append(open, actions);
   return row;
@@ -715,9 +742,11 @@ function metaField(key, className, text) {
  * @param {HTMLElement} row - The card for this task.
  * @param {import('juggler/pinboard-item-type').PinTask} task - The running task.
  * @param {number} now - Unix ms, so every card in one render agrees on the time.
+ * @param {number[]} ports - The loopback ports it listens on, ascending.
+ * @param {(port: number) => void} preview - Pin a preview of one of them.
  * @returns {void}
  */
-function fillTaskRow(row, task, now) {
+function fillTaskRow(row, task, now, ports, preview) {
   const open = /** @type {HTMLElement} */ (row.querySelector('.tasks-pin__open'));
   const stopBtn = /** @type {HTMLElement} */ (row.querySelector('.tasks-pin__stop'));
   const name = task.command || task.toolName || kindWord(task.kind);
@@ -747,6 +776,27 @@ function fillTaskRow(row, task, now) {
   const since = elapsed(task.at, now);
   if (since) meta.push(metaField('elapsed', 'tasks-pin__elapsed', since));
   reconcileParts(/** @type {HTMLElement} */ (open.querySelector('.tasks-pin__meta')), meta);
+
+  reconcileRows(
+    /** @type {HTMLElement} */ (row.querySelector('.tasks-pin__previews')),
+    ports,
+    (port) => String(port),
+    (port) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'tasks-pin__preview';
+      button.append(createElement('span', 'icon-web'), createElement('span', 'tasks-pin__port'));
+      button.addEventListener('click', () => preview(port));
+      return button;
+    },
+    (button, port) => {
+      // i18n-ignore: a port number, the same in every language
+      setText(/** @type {HTMLElement} */ (button.querySelector('.tasks-pin__port')), `:${port}`);
+      const label = t('Preview port {port} of {name}', { port: String(port), name });
+      if (button.getAttribute('aria-label') !== label) button.setAttribute('aria-label', label);
+      if (button.title !== label) button.title = label;
+    }
+  );
 }
 
 /**
@@ -909,6 +959,66 @@ class TasksPin extends PinboardItemType {
       if (task) context.services.tasks.reveal(task);
     };
 
+    /**
+     * The ports each background task listens on, as last read, by task id.
+     * @type {Record<string, number[]>}
+     */
+    let ports = {};
+    /** @type {ReturnType<typeof setTimeout>|null} The next ports read, while one is due. */
+    let portsTimer = null;
+    /** True while a ports read is out, so a slow server gets one at a time. */
+    let portsReading = false;
+    let tornDown = false;
+
+    /**
+     * @param {number} port - The port to show on the board.
+     * @returns {void}
+     */
+    const preview = (port) => {
+      void context.services.app?.openPin('web-preview', { port });
+    };
+
+    /**
+     * Read the ports, then come back for them while a background task runs. A
+     * hidden window keeps its place in the cycle without asking, and a read
+     * that fails keeps the last answer: a port that did not show is a button
+     * that comes a few seconds later, not something to complain about.
+     * @returns {Promise<void>}
+     */
+    const readPorts = async () => {
+      portsTimer = null;
+      if (tornDown || portsReading) return;
+      if (!(typeof document !== 'undefined' && document.hidden)) {
+        portsReading = true;
+        try {
+          const next = (await context.services.tasks.ports?.()) ?? {};
+          if (!tornDown && JSON.stringify(next) !== JSON.stringify(ports)) {
+            ports = next;
+            render();
+          }
+        } catch {
+          // Kept as last read; the next read tries again.
+        } finally {
+          portsReading = false;
+        }
+      }
+      if (!tornDown && wantsPorts() && portsTimer === null) portsTimer = setTimeout(() => { void readPorts(); }, PORTS_POLL_MS);
+    };
+
+    /** @returns {boolean} Whether any task shown could be listening. */
+    const wantsPorts = () => [...shown.values()].some((task) => task.kind === 'background');
+
+    /** @returns {void} */
+    const followPorts = () => {
+      if (wantsPorts()) {
+        if (portsTimer === null && !portsReading) void readPorts();
+        return;
+      }
+      if (portsTimer !== null) clearTimeout(portsTimer);
+      portsTimer = null;
+      if (Object.keys(ports).length) ports = {};
+    };
+
     /** @type {ReturnType<typeof setInterval>|null} The elapsed-time clock, while anything is running. */
     let ticker = null;
 
@@ -1040,7 +1150,7 @@ class TasksPin extends PinboardItemType {
                 group.tasks,
                 (task) => task.taskId,
                 (task) => buildTaskRow(task, reveal, stop),
-                (row, task) => fillTaskRow(row, task, now)
+                (row, task) => fillTaskRow(row, task, now, ports[task.taskId] || [], preview)
               );
             }
           ),
@@ -1077,6 +1187,7 @@ class TasksPin extends PinboardItemType {
       // Nothing on screen has an elapsed time to keep, so nothing is counting.
       if (tasks && tasks.length) startClock();
       else stopClock();
+      followPorts();
     };
 
     const stopWatching = context.services.tasks.onChange(render);
@@ -1089,6 +1200,9 @@ class TasksPin extends PinboardItemType {
         render();
       },
       teardown: () => {
+        tornDown = true;
+        if (portsTimer !== null) clearTimeout(portsTimer);
+        portsTimer = null;
         stopClock();
         stopWatching();
         stopReading();

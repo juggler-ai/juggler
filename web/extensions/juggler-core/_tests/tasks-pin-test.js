@@ -35,6 +35,7 @@ const CORE_TEXT = [
   '{count, plural, one {# core} other {# cores}}', '{size} RAM', 'CPU', 'Load average {one}, {five}, {fifteen}',
   'Memory', '{used} of {total}', 'Disk', '{free} free of {total}', 'The volume this project is on', 'Network',
   '↓ {rate}/s', '↑ {rate}/s', 'This machine', "Couldn't read this machine's status. {error}",
+  'Preview port {port} of {name}',
 ];
 
 /**
@@ -112,6 +113,7 @@ export async function runTests(_ctx) {
    *   `machine` service at all when absent.
    * @param {string} [options.machineError] - What `machine.error` should report.
    * @param {any[]} [options.history] - What `machine.history` should return.
+   * @param {Record<string, number[]>} [options.ports] - What `tasks.ports` should answer.
    * @returns {any} The body, controller and the levers a test needs.
    */
   function mount(list, options = {}) {
@@ -124,6 +126,9 @@ export async function runTests(_ctx) {
     const revealed = [];
     /** @type {string[]} */
     const stopped = [];
+    /** @type {{type: string, config: any}[]} */
+    const opened = [];
+    let portReads = 0;
     let current = list;
     let error = options.error || '';
     /** @type {(() => void)[]} */
@@ -162,6 +167,22 @@ export async function runTests(_ctx) {
         stop: async (taskId) => {
           stopped.push(taskId);
           if (options.stopFails) throw options.stopFails;
+        },
+        /** @returns {Promise<Record<string, number[]>>} The ports each task listens on. */
+        ports: async () => {
+          portReads++;
+          return options.ports ?? {};
+        },
+      },
+      app: {
+        /**
+         * @param {string} type - The pin type to open.
+         * @param {any} config - Its config.
+         * @returns {Promise<boolean>} Always opened.
+         */
+        openPin: async (type, config) => {
+          opened.push({ type, config });
+          return true;
         },
       },
     };
@@ -202,6 +223,9 @@ export async function runTests(_ctx) {
       services,
       revealed,
       stopped,
+      opened,
+      portReads: () => portReads,
+      previewButtons: () => /** @type {HTMLButtonElement[]} */ ([...body.querySelectorAll('.tasks-pin__preview')]),
       text: () => body.textContent || '',
       rows: () => [...body.querySelectorAll('.tasks-pin__row')],
       stopButtons: () => /** @type {HTMLButtonElement[]} */ ([...body.querySelectorAll('.tasks-pin__stop')]),
@@ -459,6 +483,30 @@ export async function runTests(_ctx) {
     assert(text.includes("Couldn't stop it"), `expected a plain-English lead:\n${text}`);
     // The list is still there: a stop that failed does not mean the task went.
     assert(m.rows().length === 1, 'a failed stop must not empty the list');
+    m.teardown();
+  });
+
+  // --- previews ---------------------------------------------------------------
+
+  await test('a port a background task listens on is a way to preview it', async () => {
+    const m = mount([task('npm run dev', { taskId: 'bg-dev' }), task('sleep 60', { taskId: 'bg-sleep' })],
+      { ports: { 'bg-dev': [5173, 24678] } });
+    await waitFor(() => m.previewButtons().length === 2, 'the ports to be read');
+    const devRow = /** @type {HTMLElement} */ (m.rows().find((/** @type {HTMLElement} */ row) => row.textContent?.includes('npm run dev')));
+    assert(devRow.querySelectorAll('.tasks-pin__preview').length === 2, 'both ports belong to the task listening on them');
+    assert(m.previewButtons().map((/** @type {HTMLButtonElement} */ b) => b.textContent).join(' ') === ':5173 :24678',
+      `expected the ports in order, got ${m.previewButtons().map((/** @type {HTMLButtonElement} */ b) => b.textContent)}`);
+    m.previewButtons()[0].click();
+    await waitFor(() => m.opened.length > 0, 'the preview to be pinned');
+    assert(m.opened[0].type === 'web-preview' && m.opened[0].config.port === 5173,
+      `expected a web-preview of 5173, got ${JSON.stringify(m.opened)}`);
+    m.teardown();
+  });
+
+  await test('nothing that could listen, nothing asked', async () => {
+    const m = mount([task('pytest', { kind: 'foreground' })], { ports: { 'bg-x': [3000] } });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert(m.portReads() === 0, `a foreground command is not a server to preview; read ${m.portReads()} times`);
     m.teardown();
   });
 

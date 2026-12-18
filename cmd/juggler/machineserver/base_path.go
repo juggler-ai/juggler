@@ -11,6 +11,7 @@ import (
 
 	"juggler/internal/basepath"
 	"juggler/internal/ingress"
+	"juggler/internal/projectlink"
 )
 
 // A reverse proxy may mount this server under a path: nginx at /juggler/,
@@ -31,7 +32,7 @@ const BasePathUsage = "The `path` a reverse proxy on this machine serves Juggler
 
 // maxBasePath is the longest base this server is addressed under: a project's
 // link below it, <base>/p/<key>, must still be one a session child accepts.
-const maxBasePath = basepath.MaxLen - len("/p/-") - projectSlugMax - 2*projectHashBytes
+const maxBasePath = basepath.MaxLen - len("/p/-") - projectlink.SlugMax - 2*projectlink.HashBytes
 
 // requestBase is the path r reached this server under: --base-path for a
 // caller through the reverse proxy on this machine (callerKind's

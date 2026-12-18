@@ -155,7 +155,7 @@ A sub-thread does not see the conversation it came from. Its first message has t
 
 const PINBOARD = `The Pinboard keeps things beside the conversation while you work: a file you are checking, the git changes, the commands that are running, the plan.
 
-Open it with the **Toggle Pinboard** button in the header, or its shortcut. Pins sit in a [rail](juggler:show/pinboard-rail) down the board's edge. The rail's **+** lists every kind: Plan, Todos, Git, Memory, Running tasks, a file, Project files, Environment and Help.
+Open it with the **Toggle Pinboard** button in the header, or its shortcut. Pins sit in a [rail](juggler:show/pinboard-rail) down the board's edge. The rail's **+** lists every kind: Plan, Todos, Git, Memory, Running tasks, a file, Project files, Environment, Web preview and Help.
 
 **Dock to side** puts the board beside the conversation instead of over it; **Float on top** puts it back. **Pop out** opens it in a window of its own.
 
@@ -165,7 +165,26 @@ A pin is for you to look at. Pinning a file does not show it to the agent. The a
 
 - The board belongs to the project, so every window on the project sees the same pins.
 - An HTML file shows as the rendered page. Ask the agent to write a report or a mock-up as HTML and pin it.
-- The Git pin has Changes, History, Compare and Refs.`;
+- The Git pin has Changes, History, Compare and Refs.
+- A Web preview pin shows the app a dev server is serving (see [Web preview](juggler:help/web-preview)).`;
+
+const WEB_PREVIEW = `A Web preview pin shows the page a dev server on this machine is serving, live, beside the conversation. It works wherever you reach Juggler from: on another computer or your phone, the page comes through Juggler's own server, so the dev server's port stays closed.
+
+Ask the agent to start the app and show it to you. It starts the server in the background and pins the page. You can open one yourself too:
+
+- Click a link to localhost in the conversation, in a command's output or in a terminal. Hold a modifier key to open it in your browser instead.
+- In the **[Running tasks](juggler:pin/tasks)** pin, each port a task is listening on is a button.
+- Type [/preview](juggler:command/preview) and the port: /preview 5173, or /preview 3000 /about for a page of it.
+- Choose **Web preview…** from the board's **+**. It offers the ports already listening.
+
+The toolbar reloads the page, sets its width, opens it in your browser and copies its address. Removing the pin leaves the server running: stop it in Running tasks.
+
+### More with Web preview
+
+- From another device, an app served from the root of its port may load only in part. Start it with its base path set to the address the pin names, and the pin says how for Vite and Next.js. The agent does this for you.
+- Commands Juggler runs get that base in JUGGLER_PREVIEW_PREFIX: an app on port 5173 uses $JUGGLER_PREVIEW_PREFIX/5173/.
+- A window that reached Juggler over a peer-to-peer link can't show a page. Open Juggler at its network address, or through a tunnel.
+- Listening ports are found on macOS and Linux. On Windows, type the port.`;
 
 const WORKSPACES = `Use a workspace to keep work apart: a feature on its own branch while the main checkout stays clean, or a risky change in a copy you can throw away.
 
@@ -586,6 +605,7 @@ export const TOPIC_BODIES = Object.freeze({
   'models': MODELS,
   'threads': THREADS,
   'pinboard': PINBOARD,
+  'web-preview': WEB_PREVIEW,
   'workspaces': WORKSPACES,
   'attachments': ATTACHMENTS,
   'branching': BRANCHING,

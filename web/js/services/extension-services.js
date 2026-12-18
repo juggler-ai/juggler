@@ -29,7 +29,7 @@ import jobsService from './jobs-service.js';
 import { createTopicsService } from './topics.js';
 import { createTerminalsService } from './terminals.js';
 import { visibleWorkspaceId, onVisibleWorkspaceChange } from './visible-workspace.js';
-import { machineStatus, shellListProcesses, shellStopProcess } from './ops-api.js';
+import { machineStatus, shellListeningPorts, shellListProcesses, shellStopProcess } from './ops-api.js';
 import { discardEditRecovery, loadEditRecovery, saveEditRecovery } from './edit-recovery.js';
 import { findNearestContextItem, focusedThreadItemId, THREAD_FOCUS_CHANGED } from './nearest-context-item.js';
 import { satelliteLink } from './pinboard-link.js';
@@ -724,6 +724,10 @@ export function createExtensionServices(host) {
           if (thread?.cancelTaskOutputDelivery?.(taskId)) return;
         }
         await shellStopProcess({ id: taskId });
+      },
+      ports: async () => {
+        const answer = await shellListeningPorts();
+        return answer?.ports && typeof answer.ports === 'object' ? answer.ports : {};
       },
     },
 

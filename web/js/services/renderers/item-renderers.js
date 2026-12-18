@@ -30,6 +30,7 @@ import { readItemData } from '../../utils/item-data.js';
 import { itemContentText } from '../../utils/item-text.js';
 import { getThreadDisplayContent, getThreadStatus, paintThreadSummary } from '../../utils/thread-display.js';
 import { decorateTextFileRefs, fileRefContext } from '../../utils/file-refs.js';
+import { decorateLoopbackLinks } from '../../utils/loopback-links.js';
 import contextItemRegistry from '../../registries/context-item-registry.js';
 import * as panelHelpers from '../../utils/properties-panel-helpers.js';
 import { applyAnsi } from '../../../sdk/lib/ansi.js';
@@ -728,7 +729,9 @@ export function renderToolAction(host, container, toolAction) {
   if (hooksText) panelHelpers.addSubsection(wrapper, t('Hooks'), hooksText, 'properties-panel-text');
 
   // Whatever the plugin and the result section opted into data-file-refs
-  // (a command line, terminal output) gets its paths linked.
+  // (a command line, terminal output) gets its paths linked, and the addresses
+  // of servers on the machine.
+  decorateLoopbackLinks(wrapper);
   void decorateTextFileRefs(wrapper, fileRefContext(host._messageThread, host._messageThread?.conversation));
 
   container.appendChild(wrapper);

@@ -396,6 +396,13 @@
  *   picks how — a `Monitor`'s task, a plain background task and a foreground
  *   command are stopped by different means — and you do not need to know which.
  *   A stopped foreground command's tool action reports "Killed by user".
+ * @property {() => Promise<Record<string, number[]>>} ports - The TCP ports each
+ *   background task listens on where the server's own loopback reaches them —
+ *   what a `web-preview` pin can show — by task id, each list ascending; a task
+ *   listening on nothing is absent. Read from the system on each call (on macOS
+ *   and Linux; elsewhere it answers none) and never pushed, because a port opens
+ *   some time after its task is listed: a surface that shows them asks again,
+ *   every few seconds while it is in sight.
  */
 
 /**

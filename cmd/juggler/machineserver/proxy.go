@@ -92,6 +92,11 @@ func (s *Server) handleProjectProxy(w http.ResponseWriter, r *http.Request) {
 			if resp.StatusCode != http.StatusSwitchingProtocols || !strings.EqualFold(resp.Header.Get("Upgrade"), "websocket") {
 				return nil
 			}
+			// A previewed app's own socket (its dev server's live reload) is
+			// not someone viewing the session, and must not keep it running.
+			if isPreviewPath(r.URL.Path) {
+				return nil
+			}
 			var held bool
 			release, held = s.reg.holdViewer(id)
 			if !held {
@@ -147,6 +152,18 @@ func (s *Server) handleProjectProxy(w http.ResponseWriter, r *http.Request) {
 		FlushInterval: -1,
 	}
 	proxy.ServeHTTP(w, r)
+}
+
+// isPreviewPath reports whether path is under a project link's web preview,
+// /p/<key>/preview/…: an app on one of the machine's loopback ports, which the
+// session child proxies (server/preview.go).
+func isPreviewPath(path string) bool {
+	rest, ok := strings.CutPrefix(path, "/p/")
+	if !ok {
+		return false
+	}
+	key, rest, ok := strings.Cut(rest, "/")
+	return ok && key != "" && strings.HasPrefix(rest, "preview/")
 }
 
 // loadsAPage reports whether r is a browser loading a page for its tab or

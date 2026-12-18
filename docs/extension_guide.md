@@ -293,6 +293,7 @@ The full set of specifiers, and what each is for:
   | Extension settings | `extensionConfigGet`, `extensionConfigSet`, `extensionConfigResolve` |
   | LLM | `generateText` — one bounded, tool-less, unpersisted turn, for micro-tasks like titles and one-line labels; `decide` — ask the user's decision model yes/no, choice and score questions about some text and get probabilities back, for verdicts you would otherwise parse out of generated text (needs `engineApi` `^1.2.0`) |
   | OS | `openPath`, `revealPath` |
+  | Web preview | `previewOpen(port, signal)` — serve a loopback port on the server's machine through this server, and say whether anything is listening there and at what URL a remote viewer can frame it; `previewClose(port)`; `shellListeningPorts()` — the loopback ports each background task listens on, by task id, read when asked (macOS and Linux) (needs `engineApi` `^1.8.0`) |
   | MCP | `mcpListServers`, `mcpListTools`, `mcpCallTool`, … |
   | Any registered tool | `callTool(toolId, operation, params, signal)` — one operation of a tool the server registered (Go's `ops.Register`), by its id, through the same entry as the agent's tool calls: a tool registered for the user's client alone is refused. From a context item or a command use `this.ops.callTool`, which carries its workspace and allowed paths |
   | Types | `FileSystem`, `ReadOnlyFileSystem`, `OpsError` |

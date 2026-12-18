@@ -5,11 +5,13 @@
 package ops
 
 import (
+	"maps"
 	"os"
 	"os/exec"
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"juggler/cmd/juggler/projectenv"
 )
@@ -25,7 +27,7 @@ import (
 // With nothing set, cmd.Env stays nil and the command inherits the server's
 // environment exactly as it always would.
 func (ops *ShellOperations) applyProjectEnv(cmd *exec.Cmd) {
-	overrides := projectenv.Overrides(ops.scope.ProjectRoot())
+	overrides := withSessionEnv(projectenv.Overrides(ops.scope.ProjectRoot()))
 	if len(overrides) == 0 {
 		return
 	}
@@ -34,10 +36,11 @@ func (ops *ShellOperations) applyProjectEnv(cmd *exec.Cmd) {
 
 // ProjectEnv is the environment of a program the user runs in the project at
 // projectRoot — a terminal's shell: the server's own environment with extra set
-// over it, the project's variables over those (so a user can override even
-// what is set for them), and what the program's shell needs on top.
+// over it, the session's variables (SetSessionEnv) and the project's over those
+// (so a user can override even what is set for them), and what the program's
+// shell needs on top.
 func ProjectEnv(cmd *exec.Cmd, projectRoot string, extra map[string]string) []string {
-	overrides := projectenv.Overrides(projectRoot)
+	overrides := withSessionEnv(projectenv.Overrides(projectRoot))
 	merged := make(map[string]string, len(extra)+len(overrides))
 	for k, v := range extra {
 		merged[k] = v
@@ -46,6 +49,32 @@ func ProjectEnv(cmd *exec.Cmd, projectRoot string, extra map[string]string) []st
 		merged[k] = v
 	}
 	return shellEnv(cmd, envWithOverrides(os.Environ(), merged, runtime.GOOS == "windows"), overrides)
+}
+
+// sessionEnv holds the variables the session sets for every command and
+// terminal it starts (SetSessionEnv). A process serves one session, so one map
+// is the whole of it.
+var sessionEnv atomic.Pointer[map[string]string]
+
+// SetSessionEnv sets the variables the session gives every command a shell op
+// starts and every terminal: what describes the session to a program run in
+// it, such as where its web previews are mounted. A project's own variables
+// override them.
+func SetSessionEnv(env map[string]string) {
+	m := maps.Clone(env)
+	sessionEnv.Store(&m)
+}
+
+// withSessionEnv returns project, the project's variables, over the session's
+// (SetSessionEnv). With no session variables it is project itself.
+func withSessionEnv(project map[string]string) map[string]string {
+	session := sessionEnv.Load()
+	if session == nil || len(*session) == 0 {
+		return project
+	}
+	merged := maps.Clone(*session)
+	maps.Copy(merged, project)
+	return merged
 }
 
 // envWithOverrides returns base with overrides set, each replacing any entry of

@@ -184,6 +184,7 @@ type Server struct {
 	extraRoutes       func(r *mux.Router) // Optional Config.ExtraRoutes hook, invoked at the end of setupRoutes
 	ingressSecret     string              // Config.IngressSecret: the supervisor's proof that a caller is off loopback ("" when there is no supervisor)
 	supervisor        Supervisor          // Config.Supervisor: the machine server this session's exposure switches go to (zero when there is none)
+	previews          *previews           // The session's web previews: loopback ports served to its viewers (preview.go)
 
 	// conversationCache holds the per-conversation Provider.Conversation
 	// handles: one handle per (convID, providerName, model), opened lazily
@@ -363,6 +364,7 @@ func New(cfg Config) (*Server, error) {
 		ingressSecret:    cfg.IngressSecret,
 		supervisor:       cfg.Supervisor,
 		quickCompleteSem: make(chan struct{}, quickCompleteConcurrency),
+		previews:         newPreviews(),
 	}
 
 	// Phase 3.
@@ -386,6 +388,7 @@ func New(cfg Config) (*Server, error) {
 	s.setupConfigRoutes(s.configAPI)
 	s.setupConnectivityRoutes()
 	s.setupLogsRoutes()
+	s.setupPreviewRoutes()
 	s.setupRoutes()
 
 	// The provider-usage counter is process-global, so it is installed below

@@ -180,6 +180,12 @@ func corsMiddleware(next http.Handler) http.Handler {
 		// responses, so scope the permissive headers to non-/api (static asset)
 		// routes only (§S.3). A cross-origin /api request therefore fails the
 		// browser's CORS check even before the token middleware sees it.
+		// A web preview sets its own (preview.go): its app's preflights ask for
+		// headers this list does not name.
+		if isPreviewRequest(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
 		if !strings.HasPrefix(r.URL.Path, "/api/") {
 			w.Header().Set("Access-Control-Allow-Origin", "*")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
@@ -521,8 +527,9 @@ func (s *Server) cacheControlMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
 
-		// Skip API routes and the index (they have their own cache headers)
-		if strings.HasPrefix(path, "/api/") || path == "/" {
+		// Skip API routes, the index and web previews (they have their own cache
+		// headers, or a previewed app's)
+		if strings.HasPrefix(path, "/api/") || path == "/" || isPreviewRequest(r) {
 			next.ServeHTTP(w, r)
 			return
 		}

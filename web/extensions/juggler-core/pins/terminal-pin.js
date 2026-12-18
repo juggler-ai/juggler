@@ -6,7 +6,9 @@
 import PinboardItemType from 'juggler/pinboard-item-type';
 import { formatNumber, translator } from 'juggler/i18n';
 import { extensionConfigGet, extensionConfigSet } from 'juggler/ops';
-import { createElement, copyToClipboard, errorText, injectStylesOnce, isMac, openExternalURL } from 'juggler/ui';
+import {
+  canPinSource, createElement, copyToClipboard, errorText, injectStylesOnce, isMac, openExternalURL, pinSource,
+} from 'juggler/ui';
 import { loadXterm, terminalOptions, themeFrom, fontFrom, fittedFontSize, utf8Length } from '../lib/terminal-xterm.js';
 import { isTerminalId, newTerminalId } from '../lib/terminal-ids.js';
 import { followTouchScroll } from '../lib/terminal-touch.js';
@@ -199,6 +201,23 @@ async function saveChosenShell(shell) {
 }
 
 /**
+ * Follow a link printed in the terminal. A plain click on one the Pinboard
+ * shows — the address a dev server prints when it starts — opens it there;
+ * any other link, or a modified click, opens in the browser.
+ * @param {MouseEvent} event - The click.
+ * @param {string} uri - The link.
+ */
+function openLink(event, uri) {
+  const plain = !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+  const source = { kind: 'url', url: uri };
+  if (plain && canPinSource(source)) {
+    void pinSource(source);
+    return;
+  }
+  openExternalURL(uri);
+}
+
+/**
  * One mounted Terminal pin.
  */
 class TerminalView {
@@ -280,7 +299,7 @@ class TerminalView {
     term.loadAddon(this.fit);
     term.loadAddon(new Unicode11Addon());
     term.unicode.activeVersion = '11';
-    term.loadAddon(new WebLinksAddon((/** @type {MouseEvent} */ _event, /** @type {string} */ uri) => openExternalURL(uri)));
+    term.loadAddon(new WebLinksAddon((/** @type {MouseEvent} */ event, /** @type {string} */ uri) => openLink(event, uri)));
     term.attachCustomKeyEventHandler((/** @type {KeyboardEvent} */ e) => this.onKey(e));
     term.open(this.screen);
     term.onData((/** @type {string} */ data) => this.onInput(data));

@@ -1,0 +1,368 @@
+//     ▄▄ ▄▄ ▄▄  ▄▄▄▄  ▄▄▄▄ ▄▄    ▄▄▄▄▄ ▄▄▄▄
+//     ██ ██ ██ ██ ▄▄ ██ ▄▄ ██    ██▄▄  ██▄█▄   Copyright (c) 2026 Julian Storer
+//   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   Apache-2.0 - see LICENSE
+// SPDX-License-Identifier: Apache-2.0
+
+/**
+ * GitHub pin tests — the open issues and pull requests of the tree the
+ * visible conversation works in, and the hand-off of one to a new
+ * conversation.
+ *
+ * Each case mounts the pin over services of its own: the github tool's answers
+ * are canned (`ops.client`), and the workspaces service records the
+ * conversations started, so nothing here runs gh or starts a turn. What gh
+ * answers, and which arguments it is run with, is asserted in Go
+ * (`github_ops_test.go`); what the hand-off says, in `unit:github-handoff`.
+ * @module _tests/github-pin-test
+ */
+
+import GitHubPin from '../pins/github-pin.js';
+import { handoffMessage } from '../lib/handoff.js';
+import githubMeta from '../pins/github-pin.meta.js';
+import { assert, waitFor } from '../../../js-tests/utilities/test-helpers.js';
+
+/**
+ * @typedef {object} TestResult
+ * @property {number} passed - Number of passing tests.
+ * @property {number} failed - Number of failing tests.
+ * @property {string[]} errors - Collected error messages.
+ */
+
+/** A repository as the github tool reports it. */
+const ACME = { nameWithOwner: 'acme/widgets', url: 'https://github.com/acme/widgets', target: 'acme/widgets' };
+
+/** A title that would run script if it were ever drawn as markup. */
+const MARKUP_TITLE = '<img src=x onerror="window.__githubPinPwned = 1">Crash on save';
+
+/** The open issues every case's tree has. */
+const ISSUES = [
+  { number: 12, title: MARKUP_TITLE, url: 'https://github.com/acme/widgets/issues/12', author: 'ada', labels: [{ name: 'bug', color: 'd73a4a' }], updatedAt: '2026-12-01T10:00:00Z' },
+  { number: 9, title: 'Docs typo', url: 'https://github.com/acme/widgets/issues/9', author: 'bob', labels: [], updatedAt: '2026-11-20T10:00:00Z' },
+];
+
+/** The open pull requests every case's tree has. */
+const PRS = [
+  { number: 7, title: 'Fix the crash', url: 'https://github.com/acme/widgets/pull/7', author: 'ada', labels: [], updatedAt: '2026-12-02T10:00:00Z', branch: 'fix-crash', checks: 'fail' },
+];
+
+/**
+ * @returns {Promise<TestResult>} Results.
+ */
+export async function runTests() {
+  let passed = 0;
+  let failed = 0;
+  /** @type {string[]} */
+  const errors = [];
+
+  /**
+   * @param {string} name
+   * @param {() => Promise<void>|void} fn
+   */
+  async function test(name, fn) {
+    try {
+      await fn();
+      passed++;
+    } catch (/** @type {any} */ e) {
+      failed++;
+      errors.push(`${name}: ${e.message}`);
+    }
+  }
+
+  /**
+   * Mount the pin over canned answers.
+   * @param {{config?: Record<string, unknown>, followed?: string, problem?: string, repos?: string[]}} [opts] -
+   *   The pin's config, the workspace being followed, a code every list fails
+   *   with, and the repositories the tree holds.
+   * @returns {any} The body, what was asked, started and saved, and the levers a case needs.
+   */
+  function mount({ config = {}, followed = 'ws1', problem = '', repos = [''] } = {}) {
+    const body = document.createElement('div');
+    document.body.appendChild(body);
+    const abort = new AbortController();
+    /** @type {{tool: string, op: string, params: any, workspace: string}[]} */
+    const calls = [];
+    /** @type {any[]} */
+    const started = [];
+    /** @type {{config: any, options: any}[]} */
+    const saved = [];
+    /** @type {Set<() => void>} */
+    const workspaceListeners = new Set();
+    const state = { followed };
+    const pin = new GitHubPin();
+    const controller = /** @type {any} */ (pin.mount(body, /** @type {any} */ ({
+      pin: { id: 'pin_github', type: 'github', config: pin.normalizeConfig(config) },
+      active: { project: { path: '/p', displayName: 'p' }, conversation: { id: 'c1', title: 'C' }, thread: null },
+      signal: abort.signal,
+      visibility: { isVisible: () => true, onChange: () => () => {} },
+      updateConfig: async (/** @type {any} */ next, /** @type {any} */ options) => { saved.push({ config: next, options }); },
+      services: {
+        ops: {
+          client: async (/** @type {string} */ tool, /** @type {string} */ op, /** @type {any} */ params, /** @type {any} */ options) => {
+            calls.push({ tool, op, params: { ...params }, workspace: options?.workspace ?? '' });
+            if (op === 'repos') return { repos };
+            if (problem) {
+              /** @type {any} */
+              const err = new Error(`gh says ${problem}`);
+              err.code = problem;
+              throw err;
+            }
+            if (op === 'list') return { repo: ACME, items: params.kind === 'prs' ? PRS : ISSUES };
+            const item = [...ISSUES, ...PRS].find((i) => i.number === params.number);
+            return { repo: ACME, item, body: `Body of #${params.number}`, state: 'OPEN', checks: [] };
+          },
+        },
+        workspaces: {
+          followed: () => state.followed,
+          list: () => [{ id: 'ws1', label: 'feature-x', root: '/p/wt', providerId: 'git-worktree', state: 'open', meta: {} }],
+          onChange: (/** @type {() => void} */ listener) => {
+            workspaceListeners.add(listener);
+            return () => workspaceListeners.delete(listener);
+          },
+          startConversation: async (/** @type {any} */ request) => {
+            started.push(request);
+            return 'c_new';
+          },
+        },
+      },
+    })));
+    return {
+      body,
+      calls,
+      started,
+      saved,
+      pin,
+      controller,
+      follow(/** @type {string} */ id) {
+        state.followed = id;
+        for (const listener of [...workspaceListeners]) listener();
+      },
+      teardown() {
+        abort.abort();
+        if (typeof controller === 'function') controller();
+        else controller?.teardown?.();
+        body.remove();
+      },
+    };
+  }
+
+  /**
+   * The row drawn for an item, once there is one.
+   * @param {HTMLElement} body
+   * @param {number} number
+   * @returns {Promise<HTMLElement>} The row.
+   */
+  async function rowFor(body, number) {
+    const row = await waitFor(() => body.querySelector(`.github-pin__row[data-number="${number}"]`), `the row for #${number}`);
+    return /** @type {HTMLElement} */ (row);
+  }
+
+  /**
+   * Open a row's Ask an agent menu.
+   * @param {HTMLElement} body - The pin's body.
+   * @param {number} number - The item.
+   * @returns {Promise<HTMLElement>} The menu, presented on the page.
+   */
+  async function askMenu(body, number) {
+    const row = await rowFor(body, number);
+    const ask = /** @type {HTMLButtonElement|null} */ (row.querySelector('.github-pin__ask'));
+    assert(!!ask, `no Ask an agent button on #${number}`);
+    ask?.click();
+    return /** @type {HTMLElement} */ (await waitFor(() => document.querySelector('.github-ask-menu'), 'the Ask an agent menu'));
+  }
+
+  /**
+   * The verbs a menu offers, in order.
+   * @param {HTMLElement} menu - The menu.
+   * @returns {string[]} Their ids.
+   */
+  const verbsIn = (menu) => [...menu.querySelectorAll('[data-verb]')].map((el) => /** @type {HTMLElement} */ (el).dataset.verb ?? '');
+
+  await test('lists the followed workspace\u2019s open issues, each title drawn as text', async () => {
+    const m = mount();
+    try {
+      const row = await rowFor(m.body, 12);
+      const list = m.calls.find((/** @type {any} */ c) => c.op === 'list');
+      assert(list?.tool === 'github' && list.params.kind === 'issues' && list.workspace === 'ws1',
+        `first list: ${JSON.stringify(m.calls)}`);
+      assert(row.querySelector('.github-pin__title')?.textContent === MARKUP_TITLE, `title shown as ${row.querySelector('.github-pin__title')?.textContent}`);
+      assert(!m.body.querySelector('img'), 'a title was drawn as markup');
+      assert(!!m.body.querySelector('.github-pin__row[data-number="9"]'), 'the second issue is missing');
+    } finally {
+      m.teardown();
+    }
+  });
+
+  await test('Investigate starts one conversation in the followed workspace, carrying the reference alone', async () => {
+    const m = mount();
+    try {
+      const menu = await askMenu(m.body, 12);
+      assert(JSON.stringify(verbsIn(menu)) === JSON.stringify(['investigate', 'fix']), `an issue offers ${verbsIn(menu)}`);
+      /** @type {HTMLElement|null} */ (menu.querySelector('[data-verb="investigate"]'))?.click();
+      await waitFor(() => m.started.length > 0, 'a conversation to be started');
+      assert(m.started.length === 1, `${m.started.length} conversations started`);
+      const request = m.started[0];
+      const want = handoffMessage({ kind: 'issues', verb: 'investigate', repo: ACME, item: ISSUES[0] ?? { number: 0, title: '', url: '' } });
+      assert(request.workspace === 'ws1', `started in workspace ${JSON.stringify(request.workspace)}`);
+      assert(request.message === want, `message:\n${request.message}\nwant:\n${want}`);
+      assert(!String(request.message).includes('Crash on save'), 'the title reached the message');
+      assert(!document.querySelector('.github-ask-menu'), 'the menu stayed open after a choice');
+    } finally {
+      m.teardown();
+    }
+  });
+
+  await test('the menu says where Fix will change files, and closes with the pin', async () => {
+    const m = mount({ config: { repo: 'juggler' }, repos: ['', 'juggler'] });
+    try {
+      const menu = await askMenu(m.body, 12);
+      const fix = /** @type {HTMLElement|null} */ (menu.querySelector('[data-verb="fix"]'));
+      assert((fix?.textContent ?? '').includes('feature-x/juggler'), `Fix says: ${fix?.textContent}`);
+      const investigate = /** @type {HTMLElement|null} */ (menu.querySelector('[data-verb="investigate"]'));
+      assert(!(investigate?.textContent ?? '').includes('feature-x'), `Investigate names a place it changes nothing in: ${investigate?.textContent}`);
+    } finally {
+      m.teardown();
+    }
+    assert(!document.querySelector('.github-ask-menu'), 'the menu outlived its pin');
+  });
+
+  await test('the pull requests tab lists pull requests, with CI offered for a failing one', async () => {
+    const m = mount();
+    try {
+      await rowFor(m.body, 12);
+      const tab = /** @type {HTMLElement|null} */ (m.body.querySelector('.github-pin__tab[data-kind="prs"]'));
+      assert(!!tab, 'no pull requests tab');
+      tab?.click();
+      const row = await rowFor(m.body, 7);
+      assert(m.calls.some((/** @type {any} */ c) => c.op === 'list' && c.params.kind === 'prs'), `calls: ${JSON.stringify(m.calls)}`);
+      assert(!!row.querySelector('.github-pin__checks[data-checks="fail"]'), 'the failing checks are not shown');
+      const menu = await askMenu(m.body, 7);
+      assert(JSON.stringify(verbsIn(menu)) === JSON.stringify(['review', 'ci']), `a failing pull request offers ${verbsIn(menu)}`);
+    } finally {
+      m.teardown();
+    }
+  });
+
+  await test('each state gh can be in is explained, with what to do about it', async () => {
+    for (const [code, says] of /** @type {[string, string][]} */ ([['GH_MISSING', 'cli.github.com'], ['GH_UNAUTHENTICATED', 'gh auth login'], ['GH_NO_REPOSITORY', 'GitHub']])) {
+      const m = mount({ problem: code });
+      try {
+        const root = /** @type {HTMLElement} */ (await waitFor(() => m.body.querySelector(`.github-pin[data-problem="${code}"]`), `the ${code} state`));
+        const text = root.textContent ?? '';
+        assert(text.includes(says), `${code} says: ${text}`);
+        assert(!text.includes(`gh says ${code}`), `${code} is shown as a raw failure: ${text}`);
+      } finally {
+        m.teardown();
+      }
+    }
+  });
+
+  await test('moving to another workspace reads that tree', async () => {
+    const m = mount();
+    try {
+      await rowFor(m.body, 12);
+      m.follow('ws2');
+      await waitFor(() => m.calls.some((/** @type {any} */ c) => c.op === 'list' && c.workspace === 'ws2'), () => `a list in ws2; calls: ${JSON.stringify(m.calls)}`);
+    } finally {
+      m.teardown();
+    }
+  });
+
+  await test('a pin naming an item opens it', async () => {
+    const m = mount({ config: { kind: 'prs', number: 7 } });
+    try {
+      const detail = /** @type {HTMLElement} */ (await waitFor(() => m.body.querySelector('.github-pin__detail[data-number="7"]'), 'the item opened'));
+      assert(m.calls.some((/** @type {any} */ c) => c.op === 'item' && c.params.kind === 'prs' && c.params.number === 7), `calls: ${JSON.stringify(m.calls)}`);
+      await waitFor(() => (detail.textContent ?? '').includes('Body of #7'), 'the body shown');
+    } finally {
+      m.teardown();
+    }
+  });
+
+  await test('a pin set to a repository in the tree reads that one, and its tab says which', async () => {
+    const m = mount({ config: { repo: 'juggler' }, repos: ['', 'juggler'] });
+    try {
+      await rowFor(m.body, 12);
+      const lists = m.calls.filter((/** @type {any} */ c) => c.op === 'list');
+      assert(lists.length > 0 && lists.every((/** @type {any} */ c) => c.params.repo === 'juggler'), `lists: ${JSON.stringify(lists)}`);
+      const title = m.pin.describe(m.pin.normalizeConfig({ repo: 'juggler' }), /** @type {any} */ ({})).title;
+      assert(title.includes('juggler'), `tab says ${title}`);
+    } finally {
+      m.teardown();
+    }
+  });
+
+  await test('choosing another repository reads it, and keeps the choice on the pin', async () => {
+    const m = mount({ repos: ['', 'juggler', 'juggler-studio'] });
+    try {
+      await rowFor(m.body, 12);
+      const picker = /** @type {HTMLSelectElement} */ (await waitFor(() => m.body.querySelector('select.github-pin__repo:not([hidden])'), 'the repository picker'));
+      const values = [...picker.options].map((o) => o.value);
+      assert(JSON.stringify(values) === JSON.stringify(['', 'juggler', 'juggler-studio']), `picker offers ${JSON.stringify(values)}`);
+      picker.value = 'juggler';
+      picker.dispatchEvent(new Event('change'));
+      await waitFor(() => m.calls.some((/** @type {any} */ c) => c.op === 'list' && c.params.repo === 'juggler'), () => `a list of juggler; calls: ${JSON.stringify(m.calls)}`);
+      const last = m.saved.at(-1);
+      assert(last?.config?.repo === 'juggler', `saved ${JSON.stringify(m.saved)}`);
+      assert(last?.options?.inPlace === true, 'the choice rebuilt the pin rather than being saved in place');
+    } finally {
+      m.teardown();
+    }
+  });
+
+  await test('a tree of one repository offers no picker', async () => {
+    const m = mount({ repos: [''] });
+    try {
+      await rowFor(m.body, 12);
+      await waitFor(() => m.calls.some((/** @type {any} */ c) => c.op === 'repos'), 'the repositories read');
+      assert(!m.body.querySelector('select.github-pin__repo:not([hidden])'), 'a picker of one repository was drawn');
+    } finally {
+      m.teardown();
+    }
+  });
+
+  await test('a repository the tree does not hold is explained, with the picker to choose another', async () => {
+    const m = mount({ config: { repo: 'gone' }, problem: 'GH_NO_SUCH_REPOSITORY', repos: ['', 'juggler'] });
+    try {
+      const root = /** @type {HTMLElement} */ (await waitFor(() => m.body.querySelector('.github-pin[data-problem="GH_NO_SUCH_REPOSITORY"]'), 'the missing-repository state'));
+      assert((root.textContent ?? '').includes('gone'), `says: ${root.textContent}`);
+      await waitFor(() => m.body.querySelector('select.github-pin__repo:not([hidden])'), 'the repository picker');
+    } finally {
+      m.teardown();
+    }
+  });
+
+  await test('the board holds one pin per repository', () => {
+    const pin = new GitHubPin();
+    assert(GitHubPin.MANIFEST.instances === 'multiple', `instances: ${GitHubPin.MANIFEST.instances}`);
+    const n = (/** @type {Record<string, unknown>} */ c) => pin.normalizeConfig(c);
+    assert(pin.isSameConfig(n({ repo: 'juggler' }), n({ repo: 'juggler', kind: 'prs', number: 3 })), 'two pins of one repository');
+    assert(!pin.isSameConfig(n({}), n({ repo: 'juggler' })), 'the root and juggler are the same pin');
+    for (const bad of ['../x', '/etc', 'a\nb', '-R', 'a/../b', 7]) {
+      assert(!('repo' in n({ repo: bad })), `repo ${JSON.stringify(bad)} was kept`);
+    }
+  });
+
+  await test('the agent may open the pin on the list, or on one item of a kind it names, and nothing else', () => {
+    const normalize = /** @type {(p: Record<string, unknown>) => Record<string, unknown>|null} */ (githubMeta.normalize);
+    const same = (/** @type {unknown} */ a, /** @type {unknown} */ b) => JSON.stringify(a) === JSON.stringify(b);
+    assert(same(normalize({}), {}), `{} → ${JSON.stringify(normalize({}))}`);
+    assert(same(normalize({ kind: 'prs' }), { kind: 'prs' }), `prs → ${JSON.stringify(normalize({ kind: 'prs' }))}`);
+    assert(same(normalize({ kind: 'issues', number: 12 }), { kind: 'issues', number: 12 }), 'an issue by number was not kept');
+    for (const bad of [{ number: 12 }, { kind: 'wikis' }, { kind: 'issues', number: 0 }, { kind: 'issues', number: 1.5 },
+      { kind: 'issues', number: '12' }, { kind: 'issues', number: 12, repo: 'evil/x' }]) {
+      assert(normalize(bad) === null, `${JSON.stringify(bad)} was accepted as ${JSON.stringify(normalize(bad))}`);
+    }
+    assert(githubMeta.identity?.({}) === githubMeta.identity?.({ kind: 'prs', number: 7 }), 'two requests named two pins');
+    assert(same(normalize({ repository: 'juggler', kind: 'prs' }), { repo: 'juggler', kind: 'prs' }), `repository → ${JSON.stringify(normalize({ repository: 'juggler', kind: 'prs' }))}`);
+    for (const bad of ['../x', '/etc', 'a\nb', 3]) {
+      assert(normalize({ repository: bad }) === null, `repository ${JSON.stringify(bad)} was accepted`);
+    }
+    assert(githubMeta.identity?.({ repository: 'juggler' }) !== githubMeta.identity?.({}), 'two repositories named one pin');
+    assert(!githubMeta.single, 'the agent is told the type is single');
+    const revisit = /** @type {(e: Record<string, unknown>, r: Record<string, unknown>) => Record<string, unknown>|null} */ (githubMeta.revisit);
+    assert(same(revisit({}, { kind: 'prs', number: 7 }), { kind: 'prs', number: 7 }), 'an open pin was not moved to the item asked for');
+    assert(revisit({ kind: 'prs', number: 7 }, { kind: 'prs', number: 7 }) === null, 'a pin already there was reconfigured');
+  });
+
+  return { passed, failed, errors };
+}

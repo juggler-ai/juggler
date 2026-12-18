@@ -1,0 +1,16 @@
+{
+  "id": "@juggler/github",
+  "name": "GitHub",
+  "version": "1.0.0",
+  "author": "Juggler Team",
+  "homepage": "https://juggler.studio",
+  "license": "Apache-2.0",
+  "engineApi": "^1.1.0",
+  "permissions": [],
+  "provides": {
+    "i18n": "i18n",
+    "pinboardItems": ["pins/*-pin.js"],
+    "pinboardItemMeta": ["pins/*-pin.meta.js"],
+    "tests": ["_tests/*-test.js"]
+  }
+}

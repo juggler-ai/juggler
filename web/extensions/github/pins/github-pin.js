@@ -1,0 +1,1115 @@
+//     ▄▄ ▄▄ ▄▄  ▄▄▄▄  ▄▄▄▄ ▄▄    ▄▄▄▄▄ ▄▄▄▄
+//     ██ ██ ██ ██ ▄▄ ██ ▄▄ ██    ██▄▄  ██▄█▄   Copyright (c) 2026 Julian Storer
+//   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   Apache-2.0 - see LICENSE
+// SPDX-License-Identifier: Apache-2.0
+
+import PinboardItemType from 'juggler/pinboard-item-type';
+import { translator, markUntranslated, serverText, formatRelativeTime } from 'juggler/i18n';
+import { attachMenuKeyboard, createElement, injectStylesOnce, openExternalURL, extractErrorMessage, presentPopup } from 'juggler/ui';
+import { debounce } from 'juggler/utils/debounce';
+import { handoffMessage, verbsFor, conversationName, VERB_INFO } from '../lib/handoff.js';
+import { cleanRepoPath, repoName } from '../lib/repo-path.js';
+
+const t = translator('@juggler/github');
+
+/** @typedef {import('../lib/handoff.js').GitHubRepo} GitHubRepo */
+/** @typedef {import('../lib/handoff.js').GitHubEntry} GitHubEntry */
+/** @typedef {import('../lib/handoff.js').GitHubKind} GitHubKind */
+/** @typedef {import('../lib/handoff.js').GitHubVerb} GitHubVerb */
+
+/**
+ * One of a pull request's checks, as the github tool reports it.
+ * @typedef {object} GitHubCheck
+ * @property {string} name - The job, or a commit status's context
+ * @property {string} [workflow] - The workflow the job belongs to
+ * @property {string} state - pass, fail, pending or skipped
+ * @property {string} [url] - Its page
+ */
+
+/**
+ * The github tool's answer for one item.
+ * @typedef {object} GitHubItem
+ * @property {GitHubRepo} repo - The repository
+ * @property {GitHubEntry} item - The item as a list shows it
+ * @property {string} body - What its author wrote, as written
+ * @property {boolean} [truncated] - The body was cut short
+ * @property {string} state - OPEN, CLOSED or MERGED
+ * @property {GitHubCheck[]} [checks] - A pull request's checks
+ */
+
+/**
+ * An item's detail as the pin holds it: being read, read, or failed.
+ * @typedef {{phase: 'reading'} | {phase: 'read', answer: GitHubItem} | {phase: 'failed', error: string}} Detail
+ */
+
+/** The codes the github tool fails with for a state the pin explains (github_ops.go). */
+const PROBLEMS = new Set(['GH_MISSING', 'GH_UNAUTHENTICATED', 'GH_NO_REPOSITORY', 'GH_NO_SUCH_REPOSITORY', 'NO_PROJECT']);
+
+/** Where to get gh. */
+const GH_HOME = 'https://cli.github.com';
+
+/**
+ * How long the list may go unread before coming back into sight reads it
+ * again. Every read is two round trips to GitHub, and a window comes and goes
+ * from the foreground far more often than issues change.
+ */
+const STALE_MS = 60_000;
+
+/** How long typing in the search waits for a pause before reading. */
+const SEARCH_SETTLE_MS = 300;
+
+injectStylesOnce('github-pin-styles', `
+.github-pin {
+  display: flex;
+  flex-direction: column;
+  gap: var(--stack-gap);
+  min-height: 100%;
+}
+
+/* The head line stands in for the host's item toolbar (MANIFEST.toolbar):
+   what the pin shows — the repository, picked or named, and its page — then
+   the list's controls, then Refresh. It wraps on a narrow board, the search
+   taking the line it lands on. */
+.github-pin__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.github-pin__glyph {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--accent-purple);
+}
+
+.github-pin__glyph > span {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.github-pin__name {
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.github-pin__link {
+  min-width: 0;
+  max-width: 16rem;
+}
+
+.github-pin__tabs {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.github-pin__tab {
+  padding: var(--space-2) var(--space-8);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+.github-pin__tab[aria-selected="true"] {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+
+.github-pin__search {
+  flex: 1 1 12rem;
+  min-width: 8rem;
+}
+
+.github-pin__repo {
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 14rem;
+}
+
+.github-pin__note {
+  display: flex;
+  flex-direction: column;
+  gap: var(--stack-gap-tight);
+  align-items: flex-start;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.github-pin[data-state="error"] .github-pin__note {
+  color: var(--danger);
+}
+
+.github-pin__spinner {
+  --spinner-size: 1.15em;
+}
+
+.github-pin__spinner--lg {
+  --spinner-size: 1.75rem;
+}
+
+/* A list that is being read again stays where it is, quieter, until the new
+   one replaces it. */
+.github-pin[data-state="reading"] .github-pin__list {
+  opacity: 0.6;
+}
+
+.github-pin__waiting {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-24) 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.github-pin__reading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.github-pin__note code {
+  font-family: var(--font-mono);
+}
+
+.github-pin__list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.github-pin__row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-8) 0;
+  border-bottom: 1px solid var(--border-divider);
+}
+
+.github-pin__line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.github-pin__toggle {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: var(--space-6);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.github-pin__number {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+  font-size: var(--font-size-sm);
+}
+
+.github-pin__title {
+  min-width: 0;
+}
+
+.github-pin__row.is-open .github-pin__title {
+  white-space: normal;
+}
+
+.github-pin__ask {
+  flex-shrink: 0;
+}
+
+.github-pin__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-6);
+  color: var(--text-tertiary);
+  font-size: var(--font-size-xs);
+}
+
+.github-pin__label,
+.github-pin__badge {
+  padding: 0 var(--space-6);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  color: var(--text-secondary);
+}
+
+.github-pin__checks {
+  flex-shrink: 0;
+  width: var(--space-8);
+  height: var(--space-8);
+  border-radius: var(--radius-pill);
+  background: var(--text-tertiary);
+}
+
+.github-pin__checks[data-checks="pass"] { background: var(--success); }
+.github-pin__checks[data-checks="fail"] { background: var(--danger); }
+.github-pin__checks[data-checks="pending"] { background: var(--warning); }
+
+.github-pin__detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--stack-gap-tight);
+  padding: var(--space-8);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.github-pin__body {
+  max-height: 20rem;
+  margin: 0;
+  overflow: auto;
+  color: var(--text-primary);
+  font-family: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.github-pin__check-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.github-pin__check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.github-pin__detail-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* The Ask an agent menu: each choice says what it will do, under its name. */
+.github-ask-menu {
+  min-width: 16rem;
+  max-width: 24rem;
+}
+
+.github-ask-menu__item {
+  width: 100%;
+  text-align: start;
+}
+
+.github-ask-menu__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  white-space: normal;
+}
+
+.github-ask-menu__label {
+  font-weight: var(--font-weight-medium);
+}
+
+.github-ask-menu__desc {
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+.github-ask-menu__note {
+  margin: 0;
+  padding: var(--space-6) var(--space-12);
+  color: var(--text-tertiary);
+  font-size: var(--font-size-xs);
+}
+`);
+
+/**
+ * How long ago a moment was, as the active locale says it.
+ * @param {string|undefined} iso - The moment, ISO 8601.
+ * @returns {string} "3 days ago", or '' for no moment.
+ */
+function ago(iso) {
+  const at = iso ? Date.parse(iso) : NaN;
+  if (Number.isNaN(at)) return '';
+  const seconds = Math.round((at - Date.now()) / 1000);
+  /** @type {[Intl.RelativeTimeFormatUnit, number][]} */
+  const units = [['year', 31_536_000], ['month', 2_592_000], ['day', 86_400], ['hour', 3600], ['minute', 60]];
+  for (const [unit, size] of units) {
+    if (Math.abs(seconds) >= size) return formatRelativeTime(Math.round(seconds / size), unit, { numeric: 'auto' });
+  }
+  return formatRelativeTime(0, 'minute', { numeric: 'auto' });
+}
+
+/**
+ * Whether a link is one to open: https, and nothing else.
+ * @param {unknown} url - The link.
+ * @returns {url is string} Whether it is.
+ */
+function isWebLink(url) {
+  return typeof url === 'string' && /^https:\/\/[^\s]+$/.test(url);
+}
+
+/**
+ * The app's spinner, hidden from assistive technology: what it stands in says
+ * what is happening, as aria-busy or in words.
+ * @param {string} [className] - More classes: `github-pin__spinner--lg` for a
+ *   placeholder's.
+ * @returns {HTMLElement} The spinner.
+ */
+function spinner(className = '') {
+  const el = document.createElement('juggler-spinner');
+  el.className = className ? `github-pin__spinner ${className}` : 'github-pin__spinner';
+  el.setAttribute('role', 'none');
+  el.setAttribute('aria-hidden', 'true');
+  return el;
+}
+
+/**
+ * The text of a failure, in the active locale where the server sent it one.
+ * @param {unknown} err - The failure.
+ * @returns {string} Its text.
+ */
+function failureText(err) {
+  const e = /** @type {{serverMessage?: {key?: unknown}}} */ (err ?? {});
+  return serverText(e.serverMessage, extractErrorMessage(err));
+}
+
+/**
+ * GitHubPin — the open issues and pull requests of the repository the visible
+ * conversation works in, each a click away from a conversation about it.
+ *
+ * It reads through the github tool (github_ops.go), which runs the GitHub CLI
+ * the user already has, logged in as they are: the pin stores no token and
+ * asks for none. The tool is the client's alone, so nothing here is reachable
+ * by the agent's tool calls.
+ *
+ * The tree is the visible conversation's workspace, followed as it changes,
+ * and a hand-off starts its conversation there. Within it, a pin shows one
+ * repository: the tree's own, or one in a subfolder (a submodule, say), picked
+ * from the repositories the tree holds and kept in the pin's config, so the
+ * choice outlives a restart. The board holds a pin per repository.
+ *
+ * Each row's Ask an agent opens a menu of what an agent can do with the item,
+ * each choice saying whether it changes files, and where (`VERB_INFO`).
+ * Choosing one starts the conversation and sends its first message at once:
+ * `lib/handoff.js`'s, the item's reference, never its text.
+ *
+ * It draws no host toolbar: its head line names the repository and carries
+ * every control, Refresh included.
+ *
+ * It reads when mounted, when the followed workspace moves, when the kind or
+ * the search changes, on Refresh, and on coming back into sight after a
+ * minute out of it. Nothing polls. Each read supersedes the one before it,
+ * which is aborted. A list is at most the fifty newest (the tool's limit), so
+ * every row is drawn; a search reaches the rest.
+ * @class
+ * @augments PinboardItemType
+ */
+class GitHubPin extends PinboardItemType {
+  /** @type {import('juggler/pinboard-item-type').PinboardItemManifest} */
+  static MANIFEST = {
+    id: 'github',
+    name: 'GitHub',
+    version: '1.0.0',
+    description: 'Open issues and pull requests, each a click from a conversation about it',
+    instances: 'multiple',
+    toolbar: false,
+    icon: 'icon-checklist',
+    color: 'var(--accent-purple)',
+    order: 55,
+  };
+
+  /**
+   * The repository the pin shows (lib/repo-path.js; absent for the tree's
+   * own), and the item it opens on when its config names one: a kind, and a
+   * positive whole number. Anything else is dropped.
+   * @param {Record<string, unknown>} config - The pin's config.
+   * @returns {Record<string, unknown>} What the pin keeps of it.
+   */
+  normalizeConfig(config) {
+    const repo = cleanRepoPath(config?.repo) || '';
+    const out = /** @type {Record<string, unknown>} */ (repo ? { repo } : {});
+    const kind = config?.kind === 'prs' || config?.kind === 'issues' ? config.kind : undefined;
+    const number = config?.number;
+    if (!kind) return out;
+    if (typeof number === 'number' && Number.isSafeInteger(number) && number > 0) return { ...out, kind, number };
+    return { ...out, kind };
+  }
+
+  /**
+   * Two pins are the same pin when they show the same repository: the item
+   * each is open on is where its reader got to, not what it is.
+   * @param {Record<string, unknown>} a - One config, normalized.
+   * @param {Record<string, unknown>} b - The other, normalized.
+   * @returns {boolean} Whether they show one repository.
+   */
+  isSameConfig(a, b) {
+    return (a?.repo || '') === (b?.repo || '');
+  }
+
+  /**
+   * A pin asked for again is moved to the item the request names, if it names one.
+   * @param {Record<string, unknown>} existing - The pin's config, normalized.
+   * @param {Record<string, unknown>} requested - The config asked for.
+   * @returns {Record<string, unknown>|null} The config to store, or null.
+   */
+  revisit(existing, requested) {
+    const asked = this.normalizeConfig(requested);
+    if (!asked.kind) return null;
+    const next = this.normalizeConfig({ ...asked, repo: existing?.repo });
+    return JSON.stringify(next) === JSON.stringify(existing) ? null : next;
+  }
+
+  /**
+   * @param {import('juggler/pinboard-item-type').PinActiveContext} active - The active context.
+   * @returns {true|string} True when there is a project to read.
+   */
+  canAdd(active) {
+    return active?.project?.path ? true : t('No project');
+  }
+
+  /**
+   * The tab names the repository when it is not the tree's own, so pins of
+   * several repositories can be told apart.
+   * @param {Record<string, unknown>} config - The pin's config, normalized.
+   * @returns {import('juggler/pinboard-item-type').PinDescription} The tab's words.
+   */
+  describe(config) {
+    const repo = cleanRepoPath(config?.repo) || '';
+    return repo
+      ? { title: t('GitHub: {repo}', { repo: repoName(repo) }), subtitle: repo }
+      : { title: t('GitHub') };
+  }
+
+  /**
+   * @param {HTMLElement} container - The body to fill.
+   * @param {import('juggler/pinboard-item-type').PinContext} pinContext - The pin and its context.
+   * @returns {import('juggler/pinboard-item-type').PinController} The controller.
+   */
+  mount(container, pinContext) {
+    let context = pinContext;
+    const services = context.services;
+    const config = this.normalizeConfig(context.pin.config);
+
+    /** @type {GitHubKind} */
+    let kind = config.kind === 'prs' ? 'prs' : 'issues';
+    let search = '';
+    let workspace = services.workspaces?.followed?.() ?? '';
+    /** The repository shown: its folder in the tree, '' for the tree's own. */
+    let repoPath = typeof config.repo === 'string' ? config.repo : '';
+    /** @type {string[]|null} The repositories the tree holds, once read. */
+    let repos = null;
+    /** @type {AbortController|null} */
+    let reposRead = null;
+    /** The picker's options as last drawn, so a redraw leaves an open picker alone. */
+    let pickerDrawn = '';
+
+    /** @type {'reading'|'ready'|'problem'|'error'} */
+    let status = 'reading';
+    let problem = '';
+    let failure = '';
+    /** @type {GitHubRepo|null} */
+    let repo = null;
+    /** @type {GitHubEntry[]} */
+    let items = [];
+    /** The workspace the list on screen was read in: where its hand-offs start. */
+    let listWorkspace = workspace;
+    let readAt = 0;
+
+    /** The item opened below its row, if any. */
+    let open = typeof config.number === 'number' ? /** @type {number} */ (config.number) : 0;
+    /** @type {Map<number, Detail>} */
+    const details = new Map();
+    /** A note under the bar: a hand-off that did not start. */
+    let notice = '';
+
+    /** @type {AbortController|null} */
+    let listRead = null;
+    /** @type {AbortController|null} */
+    let itemRead = null;
+
+    /** The open Ask an agent menu's release, and the button it hangs from. */
+    let releaseAsk = /** @type {(() => void)|null} */ (null);
+    let askAnchor = /** @type {HTMLButtonElement|null} */ (null);
+
+    const root = createElement('div', 'github-pin');
+    const head = createElement('div', 'github-pin__head');
+    const tabs = createElement('div', 'github-pin__tabs');
+    tabs.setAttribute('role', 'tablist');
+    const tabFor = (/** @type {GitHubKind} */ k) => {
+      const tab = /** @type {HTMLButtonElement} */ (createElement('button', 'github-pin__tab'));
+      tab.type = 'button';
+      tab.dataset.kind = k;
+      tab.setAttribute('role', 'tab');
+      tab.addEventListener('click', () => {
+        if (kind === k) return;
+        kind = k;
+        startOver();
+        void readList();
+      });
+      return tab;
+    };
+    const issuesTab = tabFor('issues');
+    const prsTab = tabFor('prs');
+    tabs.append(issuesTab, prsTab);
+
+    const searchBox = /** @type {HTMLInputElement} */ (createElement('input', 'field-input field-input-sm github-pin__search'));
+    searchBox.type = 'search';
+    const settleSearch = debounce(() => {
+      if (searchBox.value.trim() === search) return;
+      search = searchBox.value.trim();
+      void readList();
+    }, SEARCH_SETTLE_MS);
+    searchBox.addEventListener('input', () => settleSearch());
+    searchBox.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      settleSearch.cancel();
+      search = searchBox.value.trim();
+      void readList();
+    });
+    const picker = /** @type {HTMLSelectElement} */ (createElement('select', 'field-input field-input-sm github-pin__repo'));
+    picker.hidden = true;
+    picker.addEventListener('change', () => {
+      const next = cleanRepoPath(picker.value);
+      if (next === null || next === repoPath) return;
+      repoPath = next;
+      startOver();
+      // Kept in the pin's config, in place: the pin is already showing it, and
+      // the board keeps the config, so the choice outlives a restart.
+      void context.updateConfig(next ? { repo: next } : {}, { inPlace: true });
+      context.descriptionChanged?.();
+      void readList();
+    });
+    const glyph = createElement('span', 'github-pin__glyph');
+    glyph.setAttribute('aria-hidden', 'true');
+    glyph.append(createElement('span', 'icon-checklist'));
+    const name = createElement('span', 'github-pin__name');
+    const link = /** @type {HTMLButtonElement} */ (createElement('button', 'btn btn-sm btn-ghost github-pin__link'));
+    link.type = 'button';
+    const linkText = createElement('span', 'text-truncate');
+    link.append(linkText, createElement('span', 'icon-open-in-new'));
+    link.addEventListener('click', () => {
+      const page = repo?.url;
+      if (isWebLink(page)) openExternalURL(page);
+    });
+    const refresh = /** @type {HTMLButtonElement} */ (createElement('button', 'btn btn-icon github-pin__refresh'));
+    refresh.type = 'button';
+    const refreshIcon = createElement('span', 'icon-refresh');
+    const refreshSpinner = spinner();
+    refresh.append(refreshIcon);
+    /** Whether Refresh shows the spinner, so a redraw does not restart it. */
+    let refreshBusy = false;
+    refresh.addEventListener('click', () => {
+      void readRepos();
+      void readList();
+    });
+    head.append(glyph, name, picker, link, tabs, searchBox, refresh);
+    const content = createElement('div', 'github-pin__content');
+    root.append(head, content);
+    container.replaceChildren(root);
+
+    /**
+     * Forget the list on screen: what is read next is a different list (the
+     * other kind, another repository or tree), and the old one must not stand
+     * under it while it is read.
+     * @returns {void}
+     */
+    const startOver = () => {
+      items = [];
+      open = 0;
+      details.clear();
+    };
+
+    /**
+     * A read's own abort, also aborted when the pin goes.
+     * @returns {AbortController} The controller.
+     */
+    const readController = () => {
+      const ac = new AbortController();
+      context.signal.addEventListener('abort', () => ac.abort(), { once: true });
+      return ac;
+    };
+
+    /**
+     * Read the list for the current kind, search and workspace, superseding
+     * any read still out.
+     * @returns {Promise<void>}
+     */
+    const readList = async () => {
+      listRead?.abort();
+      const ac = readController();
+      listRead = ac;
+      const at = workspace;
+      status = 'reading';
+      draw();
+      try {
+        const answer = /** @type {{repo: GitHubRepo, items: GitHubEntry[]}} */ (await services.ops.client(
+          'github', 'list', { kind, ...(search ? { search } : {}), ...(repoPath ? { repo: repoPath } : {}) }, { workspace: at, signal: ac.signal },
+        ));
+        if (listRead !== ac || ac.signal.aborted) return;
+        repo = answer.repo;
+        items = Array.isArray(answer.items) ? answer.items : [];
+        listWorkspace = at;
+        status = 'ready';
+        readAt = Date.now();
+        if (open && !details.has(open)) void readItem(open);
+      } catch (err) {
+        if (listRead !== ac || ac.signal.aborted) return;
+        const code = /** @type {{code?: string}} */ (err ?? {}).code ?? '';
+        status = PROBLEMS.has(code) ? 'problem' : 'error';
+        problem = PROBLEMS.has(code) ? code : '';
+        failure = failureText(err);
+        repo = null;
+        items = [];
+      }
+      draw();
+    };
+
+    /**
+     * Read one item's detail, superseding any item read still out.
+     * @param {number} number - The item.
+     * @returns {Promise<void>}
+     */
+    const readItem = async (number) => {
+      itemRead?.abort();
+      const ac = readController();
+      itemRead = ac;
+      details.set(number, { phase: 'reading' });
+      draw();
+      try {
+        const answer = /** @type {GitHubItem} */ (await services.ops.client(
+          'github', 'item', { kind, number, ...(repoPath ? { repo: repoPath } : {}) }, { workspace, signal: ac.signal },
+        ));
+        if (itemRead !== ac || ac.signal.aborted) return;
+        details.set(number, { phase: 'read', answer });
+      } catch (err) {
+        if (itemRead !== ac || ac.signal.aborted) return;
+        details.set(number, { phase: 'failed', error: failureText(err) });
+      }
+      draw();
+    };
+
+    /**
+     * Read which repositories the tree holds, for the picker. It runs no gh,
+     * and a failure leaves the picker as it was.
+     * @returns {Promise<void>}
+     */
+    const readRepos = async () => {
+      reposRead?.abort();
+      const ac = readController();
+      reposRead = ac;
+      try {
+        const answer = /** @type {{repos?: unknown}} */ (await services.ops.client('github', 'repos', {}, { workspace, signal: ac.signal }));
+        if (reposRead !== ac || ac.signal.aborted) return;
+        repos = Array.isArray(answer?.repos)
+          ? answer.repos.filter((r) => typeof r === 'string' && cleanRepoPath(r) === r)
+          : [];
+      } catch {
+        if (reposRead !== ac || ac.signal.aborted) return;
+      }
+      draw();
+    };
+
+    /**
+     * Show the picker when there is a choice to make — the tree holds more
+     * than one repository, or the pin is set to one it does not hold — with
+     * the repository shown chosen.
+     * @returns {void}
+     */
+    const drawPicker = () => {
+      const listed = repos ?? [];
+      const choices = listed.includes(repoPath) ? listed : [repoPath, ...listed];
+      picker.hidden = choices.length < 2;
+      const key = JSON.stringify([choices, repoPath, t('Project root')]);
+      if (key === pickerDrawn) return;
+      pickerDrawn = key;
+      picker.setAttribute('aria-label', t('Repository'));
+      picker.title = t('Repository');
+      picker.replaceChildren(...choices.map((path) => {
+        const option = /** @type {HTMLOptionElement} */ (createElement('option', '', path || t('Project root')));
+        option.value = path;
+        return option;
+      }));
+      picker.value = repoPath;
+    };
+
+    /**
+     * Where a conversation started from the list works, as the user knows it:
+     * the workspace's name, or the project's, then the repository's folder.
+     * @returns {string} The place.
+     */
+    const placeName = () => {
+      const row = listWorkspace ? services.workspaces?.list?.().find((w) => w.id === listWorkspace) : null;
+      const project = context.active?.project;
+      const base = row?.label || listWorkspace
+        || project?.displayName || (project?.path ?? '').split(/[\\/]/).filter(Boolean).at(-1) || '/';
+      return repoPath ? `${base}/${repoPath}` : base;
+    };
+
+    /** Close the Ask an agent menu, if it is open. */
+    const closeAsk = () => {
+      const release = releaseAsk;
+      releaseAsk = null;
+      askAnchor?.setAttribute('aria-expanded', 'false');
+      askAnchor = null;
+      release?.();
+    };
+
+    /**
+     * Open the Ask an agent menu for an item: each verb the item offers, with
+     * what it will do, then a line saying what choosing one does.
+     * @param {GitHubEntry} item - The item.
+     * @param {HTMLButtonElement} anchor - Its row's button.
+     * @returns {void}
+     */
+    const openAsk = (item, anchor) => {
+      closeAsk();
+      const surface = createElement('nav', 'dropdown-menu github-ask-menu is-open');
+      const list = createElement('div', 'github-ask-menu__list');
+      list.setAttribute('role', 'menu');
+      list.setAttribute('aria-label', t('Ask an agent'));
+      for (const verb of verbsFor(kind, item)) {
+        const info = VERB_INFO[verb];
+        const choice = /** @type {HTMLButtonElement} */ (createElement('button', 'menu-item github-ask-menu__item'));
+        choice.type = 'button';
+        choice.dataset.verb = verb;
+        choice.setAttribute('role', 'menuitem');
+        const text = createElement('span', 'github-ask-menu__text');
+        text.append(
+          createElement('span', 'github-ask-menu__label', t(info.label)),
+          createElement('span', 'github-ask-menu__desc', t(info.description, { place: placeName() })),
+        );
+        choice.append(text);
+        list.append(choice);
+      }
+      const note = createElement('p', 'github-ask-menu__note', t('Each starts a new conversation and sends it at once.'));
+      surface.append(list, createElement('div', 'menu-divider'), note);
+      const release = presentPopup({
+        surface,
+        anchor,
+        id: 'github-ask-menu',
+        align: 'right',
+        onClose: () => { if (releaseAsk === release) closeAsk(); },
+        insideSelectors: [surface],
+      });
+      releaseAsk = release;
+      askAnchor = anchor;
+      anchor.setAttribute('aria-expanded', 'true');
+      surface.addEventListener('click', (event) => {
+        const chosen = /** @type {HTMLElement|null} */ (/** @type {HTMLElement} */ (event.target).closest('[data-verb]'));
+        const verb = /** @type {GitHubVerb|undefined} */ (chosen?.dataset.verb);
+        if (!verb) return;
+        closeAsk();
+        void handOff(verb, item, anchor);
+      });
+      attachMenuKeyboard(list, { close: closeAsk });
+    };
+
+    /**
+     * Start a conversation about an item, in the tree its list was read in.
+     * @param {GitHubVerb} verb - What to ask.
+     * @param {GitHubEntry} item - The item.
+     * @param {HTMLButtonElement} [button] - The control that asked, held off meanwhile.
+     * @returns {Promise<void>}
+     */
+    const handOff = async (verb, item, button) => {
+      const message = repo && handoffMessage({ kind, verb, repo, item });
+      if (!message) {
+        notice = t('This item can\u2019t be handed to an agent: GitHub described it in a way Juggler doesn\u2019t recognise.');
+        draw();
+        return;
+      }
+      if (button) button.disabled = true;
+      notice = '';
+      try {
+        await services.workspaces.startConversation({
+          message: markUntranslated(message),
+          name: conversationName(kind, item),
+          workspace: listWorkspace,
+        });
+      } catch (err) {
+        notice = t('Couldn\u2019t start the conversation. {error}', { error: failureText(err) });
+        draw();
+      } finally {
+        if (button) button.disabled = false;
+      }
+    };
+
+    /**
+     * What a problem says, and the control that deals with it.
+     * @returns {HTMLElement} The note.
+     */
+    const problemNote = () => {
+      const note = createElement('div', 'github-pin__note');
+      /**
+       * @param {string} label - What it says.
+       * @param {() => void} run - What it does.
+       * @returns {HTMLButtonElement} The button.
+       */
+      const button = (label, run) => {
+        const b = /** @type {HTMLButtonElement} */ (createElement('button', 'btn btn-sm btn-neutral', label));
+        b.type = 'button';
+        b.addEventListener('click', run);
+        return b;
+      };
+      const loginInTerminal = () => void services.app?.openPin?.('terminal', { command: 'gh auth login' });
+      switch (problem) {
+        case 'GH_MISSING':
+          note.append(
+            createElement('p', '', t('The GitHub CLI (gh) isn\u2019t installed. Install it from {url}, then run {command} in a terminal.', { url: GH_HOME, command: 'gh auth login' })),
+            button(t('Get the GitHub CLI'), () => openExternalURL(GH_HOME)),
+          );
+          break;
+        case 'GH_UNAUTHENTICATED':
+          note.append(
+            createElement('p', '', t('The GitHub CLI isn\u2019t logged in. Run {command} in a terminal, then refresh.', { command: 'gh auth login' })),
+            button(t('Open a terminal'), loginInTerminal),
+          );
+          break;
+        case 'GH_NO_REPOSITORY':
+          note.append(createElement('p', '', t('This folder isn\u2019t a GitHub repository: none of its git remotes is on GitHub.')));
+          if (!picker.hidden) note.append(createElement('p', '', t('Choose another of the project\u2019s repositories above.')));
+          break;
+        case 'GH_NO_SUCH_REPOSITORY':
+          note.append(createElement('p', '', t('This tree has no repository at {path}. Choose another above.', { path: repoPath })));
+          break;
+        default:
+          note.append(createElement('p', '', t('Open a project to see its GitHub issues and pull requests.')));
+      }
+      return note;
+    };
+
+    /**
+     * An item's detail, below its row.
+     * @param {number} number - The item.
+     * @returns {HTMLElement} The detail.
+     */
+    const detailFor = (number) => {
+      const box = createElement('div', 'github-pin__detail');
+      box.dataset.number = String(number);
+      const detail = details.get(number);
+      if (!detail || detail.phase === 'reading') {
+        const reading = createElement('p', 'github-pin__reading');
+        reading.setAttribute('role', 'status');
+        reading.append(spinner(), createElement('span', '', t('Reading\u2026')));
+        box.append(reading);
+        return box;
+      }
+      if (detail.phase === 'failed') {
+        box.append(createElement('p', 'github-pin__note', t('Couldn\u2019t read it. {error}', { error: detail.error })));
+        return box;
+      }
+      const { answer } = detail;
+      // As text: the body is a stranger's Markdown, and nothing in it is
+      // drawn as markup.
+      box.append(createElement('pre', 'github-pin__body', answer.body || t('No description.')));
+      const page = answer.item?.url;
+      if (isWebLink(page)) {
+        const actions = createElement('div', 'github-pin__detail-actions');
+        const openIt = /** @type {HTMLButtonElement} */ (createElement('button', 'btn btn-xs btn-ghost'));
+        openIt.type = 'button';
+        openIt.append(createElement('span', '', t('Open on GitHub')), createElement('span', 'icon-open-in-new'));
+        openIt.addEventListener('click', () => openExternalURL(page));
+        actions.append(openIt);
+        box.append(actions);
+      }
+      if (answer.truncated) box.append(createElement('p', 'github-pin__note', t('Cut short: open it on GitHub to read the rest.')));
+      const checks = Array.isArray(answer.checks) ? answer.checks : [];
+      if (checks.length) {
+        const list = createElement('ul', 'github-pin__check-list');
+        for (const check of checks) {
+          const li = createElement('li', 'github-pin__check');
+          const dot = createElement('span', 'github-pin__checks');
+          dot.dataset.checks = check.state;
+          li.append(dot, createElement('span', 'text-truncate', check.workflow ? `${check.workflow} / ${check.name}` : check.name));
+          if (isWebLink(check.url)) {
+            const url = check.url;
+            const link = /** @type {HTMLButtonElement} */ (createElement('button', 'btn btn-xs btn-ghost', t('Details')));
+            link.type = 'button';
+            link.addEventListener('click', () => openExternalURL(url));
+            li.append(link);
+          }
+          list.append(li);
+        }
+        box.append(list);
+      }
+      return box;
+    };
+
+    /**
+     * One item's row: what it is, and what can be done with it.
+     * @param {GitHubEntry} item - The item.
+     * @returns {HTMLElement} The row.
+     */
+    const rowFor = (item) => {
+      const row = createElement('li', 'github-pin__row');
+      row.dataset.number = String(item.number);
+      const isOpen = open === item.number;
+      row.classList.toggle('is-open', isOpen);
+
+      const line = createElement('div', 'github-pin__line');
+      const toggle = /** @type {HTMLButtonElement} */ (createElement('button', 'github-pin__toggle'));
+      toggle.type = 'button';
+      toggle.setAttribute('aria-expanded', String(isOpen));
+      if (kind === 'prs') {
+        const dot = createElement('span', 'github-pin__checks');
+        dot.dataset.checks = item.checks || 'none';
+        dot.title = item.checks === 'fail' ? t('Checks failing') : item.checks === 'pending' ? t('Checks running') : item.checks === 'pass' ? t('Checks passed') : t('No checks');
+        toggle.append(dot);
+      }
+      // Text, never markup: a title is whatever its author typed.
+      toggle.append(createElement('span', 'github-pin__number', `#${item.number}`), createElement('span', 'github-pin__title text-truncate', item.title));
+      toggle.addEventListener('click', () => {
+        open = isOpen ? 0 : item.number;
+        if (open && details.get(open)?.phase !== 'read') void readItem(open);
+        else draw();
+      });
+
+      const ask = /** @type {HTMLButtonElement} */ (createElement('button', 'btn btn-xs btn-neutral github-pin__ask'));
+      ask.type = 'button';
+      ask.setAttribute('aria-haspopup', 'menu');
+      ask.setAttribute('aria-expanded', 'false');
+      ask.append(createElement('span', '', t('Ask an agent')), createElement('span', 'icon-chevron-down'));
+      ask.addEventListener('click', () => openAsk(item, ask));
+      line.append(toggle, ask);
+
+      const meta = createElement('div', 'github-pin__meta');
+      if (item.draft) meta.append(createElement('span', 'github-pin__badge', t('Draft')));
+      for (const label of item.labels ?? []) meta.append(createElement('span', 'github-pin__label', label.name));
+      const when = ago(item.updatedAt);
+      meta.append(createElement('span', '', when
+        ? t('{author} \u00b7 updated {when}', { author: item.author ?? '', when })
+        : item.author ?? ''));
+
+      row.append(line, meta);
+      if (isOpen) row.append(detailFor(item.number));
+      return row;
+    };
+
+    /**
+     * Draw the state the pin is in now.
+     * @returns {void}
+     */
+    function draw() {
+      // The rows are drawn afresh, and an open menu would hang from a button
+      // no longer on the page.
+      closeAsk();
+      drawPicker();
+      name.textContent = t('GitHub');
+      name.hidden = !picker.hidden || !!repo;
+      link.hidden = !repo || !isWebLink(repo.url);
+      linkText.textContent = repo?.nameWithOwner ?? '';
+      link.title = t('Open on GitHub');
+      refresh.setAttribute('aria-label', t('Refresh'));
+      refresh.title = t('Refresh');
+      const busy = status === 'reading';
+      root.setAttribute('aria-busy', String(busy));
+      if (busy !== refreshBusy) {
+        refreshBusy = busy;
+        refresh.replaceChildren(busy ? refreshSpinner : refreshIcon);
+      }
+      root.dataset.state = status;
+      if (problem && status === 'problem') root.dataset.problem = problem;
+      else delete root.dataset.problem;
+      issuesTab.textContent = t('Issues');
+      prsTab.textContent = t('Pull requests');
+      issuesTab.setAttribute('aria-selected', String(kind === 'issues'));
+      prsTab.setAttribute('aria-selected', String(kind === 'prs'));
+      searchBox.placeholder = kind === 'prs' ? t('Search open pull requests') : t('Search open issues');
+      searchBox.setAttribute('aria-label', searchBox.placeholder);
+
+      /** @type {HTMLElement[]} */
+      const parts = [];
+      if (notice) parts.push(createElement('p', 'github-pin__note', notice));
+      if (status === 'problem') {
+        parts.push(problemNote());
+      } else if (status === 'error') {
+        parts.push(createElement('p', 'github-pin__note', t('Couldn\u2019t read GitHub. {error}', { error: failure })));
+      } else if (status === 'reading' && !items.length) {
+        const waiting = createElement('div', 'github-pin__waiting');
+        waiting.setAttribute('role', 'status');
+        waiting.append(spinner('github-pin__spinner--lg'), createElement('span', '', t('Reading GitHub\u2026')));
+        parts.push(waiting);
+      } else {
+        // The item the pin was opened on comes first when the list does not
+        // hold it: older than the newest fifty, or not matching the search.
+        if (open && !items.some((i) => i.number === open)) {
+          const detail = details.get(open);
+          if (detail?.phase === 'read') {
+            const list = createElement('ul', 'github-pin__list');
+            list.append(rowFor(detail.answer.item));
+            parts.push(list);
+          } else {
+            parts.push(detailFor(open));
+          }
+        }
+        if (items.length) {
+          const list = createElement('ul', 'github-pin__list');
+          for (const item of items) list.append(rowFor(item));
+          parts.push(list);
+        } else if (status === 'ready') {
+          parts.push(createElement('p', 'github-pin__note', search
+            ? t('Nothing open matches \u201c{search}\u201d.', { search })
+            : kind === 'prs' ? t('No open pull requests.') : t('No open issues.')));
+        }
+      }
+      content.replaceChildren(...parts);
+    }
+
+    const stopFollowing = services.workspaces?.onChange?.(() => {
+      const next = services.workspaces.followed();
+      if (next === workspace) return;
+      workspace = next;
+      startOver();
+      void readRepos();
+      void readList();
+    }) ?? (() => {});
+
+    const stopWatchingSight = context.visibility?.onChange?.((visible) => {
+      if (visible && status !== 'reading' && Date.now() - readAt > STALE_MS) void readList();
+    }) ?? (() => {});
+
+    draw();
+    void readRepos();
+    void readList();
+
+    return {
+      update(next) { context = next; },
+      focus() { searchBox.focus(); },
+      teardown() {
+        closeAsk();
+        settleSearch.cancel();
+        listRead?.abort();
+        itemRead?.abort();
+        reposRead?.abort();
+        stopFollowing();
+        stopWatchingSight();
+      },
+    };
+  }
+}
+
+export default GitHubPin;

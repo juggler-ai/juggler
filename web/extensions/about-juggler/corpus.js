@@ -121,6 +121,20 @@ Pop out moves it into a window of its own. Built-in pins:
   they have not tried yet, and every topic. Its search finds words in the pages too. The agent opens it with
   pin_to_pinboard, type help, parameters {"topic": "<id>"} (none for its home page) —
   after answering a question about Juggler, open it on the matching topic.
+- **GitHub** — the open issues and pull requests of the visible conversation's
+  repository, read with your GitHub CLI (gh; nothing to sign in to in Juggler: if gh is
+  missing or logged out, the pin says how to fix it). When the project holds more than
+  one repository (submodules, say), a picker chooses which; the pin keeps that choice,
+  and + adds another GitHub pin for another repository. Search, expand one for its
+  description, a pull request's checks and Open on GitHub, or press its Ask an agent:
+  Investigate or Fix an issue, Review a pull request or (when a check failed)
+  Investigate CI failure, each saying what it does — only Fix changes files without being
+  asked, and the menu names where. Choosing one starts a new conversation on it in that
+  workspace and sends it at once. The message names the item and how to read
+  it with gh, never its text: what strangers write in an issue reaches the agent as
+  something it read, not something you said. The agent opens it with pin_to_pinboard,
+  type github, parameters {"repository": "<folder>", "kind": "issues"|"prs", "number": 12}
+  (all optional; no repository is the project's own).
 
 An HTML file is shown as its rendered page wherever a file is displayed, in a sandboxed
 frame with a Source button — so the agent can show a report or mock-up by writing an
@@ -376,8 +390,8 @@ value). An edited entry restarts that server at the next MCP call.
 ## Extensions
 
 Built in: Juggler Core (@juggler/core), Juggler MCP (@juggler/mcp), Chat (@juggler/chat),
-Web Search Services (@juggler/search-backends) and About Juggler (@juggler/about — turning
-it off removes this tool). User extensions go in ~/.juggler/extensions/. Settings →
+Web Search Services (@juggler/search-backends), GitHub (@juggler/github — the GitHub pin)
+and About Juggler (@juggler/about — turning it off removes this tool). User extensions go in ~/.juggler/extensions/. Settings →
 Extensions toggles each extension and capability and edits their settings.
 
 ### Writing an extension

@@ -14,6 +14,7 @@
  */
 
 import { assert } from '../utilities/test-helpers.js';
+import { appStyleSheets } from '../utilities/app-style-sheets.js';
 
 /**
  * @typedef {object} TestResult
@@ -47,7 +48,7 @@ function styleRules() {
       if (/** @type {CSSStyleRule} */ (rule).selectorText) found.push(/** @type {CSSStyleRule} */ (rule));
     }
   };
-  for (const sheet of document.styleSheets) {
+  for (const sheet of appStyleSheets()) {
     try {
       walk(sheet.cssRules);
     } catch {

@@ -13,7 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"juggler/internal/machineload"
+	"juggler/internal/machineload/loadreport"
 )
 
 // SkipPrefix opens the message of every test skipped by Skip, so a load skip is
@@ -44,7 +44,7 @@ type Skipper interface {
 // that is not installed) is t.Skip as usual.
 func Skip(t Skipper, format string, args ...any) {
 	t.Helper()
-	line := machineload.Line()
+	line := loadreport.Line()
 	if path := os.Getenv(SkipLogEnv); path != "" {
 		// O_APPEND: the packages of one run are separate processes writing the
 		// same file, and an appended line this short is written whole. The test

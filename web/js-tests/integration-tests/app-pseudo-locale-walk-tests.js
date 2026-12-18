@@ -11,8 +11,8 @@
  * touched). The test's own conversation — a turn with tool rows, plus an error
  * and a notice seeded into its document — is selected in that shell, and each
  * main surface is checked in turn: header, conversation bar, the conversation
- * (transcript, composer, footer), the pinboard empty and with a pin, and every
- * Settings tab.
+ * (transcript, composer, footer), the pinboard with its starting tabs and
+ * with a git pin added, and every Settings tab.
  *
  * Every surface is checked before the test fails, so one run lists everything
  * still in English rather than the first thing found.
@@ -53,6 +53,11 @@ const SETTINGS_TABS = [
  *   its type's — a product's, or the user's own for it. Only an account
  *   card's: `.provider-name` is every settings tab's row label.
  * - `.account-type-detail`: where a login on offer was found on disk.
+ * - `.pinboard-item-toolbar__dir`, `.pinboard-item-toolbar__name`: a pin's path.
+ * - `.file-browser__name`, `.file-browser__where`, and a listed entry's
+ *   `.file-browser__modified`: a folder's entries and when they changed —
+ *   a date the locale formats, not a message. The row's own title is the
+ *   entry's path ({@link isData}).
  * - `code`, `pre`: tool arguments, paths and file content.
  * - `option[lang]`: a Language menu entry naming a language in itself
  *   ("简体中文"), which stays in that language whatever the UI language.
@@ -61,6 +66,8 @@ const DATA = '.project-path-display__path, .session-switcher-chip-tile, .user-me
   + '#auto-name-instruction-input, .plugin-version, .plugin-author, .properties-panel-filepath, '
   + '.account-card .provider-name, .account-type-name, .account-type-detail, .account-chip:not(.account-chip-source), '
   + '.git-pin__repo, .git-pin__branch-name, '
+  + '.pinboard-item-toolbar__dir, .pinboard-item-toolbar__name, '
+  + '.file-browser__name, .file-browser__where, .file-browser__row .file-browser__modified, '
   + 'code, pre, option[lang]';
 
 /**
@@ -73,6 +80,9 @@ const DATA = '.project-path-display__path, .session-switcher-chip-tile, .user-me
  */
 function isData(el) {
   if (el.closest(DATA)) return true;
+  // A folder listing's entry is titled with its path. Only the row itself: its
+  // other cells (the git status word, the size) are messages.
+  if (el.matches('.file-browser__row[title]')) return true;
   // Text marked as another language than the page's is in that language on
   // purpose — the Language menu names each language in itself ("中文（中国）"),
   // and marks it with its own lang — so it is not a message left untranslated.
@@ -355,7 +365,7 @@ const appPseudoLocaleWalkTest = {
         spacer.remove();
       }
 
-      // Pinboard, empty and then with a pin.
+      // Pinboard, with the tabs a new board starts with and then with a git pin.
       /** @type {HTMLElement} */ (doc.querySelector('#pinboard-header-button')).click();
       const shell = /** @type {HTMLElement} */ (doc.querySelector('pinboard-shell'));
       await until(() => !shell.hidden, 'the pinboard to open');

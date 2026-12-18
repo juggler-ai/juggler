@@ -25,6 +25,7 @@
 import { assert, waitFor } from '../utilities/test-helpers.js';
 import { budgetFor } from '../utilities/test-deadline.js';
 import { installPressFeedback, PRESS_ANIMATION_ID, RELEASE_ANIMATION_ID } from '../../js/utils/press-feedback.js';
+import { appStyleSheets } from '../utilities/app-style-sheets.js';
 
 /**
  * @param {Element} el
@@ -179,7 +180,7 @@ export async function runTests() {
         }
       }
     };
-    for (const sheet of Array.from(document.styleSheets)) {
+    for (const sheet of appStyleSheets()) {
       try { scan(sheet.cssRules); } catch (_e) { /* a cross-origin sheet */ }
     }
     assert(own.length === 0, `these rules move a pressed control themselves: ${own.join(' | ')}`);

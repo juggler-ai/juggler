@@ -556,7 +556,7 @@ function machineTiles(status, history) {
  * @returns {{line: string, area: string}} Path data in a (GRAPH_POINTS - 1) by
  *   100 box; both empty for fewer than two points.
  */
-export function graphPaths(values, max) {
+function graphPaths(values, max) {
   const points = values.slice(-GRAPH_POINTS);
   if (points.length < 2 || !(max > 0)) return { line: '', area: '' };
   const right = GRAPH_POINTS - 1;

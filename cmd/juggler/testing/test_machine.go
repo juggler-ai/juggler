@@ -11,6 +11,7 @@ import (
 
 	"juggler/cmd/juggler/server/handlers"
 	"juggler/internal/machineload"
+	"juggler/internal/machineload/loadreport"
 )
 
 // TestMachine is how busy the machine was when a test failed.
@@ -42,12 +43,12 @@ type TestMachine struct {
 // attention. That is the entire purpose: to stop a timeout being filed as a
 // flake on no evidence either way.
 func (api *TestRunAPI) HandleMachine(w http.ResponseWriter, r *http.Request) {
-	out := TestMachine{Line: machineload.Line()}
+	out := TestMachine{Line: loadreport.Line()}
 	if reading, ok := machineload.Read(); ok {
 		out.Available = true
 		out.One, out.Five, out.Fifteen = reading.One, reading.Five, reading.Fifteen
 		out.CPUs = reading.CPUs
-		out.PerCPU = reading.PerCPU()
+		out.PerCPU = loadreport.PerCPU(reading)
 	}
 	handlers.WriteJSON(w, r, 0, out)
 }

@@ -7,8 +7,9 @@
  * File pin edit mode — what a save writes, and what it must never write over.
  *
  * Against the REAL backend filesystem, like `unit:file-pin`: every claim here is
- * about the bytes on disk. Files go under the shared fixture with a
- * `_filepinedit_` prefix, since pool lanes share one directory. The pin is
+ * about the bytes on disk. Files go in a `_filepinedit` folder of the shared
+ * fixture, since pool lanes share one directory and a file at its top is in
+ * what another lane's glob or listing of it finds. The pin is
  * mounted with a hand-built PinContext, so a test fires the file-change service
  * itself and decides whether the pin hears of a write at all.
  * @module _tests/file-pin-edit-test
@@ -95,7 +96,7 @@ export async function runTests(ctx) {
    * @returns {Promise<string>} The absolute path.
    */
   async function writeFixture(name, content) {
-    const path = `${ctx.fixtureDir}/_filepinedit_${name}`;
+    const path = `${ctx.fixtureDir}/_filepinedit/${name}`;
     await writeFile({ path, content });
     return path;
   }
@@ -347,7 +348,7 @@ export async function runTests(ctx) {
       answer = 'discard';
       await discarded.action('done').run();
       await waitFor(() => !discarded.body.querySelector('.cm-editor') && discarded.action('edit'), () => 'the viewer to come back');
-      assert(await onDisk(`${ctx.fixtureDir}/_filepinedit_done.txt`) === 'base\n', 'Don\'t Save wrote nothing');
+      assert(await onDisk(`${ctx.fixtureDir}/_filepinedit/done.txt`) === 'base\n', 'Don\'t Save wrote nothing');
     } finally {
       discarded.teardown();
     }
@@ -452,7 +453,7 @@ export async function runTests(ctx) {
   });
 
   await test('work on a file that went away while put away reopens, and Save creates the file again', async () => {
-    const path = `${ctx.fixtureDir}/_filepinedit_gone-${Date.now()}.txt`;
+    const path = `${ctx.fixtureDir}/_filepinedit/gone-${Date.now()}.txt`;
     const state = { edit: { text: 'work\n', saved: 'base\n', hash: await sha256('base\n'), dirty: true } };
     const mounted = mount({ path }, state);
     try {

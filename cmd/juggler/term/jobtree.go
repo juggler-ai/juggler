@@ -2,13 +2,15 @@
 //     ██ ██ ██ ██ ▄▄ ██ ▄▄ ██    ██▄▄  ██▄█▄   Copyright (c) 2026 Julian Storer
 //   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   AGPL-3.0-or-later - see LICENSE
 
+//go:build windows
+
 package term
 
 import "strings"
 
 // procTree is the system's processes as Windows lists them, which is how a
 // shell's job is found there (process_windows.go). Kept apart from reading
-// them so that finding the job is tested on every platform.
+// them so that finding the job is tested against a tree a test builds.
 type procTree struct {
 	children map[uint32][]uint32 // every process's children, in the order listed: roughly the order they started
 	names    map[uint32]string   // every process's executable name

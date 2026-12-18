@@ -16,6 +16,7 @@ import '../../js/components/modal-dialog.js';
 import '../../js/components/about-modal.js';
 import '../../js/components/update-notice.js';
 import '../../js/components/bin-modal.js';
+import { appStyleSheets } from '../utilities/app-style-sheets.js';
 
 /**
  * @typedef {object} TestResult
@@ -52,7 +53,7 @@ function styleRules() {
       if (/** @type {CSSStyleRule} */ (rule).selectorText) found.push(/** @type {CSSStyleRule} */ (rule));
     }
   };
-  for (const sheet of document.styleSheets) {
+  for (const sheet of appStyleSheets()) {
     try {
       walk(sheet.cssRules);
     } catch {

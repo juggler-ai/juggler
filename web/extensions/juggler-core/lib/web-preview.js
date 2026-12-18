@@ -11,7 +11,7 @@
  */
 
 /** The longest path a config keeps. */
-export const MAX_PREVIEW_PATH = 2048;
+const MAX_PREVIEW_PATH = 2048;
 
 /**
  * @typedef {object} PreviewConfig
@@ -36,7 +36,7 @@ export function parsePort(value) {
  * @param {unknown} value - The requested path.
  * @returns {string} The path, '/' for none.
  */
-export function normalizePath(value) {
+function normalizePath(value) {
   if (typeof value !== 'string') return '/';
   let path = value.trim().slice(0, MAX_PREVIEW_PATH);
   // A full URL to the port names its path; anything else with a scheme is not a page of this app.
@@ -97,7 +97,7 @@ export function parsePreviewArgs(args, ownOrigin) {
  * @param {string} hostname - `location.hostname`.
  * @returns {boolean} True for localhost, 127.0.0.0/8 and ::1.
  */
-export function isLoopbackHost(hostname) {
+function isLoopbackHost(hostname) {
   const host = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
   return host === 'localhost' || host.endsWith('.localhost') || /^127(\.\d{1,3}){3}$/.test(host) || host === '::1';
 }
@@ -148,7 +148,7 @@ export function previewMode(viewer) {
  * @param {PreviewConfig} config - The pin's config.
  * @returns {string} The path, starting with '/'.
  */
-export function pageBelowPrefix(config) {
+function pageBelowPrefix(config) {
   const prefixed = new RegExp(`^(?:/p/[^/?#]+)?/preview/[^/?#]+/${config.port}(?=[/?#]|$)`);
   const rest = config.path.replace(prefixed, '');
   return rest.startsWith('/') ? rest : `/${rest}`;

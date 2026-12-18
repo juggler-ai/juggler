@@ -13,6 +13,7 @@
 
 import { assert } from '../utilities/test-helpers.js';
 import { createCodeEditor } from '../../extensions/juggler-core/lib/code-editor.js';
+import { appStyleSheets } from '../utilities/app-style-sheets.js';
 
 /**
  * @typedef {object} TestResult
@@ -78,7 +79,7 @@ export async function runTests() {
         if (z && /^\d+$/.test(z) && Number(z) >= 100) bare.push(`${selector} { z-index: ${z} }`);
       }
     };
-    for (const sheet of document.styleSheets) {
+    for (const sheet of appStyleSheets()) {
       try {
         walk(sheet.cssRules);
       } catch {

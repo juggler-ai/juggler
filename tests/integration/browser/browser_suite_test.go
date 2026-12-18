@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"juggler/internal/machineload"
+	"juggler/internal/machineload/loadreport"
 	"juggler/tests/helpers"
 )
 
@@ -441,7 +441,7 @@ func poolStall(srv testServerEntry, name string) string {
 	if death := prefixedPoolDeath(srv); death != "" {
 		return death
 	}
-	return "\n" + queueAudit(srv.addr, name) + laneReport(srv.addr) + machineload.Line()
+	return "\n" + queueAudit(srv.addr, name) + laneReport(srv.addr) + loadreport.Line()
 }
 
 // The lane in the browser is the authority on when a test has failed: it fails
@@ -570,7 +570,7 @@ func runOneBrowserTest(t *testing.T, srv testServerEntry) (abandoned bool) {
 		// lane never assembled a failure block to carry one of its own.
 		keepTestLogs("a lane went silent")
 		t.Errorf("waiting for test result: %v\n%s%s\n%s%s", err,
-			queueAudit(srv.addr, name), projectSize(srv.addr), laneReport(srv.addr), machineload.Line())
+			queueAudit(srv.addr, name), projectSize(srv.addr), laneReport(srv.addr), loadreport.Line())
 		return true
 	}
 
@@ -611,7 +611,7 @@ func recordSuiteBudget(t *testing.T, warning string) {
 	if warning == "" {
 		return
 	}
-	line := machineload.Line()
+	line := loadreport.Line()
 	t.Logf("SUITE OVER ITS SPLIT LINE (passing): %s\n%s", warning, line)
 	path := os.Getenv(suiteBudgetLogEnv)
 	if path == "" {

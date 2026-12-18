@@ -128,7 +128,7 @@ injectStylesOnce('web-preview-pin-styles', `
   color: var(--text-tertiary);
 }
 
-.web-preview__path {
+.web-preview__path-input {
   flex: 1;
   min-width: 0;
   padding: var(--space-4) 0;
@@ -344,7 +344,7 @@ export class PreviewView {
     const address = createElement('label', 'field-input field-input-sm web-preview__address');
     // i18n-ignore: a host and port, the same in every language.
     address.append(createElement('span', 'web-preview__origin', `localhost:${this.config.port}`));
-    this.pathInput = /** @type {HTMLInputElement} */ (createElement('input', 'web-preview__path'));
+    this.pathInput = /** @type {HTMLInputElement} */ (createElement('input', 'web-preview__path-input'));
     this.pathInput.type = 'text';
     this.pathInput.spellcheck = false;
     this.pathInput.value = this.config.path;

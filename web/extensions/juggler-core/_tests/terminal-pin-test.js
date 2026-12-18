@@ -19,7 +19,7 @@
 
 import TerminalPin from '../pins/terminal-pin.js';
 import descriptor from '../pins/terminal-pin.meta.js';
-import { fittedFontSize, utf8Length } from '../lib/terminal-xterm.js';
+import { fittedFontSize, loadXterm, terminalOptions, utf8Length } from '../lib/terminal-xterm.js';
 import { assert, waitFor } from '../../../js-tests/utilities/test-helpers.js';
 import { isMac } from 'juggler/ui';
 
@@ -310,6 +310,27 @@ export async function runTests() {
       assert(m.stream().sizes.at(-1)[2] === true, `being shown claims: ${JSON.stringify(m.stream().sizes)}`);
     } finally {
       m.teardown();
+    }
+  });
+
+  await test('a new shell clearing the screen keeps what was restored above it, to scroll back to', async () => {
+    const { Terminal } = await loadXterm();
+    const term = new Terminal({ ...terminalOptions({ mac: false }), cols: 40, rows: 10 });
+    const written = (/** @type {string} */ s) => new Promise((resolve) => { term.write(s, resolve); });
+    try {
+      await written('old line one\r\nold line two\r\n-- restored --\r\n');
+      // What a shell started on Windows' ConPTY prints first.
+      await written('\x1b[?25l\x1b[2J\x1b[m\x1b[H$ ');
+      const buffer = term.buffer.active;
+      /** @type {string[]} */
+      const lines = [];
+      for (let i = 0; i < buffer.length; i++) lines.push(buffer.getLine(i)?.translateToString(true) ?? '');
+      const kept = ['old line one', 'old line two', '-- restored --'].filter((line) => lines.includes(line));
+      assert(kept.length === 3, `the restored lines are kept: ${JSON.stringify(lines)}`);
+      const prompt = buffer.getLine(buffer.baseY + buffer.cursorY)?.translateToString(true);
+      assert(prompt === '$ ' || prompt === '$', `the new prompt is on a screen of its own: ${JSON.stringify(prompt)}`);
+    } finally {
+      term.dispose();
     }
   });
 

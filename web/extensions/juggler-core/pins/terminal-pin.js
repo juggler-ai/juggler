@@ -6,7 +6,7 @@
 import PinboardItemType from 'juggler/pinboard-item-type';
 import { formatNumber, translator } from 'juggler/i18n';
 import { createElement, copyToClipboard, errorText, injectStylesOnce, isMac, openExternalURL } from 'juggler/ui';
-import { loadXterm, themeFrom, fontFrom, fittedFontSize, utf8Length } from '../lib/terminal-xterm.js';
+import { loadXterm, terminalOptions, themeFrom, fontFrom, fittedFontSize, utf8Length } from '../lib/terminal-xterm.js';
 import { isTerminalId, newTerminalId } from '../lib/terminal-ids.js';
 import { followTouchScroll } from '../lib/terminal-touch.js';
 
@@ -80,9 +80,6 @@ injectStylesOnce('terminal-pin-styles', `
   color: var(--accent-red);
 }
 `);
-
-/** How many lines a terminal keeps for scrolling back. */
-const SCROLLBACK_LINES = 10000;
 
 /** The smallest and largest text a terminal is drawn at, in pixels. */
 const MIN_FONT_PX = 6;
@@ -207,12 +204,7 @@ class TerminalView {
     const { Terminal, FitAddon, Unicode11Addon, WebLinksAddon } = await loadXterm();
     if (this.disposed) return;
     const term = new Terminal({
-      allowProposedApi: true,
-      cursorBlink: true,
-      scrollback: SCROLLBACK_LINES,
-      minimumContrastRatio: 4.5,
-      macOptionIsMeta: false,
-      rightClickSelectsWord: isMac(),
+      ...terminalOptions({ mac: isMac() }),
       theme: themeFrom(this.root),
       ...this.font(),
     });

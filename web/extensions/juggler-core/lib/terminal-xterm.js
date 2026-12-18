@@ -55,6 +55,33 @@ export function loadXterm() {
   return loading;
 }
 
+/** How many lines a terminal keeps for scrolling back. */
+const SCROLLBACK_LINES = 10000;
+
+/**
+ * The options every Terminal pin's xterm.js terminal is made with, besides its
+ * theme and font.
+ *
+ * A clear screen keeps what it clears, scrolled up into what can be scrolled
+ * back to, as Windows Terminal, iTerm2 and GNOME Terminal do. Every shell
+ * Windows starts on a ConPTY clears the screen first, and a terminal restored
+ * after a restart shows its old session above where the new shell starts —
+ * which an erasing clear would wipe the moment the new shell spoke.
+ * @param {{mac: boolean}} platform - The platform the pin is drawn on.
+ * @returns {Record<string, unknown>} The options.
+ */
+export function terminalOptions({ mac }) {
+  return {
+    allowProposedApi: true,
+    cursorBlink: true,
+    scrollback: SCROLLBACK_LINES,
+    scrollOnEraseInDisplay: true,
+    minimumContrastRatio: 4.5,
+    macOptionIsMeta: false,
+    rightClickSelectsWord: mac,
+  };
+}
+
 /** @type {CanvasRenderingContext2D|null} */
 let colorContext = null;
 

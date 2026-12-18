@@ -801,7 +801,7 @@ export default class WebPreviewPin extends PinboardItemType {
     id: 'web-preview',
     name: 'Web preview',
     version: '1.0.0',
-    description: 'A page served by a dev server on the machine Juggler runs on, live, from wherever you are viewing Juggler.',
+    description: "A dev server's page, live, from any device",
     addLabel: 'Web preview…',
     instances: /** @type {'multiple'} */ ('multiple'),
     // A rebuild would reload the page and lose where it had got to.

@@ -947,9 +947,12 @@ pinboard-content:focus {
     font-family: var(--font-ui);
 }
 
+/* Every row as tall as the tallest, so the cards make a grid rather than a
+   ragged wall; a description is held to two lines to keep that height low. */
 .pinboard-add-picker__cards {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+    grid-auto-rows: 1fr;
     gap: var(--space-8);
     margin: 0;
     padding: 0;
@@ -1004,29 +1007,42 @@ pinboard-content:focus {
 
 .pinboard-add-picker__text {
     display: flex;
+    flex: 1;
     flex-direction: column;
     gap: var(--space-2);
+    align-self: stretch;
     min-width: 0;
 }
 
 .pinboard-add-picker__title {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: var(--space-6);
+    overflow: hidden;
     font-weight: var(--font-weight-semibold);
-}
-
-.pinboard-add-picker__on-board {
-    color: var(--accent-green);
-    font-size: var(--font-size-2xs);
-    font-weight: var(--font-weight-medium);
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .pinboard-add-picker__desc,
 .pinboard-add-picker__note {
     color: var(--text-tertiary);
     font-size: var(--font-size-sm);
+}
+
+.pinboard-add-picker__desc {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+}
+
+/* A singleton already on the board, at the foot of its card, so every one sits
+   in the same place and none crowds the name. */
+.pinboard-add-picker__on-board {
+    margin-top: auto;
+    padding-top: var(--space-4);
+    color: var(--accent-green);
+    font-size: var(--font-size-2xs);
+    font-weight: var(--font-weight-medium);
 }
 
 /* The keys that do what no button on the board does. */

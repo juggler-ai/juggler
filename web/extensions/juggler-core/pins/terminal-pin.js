@@ -883,7 +883,7 @@ export default class TerminalPin extends PinboardItemType {
     id: 'terminal',
     name: 'Terminal',
     version: '1.0.0',
-    description: 'A shell you can type into, running in the project. It keeps running while you look elsewhere, and comes back with its history after a restart.',
+    description: 'A shell in the project that outlives restarts',
     instances: /** @type {'multiple'} */ ('multiple'),
     // A starting tab after Running tasks. Its configure mints the terminal's id
     // and asks nothing; the shell starts when the tab is first shown.

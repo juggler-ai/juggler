@@ -868,7 +868,7 @@ class TasksPin extends PinboardItemType {
     id: 'tasks',
     name: 'Running tasks',
     version: '2.0.0',
-    description: "Every command the conversations are running, each with a Stop, and the machine's status",
+    description: "Running commands to stop, and the machine's status",
     order: 30,
     icon: 'icon-chip',
     color: 'var(--pin-colour-tasks)',

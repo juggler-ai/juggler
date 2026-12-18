@@ -254,12 +254,6 @@ export function buildPickerCards({ active, onPick, onShow, inline = false }) {
     name.className = 'menu-item-name';
     name.textContent = entry.name;
     title.appendChild(name);
-    if (entry.onBoard) {
-      const there = document.createElement('span');
-      there.className = 'pinboard-add-picker__on-board';
-      there.textContent = t('on the board — Show');
-      title.appendChild(there);
-    }
     text.appendChild(title);
     // A refusal is what the card says in place of what the type is: it is the
     // one thing about it that matters right now.
@@ -269,6 +263,13 @@ export function buildPickerCards({ active, onPick, onShow, inline = false }) {
       detail.className = entry.reason ? 'pinboard-add-picker__note' : 'pinboard-add-picker__desc';
       detail.textContent = line;
       text.appendChild(detail);
+    }
+    // At the card's foot rather than beside the name, which it would crowd.
+    if (entry.onBoard) {
+      const there = document.createElement('span');
+      there.className = 'pinboard-add-picker__on-board';
+      there.textContent = t('On the board — Show');
+      text.appendChild(there);
     }
     card.append(glyph, text);
 

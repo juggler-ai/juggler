@@ -184,7 +184,8 @@
       { "type": "agent-run-result", "handledBy": "routes" },
       { "type": "term-output", "handledBy": "routes" },
       { "type": "term-exit", "handledBy": "routes" },
-      { "type": "term-status", "handledBy": "routes" }
+      { "type": "term-status", "handledBy": "routes" },
+      { "type": "term-size", "handledBy": "routes" }
     ]
   }
 }

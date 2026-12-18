@@ -37,7 +37,7 @@ func TestTerminalSeesWhatARealShellRuns(t *testing.T) {
 		}
 	}
 	until("the shell's prompt", func() bool { return reg.List()[0].Running })
-	if err := reg.Input("real", "sleep 300\r"); err != nil {
+	if err := reg.Input("real", "v", "sleep 300\r"); err != nil {
 		t.Fatal(err)
 	}
 	until("sleep running", func() bool { return busy.said() == "busy sleep 300" })
@@ -86,14 +86,14 @@ func TestTerminalRunsARealShell(t *testing.T) {
 	if err := reg.Attach("real", "v", v.deliver); err != nil {
 		t.Fatal(err)
 	}
-	if err := reg.Input("real", "echo sum-$((40+2)); stty size; pwd\r"); err != nil {
+	if err := reg.Input("real", "v", "echo sum-$((40+2)); stty size; pwd\r"); err != nil {
 		t.Fatal(err)
 	}
 	v.waitFor(t, "the command's output", func(evs []Event) bool {
 		out := liveData(evs)
 		return strings.Contains(out, "sum-42") && strings.Contains(out, "19 77") && strings.Contains(out, dir[strings.LastIndex(dir, "/"):])
 	})
-	if err := reg.Input("real", "exit 7\r"); err != nil {
+	if err := reg.Input("real", "v", "exit 7\r"); err != nil {
 		t.Fatal(err)
 	}
 	v.waitFor(t, "the exit", func(evs []Event) bool {

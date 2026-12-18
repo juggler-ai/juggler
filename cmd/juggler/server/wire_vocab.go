@@ -72,6 +72,7 @@ const (
 	frameTermOutput             frameType = "term-output"
 	frameTermExit               frameType = "term-exit"
 	frameTermStatus             frameType = "term-status"
+	frameTermSize               frameType = "term-size"
 )
 
 // allInboundFrames is every frame type a client sends.
@@ -91,5 +92,5 @@ var allOutboundFrames = []frameType{
 	frameWorkerMessage, frameConversationsChanged, frameNotice, frameSessionMetadataChanged,
 	frameSessionChanged, frameRunOneShot, frameError, frameServerFull, frameServerShutdown,
 	frameTopicEvent, frameRunAgent, frameCancelAgentRun, frameAgentRunProgress, frameAgentRunResult,
-	frameTermOutput, frameTermExit, frameTermStatus,
+	frameTermOutput, frameTermExit, frameTermStatus, frameTermSize,
 }

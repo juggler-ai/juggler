@@ -102,7 +102,7 @@ const RECONNECT_JITTER = 0.25;
 const LINK_STABLE_AFTER_MS = 10000;
 
 /**
- * @typedef {'open'|'close'|'error'|'message'|'session'|'file-change'|'topic-event'|'agent-run-progress'|'agent-run-result'|'plugin-changed'|'providers-update'|'providers-ready'|'shell-output'|'reconnect-attempt'|'engine-bridge'|'update-status'|'clients-changed'|'pinboard-changed'|'pinboard-reveal'|'processes-changed'|'term-output'|'term-exit'|'term-status'|'viewer-relay'|'workspaces-changed'|'settings-changed'|'server-full'|'stable'} WSEventType
+ * @typedef {'open'|'close'|'error'|'message'|'session'|'file-change'|'topic-event'|'agent-run-progress'|'agent-run-result'|'plugin-changed'|'providers-update'|'providers-ready'|'shell-output'|'reconnect-attempt'|'engine-bridge'|'update-status'|'clients-changed'|'pinboard-changed'|'pinboard-reveal'|'processes-changed'|'term-output'|'term-exit'|'term-status'|'term-size'|'viewer-relay'|'workspaces-changed'|'settings-changed'|'server-full'|'stable'} WSEventType
  */
 
 /**
@@ -165,6 +165,7 @@ const LINK_STABLE_AFTER_MS = 10000;
  *   |import('../protocol/server-wire-types.gen.js').TermOutputFrame
  *   |import('../protocol/server-wire-types.gen.js').TermExitFrame
  *   |import('../protocol/server-wire-types.gen.js').TermStatusFrame
+ *   |import('../protocol/server-wire-types.gen.js').TermSizeFrame
  *   |EngineBridgeFrame} ServerFrame
  */
 
@@ -333,6 +334,7 @@ class WebSocketService {
       'term-output': [],
       'term-exit': [],
       'term-status': [],
+      'term-size': [],
       'reconnect-attempt': [],
       'engine-bridge': [],
       'update-status': [],
@@ -803,8 +805,8 @@ class WebSocketService {
       ws._emit('shell-output', data);
     },
 
-    // A terminal's output, and its shell ending, sent only to the connections
-    // attached to it (services/terminals.js).
+    // A terminal's output, its size, and its shell ending, sent only to the
+    // connections attached to it (services/terminals.js).
     'term-output': (ws, data) => {
       ws._emit('term-output', data);
     },
@@ -813,6 +815,9 @@ class WebSocketService {
     },
     'term-status': (ws, data) => {
       ws._emit('term-status', data);
+    },
+    'term-size': (ws, data) => {
+      ws._emit('term-size', data);
     },
 
     // Cross-origin engine→viewer event bridge. Each viewer's WS

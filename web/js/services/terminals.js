@@ -9,9 +9,16 @@
  * `terminal` tool; this module is how a window watches one and types into it.
  * Attaching sends `term-attach`, and the server answers with everything the
  * terminal holds as one reset `term-output`, then its output as it comes, a
- * `term-status` when its shell moves to another directory, and a `term-exit`
- * when its shell ends. Keys, sizes and acknowledgements go back as
- * `term-input`, `term-resize` and `term-ack`.
+ * `term-size` wherever its size changes, a `term-status` when its shell
+ * moves to another directory, and a `term-exit` when its shell ends. Keys,
+ * boxes and acknowledgements go back as `term-input`, `term-resize` and
+ * `term-ack`.
+ *
+ * A terminal is one size, every viewer's, and the server decides it: the box
+ * of the viewer in use — the one last typed into, or that claimed it by being
+ * focused or shown — or, while none is, of the last to report one. So a viewer
+ * reports its box and draws at the size it is told, which comes in order with
+ * the output.
  *
  * The acknowledgements are what pace the shell: a viewer says how much it has
  * drawn, and the server stops reading a shell whose every viewer is too far
@@ -32,6 +39,7 @@ import { ZOOM_APPLIED } from '../utils/zoom-manager.js';
  * @typedef {import('../protocol/server-wire-types.gen.js').TermOutputFrame} TermOutputFrame
  * @typedef {import('../protocol/server-wire-types.gen.js').TermExitFrame} TermExitFrame
  * @typedef {import('../protocol/server-wire-types.gen.js').TermStatusFrame} TermStatusFrame
+ * @typedef {import('../protocol/server-wire-types.gen.js').TermSizeFrame} TermSizeFrame
  */
 
 /**
@@ -43,14 +51,17 @@ import { ZOOM_APPLIED } from '../utils/zoom-manager.js';
  *   server has no such terminal (`missing`).
  * @property {(frame: TermStatusFrame) => void} [status] - Its shell moved to
  *   another directory. Where it is to begin with comes on the reset output.
+ * @property {(frame: TermSizeFrame) => void} [size] - Its size changed: what
+ *   follows is drawn at this size. The size to begin with comes on the reset
+ *   output.
  */
 
 /**
  * One window's view of one terminal.
  * @typedef {object} TerminalStream
  * @property {(data: string) => void} input - Type into it.
- * @property {(cols: number, rows: number) => void} resize - The size it is
- *   shown at. The latest viewer to say decides it for all.
+ * @property {(cols: number, rows: number, options?: {claim?: boolean}) => void} report -
+ *   The box it is shown in, in cells; `claim` makes this the viewer in use.
  * @property {(bytes: number) => void} drawn - That this many more characters of
  *   its output are on screen.
  * @property {() => void} close - Stop watching it. Safe to call twice.
@@ -61,7 +72,7 @@ import { ZOOM_APPLIED } from '../utils/zoom-manager.js';
  * @property {TerminalHandlers} handlers - Who hears it
  * @property {number} unsentAck - Characters drawn and not yet acknowledged
  * @property {ReturnType<typeof setTimeout>|null} ackTimer - The pending acknowledgement
- * @property {{cols: number, rows: number}|null} size - The size last sent
+ * @property {{cols: number, rows: number}|null} box - The box last reported
  */
 
 /** @type {Map<string, Attachment>} Attachments, by terminal id. */
@@ -97,7 +108,7 @@ function guarded(fn) {
 function attachTerminal(termId, handlers) {
   if (typeof termId !== 'string' || !termId) throw new TypeError('attachTerminal needs a terminal id');
   /** @type {Attachment} */
-  const me = { handlers, unsentAck: 0, ackTimer: null, size: null };
+  const me = { handlers, unsentAck: 0, ackTimer: null, box: null };
   const previous = _attached.get(termId);
   if (previous?.ackTimer) clearTimeout(previous.ackTimer);
   _attached.set(termId, me);
@@ -117,10 +128,10 @@ function attachTerminal(termId, handlers) {
       if (closed || !data) return;
       wsService.sendTerminal({ type: 'term-input', termId, data });
     },
-    resize(cols, rows) {
+    report(cols, rows, { claim = false } = {}) {
       if (closed || !(cols > 0 && rows > 0)) return;
-      me.size = { cols, rows };
-      wsService.sendTerminal({ type: 'term-resize', termId, cols, rows });
+      me.box = { cols, rows };
+      wsService.sendTerminal({ type: 'term-resize', termId, cols, rows, ...(claim ? { claim: true } : {}) });
     },
     drawn(bytes) {
       if (closed || !(bytes > 0)) return;
@@ -158,6 +169,12 @@ wsService.on('term-status', (data) => {
   if (me?.handlers.status) guarded(() => me.handlers.status?.(frame));
 });
 
+wsService.on('term-size', (data) => {
+  const frame = /** @type {TermSizeFrame} */ (data);
+  const me = _attached.get(frame.termId);
+  if (me?.handlers.size) guarded(() => me.handlers.size?.(frame));
+});
+
 wsService.on('term-exit', (data) => {
   const frame = /** @type {TermExitFrame} */ (data);
   const me = _attached.get(frame.termId);
@@ -165,11 +182,12 @@ wsService.on('term-exit', (data) => {
 });
 
 // A new connection has no attachments on the server's side; make them again,
-// with the size each was last shown at.
+// with the box each was last shown in — not claimed: coming back is not the
+// user turning to it.
 wsService.on('open', () => {
   for (const [termId, me] of _attached) {
     sendAttach(termId);
-    if (me.size) wsService.sendTerminal({ type: 'term-resize', termId, cols: me.size.cols, rows: me.size.rows });
+    if (me.box) wsService.sendTerminal({ type: 'term-resize', termId, cols: me.box.cols, rows: me.box.rows });
   }
 });
 
@@ -270,7 +288,7 @@ export function createTerminalsService(signal) {
       else signal.addEventListener('abort', end, { once: true });
       return {
         input: stream.input,
-        resize: stream.resize,
+        report: stream.report,
         drawn: stream.drawn,
         close() {
           signal.removeEventListener('abort', end);

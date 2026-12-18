@@ -20,6 +20,7 @@ type fakeProc struct {
 	exit   chan int
 	closed chan struct{}
 	once   sync.Once
+	wrote  chan struct{} // signalled each time something is typed
 
 	mu      lock
 	typed   strings.Builder
@@ -29,7 +30,7 @@ type fakeProc struct {
 }
 
 func newFakeProc() *fakeProc {
-	return &fakeProc{out: make(chan []byte, 16), exit: make(chan int, 1), closed: make(chan struct{}), mu: newLock()}
+	return &fakeProc{out: make(chan []byte, 16), exit: make(chan int, 1), closed: make(chan struct{}), wrote: make(chan struct{}, 1), mu: newLock()}
 }
 
 func (p *fakeProc) Read(b []byte) (int, error) {
@@ -43,9 +44,37 @@ func (p *fakeProc) Read(b []byte) (int, error) {
 
 func (p *fakeProc) Write(b []byte) (int, error) {
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	p.typed.Write(b)
+	p.mu.Unlock()
+	select {
+	case p.wrote <- struct{}{}:
+	default:
+	}
 	return len(b), nil
+}
+
+// waitTyped waits until what has been typed satisfies ok, failing at the
+// test's deadline rather than a span of its own.
+func (p *fakeProc) waitTyped(t *testing.T, what string, ok func(string) bool) string {
+	t.Helper()
+	deadline, has := t.Deadline()
+	var expire <-chan time.Time
+	if has {
+		timer := time.NewTimer(time.Until(deadline) - time.Second)
+		defer timer.Stop()
+		expire = timer.C
+	}
+	for {
+		got := p.typedText()
+		if ok(got) {
+			return got
+		}
+		select {
+		case <-p.wrote:
+		case <-expire:
+			t.Fatalf("never typed %s; typed %q", what, got)
+		}
+	}
 }
 
 func (p *fakeProc) typedText() string {
@@ -218,7 +247,7 @@ func TestTerminalAttachReplaysThenStreams(t *testing.T) {
 	for _, r := range []*recorder{early, late} {
 		r.waitFor(t, "the next output", func(evs []Event) bool { return strings.Contains(liveData(evs), "more") })
 	}
-	if err := reg.Input("t1", "echo hi\r"); err != nil {
+	if err := reg.Input("t1", "v", "echo hi\r"); err != nil {
 		t.Fatal(err)
 	}
 	if got := proc.typedText(); got != "echo hi\r" {
@@ -248,6 +277,128 @@ func TestTerminalAttachReplaysThenStreams(t *testing.T) {
 		t.Fatalf("restart: %+v, %v", info, err)
 	}
 	<-started
+}
+
+// sizesSeen is the size of each Resize event in evs, in order.
+func sizesSeen(evs []Event) [][2]int {
+	var sizes [][2]int
+	for _, ev := range evs {
+		if ev.Resize {
+			sizes = append(sizes, [2]int{ev.Cols, ev.Rows})
+		}
+	}
+	return sizes
+}
+
+// indexOf is the index of the first event in evs that ok accepts, or -1.
+func indexOf(evs []Event, ok func(Event) bool) int {
+	for i, ev := range evs {
+		if ok(ev) {
+			return i
+		}
+	}
+	return -1
+}
+
+// procSizes is every size the shell was set to after it started.
+func procSizes(p *fakeProc) [][2]int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([][2]int{}, p.sizes...)
+}
+
+// One terminal, two viewers of different sizes: the shell is the size of the
+// one in use, every viewer is told each change in order with the output, and
+// a viewer that is not in use cannot take the size by reporting its box.
+func TestTerminalIsTheSizeOfTheViewerInUse(t *testing.T) {
+	started := withFakeShell(t)
+	reg := NewRegistry(Config{})
+	defer reg.Shutdown()
+	if _, err := reg.Ensure("t1", EnsureOptions{Cols: 100, Rows: 30}); err != nil {
+		t.Fatal(err)
+	}
+	proc := <-started
+	desk, phone := newRecorder(), newRecorder()
+	_ = reg.Attach("t1", "desk", desk.deliver)
+	_ = reg.Attach("t1", "phone", phone.deliver)
+
+	// With no viewer in use, a box reported is the size, and both are told.
+	_ = reg.Report("t1", "desk", 120, 40, false)
+	if got := procSizes(proc); len(got) == 0 || got[len(got)-1] != [2]int{120, 40} {
+		t.Fatalf("the shell's sizes after the first report: %v", got)
+	}
+	for name, r := range map[string]*recorder{"desk": desk, "phone": phone} {
+		if got := sizesSeen(r.snapshot()); len(got) != 1 || got[0] != [2]int{120, 40} {
+			t.Fatalf("%s was told %v", name, got)
+		}
+	}
+
+	// Typing on the desk makes it the one in use: the phone's box is noted, no more.
+	_ = reg.Input("t1", "desk", "ls\r")
+	_ = reg.Report("t1", "phone", 40, 20, false)
+	if got := procSizes(proc); got[len(got)-1] != [2]int{120, 40} {
+		t.Fatalf("a viewer not in use resized the shell: %v", got)
+	}
+	if got := sizesSeen(desk.snapshot()); len(got) != 1 {
+		t.Fatalf("the desk was told of a resize that did not happen: %v", got)
+	}
+
+	// Typing on the phone takes the size, at a point in the output both agree on.
+	proc.out <- []byte("before\r\n")
+	for _, r := range []*recorder{desk, phone} {
+		r.waitFor(t, "the output before", func(evs []Event) bool { return strings.Contains(liveData(evs), "before") })
+	}
+	_ = reg.Input("t1", "phone", "x")
+	if got := procSizes(proc); got[len(got)-1] != [2]int{40, 20} {
+		t.Fatalf("typing on the phone left the shell at %v", got)
+	}
+	proc.out <- []byte("after\r\n")
+	for name, r := range map[string]*recorder{"desk": desk, "phone": phone} {
+		evs := r.waitFor(t, "the output after", func(evs []Event) bool { return strings.Contains(liveData(evs), "after") })
+		before := indexOf(evs, func(ev Event) bool { return strings.Contains(ev.Data, "before") })
+		resize := indexOf(evs, func(ev Event) bool { return ev.Resize && ev.Cols == 40 && ev.Rows == 20 })
+		after := indexOf(evs, func(ev Event) bool { return strings.Contains(ev.Data, "after") })
+		if before < 0 || resize <= before || after <= resize {
+			t.Fatalf("%s saw before at %d, the resize at %d, after at %d: %+v", name, before, resize, after, evs)
+		}
+	}
+
+	// The desk's window growing while the phone is in use changes nothing; the
+	// desk being focused again takes the size back, at its new box.
+	_ = reg.Report("t1", "desk", 130, 40, false)
+	if got := procSizes(proc); got[len(got)-1] != [2]int{40, 20} {
+		t.Fatalf("a box change took the size: %v", got)
+	}
+	_ = reg.Report("t1", "desk", 130, 40, true)
+	if got := procSizes(proc); got[len(got)-1] != [2]int{130, 40} {
+		t.Fatalf("a claim left the shell at %v", got)
+	}
+
+	// The one in use going hands the size to the one in use before it.
+	reg.Detach("t1", "desk")
+	if got := procSizes(proc); got[len(got)-1] != [2]int{40, 20} {
+		t.Fatalf("after the desk went, the shell is %v", got)
+	}
+	if got := sizesSeen(phone.snapshot()); got[len(got)-1] != [2]int{40, 20} {
+		t.Fatalf("the phone was told %v", got)
+	}
+
+	// A full-screen program is made to redraw for a viewer attaching, by a
+	// size changed and changed back, which no viewer is told of.
+	proc.out <- []byte("\x1b[?1049h")
+	phone.waitFor(t, "the alternate screen", func(evs []Event) bool { return strings.Contains(liveData(evs), "\x1b[?1049h") })
+	told := len(sizesSeen(phone.snapshot()))
+	late := newRecorder()
+	_ = reg.Attach("t1", "late", late.deliver)
+	if got := procSizes(proc); got[len(got)-1] != [2]int{40, 20} || got[len(got)-2] != [2]int{40, 19} {
+		t.Fatalf("the redraw nudge: %v", got)
+	}
+	if got := sizesSeen(phone.snapshot()); len(got) != told {
+		t.Fatalf("the redraw nudge was told: %v", got)
+	}
+	if got := sizesSeen(late.snapshot()); len(got) != 0 || late.snapshot()[0].Cols != 40 || late.snapshot()[0].Rows != 20 {
+		t.Fatalf("a viewer attaching is sent the size on its replay alone: %+v", late.snapshot())
+	}
 }
 
 // busyLog is a Config.OnBusy that keeps what it was told: "busy <command>" as
@@ -409,7 +560,7 @@ func TestTerminalTellsWhereItsShellIs(t *testing.T) {
 	dirMu.Lock()
 	dir = "/srv/app/web"
 	dirMu.Unlock()
-	if err := reg.Input("t1", "cd web\r"); err != nil {
+	if err := reg.Input("t1", "v", "cd web\r"); err != nil {
 		t.Fatal(err)
 	}
 	v.waitFor(t, "the move seen after Enter", func(evs []Event) bool { return strings.Join(moves(evs), ",") == "/srv/app,/srv/app/web" })
@@ -525,7 +676,9 @@ func TestTerminalTypesInOnceAtTheShellsPrompt(t *testing.T) {
 	_ = reg.Attach("t1", "v", v.deliver)
 	proc.out <- []byte("\x1b[?2004h$ ")
 	v.waitFor(t, "the prompt", func(evs []Event) bool { return strings.Contains(liveData(evs), "$ ") })
-	if got := proc.typedText(); got != "\x1b[200~git status\x1b[201~" {
+	// Typed under the same hold as the prompt is sent, just after it.
+	got := proc.waitTyped(t, "the command", func(s string) bool { return s != "" })
+	if got != "\x1b[200~git status\x1b[201~" {
 		t.Fatalf("typed %q", got)
 	}
 

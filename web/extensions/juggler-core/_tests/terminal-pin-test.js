@@ -19,7 +19,7 @@
 
 import TerminalPin from '../pins/terminal-pin.js';
 import descriptor from '../pins/terminal-pin.meta.js';
-import { utf8Length } from '../lib/terminal-xterm.js';
+import { fittedFontSize, utf8Length } from '../lib/terminal-xterm.js';
 import { assert, waitFor } from '../../../js-tests/utilities/test-helpers.js';
 import { isMac } from 'juggler/ui';
 
@@ -148,11 +148,12 @@ export async function runTests() {
       },
       terminals: {
         attach: (/** @type {string} */ termId, /** @type {any} */ handlers) => {
-          const stream = { termId, handlers, input: /** @type {string[]} */ ([]), drawn: 0, closed: false, sizes: /** @type {number[][]} */ ([]) };
+          // sizes: each box reported, as [cols, rows, claimed].
+          const stream = { termId, handlers, input: /** @type {string[]} */ ([]), drawn: 0, closed: false, sizes: /** @type {[number, number, boolean][]} */ ([]) };
           streams.push(stream);
           return {
             input: (/** @type {string} */ d) => stream.input.push(d),
-            resize: (/** @type {number} */ c, /** @type {number} */ r) => stream.sizes.push([c, r]),
+            report: (/** @type {number} */ c, /** @type {number} */ r, /** @type {{claim?: boolean}} */ o) => stream.sizes.push([c, r, !!o?.claim]),
             drawn: (/** @type {number} */ n) => { stream.drawn += n; },
             close: () => { stream.closed = true; },
           };
@@ -228,6 +229,97 @@ export async function runTests() {
     } finally {
       m.teardown();
     }
+  });
+
+  /**
+   * The answer the terminal types back to a cursor-position query: where its
+   * cursor is, which shows the size it is drawing at.
+   * @param {any} m - The mounted pin.
+   * @param {string} termId - Its terminal.
+   * @param {string} data - Output that moves the cursor, then asks.
+   * @returns {Promise<string>} The answer.
+   */
+  async function cursorAfter(m, termId, data) {
+    const before = m.stream().input.length;
+    m.stream().handlers.output({ termId, data });
+    await waitFor(() => m.stream().input.length > before || null, () => `an answer to ${JSON.stringify(data)}`);
+    return m.stream().input.slice(before).join('');
+  }
+
+  await test('a replay is drawn at the size it was printed at, and its queries are not answered again', async () => {
+    const m = mount({ termId: 'term10' });
+    try {
+      await waitFor(() => m.stream()?.sizes.length ? m.stream() : null, 'the pin to report its box');
+      const box = m.stream().sizes.at(-1);
+      assert(box[0] > 30, `the box fits more than the replay's columns: ${JSON.stringify(box)}`);
+      // Printed on a 20-column terminal: a move to column 25 stops at 20. And
+      // a cursor query its viewer answered then, which is not to be again.
+      const data = '\x1b[6n\x1b[1;25H';
+      m.stream().handlers.output({ termId: 'term10', reset: true, data, cols: 20, rows: 5 });
+      await waitFor(() => m.stream().drawn === data.length || null, 'the replay to be drawn');
+      const answer = await cursorAfter(m, 'term10', '\x1b[6n');
+      assert(answer === '\x1b[1;20R', `only the live query is answered, from column 20: ${JSON.stringify(answer)}`);
+      assert(m.stream().sizes.length === 1, `a replay is no box to report: ${JSON.stringify(m.stream().sizes)}`);
+    } finally {
+      m.teardown();
+    }
+  });
+
+  await test('the terminal draws at the size the server says, from where it says it, whatever its box', async () => {
+    const m = mount({ termId: 'term11' });
+    try {
+      await waitFor(() => m.stream()?.sizes.length ? m.stream() : null, 'the pin to report its box');
+      const box = m.stream().sizes.at(-1);
+      m.stream().handlers.output({ termId: 'term11', reset: true, data: 'x', cols: 20, rows: 5 });
+      await waitFor(() => m.stream().drawn === 1 || null, 'the replay to be drawn');
+      // Printed at 20 columns, a move to column 50 stops at 20; the size then
+      // grows, and the cursor stays where the move left it.
+      const h = m.stream().handlers;
+      h.output({ termId: 'term11', data: '\x1b[1;50H' });
+      h.size({ termId: 'term11', cols: 120, rows: 30 });
+      const inOrder = await cursorAfter(m, 'term11', '\x1b[6n');
+      assert(inOrder === '\x1b[1;20R', `the move is drawn at the size it was printed at: ${JSON.stringify(inOrder)}`);
+      // At 120 columns — wider than the box — column 100 is there to move to.
+      assert(box[0] < 100, `the box is narrower than the move: ${JSON.stringify(box)}`);
+      const wide = await cursorAfter(m, 'term11', '\x1b[1;100H\x1b[6n');
+      assert(wide === '\x1b[1;100R', `drawn at the server's 120 columns: ${JSON.stringify(wide)}`);
+      assert(m.stream().sizes.length === 1, `being told a size reports no box: ${JSON.stringify(m.stream().sizes)}`);
+      // Drawn smaller to fit, it still measures its box at the text asked for,
+      // so claiming the terminal never asks for more than the box holds.
+      m.controller.show();
+      const claimed = m.stream().sizes.at(-1);
+      assert(claimed[2] && claimed[0] === box[0] && claimed[1] === box[1], `claimed at its own box: ${JSON.stringify(m.stream().sizes)}`);
+    } finally {
+      m.teardown();
+    }
+  });
+
+  await test('a box is reported as it changes, and claimed when the terminal is turned to', async () => {
+    const m = mount({ termId: 'term12' });
+    try {
+      await waitFor(() => m.stream()?.sizes.length ? m.stream() : null, 'the pin to report its box');
+      assert(m.stream().sizes.every((/** @type {any[]} */ s) => !s[2]), `mounting claims nothing: ${JSON.stringify(m.stream().sizes)}`);
+      const textarea = /** @type {HTMLTextAreaElement} */ (m.body.querySelector('textarea'));
+      textarea.dispatchEvent(new window.FocusEvent('focus'));
+      assert(m.stream().sizes.at(-1)[2] === true, `focus claims: ${JSON.stringify(m.stream().sizes)}`);
+      m.font.offset = 3;
+      for (const listener of m.font.listeners) listener();
+      const grown = m.stream().sizes.at(-1);
+      assert(grown[2] === false && grown[0] < m.stream().sizes[0][0], `larger text is a smaller box, not claimed: ${JSON.stringify(m.stream().sizes)}`);
+      m.controller.show();
+      assert(m.stream().sizes.at(-1)[2] === true, `being shown claims: ${JSON.stringify(m.stream().sizes)}`);
+    } finally {
+      m.teardown();
+    }
+  });
+
+  await test('a grid larger than the box is drawn smaller, down to the smallest text', () => {
+    assert(fittedFontSize(13, { cols: 80, rows: 24 }, { cols: 80, rows: 24 }, 6) === 13, 'the same size is drawn as asked');
+    assert(fittedFontSize(13, { cols: 120, rows: 40 }, { cols: 80, rows: 24 }, 6) === 13, 'a larger box is not drawn larger');
+    assert(fittedFontSize(13, { cols: 80, rows: 24 }, { cols: 160, rows: 24 }, 6) === 6, `half the columns: ${fittedFontSize(13, { cols: 80, rows: 24 }, { cols: 160, rows: 24 }, 6)}`);
+    assert(fittedFontSize(16, { cols: 100, rows: 30 }, { cols: 100, rows: 40 }, 6) === 12, 'by rows too, rounded down');
+    assert(fittedFontSize(13, { cols: 40, rows: 20 }, { cols: 200, rows: 60 }, 6) === 6, 'never below the smallest');
+    assert(fittedFontSize(13, null, { cols: 200, rows: 60 }, 6) === 13, 'with no box yet, as asked');
   });
 
   await test('an ended shell says so, and Enter starts a new one', async () => {

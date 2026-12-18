@@ -80,10 +80,13 @@ var ErrNoTerminal = errors.New("no such terminal")
 // shell is: on a Reset event, and alone on an event saying it has moved. Gone
 // events say the terminal was closed (Registry.Kill), and are the last a viewer
 // is sent: a viewer still showing it starts it again if it should exist.
+// Cols and Rows are the terminal's size: on a Reset event, the size to draw
+// what it carries at; on a Resize event, alone, the size to draw at from there.
 type Event struct {
 	Data     string
 	History  string
 	Reset    bool
+	Resize   bool
 	Cols     int
 	Rows     int
 	Exited   bool
@@ -261,26 +264,35 @@ func (r *Registry) DetachAll(viewer string) {
 	}
 }
 
-// Input types data into the terminal, as its user. An Enter may have run a
-// cd, so where the shell is is looked at again soon after.
-func (r *Registry) Input(id, data string) error {
+// Input types data into the terminal, as the user at viewer — which makes it
+// the viewer in use (see Report). An Enter may have run a cd, so where the
+// shell is is looked at again soon after.
+func (r *Registry) Input(id, viewer, data string) error {
 	t := r.get(id)
 	if t == nil {
 		return ErrNoTerminal
 	}
+	t.use(viewer)
 	if strings.ContainsAny(data, "\r\n") {
 		t.lookForCwdSoon()
 	}
 	return t.write([]byte(data))
 }
 
-// Resize sets the terminal's size. The most recent viewer to say wins.
-func (r *Registry) Resize(id string, cols, rows int) error {
+// Report records the box a viewer shows the terminal in, in cells at the text
+// size it wants. A terminal has one size, its shell's, and every viewer draws
+// at it: it is the box of the viewer in use — the one last typed into, or that
+// claimed it by being focused or shown — or, while no viewer attached is in
+// use, the box of the last to report. A change of size is sent to every viewer
+// as a Resize event, in order with the output, so each draws what was printed
+// before it at the old size and what follows at the new.
+func (r *Registry) Report(id, viewer string, cols, rows int, claim bool) error {
 	t := r.get(id)
 	if t == nil {
 		return ErrNoTerminal
 	}
-	return t.resize(cols, rows)
+	t.report(viewer, cols, rows, claim)
+	return nil
 }
 
 // Ack records that a viewer has drawn n more bytes of a terminal's output.
@@ -444,6 +456,10 @@ type viewer struct {
 	deliver Deliver
 	unacked int
 	lagging bool
+	// cols and rows are the box it last reported, 0 until it does; usedAt
+	// orders when it was last in use, 0 for never.
+	cols, rows int
+	usedAt     uint64
 }
 
 // Terminal is one terminal: a shell, when one is running, and what it printed.
@@ -471,6 +487,8 @@ type Terminal struct {
 	osc      oscScanner
 
 	viewers map[string]*viewer
+	inUse   string // the viewer whose box the terminal is the size of; "" for none
+	useSeq  uint64 // counts viewers coming into use, to order them
 
 	running  bool
 	exitCode int
@@ -519,8 +537,10 @@ func (t *Terminal) ensureRunning(opts EnsureOptions, created bool) error {
 		// Its shell ended and nobody asked for another.
 		return nil
 	}
-	if opts.Cols > 0 && opts.Rows > 0 {
-		t.cols, t.rows = clampSize(opts.Cols, opts.Rows)
+	if opts.Cols > 0 && opts.Rows > 0 && t.inUse == "" {
+		// The size of the pin that asked, unless a viewer is in use, whose
+		// box it is.
+		t.setSizeLocked(opts.Cols, opts.Rows)
 	}
 	if t.profile.ID == "" {
 		p, ok := findProfile(opts.Profile)
@@ -939,6 +959,10 @@ func (t *Terminal) attach(id string, deliver Deliver) {
 	defer t.mu.Unlock()
 	ev := t.replayLocked()
 	v := &viewer{deliver: deliver, unacked: len(ev.Data) + len(ev.History)}
+	if old := t.viewers[id]; old != nil {
+		// Attached again: the same viewer, with the same box, and in use if it was.
+		v.cols, v.rows, v.usedAt = old.cols, old.rows, old.usedAt
+	}
 	t.viewers[id] = v
 	deliver(ev)
 	if t.modes.altScreen() && t.proc != nil {
@@ -957,6 +981,9 @@ func (t *Terminal) detach(id string) {
 		return
 	}
 	delete(t.viewers, id)
+	if t.inUse == id {
+		t.handOnLocked()
+	}
 	t.nudgePacing()
 }
 
@@ -994,20 +1021,81 @@ func (t *Terminal) write(b []byte) error {
 	return err
 }
 
-// resize sets the size of the shell's terminal.
-func (t *Terminal) resize(cols, rows int) error {
-	cols, rows = clampSize(cols, rows)
+// use makes a viewer the one in use, and the terminal the size of its box.
+func (t *Terminal) use(id string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if v := t.viewers[id]; v != nil {
+		t.useLocked(id, v)
+	}
+}
+
+// useLocked makes v, attached as id, the viewer in use.
+func (t *Terminal) useLocked(id string, v *viewer) {
+	t.useSeq++
+	v.usedAt = t.useSeq
+	t.inUse = id
+	if v.cols > 0 && v.rows > 0 {
+		t.setSizeLocked(v.cols, v.rows)
+	}
+}
+
+// report records a viewer's box, and makes it the terminal's size when that
+// viewer is in use — or claims it, or no viewer is.
+func (t *Terminal) report(id string, cols, rows int, claim bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	v := t.viewers[id]
+	if v == nil {
+		return
+	}
+	v.cols, v.rows = clampSize(cols, rows)
+	switch {
+	case claim:
+		t.useLocked(id, v)
+	case t.inUse == id || t.inUse == "":
+		t.setSizeLocked(v.cols, v.rows)
+	}
+}
+
+// handOnLocked passes the terminal to the viewer in use most recently, once
+// the one in use has gone; with none, nobody is in use and the size stays.
+func (t *Terminal) handOnLocked() {
+	t.inUse = ""
+	var next string
+	var nextV *viewer
+	for id, v := range t.viewers {
+		if v.usedAt > 0 && (nextV == nil || v.usedAt > nextV.usedAt) {
+			next, nextV = id, v
+		}
+	}
+	if nextV != nil {
+		t.inUse = next
+		if nextV.cols > 0 && nextV.rows > 0 {
+			t.setSizeLocked(nextV.cols, nextV.rows)
+		}
+	}
+}
+
+// setSizeLocked sets the terminal's size, telling every viewer keeping up
+// before the shell, so that each draws at the new size from the same point in
+// the output. A viewer behind is sent the size with everything else when it
+// catches up.
+func (t *Terminal) setSizeLocked(cols, rows int) {
+	cols, rows = clampSize(cols, rows)
 	if cols == t.cols && rows == t.rows {
-		return nil
+		return
 	}
 	t.cols, t.rows = cols, rows
 	t.dirty = true
-	if t.proc == nil {
-		return nil
+	for _, v := range t.viewers {
+		if !v.lagging {
+			v.deliver(Event{Resize: true, Cols: cols, Rows: rows})
+		}
 	}
-	return t.proc.Resize(cols, rows)
+	if t.proc != nil {
+		_ = t.proc.Resize(cols, rows)
+	}
 }
 
 // nudgeLocked makes a full-screen program redraw by changing the size and
@@ -1131,6 +1219,7 @@ func (t *Terminal) kill(tell bool) {
 		}
 	}
 	t.viewers = map[string]*viewer{}
+	t.inUse = ""
 	if t.quietTime != nil {
 		t.quietTime.Stop()
 	}

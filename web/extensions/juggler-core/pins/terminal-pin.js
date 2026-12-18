@@ -6,8 +6,9 @@
 import PinboardItemType from 'juggler/pinboard-item-type';
 import { formatNumber, translator } from 'juggler/i18n';
 import { createElement, copyToClipboard, errorText, injectStylesOnce, isMac, openExternalURL } from 'juggler/ui';
-import { loadXterm, themeFrom, fontFrom, utf8Length } from '../lib/terminal-xterm.js';
+import { loadXterm, themeFrom, fontFrom, fittedFontSize, utf8Length } from '../lib/terminal-xterm.js';
 import { isTerminalId, newTerminalId } from '../lib/terminal-ids.js';
+import { followTouchScroll } from '../lib/terminal-touch.js';
 
 const t = translator('@juggler/core');
 
@@ -17,6 +18,13 @@ const t = translator('@juggler/core');
  * belongs to the server and outlives every view of it — switching tabs, a
  * reload, the board in another window — and after a restart the server brings
  * it back with its history and a new shell where the old one was.
+ *
+ * Any number of views share one terminal, and so one size, which the server
+ * decides (services/terminals.js): the box of the view in use. So a view never
+ * sizes its grid to its own box. It reports its box — claiming the terminal
+ * when it is focused or shown, as typing into it does — and draws at the size
+ * it is told, in order with the output. A grid larger than its box is drawn in
+ * smaller text (fittedFontSize), and a smaller one leaves the rest blank.
  *
  * Config:
  * - `termId` — the terminal.
@@ -42,9 +50,14 @@ injectStylesOnce('terminal-pin-styles', `
 .terminal-pin__screen {
   flex: 1;
   min-height: 0;
+  overflow: hidden;
   padding: var(--space-4) 0 0 var(--space-8);
   font-family: var(--font-mono);
   font-size: var(--font-size-sm);
+
+  /* Swipes scroll the terminal (followTouchScroll), and a finger drags the
+     scrollbar's slider, rather than either panning the page. */
+  touch-action: none;
 }
 
 .terminal-pin__banner {
@@ -160,8 +173,14 @@ class TerminalView {
     this.exited = null;
     /** Where the shell is, as the server last said. */
     this.cwd = '';
-    /** @type {{cols: number, rows: number}|null} */
-    this.sentSize = null;
+    /** @type {{cols: number, rows: number}|null} The box last reported, in cells at the text size asked for. */
+    this.box = null;
+    /** @type {{cols: number, rows: number}|null} The terminal's size, as the server last said. */
+    this.grid = null;
+    /** @type {{fontFamily: string, fontSize: number}|null} The text asked for, which a large grid draws smaller. */
+    this.asked = null;
+    /** How many replays are written and not yet drawn. */
+    this.replaying = 0;
     /** @type {ShellProfile[]} */
     this.profiles = [];
     this.disposed = false;
@@ -207,9 +226,12 @@ class TerminalView {
     term.open(this.screen);
     term.onData((/** @type {string} */ data) => this.onInput(data));
     term.onBinary((/** @type {string} */ data) => this.onInput(data));
-    term.textarea?.addEventListener('focus', () => this.fitNow(true));
+    // Turning to the terminal makes it the one in use, and the size its box.
+    term.textarea?.addEventListener('focus', () => this.reportBox(true));
 
-    const resize = new ResizeObserver(() => this.fitNow(false));
+    this.cleanups.push(followTouchScroll(term, this.screen));
+
+    const resize = new ResizeObserver(() => this.reportBox(false));
     resize.observe(this.screen);
     this.cleanups.push(() => resize.disconnect());
     // The theme is the app's, and changes under the pin.
@@ -235,7 +257,7 @@ class TerminalView {
       window.removeEventListener('juggler:zoom-out', onMenuZoom, true);
     });
 
-    this.fitNow(false);
+    this.asked = this.font();
     await this.ensure(false);
     this.watch();
   }
@@ -249,6 +271,7 @@ class TerminalView {
       output: (frame) => this.onOutput(frame),
       exit: (frame) => this.onExit(frame),
       status: (frame) => this.moved(frame.cwd),
+      size: (frame) => this.onSize(frame),
     });
   }
 
@@ -280,12 +303,13 @@ class TerminalView {
    */
   async ensure(restart) {
     const cfg = this.config;
+    const box = this.measureBox();
     const answer = /** @type {{label?: string}} */ (await this.ctx.services.ops.client('terminal', 'ensure', {
       termId: cfg.termId,
       profile: cfg.profile || '',
       cwd: cfg.cwd || '',
-      cols: this.term?.cols || 80,
-      rows: this.term?.rows || 24,
+      cols: box?.cols || 80,
+      rows: box?.rows || 24,
       restart,
       ...(cfg.typeIn ? { typeIn: cfg.typeIn } : {}),
     }, { workspace: this.workspace }));
@@ -303,22 +327,75 @@ class TerminalView {
   }
 
   /**
-   * Size the terminal to its box, and tell the server when that changed — or,
-   * `assert`, whatever it is: the window being looked at decides the size.
-   * @param {boolean} assert - Send the size even if it did not change.
+   * How many cells of the text asked for the screen holds — measured at that
+   * text even while a large grid is drawn smaller, so that a box never grows
+   * by being shown shrunk.
+   * @returns {{cols: number, rows: number}|null} The box, or null while there is none to measure.
    */
-  fitNow(assert) {
-    if (!this.term || !this.fit || this.disposed) return;
-    if (!this.screen.isConnected || this.screen.clientWidth === 0 || this.screen.clientHeight === 0) return;
+  measureBox() {
+    const term = this.term;
+    if (!term || !this.fit || this.disposed) return null;
+    if (!this.screen.isConnected || this.screen.clientWidth === 0 || this.screen.clientHeight === 0) return null;
+    const asked = this.asked?.fontSize ?? term.options.fontSize;
+    const drawn = term.options.fontSize;
+    if (drawn !== asked) term.options.fontSize = asked;
+    /** @type {{cols: number, rows: number}|undefined} */
+    let dims;
     try {
-      this.fit.fit();
+      dims = this.fit.proposeDimensions();
     } catch {
-      return;
+      dims = undefined;
     }
-    const { cols, rows } = this.term;
-    if (!assert && this.sentSize?.cols === cols && this.sentSize?.rows === rows) return;
-    this.sentSize = { cols, rows };
-    this.stream?.resize(cols, rows);
+    if (drawn !== asked) term.options.fontSize = drawn;
+    return dims && dims.cols > 0 && dims.rows > 0 ? { cols: dims.cols, rows: dims.rows } : null;
+  }
+
+  /**
+   * Tell the server the box when it changed, or — `claim` — make this the
+   * view in use, whose box the terminal is the size of.
+   * @param {boolean} claim - The user turned to this view.
+   */
+  reportBox(claim) {
+    const box = this.measureBox();
+    if (!box) return;
+    const changed = box.cols !== this.box?.cols || box.rows !== this.box?.rows;
+    this.box = box;
+    this.drawFitted();
+    if (changed || claim) this.stream?.report(box.cols, box.rows, { claim });
+  }
+
+  /**
+   * Draw the grid at the server's size, from here in the output.
+   * @param {number} cols - Its width.
+   * @param {number} rows - Its height.
+   */
+  applyGrid(cols, rows) {
+    if (!this.term || !(cols > 0 && rows > 0)) return;
+    this.grid = { cols, rows };
+    if (this.term.cols !== cols || this.term.rows !== rows) this.term.resize(cols, rows);
+    this.drawFitted();
+  }
+
+  /** Draw at the text asked for, or smaller while the grid does not fit the box at it. */
+  drawFitted() {
+    const term = this.term;
+    if (!term || !this.asked) return;
+    const size = fittedFontSize(this.asked.fontSize, this.box, this.grid, MIN_FONT_PX);
+    if (term.options.fontFamily !== this.asked.fontFamily) term.options.fontFamily = this.asked.fontFamily;
+    if (term.options.fontSize !== size) term.options.fontSize = size;
+  }
+
+  /**
+   * The terminal's size changed. Output already sent was printed at the old
+   * size, and some of it may not be drawn yet, so the change waits its turn.
+   * @param {import('juggler/services').TerminalSize} frame - The size.
+   */
+  onSize(frame) {
+    const term = this.term;
+    if (!term) return;
+    term.write('', () => {
+      if (term === this.term) this.applyGrid(frame.cols, frame.rows);
+    });
   }
 
   /**
@@ -329,9 +406,18 @@ class TerminalView {
     if (!term) return;
     let owed = utf8Length(frame.data || '');
     if (frame.reset) {
-      term.reset();
       this.hideBanner();
       this.moved(frame.cwd);
+      // Once what was sent before is drawn, everything is drawn afresh, at the
+      // size the replay was printed at: at any other its cursor moves land in
+      // the wrong places.
+      this.replaying++;
+      const { cols = 0, rows = 0 } = frame;
+      term.write('', () => {
+        if (term !== this.term) return;
+        term.reset();
+        this.applyGrid(cols, rows);
+      });
       if (frame.history) {
         owed += utf8Length(frame.history);
         term.write(frame.history);
@@ -341,9 +427,21 @@ class TerminalView {
       // A new shell, started from another window.
       this.hideBanner();
     }
-    term.write(frame.data || '', () => this.stream?.drawn(owed));
+    term.write(frame.data || '', () => {
+      this.stream?.drawn(owed);
+      if (frame.reset) this.replayed(term);
+    });
     if (frame.reset && typeof frame.exitCode === 'number') this.showExited(frame.exitCode);
-    if (frame.reset) this.fitNow(true);
+  }
+
+  /**
+   * A replay has been drawn: show its end.
+   * @param {any} term - The terminal it was drawn in.
+   */
+  replayed(term) {
+    this.replaying = Math.max(0, this.replaying - 1);
+    if (this.replaying > 0 || term !== this.term || this.disposed) return;
+    term.scrollToBottom();
   }
 
   /**
@@ -366,6 +464,9 @@ class TerminalView {
    * @param {string} data - What was typed.
    */
   onInput(data) {
+    // What the terminal says while drawing a replay answers the queries in
+    // it — asked of a viewer long since, and not to be typed into the shell.
+    if (this.replaying > 0) return;
     if (this.exited !== null) {
       if (data === '\r') void this.restart();
       return;
@@ -384,15 +485,14 @@ class TerminalView {
     return { fontFamily: base.fontFamily, fontSize: Math.max(MIN_FONT_PX, Math.min(MAX_FONT_PX, size)) };
   }
 
-  /** Draw at the font now asked for, refitting the grid to the box when it changed. */
+  /** Take up the text now asked for: the box it makes is reported, and drawn in. */
   applyFont() {
-    const term = this.term;
-    if (!term || this.disposed) return;
-    const { fontFamily, fontSize } = this.font();
-    if (term.options.fontSize === fontSize && term.options.fontFamily === fontFamily) return;
-    term.options.fontFamily = fontFamily;
-    term.options.fontSize = fontSize;
-    this.fitNow(true);
+    if (!this.term || this.disposed) return;
+    const font = this.font();
+    if (this.asked?.fontSize === font.fontSize && this.asked?.fontFamily === font.fontFamily) return;
+    this.asked = font;
+    this.drawFitted();
+    this.reportBox(false);
     // The size controls say the size.
     this.ctx.actionsChanged?.();
   }
@@ -451,13 +551,14 @@ class TerminalView {
   }
 
   /**
-   * Watch the terminal, unless this view already does, at the size it is
-   * shown at.
+   * Watch the terminal, unless this view already does, telling the server the
+   * box it is shown in: a new attachment has none.
    */
   watch() {
     if (this.disposed || this.stream) return;
     this.stream = this.attach();
-    this.fitNow(true);
+    this.box = null;
+    this.reportBox(false);
   }
 
   /**
@@ -739,7 +840,8 @@ export default class TerminalPin extends PinboardItemType {
     return {
       teardown: () => view.dispose(),
       focus: () => view.focus(),
-      show: () => view.fitNow(true),
+      // Shown again: the user turned to it.
+      show: () => view.reportBox(true),
       getActions: () => view.actions(),
       describe: () => view.describe(),
     };

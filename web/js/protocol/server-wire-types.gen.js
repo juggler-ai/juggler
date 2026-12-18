@@ -439,13 +439,15 @@
  */
 
 /**
- * TermResizeRequest is the size a viewer shows a terminal at. The latest to
- * say decides it for every viewer.
+ * TermResizeRequest is the box a viewer shows a terminal in, in cells. The
+ * terminal is the size of the box of the viewer in use (term.Registry.Report),
+ * and every viewer is told its size ("term-size").
  * @typedef {object} TermResizeFrame
  * @property {'term-resize'} type
  * @property {string} termId
  * @property {number} cols
  * @property {number} rows
+ * @property {boolean} [claim] - Claim makes this viewer the one in use, as typing into it does: sent when the user turns to it (focuses or shows it), not when its box merely changes.
  */
 
 /**
@@ -492,6 +494,17 @@
  * @property {'term-status'} type
  * @property {string} termId
  * @property {string} cwd
+ */
+
+/**
+ * termSizeFrame says a terminal's size changed, to one viewer attached to it:
+ * what follows was printed at this size, and is drawn at it whatever the
+ * viewer's own box. It comes in order with the output.
+ * @typedef {object} TermSizeFrame
+ * @property {'term-size'} type
+ * @property {string} termId
+ * @property {number} cols
+ * @property {number} rows
  */
 
 /**

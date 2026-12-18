@@ -92,6 +92,7 @@ var serverFrameTypedefs = []frameTypedef{
 	{entry: wireschema.Entry{Name: "TermOutputFrame", Value: termOutputFrame{}, Types: frameTypes(frameTermOutput)}, out: true},
 	{entry: wireschema.Entry{Name: "TermExitFrame", Value: termExitFrame{}, Types: frameTypes(frameTermExit)}, out: true},
 	{entry: wireschema.Entry{Name: "TermStatusFrame", Value: termStatusFrame{}, Types: frameTypes(frameTermStatus)}, out: true},
+	{entry: wireschema.Entry{Name: "TermSizeFrame", Value: termSizeFrame{}, Types: frameTypes(frameTermSize)}, out: true},
 }
 
 // serverFramesUntyped is the frames with no struct to render. engine-bridge

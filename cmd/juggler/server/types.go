@@ -98,13 +98,18 @@ type TermInputRequest struct {
 	Data   string    `json:"data"`
 }
 
-// TermResizeRequest is the size a viewer shows a terminal at. The latest to
-// say decides it for every viewer.
+// TermResizeRequest is the box a viewer shows a terminal in, in cells. The
+// terminal is the size of the box of the viewer in use (term.Registry.Report),
+// and every viewer is told its size ("term-size").
 type TermResizeRequest struct {
 	Type   frameType `json:"type"` // "term-resize"
 	TermID string    `json:"termId"`
 	Cols   int       `json:"cols"`
 	Rows   int       `json:"rows"`
+	// Claim makes this viewer the one in use, as typing into it does: sent
+	// when the user turns to it (focuses or shows it), not when its box
+	// merely changes.
+	Claim bool `json:"claim,omitempty"`
 }
 
 // TermAckRequest says how much of a terminal's output a viewer has drawn

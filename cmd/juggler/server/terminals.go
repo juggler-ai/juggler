@@ -231,12 +231,12 @@ func (s *Server) handleTerminalFrame(client RealtimeClient, typ frameType, raw [
 		if !ok || len(req.Data) > term.MaxInputBytes {
 			return
 		}
-		if err := reg.Input(req.TermID, req.Data); err != nil {
+		if err := reg.Input(req.TermID, clientID, req.Data); err != nil {
 			jlog.Debug("[Terminal] Input to %s went nowhere: %v", req.TermID, err)
 		}
 	case frameTermResize:
 		if req, ok := unmarshalWS[TermResizeRequest](raw, string(typ)); ok {
-			_ = reg.Resize(req.TermID, req.Cols, req.Rows)
+			_ = reg.Report(req.TermID, clientID, req.Cols, req.Rows, req.Claim)
 		}
 	case frameTermAck:
 		if req, ok := unmarshalWS[TermAckRequest](raw, string(typ)); ok {
@@ -299,6 +299,9 @@ func termFrameFor(termID string, ev term.Event) any {
 	}
 	if ev.Exited && !ev.Reset {
 		return termExitFrame{Type: frameTermExit, TermID: termID, ExitCode: ev.ExitCode}
+	}
+	if ev.Resize {
+		return termSizeFrame{Type: frameTermSize, TermID: termID, Cols: ev.Cols, Rows: ev.Rows}
 	}
 	if !ev.Reset && ev.Data == "" && ev.Cwd != "" {
 		return termStatusFrame{Type: frameTermStatus, TermID: termID, Cwd: ev.Cwd}

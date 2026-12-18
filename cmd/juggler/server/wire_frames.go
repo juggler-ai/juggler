@@ -226,6 +226,16 @@ type termStatusFrame struct {
 	Cwd    string    `json:"cwd"`
 }
 
+// termSizeFrame says a terminal's size changed, to one viewer attached to it:
+// what follows was printed at this size, and is drawn at it whatever the
+// viewer's own box. It comes in order with the output.
+type termSizeFrame struct {
+	Type   frameType `json:"type"`
+	TermID string    `json:"termId"`
+	Cols   int       `json:"cols"`
+	Rows   int       `json:"rows"`
+}
+
 // termExitFrame says a terminal's shell has ended, with its exit code — or,
 // Missing, that the server has no such terminal, for its pin to start.
 type termExitFrame struct {

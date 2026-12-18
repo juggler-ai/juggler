@@ -128,6 +128,25 @@ export function fontFrom(el) {
 }
 
 /**
+ * The text size to draw a terminal's grid at in a box that may not hold it: the
+ * size asked for when the box holds the grid at it, smaller in proportion when
+ * it does not — never below the smallest, at which what does not fit is cut
+ * off. A cell is close enough to proportional to its text that rounding down
+ * makes it fit.
+ * @param {number} fontSize - The size asked for.
+ * @param {{cols: number, rows: number}|null} box - The box, in cells at that size.
+ * @param {{cols: number, rows: number}|null} grid - The grid.
+ * @param {number} minFontSize - The smallest to draw at.
+ * @returns {number} The size.
+ */
+export function fittedFontSize(fontSize, box, grid, minFontSize) {
+  if (!box || !grid || !(grid.cols > 0 && grid.rows > 0)) return fontSize;
+  const scale = Math.min(1, box.cols / grid.cols, box.rows / grid.rows);
+  if (scale >= 1) return fontSize;
+  return Math.max(minFontSize, Math.floor(fontSize * scale));
+}
+
+/**
  * How many bytes text is in UTF-8: what the server counts a terminal's output
  * in, and so what a viewer acknowledges drawing.
  * @param {string} text - The text.

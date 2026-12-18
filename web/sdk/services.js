@@ -179,8 +179,8 @@
  * @property {string} data - Its output, as text
  * @property {string} [history] - An earlier session's output (reset frames only)
  * @property {boolean} [reset] - Replace everything shown
- * @property {number} [cols] - Its width (reset frames only)
- * @property {number} [rows] - Its height (reset frames only)
+ * @property {number} [cols] - Its width, to draw the replay at (reset frames only)
+ * @property {number} [rows] - Its height, to draw the replay at (reset frames only)
  * @property {number} [exitCode] - Its shell's exit code, when it has ended (reset frames only)
  * @property {string} [cwd] - Where its shell is (reset frames only)
  */
@@ -191,6 +191,16 @@
  * @typedef {object} TerminalStatus
  * @property {string} termId - The terminal
  * @property {string} cwd - Where its shell is now
+ */
+
+/**
+ * A terminal's size changed: what follows was printed at `cols` x `rows`, and
+ * is to be drawn at that size whatever the viewer's own box. It comes in order
+ * with the output.
+ * @typedef {object} TerminalSize
+ * @property {string} termId - The terminal
+ * @property {number} cols - Its width
+ * @property {number} rows - Its height
  */
 
 /**
@@ -205,8 +215,11 @@
  * One view of one terminal, from `TerminalsService.attach`.
  * @typedef {object} TerminalStream
  * @property {(data: string) => void} input - Type into it
- * @property {(cols: number, rows: number) => void} resize - The size it is
- *   shown at; the latest viewer to say decides it for every viewer
+ * @property {(cols: number, rows: number, options?: {claim?: boolean}) => void} report -
+ *   The box it is shown in, in cells. A terminal is one size, every viewer's:
+ *   the box of the viewer in use — last typed into, or that claimed it — or,
+ *   while none is, of the last to report. Claim when the user turns to this
+ *   view (focuses or shows it), not when its box merely changes
  * @property {(bytes: number) => void} drawn - That this many more characters of
  *   its output are on screen. The server paces the shell by these, so call it
  *   once output is drawn, not as it arrives
@@ -218,10 +231,11 @@
  * `ops.client`: `ensure`, `kill`, `profiles`, `list`), watched and typed into
  * here. A terminal outlives every view of it.
  * @typedef {object} TerminalsService
- * @property {(termId: string, handlers: {output: (frame: TerminalOutput) => void, exit: (frame: TerminalExit) => void, status?: (frame: TerminalStatus) => void}) => TerminalStream} attach -
+ * @property {(termId: string, handlers: {output: (frame: TerminalOutput) => void, exit: (frame: TerminalExit) => void, status?: (frame: TerminalStatus) => void, size?: (frame: TerminalSize) => void}) => TerminalStream} attach -
  *   Watch a terminal: everything it holds arrives at once as a reset frame,
- *   then its output as it comes, again after every reconnection. One view
- *   per terminal per window; attaching again replaces the earlier view.
+ *   then its output as it comes, with a size frame wherever its size changes,
+ *   again after every reconnection. One view per terminal per window;
+ *   attaching again replaces the earlier view.
  * @property {() => number} fontOffset - The pixels this machine adds to a
  *   terminal's text size, which is otherwise the app's small monospace size
  *   (`--font-size-sm`) and so follows the window's zoom. 0 when unchanged.

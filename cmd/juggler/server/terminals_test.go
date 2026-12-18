@@ -210,6 +210,14 @@ func TestTermFrameForCwd(t *testing.T) {
 	}
 }
 
+// A change of size is a frame of its own, which every viewer draws at.
+func TestTermFrameForResize(t *testing.T) {
+	f, ok := termFrameFor("t1", term.Event{Resize: true, Cols: 40, Rows: 20}).(termSizeFrame)
+	if !ok || f.Type != frameTermSize || f.TermID != "t1" || f.Cols != 40 || f.Rows != 20 {
+		t.Fatalf("a resize framed as %#v", termFrameFor("t1", term.Event{Resize: true, Cols: 40, Rows: 20}))
+	}
+}
+
 // A pin names its terminal by its config's termId, and only a terminal pin does.
 func TestTerminalOfPin(t *testing.T) {
 	cases := []struct {

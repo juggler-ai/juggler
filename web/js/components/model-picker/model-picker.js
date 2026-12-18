@@ -79,6 +79,7 @@ const RECENT_LIMIT = 6;
  * @property {boolean} [hidden] - True when the user turned this model off in settings.
  * @typedef {object} PickerProvider
  * @property {string} name - Provider name (e.g. "anthropic").
+ * @property {string} [type] - Provider type for additional accounts.
  * @property {string} displayName - Display name (e.g. "Anthropic (API)").
  * @property {boolean} available - Whether provider credentials are configured.
  * @property {string} [authType] - Provider credential type.
@@ -573,13 +574,17 @@ class ModelPicker extends JugglerElement {
    * @private
    */
   _providerSectionHTML(provider) {
-    // Sort the full list newest-first: providers (notably OpenAI and Gemini)
+    // Sort most lists newest-first: providers (notably OpenAI and Gemini)
     // return models in no meaningful order, so both the "all" view and the
     // shortlist derived from it should be version-ordered rather than API-ordered.
     // (Casts: the filter utils' generic Model typedef erases the richer
     // PickerModel shape, but they return the same objects they were given.)
-    const allModels = /** @type {PickerModel[]} */ (sortModelsByVersion(this._visibleModels(provider)));
-    const recommendedModels = /** @type {PickerModel[]} */ (getRecommendedModels(allModels));
+    // Requesty's API list is grouped by canonical model, with managed routes first.
+    const requesty = (provider.type || provider.name) === 'requesty';
+    const allModels = requesty ? this._visibleModels(provider)
+      : /** @type {PickerModel[]} */ (sortModelsByVersion(this._visibleModels(provider)));
+    const recommendedModels = requesty ? allModels
+      : /** @type {PickerModel[]} */ (getRecommendedModels(allModels));
     const hasShortlist = recommendedModels.length < allModels.length;
     const state = this._resolveViewState(provider.name, hasShortlist);
 

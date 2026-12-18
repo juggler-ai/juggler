@@ -50,13 +50,18 @@ func TestBuiltinStepDowns(t *testing.T) {
 		{"openai", "gpt-6.1-sol", gpt, ""},
 		{"openaicodex", "gpt-6-astra", gpt, "gpt-6.2-sol"},
 	}
-	for _, name := range []string{"copilot", "openrouter", "opencodezen"} {
+	for _, name := range []string{"copilot", "openrouter", "opencodezen", "requesty"} {
 		cases = append(cases,
 			stepDownCase{name, "anthropic/claude-fable-5.2", aggregated, "anthropic/claude-opus-5.5"},
 			stepDownCase{name, "anthropic/claude-sonnet-5.5", aggregated, ""},
 			stepDownCase{name, "openai/gpt-6.2-astra", aggregated, "openai/gpt-6.2-sol"},
 		)
 	}
+	requestyIDs := []string{"vertex/claude-fable-5.2", "vertex/claude-opus-5.5", "vertex/claude-sonnet-5.5", "openai/gpt-6.2-astra", "openai/gpt-6.2-sol"}
+	cases = append(cases,
+		stepDownCase{"requesty", "vertex/claude-fable-5.2", requestyIDs, "vertex/claude-opus-5.5"},
+		stepDownCase{"requesty", "vertex/claude-sonnet-5.5", requestyIDs, ""},
+	)
 
 	for _, tc := range cases {
 		info, ok := provider.GetProviderInfo(tc.provider)

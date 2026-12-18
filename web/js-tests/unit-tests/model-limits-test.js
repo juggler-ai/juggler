@@ -26,7 +26,8 @@
 import { assert, waitFor } from '../utilities/test-helpers.js';
 import { budgetFor } from '../utilities/test-deadline.js';
 import { isolateFocus } from '../utilities/isolate-focus.js';
-import { setLocale } from '../../sdk/lib/i18n.js';
+import { underPseudoLocale } from '../utilities/pseudo-locale.js';
+import { isPseudoLocalized, setLocale } from '../../sdk/lib/i18n.js';
 import wsService from '../../js/services/websocket.js';
 import { ProvidersTab } from '../../js/components/settings/providers-tab.js';
 import { accountsBackend } from '../utilities/accounts-backend.js';
@@ -211,11 +212,11 @@ export async function runTests(_ctx) {
    * The tab renders under English: with no UI locale chosen, numbers format
    * for the runtime's default locale, and a C/POSIX runner groups nothing
    * ("32768" where these cases look for "32,768").
-   * @param {{reject?: boolean, provider?: any}} opts - `provider` replaces the fixture.
+   * @param {{reject?: boolean, provider?: any, locale?: string}} opts - `provider` replaces the fixture.
    * @param {(host: HTMLElement, backend: ReturnType<typeof installFetch>, tab: any) => Promise<void>} body
    */
   const withTab = async (opts, body) => {
-    const previousLocale = setLocale('en');
+    const previousLocale = setLocale(opts.locale || 'en');
     const provider = opts.provider || providerFixture();
     const backend = installFetch([provider], opts);
     const host = document.createElement('div');
@@ -588,6 +589,44 @@ export async function runTests(_ctx) {
       input.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       await settle();
       assert(box.checked, 'clicking a limit field hid the model');
+    });
+  });
+
+  await run('Requesty managed models are labelled without losing their ids', async () => {
+    const provider = providerFixture();
+    provider.type = 'requesty';
+    provider.modelsWithContext = [
+      { id: 'vendor/model', displayName: 'Model (managed)' },
+      { id: 'other/model', displayName: 'Model' },
+    ];
+    await withTab({ provider }, async (host, backend) => {
+      const managed = host.querySelector('[data-model="vendor/model"]');
+      const concrete = host.querySelector('[data-model="other/model"]');
+      assert(managed.querySelector('.settings-model-visibility-name').textContent === 'vendor/model (managed)', 'managed label or id missing');
+      assert(concrete.querySelector('.settings-model-visibility-name').textContent === 'other/model', 'concrete model was labelled managed');
+      const filter = host.querySelector('.settings-model-visibility-filter');
+      filter.value = 'managed';
+      filter.dispatchEvent(new Event('input'));
+      assert(!managed.hidden && concrete.hidden, 'filter did not find the managed model');
+      const box = managed.querySelector('.settings-model-visibility-check');
+      box.checked = false;
+      box.dispatchEvent(new Event('change'));
+      await settle();
+      const put = [...backend.calls].reverse().find((call) => call.method === 'PUT' && call.body?.models?.hidden);
+      assert(put?.body.models.hidden[PROVIDER]?.includes('vendor/model'), 'visibility did not save the model id');
+    });
+  });
+
+  await run('Requesty managed label is translated', async () => {
+    await underPseudoLocale('model-limits-test', async () => {
+      const provider = providerFixture();
+      provider.type = 'requesty';
+      provider.modelsWithContext = [{ id: 'vendor/model', displayName: 'Model (managed)' }];
+      await withTab({ provider, locale: 'en-XA' }, async (host) => {
+        const text = host.querySelector('[data-model="vendor/model"] .settings-model-visibility-name').textContent;
+        assert(text.startsWith('vendor/model '), 'model id was changed');
+        assert(isPseudoLocalized(text.slice('vendor/model '.length)), 'managed label was not translated');
+      });
     });
   });
 

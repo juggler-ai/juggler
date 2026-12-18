@@ -17,6 +17,7 @@
   "\"{name}\" is too large to send over this connection ({size} MB).": "\"{name}\" is too large to send over this connection ({size} MB).",
   "\"{name}\" is too large to send over this connection ({size} MB, max {max} MB).": "\"{name}\" is too large to send over this connection ({size} MB, max {max} MB).",
   "(empty)": "(empty)",
+  "(managed)": "(managed)",
   "(no command)": "(no command)",
   "(no output available)": "(no output available)",
   "(no output yet)": "(no output yet)",

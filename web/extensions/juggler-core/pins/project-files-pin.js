@@ -38,7 +38,9 @@ class ProjectFilesPin extends PinboardItemType {
     description: "The project's files, as a tree",
     // One project, so one tree. A second would be the same tree twice.
     instances: 'single',
-    order: 20,
+    // First of the starting tabs, so a new board opens on it: every project has
+    // files, and the tree has something to show before anything else does.
+    order: 10,
     icon: 'icon-folder',
     color: 'var(--pin-colour-project-files)',
     defaultPin: true,

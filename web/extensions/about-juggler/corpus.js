@@ -77,7 +77,9 @@ A panel at the right of the window holding "pins" supplied by extensions. Pins b
 to the project session, so every viewer sees the same board. A pin is only a view:
 pinning a file shows it to you, not the model. The agent can request a pin but cannot
 list or read the board; asking for one already there reveals it instead of adding a copy.
-The pins form a rail down the board's edge; + adds one (a card per type). Dock to side
+The pins form a rail down the board's edge; + adds one (a card per type). A new
+project's board starts with Project files, Git, Running tasks, a Terminal and Help;
+a removed one stays removed. Dock to side
 puts the board beside the conversation instead of over it (Float on top puts it back);
 Pop out moves it into a window of its own. Built-in pins:
 
@@ -98,7 +100,7 @@ Pop out moves it into a window of its own. Built-in pins:
 - **Memory** — the project facts the assistant keeps.
 - **Running tasks** — every command the project's conversations are running, with Stop
   and a link to the action that started it.
-- **File** (the + menu's "Add a file to view…") — a live file or directory. Edit opens a text file in place (Save, Done);
+- **File** (the + menu's "Add a file to view/edit…") — a live file or directory. Edit opens a text file in place (Save, Done);
   unsaved edits are kept, and closing asks before losing them. **Project files** — the
   project's files as a tree, with folder sizes and Move to Trash.
 - **Environment** — the variables commands get, and approval of the project's env.json.

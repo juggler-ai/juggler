@@ -50,6 +50,7 @@ import { markPopupOpen } from '../utils/popup-manager.js';
 import { attachSwipeDismiss } from '../utils/swipe-dismiss.js';
 import { holdLifted } from '../utils/reorder-drag.js';
 import { errorText } from '../../sdk/lib/error-utils.js';
+import { basename } from '../../sdk/lib/path-containment.js';
 import { isPinboardView } from '../utils/view-mode.js';
 import { ZOOM_APPLIED } from '../utils/zoom-manager.js';
 import { t } from '../../sdk/lib/i18n.js';
@@ -512,7 +513,9 @@ class PinboardShell extends JugglerElement {
     // never asked about again.
     if (this._loaded && !this._furnishStarted && enabled.length > 0) {
       this._furnishStarted = true;
-      void this._loaded.then(() => pinboardView.furnish());
+      const path = this._session?.projectPath || '';
+      const project = { path, displayName: basename(path), stateDir: this._session?.stateDir || '' };
+      void this._loaded.then(() => pinboardView.furnish({ project, conversation: null, thread: null }));
     }
     // A withdrawn pin type is taken off the board once its board has arrived.
     // Unlike furnishing, this waits for nothing else and is not claimed: the

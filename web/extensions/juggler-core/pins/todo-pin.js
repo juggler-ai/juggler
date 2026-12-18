@@ -36,7 +36,6 @@ class TodoPin extends PinboardItemType {
     order: 50,
     icon: 'icon-checklist',
     color: 'var(--pin-colour-todo)',
-    defaultPin: true,
     needsConversation: true,
   };
 

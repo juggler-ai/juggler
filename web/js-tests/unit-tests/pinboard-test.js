@@ -479,6 +479,14 @@ export async function runTests(_ctx) {
         order: 20,
         defaultPin: true,
       };
+      /**
+       * Mints its own config, as a terminal mints its id: asks nobody anything.
+       * @param {{active: any}} options - The request.
+       * @returns {Promise<Record<string, unknown>>} The minted config.
+       */
+      async configure(options) {
+        return { minted: true, project: options.active?.project?.path ?? null };
+      }
       mount() {}
     }
     class EarlyPin extends PinboardItemType {
@@ -526,7 +534,7 @@ export async function runTests(_ctx) {
       };
     });
     try {
-      await pinboardView.furnish();
+      await pinboardView.furnish({ project: { path: '/proj', displayName: 'proj' }, conversation: null, thread: null });
     } finally {
       stub.restore();
       pinboardItemRegistry.reset();
@@ -544,6 +552,11 @@ export async function runTests(_ctx) {
       `wrong starting tabs: ${ops.map((/** @type {any} */ o) => o.type).join(',')}`);
     assert(ops.every((/** @type {any} */ o) => o.op === 'add' && String(o.id).startsWith('pin_')),
       `every starting tab is a client-minted add: ${JSON.stringify(ops)}`);
+    // A starting tab gets the config its type's configure makes, as a tab added
+    // by hand does: a terminal placed without one would name no terminal.
+    assert(JSON.stringify(ops[1].config) === '{"minted":true,"project":"/proj"}',
+      `a starting tab must carry the config its type made: ${JSON.stringify(ops[1].config)}`);
+    assert(JSON.stringify(ops[0].config) === '{}', `the default configure makes an empty config: ${JSON.stringify(ops[0].config)}`);
     assert(pinboardStore.get().length === 2, 'the furnished board must be adopted');
   });
 

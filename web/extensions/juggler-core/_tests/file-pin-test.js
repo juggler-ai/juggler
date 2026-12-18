@@ -41,7 +41,7 @@ __scriptGitClients((services, signal) => services.git ?? (services.topics ? gitC
 
 /** juggler-core's English for this pin, standing in for its catalogue. */
 const CORE_TEXT = [
-  'No project', 'File', 'Add a file to view', 'File or folder path…', 'Add', 'Loading…', 'Refresh', 'Edit',
+  'No project', 'File', 'Add a file to view/edit', 'File or folder path…', 'Add', 'Loading…', 'Refresh', 'Edit',
   '{kind, select, folder {The agent pinned a folder from outside this project.} other {The agent pinned a file from outside this project.}}',
   '{kind, select, folder {Show folder} other {Show file}}',
   '{shown, plural, one {First line of {total}.} other {First {shown} lines of {total}.}}',
@@ -1012,9 +1012,9 @@ export async function runTests(ctx) {
     const { panel, input, answer, abort } = openDialog();
     try {
       assert(!!panel, 'the dialog opens');
-      // "View" is the word that answers the question the label raises: a pin is
-      // somewhere to watch a file, not a way to put one in front of the agent.
-      assert(panel.querySelector('.project-picker-title')?.textContent === 'Add a file to view',
+      // "View/edit" answers the question the label raises: a pin is somewhere to
+      // watch or change a file, not a way to put one in front of the agent.
+      assert(panel.querySelector('.project-picker-title')?.textContent === 'Add a file to view/edit',
         'and says what it is asking for');
 
       const typed = `${base}_dialog.txt`;

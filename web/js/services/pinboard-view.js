@@ -307,10 +307,9 @@ const RETIRED_PIN_TYPE = 'changed-files';
  * should sit in.
  *
  * `canAdd` is deliberately not consulted. It answers whether a type has anything
- * to show *now* — most of these want a conversation, and a project usually opens
- * without one — but the board is being arranged for the project's life, not for
- * this instant, and a tab that says what it is waiting for is more use than a tab
- * that was never placed.
+ * to show *now* — Git has nothing outside a repository — but the board is being
+ * arranged for the project's life, not for this instant, and a tab that says what
+ * it is waiting for is more use than a tab that was never placed.
  * @returns {Array<{id: string, order: number}>} Default types, in tab order.
  */
 function defaultTypes() {
@@ -637,10 +636,17 @@ const pinboardView = {
    *
    * Only the docked panel is furnished. A detached board is created carrying the
    * tabs of the panel it was detached from, so it has never been empty.
+   *
+   * Each tab's config comes from its type's `configure`, as a tab added by hand
+   * does — a terminal mints its id there. `defaultPin` promises it asks nobody
+   * anything.
+   * @param {import('juggler/pinboard-item-type').PinActiveContext} [active] - The
+   *   project the board belongs to; a board is furnished for no conversation.
+   *   Defaults to no project at all.
    * @returns {Promise<void>} Resolves once the board has been furnished, or once
    *   it is settled that this viewer is not the one to do it.
    */
-  async furnish() {
+  async furnish(active = { project: { path: '', displayName: '' }, conversation: null, thread: null }) {
     if (isPinboardView()) return;
     const types = defaultTypes();
     // Nothing to furnish it with, so nothing is claimed: spending the claim here
@@ -662,7 +668,19 @@ const pinboardView = {
     if (!claimed) return;
     await attempt(
       (error) => t("Couldn't set the pinboard up. {error}", { error }),
-      () => pinboardStore.addAll(types.map(({ id }) => ({ type: id, single: isSingle(pinboardItemRegistry.getType(id)) }))),
+      async () => {
+        const signal = new AbortController().signal;
+        const entries = [];
+        for (const { id } of types) {
+          const type = pinboardItemRegistry.getType(id);
+          if (!type) continue;
+          const config = await type.configure({ active, signal });
+          // A type that abandons its own add is left off, as it would be by hand.
+          if (config === null) continue;
+          entries.push({ type: id, config, single: isSingle(type) });
+        }
+        return pinboardStore.addAll(entries);
+      },
     );
   },
 

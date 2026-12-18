@@ -40,7 +40,6 @@ class PlanPin extends PinboardItemType {
     order: 40,
     icon: 'icon-list',
     color: 'var(--pin-colour-plan)',
-    defaultPin: true,
     needsConversation: true,
   };
 

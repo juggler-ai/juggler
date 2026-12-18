@@ -784,7 +784,9 @@ class HelpPin extends PinboardItemType {
     version: '1.0.0',
     description: 'A guide to Juggler that knows what you already use',
     instances: 'single',
+    // Last of the starting tabs, on the guide's home page.
     order: 90,
+    defaultPin: true,
     toolbar: false,
     icon: 'icon-question',
     color: 'var(--info)',

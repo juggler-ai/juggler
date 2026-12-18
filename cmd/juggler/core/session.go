@@ -297,7 +297,7 @@ func (s *Session) migrateWindowStates() {
 //
 // Every board that is already here counts as seeded, whether or not it carries
 // the flag. A board written by a Juggler that placed no starting tabs is one the
-// user arranged themselves, and filling it now would drop six tabs into a board
+// user arranged themselves, and filling it now would drop a row of tabs into a board
 // they had already made their own.
 func (s *Session) migrateBoards() {
 	for id, board := range s.Boards {

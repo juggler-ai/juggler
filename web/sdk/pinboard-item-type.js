@@ -22,7 +22,7 @@ import { validateManifest } from './lib/manifest.js';
  *   reveals the existing pin instead of adding a second.
  * @property {string} [addLabel] - What the add picker calls this type, where that
  *   differs from its name — for one that opens a chooser rather than adding on the
- *   spot, e.g. 'Add a file to view…'. Defaults to `name`.
+ *   spot, e.g. 'Add a file to view/edit…'. Defaults to `name`.
  * @property {number} [order] - Sort key, ascending, default 0; ties keep registration
  *   order. It orders the add picker and the tabs a new board is furnished with, so
  *   the two agree. Ask for a lower one only where the type earns the top of a list
@@ -38,8 +38,9 @@ import { validateManifest } from './lib/manifest.js';
  * @property {boolean} [defaultPin] - Whether a board opens with this type already on
  *   it. The starting tabs are laid out once, the first time a board is used; after
  *   that the board is the user's, so one they remove stays removed. Only ask for this
- *   where the type is worth a tab before anyone has configured anything — a type that
- *   needs a chooser answered has nothing to show, and there is nobody there to answer.
+ *   where the type is worth a tab before anyone has configured anything. The tab's
+ *   config comes from `configure`, called with nobody there to answer, so a default
+ *   type's `configure` must ask nothing — minting an id is fine, a chooser is not.
  * @property {boolean} [retain] - Keep this pin mounted when the user switches to
  *   another tab, instead of tearing it down and building it again on the way back.
  *   Off by default, and the default is the right answer for almost everything: a pin

@@ -246,7 +246,7 @@ const pinboardStore = {
 
   /**
    * Add several pins as one batch, in the order given. One request and one
-   * broadcast, so a board being furnished appears as a board rather than as six
+   * broadcast, so a board being furnished appears as a board rather than as
    * tabs arriving one at a time.
    * @param {Array<{type: string, config?: Record<string, unknown>, single?: boolean}>} entries -
    *   What to add; `single` as for {@link add}.

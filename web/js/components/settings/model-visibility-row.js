@@ -388,7 +388,7 @@ export function buildModelVisibilityRow(provider, registerUpdater) {
     }
   });
   // Same lineage grouping the model menu uses, so the two lists read alike.
-  for (const model of sortModelsByVersion(models)) {
+  for (const model of (provider.type || provider.name) === 'requesty' ? models : sortModelsByVersion(models)) {
     const row = document.createElement('div');
     row.className = 'settings-model-visibility-row';
     row.dataset.model = model.id;
@@ -418,6 +418,9 @@ export function buildModelVisibilityRow(provider, registerUpdater) {
         name.append(part);
       }
     });
+    if ((provider.type || provider.name) === 'requesty' && model.displayName?.endsWith(' (managed)')) {
+      name.append(' ', t('(managed)'));
+    }
 
     // Dims the name of a model that won't be offered, so the shown/hidden
     // split is readable down the list without checking every box.

@@ -28,6 +28,7 @@ import (
 	"juggler/cmd/juggler/providers/opencodezen"
 	"juggler/cmd/juggler/providers/openrouter"
 	"juggler/cmd/juggler/providers/provider"
+	"juggler/cmd/juggler/providers/requesty"
 	"juggler/cmd/juggler/providers/zai"
 )
 
@@ -70,6 +71,7 @@ var All = []Provider{
 	{Name: openaicodex.TypeName, Register: openaicodex.Register, Catalog: true, Category: provider.CategorySubscription, Accounts: openaicodex.AccountType},
 	{Name: "opencodezen", Register: opencodezen.Register, Catalog: true, Category: provider.CategoryAPIKey},
 	{Name: "openrouter", Register: openrouter.Register, Catalog: true, Category: provider.CategoryAPIKey},
+	{Name: "requesty", Register: requesty.Register, Catalog: true, Category: provider.CategoryAPIKey},
 	{Name: "zai", Register: zai.Register, Catalog: true, Category: provider.CategoryAPIKey},
 }
 

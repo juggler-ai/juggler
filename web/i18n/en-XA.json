@@ -17,6 +17,7 @@
   "\"{name}\" is too large to send over this connection ({size} MB).": "[\"{name}\" îš ţöö ļåŕĝé ţö šéñð öṽéŕ ţĥîš çöññéçţîöñ ({size} ṀƁ). ·············]",
   "\"{name}\" is too large to send over this connection ({size} MB, max {max} MB).": "[\"{name}\" îš ţöö ļåŕĝé ţö šéñð öṽéŕ ţĥîš çöññéçţîöñ ({size} ṀƁ, ɱåẋ {max} ṀƁ). ··············]",
   "(empty)": "[(éɱþţý) ··]",
+  "(managed)": "[(ɱåñåĝéð) ··]",
   "(no command)": "[(ñö çöɱɱåñð) ···]",
   "(no output available)": "[(ñö öûţþûţ åṽåîļåƀļé) ······]",
   "(no output yet)": "[(ñö öûţþûţ ýéţ) ····]",

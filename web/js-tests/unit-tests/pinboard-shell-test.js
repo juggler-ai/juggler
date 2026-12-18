@@ -570,6 +570,9 @@ const fakeSession = {
   },
 };
 
+/** The window preference the board keeps its active tab under. */
+const ACTIVE_PREF = 'juggler-pinboard-active';
+
 /**
  * Put a shell in the document showing this board.
  *
@@ -584,6 +587,9 @@ const fakeSession = {
  * @returns {Promise<{shell: any, toggle: any, server: any, teardown: () => void}>} The mounted shell.
  */
 async function mountShell(pins, { rowPx } = {}) {
+  // The window remembers its active tab, so a case would otherwise open on
+  // whichever tab the one before it left.
+  void setWindowPref(ACTIVE_PREF, null);
   pinboardStore.reset();
   pinboardView.reset();
   const server = stubServer(pins);
@@ -619,6 +625,7 @@ async function mountShell(pins, { rowPx } = {}) {
       server.restore();
       pinboardStore.reset();
       pinboardView.reset();
+      void setWindowPref(ACTIVE_PREF, null);
     },
   };
 }

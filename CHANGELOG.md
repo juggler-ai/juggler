@@ -11,6 +11,7 @@ the current release). The project follows semantic versioning.
 - Rename files and folders in the project files browser (F2 or right-click)
 - Fixed Claude Code sub-threads reporting a false "Compaction can't make room" error
 - Fixed window shortcuts like ⌘K and ⇧⌘J not working while the Pinboard is open
+- The Pinboard reopens on the tab it was showing when the window closed
 - ⌘1–9 now switch between windows, remote servers' included, rather than sessions
 - The Pinboard's file editor matches each file's indentation and can wrap long lines
 - The file editor has a status line, a Markdown/HTML preview (⇧⌘V), and an unsaved-changes dot

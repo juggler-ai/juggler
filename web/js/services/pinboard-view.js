@@ -18,9 +18,10 @@
  * changes for reasons this viewer had nothing to do with: another viewer removing
  * the pin you were reading must land you on its neighbour, not on the empty state.
  *
- * A board window also remembers its active pin across launches, as a preference
- * of that window ({@link ACTIVE_PREF}). The window that reopens it at launch
- * knows which board it was but not which tab it was showing.
+ * Every window also remembers its active pin across launches, as a preference
+ * of that window ({@link ACTIVE_PREF}). A board window needs it most: the window
+ * that reopens it at launch knows which board it was but not which tab it was
+ * showing.
  * @module services/pinboard-view
  */
 
@@ -61,10 +62,9 @@ let _activeIndex = 0;
 let _seedSpent = false;
 
 /**
- * The window preference a board window keeps its active pin under. It is kept
- * per window role, so each board window has its own. The docked panel does not
- * keep one: every Juggler window of a project shares the 'main' role, and they
- * would overwrite each other's.
+ * The window preference a window keeps its active pin under. It is kept per
+ * window role, so each board window has its own, and the main window — a project
+ * has one — keeps the docked panel's beside its zoom and the board's width.
  */
 const ACTIVE_PREF = 'juggler-pinboard-active';
 
@@ -150,7 +150,7 @@ function reconcileActive(pins) {
     return had;
   }
   // A board window opens on the pin it was popped out on, if any. Failing that,
-  // it opens on the pin it remembers from its last run. Both seeds are used
+  // a window opens on the pin it remembers from its last run. Both seeds are used
   // once, when the first board arrives, and then discarded.
   if (!_seedSpent) {
     _seedSpent = true;
@@ -176,26 +176,24 @@ function reconcileActive(pins) {
 }
 
 /**
- * The pin this board window remembers, read from cache without waiting for the
+ * The pin this window remembers, read from cache without waiting for the
  * session. The cache is localStorage, which is keyed by port, so after a
  * relaunch on another port it may be empty; {@link recallActive} then supplies
  * the value from the session.
- * @returns {string} The pin id, or '' outside a board window or when none is known.
+ * @returns {string} The pin id, or '' when none is known.
  */
 function rememberedPinId() {
-  if (!isPinboardView()) return '';
   const pinId = cachedWindowPref(ACTIVE_PREF, '');
   return typeof pinId === 'string' ? pinId : '';
 }
 
 /**
- * Ask the session which pin this board window remembers, and switch to it when
+ * Ask the session which pin this window remembers, and switch to it when
  * the answer arrives, unless the pin has been chosen since or is no longer on the
  * board.
  * @returns {void}
  */
 function recallActive() {
-  if (!isPinboardView()) return;
   const generation = _generation;
   void getWindowPref(ACTIVE_PREF, null).then((pinId) => {
     if (generation !== _generation) return;
@@ -219,12 +217,12 @@ function recallActive() {
 }
 
 /**
- * Save the active pin as this board window's preference, once it counts as a
+ * Save the active pin as this window's preference, once it counts as a
  * choice (see {@link _chosen} and {@link _recalled}) and only if it changed.
  * @returns {void}
  */
 function rememberActive() {
-  if (!isPinboardView() || !(_chosen || _recalled)) return;
+  if (!(_chosen || _recalled)) return;
   if (!_activePinId || _activePinId === _remembered) return;
   _remembered = _activePinId;
   void setWindowPref(ACTIVE_PREF, _activePinId);

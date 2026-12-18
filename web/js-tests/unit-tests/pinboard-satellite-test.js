@@ -1108,6 +1108,30 @@ export async function runTests() {
       }
     });
 
+    // A project has one main window, so the main role is that window's slot as
+    // much as a board's role is the board window's: its zoom and the board's
+    // width and dock live there, and so does the tab the panel was showing.
+    await run('the main window comes back on the tab its panel was showing, and remembers a new one', async () => {
+      asDesktopWindow(true);
+      const { board, teardown } = await mountShell({
+        pins: PROBE_BOARD,
+        search: '',
+        prefs: { [ACTIVE_PREF]: 'pin_b' },
+      });
+      try {
+        await waitFor(() => pinboardView.getActivePinId() === 'pin_b',
+          `the remembered tab, not the first one (got ${pinboardView.getActivePinId()})`);
+        pinboardView.setActivePin('pin_a');
+        await waitFor(() => board.prefWrites.some((ui) => ui[ACTIVE_PREF] === 'pin_a'),
+          `the choice to be written to this window's preferences, got ${JSON.stringify(board.prefWrites)}`);
+        assert(board.urls.some((url) => url.includes('/api/session/ui-prefs') && url.includes('role=main')),
+          `under the main window\u2019s role, got ${JSON.stringify(board.urls)}`);
+      } finally {
+        teardown();
+        asDesktopWindow(false);
+      }
+    });
+
     await run('a board window opened on a pin shows that pin, whatever it remembers', async () => {
       asDesktopWindow(true);
       const { board, teardown } = await mountShell({

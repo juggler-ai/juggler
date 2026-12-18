@@ -70,12 +70,15 @@ func (p *winProcess) Wait() int {
 	return int(code)
 }
 
-func (p *winProcess) Terminate() {
+func (p *winProcess) Terminate() <-chan struct{} {
 	if p.child != nil {
 		_ = p.child.Terminate()
-		return
+	} else {
+		_ = windows.TerminateProcess(p.handle, 1)
 	}
-	_ = windows.TerminateProcess(p.handle, 1)
+	gone := make(chan struct{})
+	close(gone)
+	return gone
 }
 
 // Foreground is a process the shell started, if it has one (procTree.foreground

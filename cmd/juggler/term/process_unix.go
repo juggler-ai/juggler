@@ -86,19 +86,22 @@ func (p *unixProcess) Wait() int {
 	return 0
 }
 
-func (p *unixProcess) Terminate() {
+func (p *unixProcess) Terminate() <-chan struct{} {
 	// The session's process group is the shell's pid. Hang it up, as closing a
 	// terminal window does, so a shell can write its history as it goes; kill
 	// whatever is left of the group once the shell has gone, or if it does
 	// not go.
 	_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGHUP)
+	gone := make(chan struct{})
 	go func() {
+		defer close(gone)
 		select {
 		case <-p.ended:
 		case <-time.After(hangupGrace):
 		}
 		_ = p.child.Terminate()
 	}()
+	return gone
 }
 
 // hangupGrace is how long a hung-up shell has to exit before it is killed.

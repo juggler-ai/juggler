@@ -101,8 +101,14 @@ func (p *fakeProc) Wait() int {
 	}
 }
 
-func (p *fakeProc) Terminate() { p.Close() }
-func (p *fakeProc) Close()     { p.once.Do(func() { close(p.closed) }) }
+func (p *fakeProc) Terminate() <-chan struct{} {
+	p.Close()
+	gone := make(chan struct{})
+	close(gone)
+	return gone
+}
+
+func (p *fakeProc) Close() { p.once.Do(func() { close(p.closed) }) }
 
 // running sets what the fake shell says it is running, nil for its prompt.
 func (p *fakeProc) running(j *job) {

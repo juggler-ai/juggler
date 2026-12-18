@@ -386,8 +386,11 @@ func (r *Registry) PruneSoon() {
 // pruneSoonDelay is how long PruneSoon waits.
 const pruneSoonDelay = 5 * time.Second
 
-// Shutdown saves every terminal's snapshot and ends every shell. The registry
-// starts no terminal after it.
+// Shutdown saves every terminal's snapshot and ends every shell, returning once
+// each has gone. A hung-up shell writes its history as it exits, and the server
+// exiting first would have it killed before it could (on macOS the
+// childcontain reaper takes it at once), losing what was typed this session.
+// The registry starts no terminal after it.
 func (r *Registry) Shutdown() {
 	r.mu.Lock()
 	if r.closed {
@@ -406,9 +409,13 @@ func (r *Registry) Shutdown() {
 	r.terms = map[string]*Terminal{}
 	r.mu.Unlock()
 	close(r.stopSaver)
+	gone := make([]<-chan struct{}, 0, len(terms))
 	for _, t := range terms {
 		r.saveSnapshot(t)
-		t.kill(false)
+		gone = append(gone, t.kill(false))
+	}
+	for _, g := range gone {
+		<-g
 	}
 }
 
@@ -1206,8 +1213,9 @@ func trimTrailingNewlines(s string) string {
 
 // kill ends the shell and every attachment. tell sends each viewer a Gone
 // event first, as closing a terminal does; a shutdown tells nobody, its
-// viewers attaching afresh to the next server.
-func (t *Terminal) kill(tell bool) {
+// viewers attaching afresh to the next server. What it returns is closed once
+// the shell and everything it started are gone.
+func (t *Terminal) kill(tell bool) <-chan struct{} {
 	t.mu.Lock()
 	proc := t.proc
 	t.proc = nil
@@ -1229,10 +1237,14 @@ func (t *Terminal) kill(tell bool) {
 	t.nudgePacing()
 	t.mu.Unlock()
 	t.clearJob()
-	if proc != nil {
-		proc.Terminate()
-		proc.Close()
+	if proc == nil {
+		gone := make(chan struct{})
+		close(gone)
+		return gone
 	}
+	gone := proc.Terminate()
+	proc.Close()
+	return gone
 }
 
 // takeDirty reports whether the terminal changed since it was last asked.

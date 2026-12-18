@@ -7,7 +7,9 @@
 package term
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -58,6 +60,33 @@ func useRealSh(t *testing.T) {
 		profileCache.list, profileCache.at = prevList, prevAt
 		profileCache.Unlock()
 	})
+}
+
+// A shutdown hangs each shell up and waits for it to go, so that what a shell
+// writes as it exits (zsh's and bash's history) is written before the server
+// exits — after which the shell would be killed outright.
+func TestShutdownWaitsForAHungUpShell(t *testing.T) {
+	useRealSh(t)
+	dir := t.TempDir()
+	saved := filepath.Join(dir, "saved")
+	reg := NewRegistry(Config{Env: func(*exec.Cmd, map[string]string) []string {
+		return []string{"PATH=/usr/bin:/bin", "PS1=$ ", "TERM=xterm-256color"}
+	}})
+	if _, err := reg.Ensure("real", EnsureOptions{Dir: dir}); err != nil {
+		t.Fatal(err)
+	}
+	v := newRecorder()
+	if err := reg.Attach("real", "v", v.deliver); err != nil {
+		t.Fatal(err)
+	}
+	if err := reg.Input("real", "v", "trap 'sleep 0.2; echo yes > saved; exit 0' HUP; echo trap-set\r"); err != nil {
+		t.Fatal(err)
+	}
+	v.waitFor(t, "the trap set", func(evs []Event) bool { return strings.Contains(liveData(evs), "\ntrap-set") })
+	reg.Shutdown()
+	if _, err := os.Stat(saved); err != nil {
+		t.Fatalf("Shutdown returned before the hung-up shell had finished exiting: %v", err)
+	}
 }
 
 // A real shell on a real pty: typed input runs, the terminal says how big it

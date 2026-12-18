@@ -17,8 +17,10 @@ type process interface {
 	Pid() int
 	// Wait waits for the shell to exit and returns its exit code.
 	Wait() int
-	// Terminate kills the shell and everything it started.
-	Terminate()
+	// Terminate kills the shell and everything it started. What it returns is
+	// closed once they are gone: a shell given time to exit (one hung up) may
+	// still be writing what it keeps, such as its history, until then.
+	Terminate() <-chan struct{}
 	// Close releases the terminal. Safe to call more than once.
 	Close()
 	// Foreground is the job the shell is running in the foreground — a command

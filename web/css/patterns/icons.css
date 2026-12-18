@@ -241,7 +241,8 @@
 .icon-chevron-left,
 .icon-chevron-right,
 .icon-chevron-down,
-.icon-more-horiz {
+.icon-more-horiz,
+.icon-refresh {
     display: inline-block;
     width: 0.875rem;
     height: 0.875rem;
@@ -305,6 +306,11 @@
 /* Chevron down (Material "expand_more") - a split button's other choices */
 .icon-chevron-down {
     mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M480-345 240-585l56-56 184 184 184-184 56 56-240 240Z'/%3E%3C/svg%3E") center/contain no-repeat;
+}
+
+/* Refresh (Material "refresh") - the Web preview pin's Reload */
+.icon-refresh {
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M480-160q-134 0-227-93t-93-227q0-134 93-227t227-93q69 0 132 28.5T720-690v-110h80v280H520v-80h168q-32-56-87.5-88T480-720q-100 0-170 70t-70 170q0 100 70 170t170 70q77 0 139-44t87-116h84q-28 106-114 173t-196 67Z'/%3E%3C/svg%3E") center/contain no-repeat;
 }
 
 /* More (Material "more_horiz") - an overflow menu */

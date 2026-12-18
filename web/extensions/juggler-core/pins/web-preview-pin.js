@@ -6,7 +6,9 @@
 import PinboardItemType from 'juggler/pinboard-item-type';
 import { htmlSlots, translator } from 'juggler/i18n';
 import { previewClose, previewOpen, shellListeningPorts, shellListProcesses } from 'juggler/ops';
-import { copyToClipboard, createElement, errorText, injectStylesOnce, openExternalURL, showFormDialog, withNodes } from 'juggler/ui';
+import {
+  copyToClipboard, createElement, errorText, injectStylesOnce, openExternalURL, openMenuAt, showFormDialog, withNodes,
+} from 'juggler/ui';
 import {
   needsBasePath, normalizePage, normalizePreviewConfig, parsePort, previewConfigFromURL, previewMode, previewURL,
 } from '../lib/web-preview.js';
@@ -64,6 +66,7 @@ const WIDTHS = [
 
 injectStylesOnce('web-preview-pin-styles', `
 .web-preview {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -71,26 +74,76 @@ injectStylesOnce('web-preview-pin-styles', `
   background: var(--bg-primary);
 }
 
-.web-preview__bar {
+/* The head line stands in for the host's item toolbar (MANIFEST.toolbar): the
+   pin's name and glyph, the way back and forward, the page's address taking
+   the rest, and a menu of what is left. */
+.web-preview__head {
   display: flex;
   flex: none;
   align-items: center;
-  gap: var(--space-6);
+  gap: var(--space-8);
   padding: var(--space-4) var(--pane-inset);
   border-bottom: 0.0625rem solid var(--border-color);
 }
 
-.web-preview__origin {
+.web-preview__name {
+  display: inline-flex;
   flex: none;
-  color: var(--text-secondary);
+  align-items: center;
+  gap: var(--space-6);
+  font-weight: var(--font-weight-semibold);
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.web-preview__name-glyph {
+  display: inline-flex;
+  color: var(--accent-blue);
+}
+
+.web-preview__name-glyph > span {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.web-preview__nav {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.web-preview__address {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  padding: 0 var(--space-6);
   font-family: var(--font-mono);
   font-size: var(--font-size-sm);
+}
+
+.web-preview__origin {
+  flex: none;
+  color: var(--text-tertiary);
 }
 
 .web-preview__path {
   flex: 1;
   min-width: 0;
-  font-family: var(--font-mono);
+  padding: var(--space-4) 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+}
+
+/* Only the name gives way on a narrow board: the address keeps its room. */
+@container (width < 30rem) {
+  .web-preview__name-text {
+    display: none;
+  }
 }
 
 .web-preview__hint {
@@ -195,6 +248,19 @@ injectStylesOnce('web-preview-pin-styles', `
  * @property {(text: string) => Promise<unknown>} copy - Copy text.
  */
 
+/**
+ * @param {string} icon - The glyph's `icon-*` class (patterns/icons.css).
+ * @param {() => void} onClick - What it does.
+ * @returns {HTMLButtonElement} A square button holding the glyph; the caller names it.
+ */
+function iconButton(icon, onClick) {
+  const button = /** @type {HTMLButtonElement} */ (createElement('button', 'btn btn-sm btn-ghost btn-icon btn-icon-lg'));
+  button.type = 'button';
+  button.append(createElement('span', icon));
+  button.addEventListener('click', onClick);
+  return button;
+}
+
 /** @type {PreviewDeps} */
 const DEFAULT_DEPS = {
   open: (port, signal) => previewOpen(port, signal),
@@ -247,28 +313,57 @@ export class PreviewView {
     this.attempt = null;
     /** @type {HTMLIFrameElement|null} */
     this.frame = null;
+    /**
+     * The pages the frame has shown, oldest first, as paths of the app, and
+     * which of them it shows now: Back and Forward move along it. Only a page
+     * served through the route says where it has got to, so a viewer on the
+     * machine has none.
+     * @type {string[]}
+     */
+    this.trail = [];
+    this.at = -1;
+    /**
+     * @param {MessageEvent} event - A message to this window.
+     * @returns {void}
+     */
+    this.onMessage = (event) => this.heard(event);
+    globalThis.addEventListener?.('message', this.onMessage);
 
     this.root = createElement('div', 'web-preview');
-    this.bar = createElement('form', 'web-preview__bar');
+    this.head = createElement('form', 'web-preview__head');
+    const name = createElement('span', 'web-preview__name');
+    const glyph = createElement('span', 'web-preview__name-glyph');
+    glyph.setAttribute('aria-hidden', 'true');
+    glyph.append(createElement('span', 'icon-web'));
+    name.append(glyph, createElement('span', 'web-preview__name-text', t('Web preview')));
+    this.backButton = iconButton('icon-arrow-back', () => this.back());
+    this.forwardButton = iconButton('icon-arrow-forward', () => this.forward());
+    this.reloadButton = iconButton('icon-refresh', () => void this.connect());
+    const nav = createElement('div', 'web-preview__nav');
+    nav.append(this.backButton, this.forwardButton, this.reloadButton);
+    const address = createElement('label', 'field-input field-input-sm web-preview__address');
     // i18n-ignore: a host and port, the same in every language.
-    this.bar.append(createElement('span', 'web-preview__origin', `localhost:${this.config.port}`));
-    this.pathInput = /** @type {HTMLInputElement} */ (createElement('input', 'field-input web-preview__path'));
+    address.append(createElement('span', 'web-preview__origin', `localhost:${this.config.port}`));
+    this.pathInput = /** @type {HTMLInputElement} */ (createElement('input', 'web-preview__path'));
     this.pathInput.type = 'text';
     this.pathInput.spellcheck = false;
     this.pathInput.value = this.config.path;
     this.pathInput.setAttribute('aria-label', t('Page'));
-    this.bar.append(this.pathInput);
-    this.bar.addEventListener('submit', (event) => {
+    address.append(this.pathInput);
+    this.moreButton = iconButton('icon-more-horiz', () => this.openMenu());
+    this.head.append(name, nav, address, this.moreButton);
+    this.head.addEventListener('submit', (event) => {
       event.preventDefault();
       void this.go(this.pathInput.value);
     });
     this.hint = createElement('div', 'web-preview__hint');
     this.hint.hidden = true;
     this.stage = createElement('div', 'web-preview__stage');
-    this.root.append(this.bar, this.hint, this.stage);
+    this.root.append(this.head, this.hint, this.stage);
     container.replaceChildren(this.root);
 
     ctx.signal.addEventListener('abort', () => this.dispose(), { once: true });
+    this.changed();
     if (this.mode === 'unavailable') {
       this.state = 'unavailable';
       this.render();
@@ -351,7 +446,7 @@ export class PreviewView {
     if (state === this.state && state !== 'showing' && state !== 'error') return;
     this.state = state;
     this.render();
-    this.ctx.actionsChanged?.();
+    this.changed();
   }
 
   /** @returns {string} The URL of the page, as this viewer frames it, or '' with none. */
@@ -451,6 +546,9 @@ export class PreviewView {
     frame.className = 'web-preview__frame';
     frame.setAttribute('sandbox', this.mode === 'direct' ? DIRECT_SANDBOX : PROXY_SANDBOX);
     frame.setAttribute('referrerpolicy', 'no-referrer');
+    // The route's script speaks only in a frame of this name (previewNavScript
+    // in cmd/juggler/server/preview.go), not in frames the app opens.
+    if (this.mode === 'proxy') frame.name = 'juggler-preview';
     // aria-label, not title: a title would hover as a tooltip over the page.
     frame.setAttribute('aria-label', t('Page on port {port}', { port: String(this.config.port) }));
     frame.src = url;
@@ -490,7 +588,118 @@ export class PreviewView {
     await this.connect();
   }
 
-  /** @returns {import('juggler/pinboard-item-type').PinAction[]} The toolbar's actions. */
+  /**
+   * The frame says where its page has got to. A page that went back or
+   * forward is found on the trail; one renamed in place takes its entry's
+   * place; anything else is a new page, and drops the pages ahead of it.
+   * @param {MessageEvent} event - A message to this window.
+   * @returns {void}
+   */
+  heard(event) {
+    if (!this.frame || event.source !== this.frame.contentWindow) return;
+    const data = event.data;
+    if (data?.type !== 'juggler-preview:location' || typeof data.href !== 'string') return;
+    const page = normalizePage(this.config.port, data.href);
+    if (this.trail[this.at] === page) return;
+    if (data.replace && this.at >= 0) {
+      this.trail[this.at] = page;
+    } else if (this.at > 0 && this.trail[this.at - 1] === page) {
+      this.at--;
+    } else if (this.trail[this.at + 1] === page) {
+      this.at++;
+    } else {
+      this.trail = [...this.trail.slice(0, this.at + 1), page];
+      this.at = this.trail.length - 1;
+    }
+    this.followed(page);
+  }
+
+  /**
+   * Show the page the frame is on in the path bar, and keep it, so a reload —
+   * of the pin or the board — comes back to it.
+   * @param {string} page - The app's path.
+   * @returns {void}
+   */
+  followed(page) {
+    // A path being typed is the person's, not the page's.
+    if (this.pathInput.ownerDocument.activeElement !== this.pathInput) this.pathInput.value = page;
+    if (page !== this.config.path) {
+      this.config = { ...this.config, path: page };
+      void this.ctx.updateConfig({ ...this.ctx.pin.config, path: page }, { inPlace: true });
+    }
+    this.changed();
+  }
+
+  /** Go to the page before this one on the trail. */
+  back() {
+    this.traverse(-1);
+  }
+
+  /** Go to the page after this one on the trail. */
+  forward() {
+    this.traverse(1);
+  }
+
+  /**
+   * Move along the trail, and ask the page to follow: by its own history where
+   * it can, so a single-page app keeps its state, else by loading it in place.
+   * @param {-1|1} delta - Which way.
+   * @returns {void}
+   */
+  traverse(delta) {
+    const page = this.trail[this.at + delta];
+    const target = this.frame?.contentWindow;
+    if (page === undefined || !target || !this.status || this.mode !== 'proxy') return;
+    this.at += delta;
+    this.followed(page);
+    const href = previewURL('proxy', { port: this.config.port, path: page }, this.status);
+    // The page has no origin of its own to name.
+    target.postMessage({ type: 'juggler-preview:traverse', href, delta }, '*');
+  }
+
+  /** What the head offers may have changed: draw it again. */
+  changed() {
+    const actions = this.actions();
+    /** @type {Array<[HTMLButtonElement, string]>} */
+    const buttons = [[this.backButton, 'back'], [this.forwardButton, 'forward'], [this.reloadButton, 'reload']];
+    for (const [button, id] of buttons) {
+      const action = actions.find((a) => a.id === id);
+      button.hidden = !action;
+      if (!action) continue;
+      button.disabled = Boolean(action.disabled);
+      if (button.getAttribute('aria-label') !== action.label) {
+        button.setAttribute('aria-label', action.label);
+        button.title = action.label;
+      }
+    }
+    const more = t('More');
+    if (this.moreButton.getAttribute('aria-label') !== more) {
+      this.moreButton.setAttribute('aria-label', more);
+      this.moreButton.title = more;
+    }
+    this.ctx.actionsChanged?.();
+  }
+
+  /** The head's ⋯: the widths, then what takes the page elsewhere. */
+  openMenu() {
+    const rows = [];
+    for (const action of this.actions()) {
+      if (action.icon) continue;
+      if (action.menu) {
+        for (const choice of action.menu) {
+          const ticked = choice.label.startsWith('✓ ');
+          rows.push({ label: ticked ? choice.label.slice(2) : choice.label, checked: ticked, onClick: () => void choice.run?.() });
+        }
+        rows.push({ separator: true });
+        continue;
+      }
+      rows.push({ label: action.label, disabled: action.disabled, onClick: () => void action.run?.() });
+    }
+    const box = this.moreButton.getBoundingClientRect();
+    openMenuAt(rows, box.left, box.bottom, this.moreButton);
+  }
+
+  /** @returns {import('juggler/pinboard-item-type').PinAction[]} What the pin offers, as its head draws it. */
   actions() {
     const reachable = this.mode !== 'unavailable';
     const showing = this.state === 'showing';
@@ -501,7 +710,16 @@ export class PreviewView {
       tablet: t('Tablet ({width}px)', { width: '768' }),
       phone: t('Phone ({width}px)', { width: '390' }),
     };
+    /** @type {import('juggler/pinboard-item-type').PinAction[]} */
+    const moves = this.mode === 'proxy' ? [
+      { id: 'back', label: t('Back'), icon: 'back', disabled: !showing || this.at <= 0, run: () => this.back() },
+      {
+        id: 'forward', label: t('Forward'), icon: 'forward',
+        disabled: !showing || this.at >= this.trail.length - 1, run: () => this.forward(),
+      },
+    ] : [];
     return [
+      ...moves,
       {
         id: 'reload',
         label: t('Reload'),
@@ -518,7 +736,7 @@ export class PreviewView {
           run: () => {
             this.widthId = w.id;
             this.applyWidth();
-            this.ctx.actionsChanged?.();
+            this.changed();
           },
         })),
       },
@@ -546,6 +764,7 @@ export class PreviewView {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    globalThis.removeEventListener?.('message', this.onMessage);
     this.attempt?.abort();
     this.clearFrame();
   }
@@ -589,6 +808,9 @@ export default class WebPreviewPin extends PinboardItemType {
     retain: true,
     icon: 'icon-web',
     color: 'var(--accent-blue)',
+    // The pin heads itself with one line holding its name, its controls and
+    // the page's address; the host's toolbar would be a second header.
+    toolbar: false,
   };
 
   /**
@@ -712,7 +934,7 @@ export default class WebPreviewPin extends PinboardItemType {
   describe(config) {
     const cfg = normalizePreviewConfig(config);
     if (!cfg) return { title: t('Web preview') };
-    const title = `:${cfg.port}`;
+    const title = t('Web preview :{port}', { port: String(cfg.port) });
     return cfg.path === '/' ? { title } : { title, subtitle: cfg.path };
   }
 

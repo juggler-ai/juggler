@@ -177,7 +177,7 @@ Ask the agent to start the app and show it to you. It starts the server in the b
 - Type [/preview](juggler:command/preview) and the port: /preview 5173, or /preview 3000 /about for a page of it.
 - Choose **Web preview…** from the board's **+**. It offers the ports already listening.
 
-The toolbar reloads the page, sets its width, opens it in your browser and copies its address. Removing the pin leaves the server running: stop it in Running tasks.
+The toolbar reloads the page, sets its width, opens it in your browser and copies its address. From another device it also has Back and Forward, and the address bar follows the page as you click through it. Removing the pin leaves the server running: stop it in Running tasks.
 
 ### More with Web preview
 

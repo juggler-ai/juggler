@@ -1,0 +1,15 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Preview navigation fixture</title>
+<!--
+  A page the Web preview pin's test frames through the server's preview route.
+  Asked for with ?go it moves itself as a single-page app does: it renames its
+  own entry, then pushes another. Asked for any other way it stays put, so a
+  reload while going back and forward moves nothing.
+-->
+<script>
+  if (location.search === '?go') {
+    history.replaceState(null, '', '?start');
+    history.pushState(null, '', '?next');
+  }
+</script>

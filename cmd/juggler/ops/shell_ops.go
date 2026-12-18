@@ -187,7 +187,7 @@ func (ops *ShellOperations) Execute(ctx context.Context, operation string, param
 	case "stopProcess":
 		return ops.stopProcess(params)
 	case "listeningPorts":
-		return ops.listeningPorts()
+		return ops.listeningPorts(ctx)
 	default:
 		return nil, fmt.Errorf("unknown operation: %s", operation)
 	}
@@ -431,8 +431,8 @@ func (ops *ShellOperations) listProcesses() (any, error) {
 // project listens on where loopback reaches them (ListeningPorts), by task id.
 // It is read from the system when asked, never pushed: a port opens long after
 // its task is listed, and nothing announces it.
-func (ops *ShellOperations) listeningPorts() (any, error) {
-	return map[string]any{"ports": ListeningPorts(ops.scope.ProjectRoot())}, nil
+func (ops *ShellOperations) listeningPorts(ctx context.Context) (any, error) {
+	return map[string]any{"ports": ListeningPorts(ctx, ops.scope.ProjectRoot())}, nil
 }
 
 // stopProcess stops one process within the caller's project: a listed one by its

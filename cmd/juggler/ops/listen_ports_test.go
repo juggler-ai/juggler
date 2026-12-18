@@ -190,7 +190,7 @@ func TestListeningPorts_FindsATaskListener(t *testing.T) {
 	if got := listed.(map[string]any)["ports"].(map[string][]int)[id]; !reflect.DeepEqual(got, []int{port}) {
 		t.Fatalf("task %s ports = %v, want [%d] (all: %v)", id, got, port, listed)
 	}
-	if other := ListeningPorts(t.TempDir()); len(other) != 0 {
+	if other := ListeningPorts(context.Background(), t.TempDir()); len(other) != 0 {
 		t.Fatalf("another project saw this task's ports: %v", other)
 	}
 }

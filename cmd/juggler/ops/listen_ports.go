@@ -16,12 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 )
-
-// listenProbeTimeout bounds one lsof run. A probe that takes longer answers
-// nothing, which reads as "no ports yet" and is asked again by the next look.
-const listenProbeTimeout = 3 * time.Second
 
 // ListeningPorts returns the TCP ports that each running background task under
 // projectRoot is listening on, where a connection to this machine's loopback
@@ -35,8 +30,11 @@ const listenProbeTimeout = 3 * time.Second
 //
 // It is read from the system on each call, on macOS through lsof and on Linux
 // from /proc. Windows answers nothing: a task there is a job object, which
-// nothing here can enumerate yet.
-func ListeningPorts(projectRoot string) map[string][]int {
+// nothing here can enumerate yet. ctx is the asker's: lsof is given as long as
+// it takes, on a busy machine several seconds, and stopped only when the asker
+// is gone, since an answer cut short would say a listening task listens on
+// nothing.
+func ListeningPorts(ctx context.Context, projectRoot string) map[string][]int {
 	groups := runningGroups(projectRoot)
 	if len(groups) == 0 {
 		return map[string][]int{}
@@ -48,7 +46,7 @@ func ListeningPorts(projectRoot string) map[string][]int {
 	var byGroup map[int][]int
 	switch runtime.GOOS {
 	case "darwin":
-		byGroup = lsofListeningPorts(pgids)
+		byGroup = lsofListeningPorts(ctx, pgids)
 	case "linux":
 		byGroup = procListeningPorts("/proc", pgids)
 	}
@@ -72,16 +70,15 @@ func runningGroups(projectRoot string) map[string]int {
 
 // lsofListeningPorts asks lsof which TCP ports the processes of these groups
 // listen on.
-func lsofListeningPorts(pgids []int) map[int][]int {
+func lsofListeningPorts(ctx context.Context, pgids []int) map[int][]int {
 	set := make([]string, len(pgids))
 	for i, pgid := range pgids {
 		set[i] = strconv.Itoa(pgid)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), listenProbeTimeout)
-	defer cancel()
 	// lsof exits 1 when nothing matched, with nothing written; any output there
-	// is is read either way.
-	out, _ := exec.CommandContext(ctx, "/usr/sbin/lsof", "-nP", "-a", "-iTCP", "-sTCP:LISTEN",
+	// is is read either way. -b keeps it off kernel calls that can block (a
+	// stalled network mount), so it finishes however the machine's files are.
+	out, _ := exec.CommandContext(ctx, "/usr/sbin/lsof", "-b", "-w", "-nP", "-a", "-iTCP", "-sTCP:LISTEN",
 		"-g", strings.Join(set, ","), "-Fgn").Output()
 	return parseLsofListen(string(out))
 }

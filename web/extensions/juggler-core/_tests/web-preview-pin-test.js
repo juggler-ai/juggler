@@ -20,13 +20,14 @@ import WebPreviewPin, { PreviewView } from '../pins/web-preview-pin.js';
 import descriptor from '../pins/web-preview-pin.meta.js';
 import PreviewCommandType from '../commands/preview-command-type.js';
 import { normalizePreviewConfig, parsePreviewArgs, previewConfigFromURL, previewMode, previewURL } from '../lib/web-preview.js';
+import { previewClose } from 'juggler/ops';
 import { assert, waitFor } from '../../../js-tests/utilities/test-helpers.js';
 import { underPseudoLocale, shownStrings } from '../../../js-tests/utilities/pseudo-locale.js';
 import { isPseudoLocalized } from '../../../sdk/lib/i18n.js';
 
 /** juggler-core's English for this pin, standing in for its catalogue. */
 const CORE_TEXT = [
-  'Page', 'Opening port {port}…', 'Retry', 'Dismiss', 'Page on port {port}', 'Reload', 'Width',
+  'Page', 'Back', 'Forward', 'More', 'Web preview', 'Web preview :{port}', 'Opening port {port}…', 'Retry', 'Dismiss', 'Page on port {port}', 'Reload', 'Width',
   'Open in browser', 'Copy URL', 'Full width', 'Desktop ({width}px)', 'Tablet ({width}px)', 'Phone ({width}px)',
   'This window reached Juggler over a peer-to-peer link, which can’t carry a web page. Open Juggler at its network address, or through a tunnel, to see the page on port {port}.',
   'Nothing is listening on port {port} yet. Start the server and the page will appear here.',
@@ -356,6 +357,56 @@ export async function runTests() {
     }
   });
 
+  // --- following the page ---------------------------------------------------
+
+  await test('through the server, the pin follows the page and goes back and forward', async () => {
+    // The real route, previewing this test server's own port: what is asserted
+    // is that the script the route puts in the page and the pin understand
+    // each other, which no stand-in on either side can show.
+    const port = Number(globalThis.location.port);
+    // Beside this module, under the server's versioned asset path.
+    const page = new URL('../../../js-tests/fixtures/preview-nav.html', import.meta.url).pathname;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const controller = new AbortController();
+    /** @type {Record<string, unknown>[]} */
+    const configs = [];
+    const view = new PreviewView(container, /** @type {any} */ ({
+      pin: { id: 'pin-nav', type: 'web-preview', config: { port, path: `${page}?go` } },
+      active: { project: { path: '/proj', displayName: 'proj' }, conversation: null, thread: null },
+      services: {},
+      signal: controller.signal,
+      updateConfig: async (/** @type {Record<string, unknown>} */ next) => { configs.push(next); },
+      actionsChanged: () => {},
+    }), {
+      // Any address but loopback's: the page comes through the server.
+      viewer: () => ({ hostname: '192.0.2.1', peerLink: false, href: globalThis.location.href }),
+    });
+    try {
+      await waitFor(() => view.pathInput.value === `${page}?next`,
+        () => `the page moved itself to ?next; the bar says ${view.pathInput.value}, state ${view.state} ${view.error}`);
+      /**
+       * @param {string} id - The action.
+       * @returns {boolean|undefined} Whether it is greyed.
+       */
+      const greyed = (id) => view.actions().find((a) => a.id === id)?.disabled;
+      assert(greyed('back') === false && greyed('forward') === true, 'one page to go back to, none forward');
+      assert(configs.at(-1)?.path === `${page}?next`, `where it got to is kept: ${JSON.stringify(configs.at(-1))}`);
+
+      view.back();
+      await waitFor(() => view.pathInput.value === `${page}?start`, () => `went back; the bar says ${view.pathInput.value}`);
+      assert(greyed('back') === true && greyed('forward') === false, 'back at the start, with somewhere to go forward to');
+
+      view.forward();
+      await waitFor(() => view.pathInput.value === `${page}?next`, () => `went forward; the bar says ${view.pathInput.value}`);
+      assert(greyed('forward') === true, 'nothing further forward');
+    } finally {
+      controller.abort();
+      container.remove();
+      await previewClose(port).catch(() => {});
+    }
+  });
+
   // --- the agent's requests -------------------------------------------------
 
   await test('the agent names a port, and asking again with a page goes there', () => {
@@ -420,6 +471,8 @@ export async function runTests() {
       const peer = mount({ server: fakeServer([{ listening: true }]), peerLink: true });
       collect('peer link', peer);
       peer.controller.abort();
+
+      shown['tab title'] = String(new WebPreviewPin().describe({ port: 5173, path: '/' }).title);
 
       const raw = Object.entries(shown).filter(([, s]) => s && !isPseudoLocalized(s));
       assert(raw.length === 0, `plain English under en-XA: ${JSON.stringify(raw)}`);

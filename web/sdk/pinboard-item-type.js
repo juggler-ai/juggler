@@ -288,7 +288,8 @@ import { validateManifest } from './lib/manifest.js';
  *   Everything else goes in the overflow menu, which is where most actions belong:
  *   a toolbar of five buttons is a toolbar nobody reads.
  * @property {string} [icon] - Draw it as a glyph the host knows by this name,
- *   rather than as its label: `'refresh'`, `'text-smaller'` or `'text-larger'`.
+ *   rather than as its label: `'back'`, `'forward'`, `'refresh'`, `'text-smaller'` or
+ *   `'text-larger'`.
  *   An icon action is always a button of its own and never joins the overflow
  *   menu, where a picture has nothing to say; a name the host does not know falls
  *   back to the label. Its tooltip is its `title` (else its label) and `shortcut`.

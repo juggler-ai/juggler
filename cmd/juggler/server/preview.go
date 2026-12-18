@@ -522,10 +522,33 @@ func injectPreviewShim(resp *http.Response) error {
 // localStorage and sessionStorage, which throw in a sandboxed frame. It
 // replaces only what throws, so a page that has them (a tab of its own on a
 // browser that allows them) keeps the real ones. Nothing persists: a reload
-// starts the app afresh, as a private window would.
+// starts the app afresh, as a private window would. It carries
+// previewNavScript too, which tells the pin where the page has got to.
 const previewShim = `<script>(()=>{const mk=()=>{const m=new Map();return{getItem:k=>m.has(String(k))?m.get(String(k)):null,setItem:(k,v)=>{m.set(String(k),String(v))},removeItem:k=>{m.delete(String(k))},clear:()=>{m.clear()},key:i=>[...m.keys()][i]??null,get length(){return m.size}}};` +
 	`for(const n of['localStorage','sessionStorage']){try{void window[n]}catch{Object.defineProperty(window,n,{value:mk(),configurable:true})}}` +
-	`let jar=new Map();try{void document.cookie}catch{Object.defineProperty(Document.prototype,'cookie',{configurable:true,get(){return[...jar].map(([k,v])=>k+'='+v).join('; ')},set(c){const kv=String(c).split(';')[0];const i=kv.indexOf('=');if(i<0)return;const k=kv.slice(0,i).trim();if(/max-age=0|expires=thu, 01 jan 1970/i.test(c))jar.delete(k);else jar.set(k,kv.slice(i+1))}})}})()</script>`
+	`let jar=new Map();try{void document.cookie}catch{Object.defineProperty(Document.prototype,'cookie',{configurable:true,get(){return[...jar].map(([k,v])=>k+'='+v).join('; ')},set(c){const kv=String(c).split(';')[0];const i=kv.indexOf('=');if(i<0)return;const k=kv.slice(0,i).trim();if(/max-age=0|expires=thu, 01 jan 1970/i.test(c))jar.delete(k);else jar.set(k,kv.slice(i+1))}})}})();` +
+	previewNavScript + `</script>`
+
+// previewNavScript lets the Web preview pin follow a previewed page and move it
+// back and forward. It speaks only in the pin's own frame — the one named
+// "juggler-preview" — and not in frames the app opens inside it.
+//
+//   - It tells the pin the page's path whenever it changes: on loading, on
+//     pushState and replaceState (marked replace, which renames the pin's
+//     entry rather than adding one), and on popstate and hashchange.
+//   - Asked by the pin to traverse to a path, it goes there by the frame's own
+//     history when the entry that far away is that path — so a single-page
+//     app keeps its state — and otherwise loads it in place, with no new entry.
+//
+// It never reads anything the pin sends but a path on this same origin.
+const previewNavScript = `(()=>{if(window.name!=='juggler-preview'||window.parent===window)return;` +
+	`const here=()=>location.pathname+location.search+location.hash;let last='';` +
+	`const tell=(replace)=>{const h=here();if(h===last)return;last=h;parent.postMessage({type:'juggler-preview:location',href:h,replace:!!replace},'*')};` +
+	`for(const k of['pushState','replaceState']){const f=history[k];history[k]=function(...a){const r=f.apply(this,a);tell(k==='replaceState');return r}}` +
+	`addEventListener('popstate',()=>tell());addEventListener('hashchange',()=>tell());` +
+	`addEventListener('message',e=>{const d=e.data;if(e.source!==parent||!d||d.type!=='juggler-preview:traverse'||typeof d.href!=='string'||!/^\/(?![/\\])/.test(d.href))return;` +
+	`try{const n=window.navigation,cur=n&&n.currentEntry,to=cur&&n.entries()[cur.index+(d.delta|0)];if(to){const u=new URL(to.url);if(u.pathname+u.search+u.hash===d.href){n.traverseTo(to.key);return}}}catch{}` +
+	`location.replace(d.href)});tell()})();`
 
 // setupPreviewRoutes registers the web previews: the pin's open and close
 // (token-gated, under /api), and the previews themselves, which carry their

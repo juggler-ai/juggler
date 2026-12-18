@@ -106,7 +106,8 @@ Pop out moves it into a window of its own. Built-in pins:
   or /preview <port> [page]) — a page a dev server on a loopback port of the server's
   machine is serving, live, with Reload, Width, Open in browser and Copy URL. A window on
   that machine frames the port itself; any other gets it through Juggler's server,
-  sandboxed, so the port need not be reachable; a window reached over a peer-to-peer link
+  sandboxed, so the port need not be reachable, and has Back and Forward, with the page
+  bar following where the page goes; a window reached over a peer-to-peer link
   can't show it. A plain click on a localhost link in the conversation, a command's output
   or a terminal opens it (a modifier-click opens the browser); Running tasks shows a button
   for each port a background task listens on (found on macOS and Linux). Every command gets

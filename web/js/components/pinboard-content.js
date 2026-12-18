@@ -36,7 +36,7 @@ import { formatDisplayPath } from '../../sdk/lib/context-item-utils.js';
 import { createFileActions } from '../utils/properties-panel-helpers.js';
 import { insertAtCaret } from './composer-paste-tokens.js';
 import findBar from './find-bar.js';
-import { CHECK_SVG, REFRESH_SVG, TEXT_DECREASE_SVG, TEXT_INCREASE_SVG } from '../utils/icons.js';
+import { BACK_SVG, CHECK_SVG, FORWARD_SVG, REFRESH_SVG, TEXT_DECREASE_SVG, TEXT_INCREASE_SVG } from '../utils/icons.js';
 import { PINBOARD_BODY_ID } from './pinboard-tabbar.js';
 import { whenTabShown } from './conversation-tab.js';
 import { raiseThisWindow } from '../../sdk/lib/window-control.js';
@@ -63,6 +63,8 @@ import { spotlightElement } from '../services/spotlight.js';
  * @type {Record<string, string>}
  */
 const ACTION_ICONS = {
+  back: BACK_SVG,
+  forward: FORWARD_SVG,
   refresh: REFRESH_SVG,
   'text-smaller': TEXT_DECREASE_SVG,
   'text-larger': TEXT_INCREASE_SVG,

@@ -304,7 +304,7 @@
   "Clear extension secret": "清除扩展密钥",
   "Clear the message box to move a queued message back into it": "清空消息输入框后才能将排队的消息移回",
   "Clear {label}?": "清除 {label}？",
-  "Click '+ New conversation' in the sidebar to start one.": "点击侧边栏中的 '+ 新建对话' 即可开始一个。",
+  "To get started, click '+ New conversation' in the sidebar.": "要开始使用，请点击侧边栏中的 '+ 新建对话'。",
   "Click here to join the discord server": "点击此处加入 Discord 服务器",
   "Click to disable": "点击禁用",
   "Click to enable": "点击启用",

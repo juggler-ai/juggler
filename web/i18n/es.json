@@ -304,7 +304,7 @@
   "Clear extension secret": "Borrar secreto de la extensión",
   "Clear the message box to move a queued message back into it": "Vacía el cuadro de mensaje para devolver a él un mensaje en cola",
   "Clear {label}?": "¿Borrar {label}?",
-  "Click '+ New conversation' in the sidebar to start one.": "Haz clic en '+ Nueva conversación' en la barra lateral para empezar una.",
+  "To get started, click '+ New conversation' in the sidebar.": "Para empezar, haz clic en '+ Nueva conversación' en la barra lateral.",
   "Click here to join the discord server": "Haz clic aquí para unirte al servidor de Discord",
   "Click to disable": "Clic para desactivar",
   "Click to enable": "Clic para activar",

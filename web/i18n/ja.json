@@ -304,7 +304,7 @@
   "Clear extension secret": "拡張機能のシークレットを消去",
   "Clear the message box to move a queued message back into it": "キュー内のメッセージを戻すには、メッセージボックスを空にしてください",
   "Clear {label}?": "{label} を消去しますか？",
-  "Click '+ New conversation' in the sidebar to start one.": "サイドバーの「+ 新規会話」をクリックして会話を始めましょう。",
+  "To get started, click '+ New conversation' in the sidebar.": "始めるには、サイドバーの「+ 新規会話」をクリックしてください。",
   "Click here to join the discord server": "ここをクリックして Discord サーバーに参加",
   "Click to disable": "クリックして無効化",
   "Click to enable": "クリックして有効化",

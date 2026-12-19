@@ -304,7 +304,7 @@
   "Clear extension secret": "확장 비밀 값 지우기",
   "Clear the message box to move a queued message back into it": "대기 중인 메시지를 되돌리려면 메시지 상자를 비우세요",
   "Clear {label}?": "{label}을(를) 지우시겠습니까?",
-  "Click '+ New conversation' in the sidebar to start one.": "사이드바에서 '+ 새 대화'를 클릭해 시작하세요.",
+  "To get started, click '+ New conversation' in the sidebar.": "시작하려면 사이드바에서 '+ 새 대화'를 클릭하세요.",
   "Click here to join the discord server": "Discord 서버에 참여하려면 여기를 클릭하세요",
   "Click to disable": "클릭하여 비활성화",
   "Click to enable": "클릭하여 활성화",

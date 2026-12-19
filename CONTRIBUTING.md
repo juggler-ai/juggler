@@ -131,6 +131,53 @@ A few conventions you'll be held to in review; full rationale is in
 - **The server stays windowless**: `cmd/juggler` creates only the hidden engine
   WebView in production. Visible windows belong to `cmd/juggler-app`.
 
+## Adding a model provider
+
+Provider contributions are welcome. Most need far less code than the existing
+provider packages suggest, so start at the top of this list:
+
+1. **Nothing at all.** Any server that speaks the OpenAI API already works as
+   an *OpenAI-compatible endpoint* account (Settings → Providers). Its models
+   come from its own model list, with context windows, output caps, image
+   support and reasoning levels read from the rows where the server publishes
+   them, and models.dev's figures where it catalogues the provider.
+2. **A gateway entry.** To ship a hosted OpenAI-compatible gateway as a named
+   provider, add one entry to
+   [`cmd/juggler/providers/gateways/gateways.json`](cmd/juggler/providers/gateways/gateways.json)
+   and a changelog line. No Go code, no tests of your own:
+   ```json
+   {
+     "name": "examplegw",
+     "displayName": "Example Gateway",
+     "baseURL": "https://api.example.com/v1",
+     "apiKeyURL": "https://example.com/keys",
+     "envVar": "EXAMPLEGW_API_KEY",
+     "usage": {
+       "url": "https://api.example.com/v1/key",
+       "spent": "monthly_spend",
+       "limit": "monthly_limit",
+       "period": "month"
+     }
+   }
+   ```
+   Optional fields: `headers` (sent on every request), `usage` (a spend
+   endpoint: `spent`, `limit`, `remaining` and `balance` are dotted JSON paths
+   to US-dollar amounts, numbers or numeric strings), and `extraModelPaths`
+   (further model lists under `baseURL`, e.g. `"/models/managed"`). The
+   package's tests check every entry.
+3. **A field the entry lacks.** If your gateway publishes something useful in
+   a shape Juggler doesn't read yet, extend the shared code so every endpoint
+   gains it — a model-row field in
+   `cmd/juggler/providers/openaibase/limit_discovery.go`, or an entry field in
+   `gateways.go`. Please don't solve it inside one provider.
+4. **A provider package** (`cmd/juggler/providers/<name>/`) only when the
+   provider needs code: its own sign-in, its own request format, reasoning
+   that must be sent back. Open an issue first so we can agree it's needed.
+
+The UI is provider-neutral: no change under `web/` may test for a provider's
+name. Subscription sign-ins (using a plan rather than an API key) need
+discussion before any code — open an issue.
+
 ## Vendored forks (`3rdparty/`)
 
 The Wails fork is a git submodule wired in through a `go.mod` `replace`

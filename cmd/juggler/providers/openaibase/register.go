@@ -6,12 +6,15 @@ package openaibase
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
+	"strings"
 	"time"
 
 	"juggler/cmd/juggler/msg"
 	"juggler/cmd/juggler/providers/provider"
 	"juggler/cmd/juggler/providers/utils"
+	"juggler/internal/jlog"
 )
 
 // Descriptor describes a provider that speaks the OpenAI Chat-Completions
@@ -144,6 +147,18 @@ type Descriptor struct {
 	// for providers whose account plan exposes a custom endpoint.
 	UsageStatsOverride func(ctx context.Context, credential string, headers map[string]string) (provider.UsageStats, error)
 
+	// Usage describes a spend endpoint declaratively (see UsageSpec), for a
+	// provider whose usage is one JSON document. Used when UsageStatsOverride
+	// is nil; nil means no usage stats.
+	Usage *UsageSpec
+
+	// ExtraModelPaths are further model lists under the base URL (e.g.
+	// "/models/managed"), in the shape of /models, appended to the standard
+	// listing. One that fails costs its own models, never the listing, and a
+	// model the listing already has is not listed twice. Ignored when
+	// ListModelsOverride is set.
+	ExtraModelPaths []string
+
 	// LiveUsageUnsupported opts a provider OUT of the live-growing footer token
 	// meter. The OpenAI-compatible wire reports authoritative per-call prompt
 	// usage (final-chunk `usage` on Chat Completions, `response.completed` usage
@@ -256,6 +271,9 @@ func Build(d Descriptor) (provider.ProviderInfo, provider.ProviderInitializer) {
 		}
 	}
 
+	// One per registration, shared by every client it initializes: the listing
+	// runs on one client and the turns on others.
+	discovered := &discoveredModels{}
 	initializer := func(cfg provider.Config) (provider.Provider, error) {
 		if cfg.APIKey == "" && d.APIKeyDefault != "" {
 			cfg.APIKey = d.APIKeyDefault
@@ -289,6 +307,7 @@ func Build(d Descriptor) (provider.ProviderInfo, provider.ProviderInitializer) {
 			return nil, err
 		}
 		base.sessionHeaders = sessionHeaders
+		base.discovered = discovered
 		base.limitDiscoveryDisabled = d.LimitDiscoveryUnsupported
 		base.unauthorizedHint = d.UnauthorizedHint
 		base.catalogMaxOutput = catalogMaxOutputLookup(d, capsSynthesised)
@@ -327,7 +346,7 @@ func Build(d Descriptor) (provider.ProviderInfo, provider.ProviderInitializer) {
 			credential: firstNonEmpty(cfg.APIKey, cfg.BearerToken),
 			headers:    cfg.Headers,
 		}
-		if d.UsageStatsOverride != nil {
+		if d.UsageStatsOverride != nil || d.Usage != nil {
 			return &usageOpenAICompatClient{openAICompatClient: client}, nil
 		}
 		return client, nil
@@ -447,6 +466,15 @@ func (c *openAICompatClient) OpenConversation(ctx context.Context, convID string
 }
 
 func (c *openAICompatClient) ListModelsWithInfo(ctx context.Context) ([]provider.ModelInfo, error) {
+	models, err := c.listModels(ctx)
+	if err != nil {
+		return nil, err
+	}
+	c.discovered.record(models, c.desc.ThinkingSpecFn == nil)
+	return models, nil
+}
+
+func (c *openAICompatClient) listModels(ctx context.Context) ([]provider.ModelInfo, error) {
 	if c.desc.ListModelsOverride != nil {
 		return c.desc.ListModelsOverride(ctx, c.credential, c.headers)
 	}
@@ -458,7 +486,46 @@ func (c *openAICompatClient) ListModelsWithInfo(ctx context.Context) ([]provider
 	if err != nil {
 		return nil, err
 	}
+	models = append(models, c.extraModels(ctx, models, filter)...)
 	return markDefaultWindows(c.desc.ContextWindowCaps, c.fillWindowsFromCapabilities(ctx, models)), nil
+}
+
+// extraModels lists the models of the descriptor's ExtraModelPaths that listed
+// does not already hold. A path that fails is logged and skipped: it costs the
+// user that list's models, not the provider's.
+func (c *openAICompatClient) extraModels(ctx context.Context, listed []provider.ModelInfo, filter ModelFilterFunc) []provider.ModelInfo {
+	if len(c.desc.ExtraModelPaths) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(listed))
+	for _, m := range listed {
+		seen[m.ID] = true
+	}
+	var extra []provider.ModelInfo
+	for _, path := range c.desc.ExtraModelPaths {
+		var page struct {
+			Data []json.RawMessage `json:"data"`
+		}
+		if err := utils.GetJSON(ctx, strings.TrimRight(c.baseURL, "/")+path, utils.JSONGetOptions{
+			Bearer:  c.credential,
+			Headers: c.headers,
+			Label:   c.desc.DisplayProvider + " " + path,
+		}, &page); err != nil {
+			jlog.Info("[%s] Model list %s unavailable: %v", c.desc.Name, path, err)
+			continue
+		}
+		for _, raw := range page.Data {
+			var row struct {
+				ID string `json:"id"`
+			}
+			if json.Unmarshal(raw, &row) != nil || row.ID == "" || seen[row.ID] || !filter(row.ID) {
+				continue
+			}
+			seen[row.ID] = true
+			extra = append(extra, c.modelInfoFromRow(row.ID, string(raw), c.desc.ContextWindowFn, c.desc.InputModalitiesFn, c.desc.ThinkingSpecFn, c.desc.ServiceTierSpecFn))
+		}
+	}
+	return extra
 }
 
 // markDefaultWindows flags the models whose window is the catalogue's
@@ -485,5 +552,8 @@ type usageOpenAICompatClient struct {
 }
 
 func (c *usageOpenAICompatClient) UsageStats(ctx context.Context) (provider.UsageStats, error) {
-	return c.desc.UsageStatsOverride(ctx, c.credential, c.headers)
+	if c.desc.UsageStatsOverride != nil {
+		return c.desc.UsageStatsOverride(ctx, c.credential, c.headers)
+	}
+	return c.desc.Usage.Fetch(ctx, c.desc.Name, c.credential, c.headers)
 }

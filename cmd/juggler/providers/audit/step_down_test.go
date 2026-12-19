@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"juggler/cmd/juggler/providers/builtin"
+	"juggler/cmd/juggler/providers/gateways"
 	"juggler/cmd/juggler/providers/provider"
 )
 
@@ -50,7 +51,11 @@ func TestBuiltinStepDowns(t *testing.T) {
 		{"openai", "gpt-6.1-sol", gpt, ""},
 		{"openaicodex", "gpt-6-astra", gpt, "gpt-6.2-sol"},
 	}
-	for _, name := range []string{"copilot", "openrouter", "opencodezen"} {
+	aggregators := []string{"copilot", "openrouter", "opencodezen"}
+	for _, g := range gateways.All() {
+		aggregators = append(aggregators, g.Name)
+	}
+	for _, name := range aggregators {
 		cases = append(cases,
 			stepDownCase{name, "anthropic/claude-fable-5.2", aggregated, "anthropic/claude-opus-5.5"},
 			stepDownCase{name, "anthropic/claude-sonnet-5.5", aggregated, ""},

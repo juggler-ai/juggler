@@ -15,6 +15,7 @@ import (
 	"juggler/cmd/juggler/providers/claudecode"
 	"juggler/cmd/juggler/providers/copilot"
 	"juggler/cmd/juggler/providers/deepseek"
+	"juggler/cmd/juggler/providers/gateways"
 	"juggler/cmd/juggler/providers/gemini"
 	"juggler/cmd/juggler/providers/jev"
 	"juggler/cmd/juggler/providers/llamacpp"
@@ -52,7 +53,7 @@ type Provider struct {
 }
 
 // All is every built-in provider, in registration order.
-var All = []Provider{
+var All = append([]Provider{
 	{Name: "acp", Register: acp.Register, Catalog: false},
 	{Name: "anthropic", Register: anthropic.Register, Catalog: true, Category: provider.CategoryAPIKey},
 	{Name: claudecode.TypeName, Register: claudecode.Register, Catalog: false, Category: provider.CategorySubscription, Accounts: claudecode.AccountType},
@@ -71,6 +72,17 @@ var All = []Provider{
 	{Name: "opencodezen", Register: opencodezen.Register, Catalog: true, Category: provider.CategoryAPIKey},
 	{Name: "openrouter", Register: openrouter.Register, Catalog: true, Category: provider.CategoryAPIKey},
 	{Name: "zai", Register: zai.Register, Catalog: true, Category: provider.CategoryAPIKey},
+}, gatewayProviders()...)
+
+// gatewayProviders is the gateways that are an entry in gateways.json rather
+// than a package (see providers/gateways). They ship no catalog of their own:
+// their limits come from their model lists and models.dev.
+func gatewayProviders() []Provider {
+	var out []Provider
+	for _, g := range gateways.All() {
+		out = append(out, Provider{Name: g.Name, Register: g.Register, Category: provider.CategoryAPIKey})
+	}
+	return out
 }
 
 // Register registers every built-in provider with the global registry, and

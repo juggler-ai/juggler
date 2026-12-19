@@ -396,7 +396,7 @@ func (c *Client) streamMessageChatCompletions(ctx context.Context, req provider.
 
 	// Reasoning effort. Omitted (ok=false) for non-reasoning models and absent/
 	// unsupported levels, keeping the request byte-identical to today.
-	if effort, ok := c.thinkingSpec.effortFor(req.ThinkingLevel); ok {
+	if effort, ok := c.effectiveThinkingSpec().effortFor(req.ThinkingLevel); ok {
 		params.ReasoningEffort = openai.ReasoningEffort(effort)
 	}
 

@@ -270,11 +270,11 @@ func (c *Client) streamMessageResponses(ctx context.Context, req provider.Messag
 	// silence followed by an answer. Requested for every reasoning model, not
 	// just one the user picked a level for, because the default turn (empty
 	// ThinkingLevel, so no effort) is the common case.
-	if len(c.thinkingSpec.Levels) > 0 {
+	if thinkingSpec := c.effectiveThinkingSpec(); len(thinkingSpec.Levels) > 0 {
 		params.Reasoning.Summary = shared.ReasoningSummaryAuto
 		// Effort is still omitted (ok=false) for an absent or unadvertised
 		// level, leaving the model on its own default.
-		if effort, ok := c.thinkingSpec.effortFor(req.ThinkingLevel); ok {
+		if effort, ok := thinkingSpec.effortFor(req.ThinkingLevel); ok {
 			params.Reasoning.Effort = openai.ReasoningEffort(effort)
 		}
 		// Ask for the reasoning in a form that can be handed back. These calls

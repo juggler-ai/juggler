@@ -66,7 +66,7 @@ func withholdImages(messages []provider.Message, model string) []provider.Messag
 // requestMessages is the history this client sends: as given, or with images
 // withheld for a model declared text-only.
 func (c *Client) requestMessages(req provider.MessageRequest) []provider.Message {
-	if c.textOnly {
+	if c.withholdsImages() {
 		return withholdImages(req.Messages, c.model)
 	}
 	return req.Messages

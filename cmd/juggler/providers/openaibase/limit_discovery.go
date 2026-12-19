@@ -6,6 +6,7 @@ package openaibase
 
 import (
 	"encoding/json"
+	"slices"
 
 	"juggler/cmd/juggler/providers/utils"
 )
@@ -127,6 +128,70 @@ func DiscoverLimits(rawJSON string) utils.Limits {
 		limits.Source = utils.LimitSourceEndpoint
 	}
 	return limits
+}
+
+// DiscoveredCapabilities is what a model row says about the model beyond its
+// limits: the input kinds it takes and the reasoning efforts it accepts.
+type DiscoveredCapabilities struct {
+	// InputModalities is ["text","image"] when the row says the model takes
+	// images, else nil (text-only by convention, or unknown).
+	InputModalities []string
+	// ThinkingLevels are the reasoning_effort values the row lists, verbatim
+	// and in the row's order, else nil.
+	ThinkingLevels []string
+}
+
+// DiscoverCapabilities reads image support and reasoning efforts from a model
+// row, under the same rules as DiscoverLimits: each field is read only from the
+// shape a real server sends, and nothing is inferred from what a row leaves out.
+//
+//	supports_vision                  Requesty (true when the model takes images)
+//	architecture.input_modalities    OpenRouter, and gateways copying its shape
+//	reasoning.supported_efforts      Requesty (reasoning_effort values, least first)
+//
+// A bare "supports_reasoning": true names no levels, so it yields none: a level
+// is sent verbatim as reasoning_effort, and a guessed one is a 400.
+func DiscoverCapabilities(rawJSON string) DiscoveredCapabilities {
+	if rawJSON == "" {
+		return DiscoveredCapabilities{}
+	}
+	var row map[string]any
+	if err := json.Unmarshal([]byte(rawJSON), &row); err != nil {
+		return DiscoveredCapabilities{}
+	}
+	var discovered DiscoveredCapabilities
+	vision, _ := row["supports_vision"].(bool)
+	if vision || slices.Contains(stringsAt(row, "architecture", "input_modalities"), "image") {
+		discovered.InputModalities = []string{"text", "image"}
+	}
+	discovered.ThinkingLevels = stringsAt(row, "reasoning", "supported_efforts")
+	return discovered
+}
+
+// stringsAt walks a path of object keys and returns the non-empty strings of
+// the array at the end of it, or nil when there is no such array.
+func stringsAt(row map[string]any, path ...string) []string {
+	var current any = row
+	for _, key := range path {
+		object, ok := current.(map[string]any)
+		if !ok {
+			return nil
+		}
+		if current, ok = object[key]; !ok {
+			return nil
+		}
+	}
+	items, ok := current.([]any)
+	if !ok {
+		return nil
+	}
+	var out []string
+	for _, item := range items {
+		if s, ok := item.(string); ok && s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // positiveInt walks a path of object keys and returns the number at the end of

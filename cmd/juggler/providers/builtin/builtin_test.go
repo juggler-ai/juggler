@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"juggler/cmd/juggler/providers/gateways"
 )
 
 // notProviders are the packages under providers/ that have a Register func but
@@ -55,7 +57,12 @@ func registersAProvider(t *testing.T, dir string) bool {
 // nothing else would notice.
 func TestAllCoversEveryProviderPackage(t *testing.T) {
 	listed := map[string]bool{}
+	packaged := 0
 	for _, p := range All {
+		if slices.ContainsFunc(gateways.All(), func(g gateways.Gateway) bool { return g.Name == p.Name }) {
+			continue // an entry in gateways.json, not a package
+		}
+		packaged++
 		name := runtime.FuncForPC(reflect.ValueOf(p.Register).Pointer()).Name()
 		pkg := strings.TrimSuffix(name, ".Register")
 		listed[pkg[strings.LastIndex(pkg, "/")+1:]] = true
@@ -73,7 +80,19 @@ func TestAllCoversEveryProviderPackage(t *testing.T) {
 			t.Errorf("providers/%s registers a provider but is not in builtin.All", d.Name())
 		}
 	}
-	if len(listed) != len(All) {
-		t.Errorf("builtin.All lists %d providers from %d packages; a package is listed twice", len(All), len(listed))
+	if len(listed) != packaged {
+		t.Errorf("builtin.All lists %d providers from %d packages; a package is listed twice", packaged, len(listed))
+	}
+}
+
+// TestGatewayNamesAreTheirOwn: a gateways.json entry named like a provider
+// package would register over it, and the package's provider would vanish.
+func TestGatewayNamesAreTheirOwn(t *testing.T) {
+	seen := map[string]bool{}
+	for _, p := range All {
+		if seen[p.Name] {
+			t.Errorf("builtin.All lists %q twice", p.Name)
+		}
+		seen[p.Name] = true
 	}
 }

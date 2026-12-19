@@ -12,6 +12,7 @@ the current release). The project follows semantic versioning.
 - Web preview pin: see a dev server's page live, even from another device
 - Rename files and folders in the project files browser (F2 or right-click)
 - Fixed Claude Code sub-threads reporting a false "Compaction can't make room" error
+- OpenAI-compatible endpoints pick up image support and reasoning levels from their model lists
 - Fixed window shortcuts like ⌘K and ⇧⌘J not working while the Pinboard is open
 - The Pinboard reopens on the tab it was showing when the window closed
 - New projects' pinboards start with Project files, Git, Running tasks, Terminal and Help

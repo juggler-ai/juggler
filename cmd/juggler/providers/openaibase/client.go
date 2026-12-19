@@ -271,6 +271,9 @@ type Client struct {
 	// then withheld from its requests (see withholdImages). A provider that
 	// declares nothing leaves it false.
 	textOnly bool
+	// discovered is what this registration's latest model listing said about
+	// each model (see discoveredModels). Nil for a client built directly.
+	discovered *discoveredModels
 	// sessionHeaders are the configured headers whose value contains
 	// sessionIDPlaceholder. They are kept off the client-wide header set and
 	// sent per chat request by sessionHeaderOpts, so only a request that
@@ -478,66 +481,84 @@ func (c *Client) ListModelsWithInfo(ctx context.Context, filterFunc ModelFilterF
 		if !filterFunc(model.ID) {
 			continue
 		}
-
-		// What the endpoint says about this model outranks anything compiled
-		// in, because it describes the server that will serve the request
-		// rather than a vendor's documentation page. The two dimensions resolve
-		// independently: plenty of servers publish a window and no output cap,
-		// and the catalog is still the better answer for the half they omit.
-		contextWindow, maxOutputTokens := contextWindowFunc(model.ID)
-		fromAPI := false
-		if !c.limitDiscoveryDisabled {
-			discovered := DiscoverLimits(model.RawJSON())
-			if discovered.ContextWindow > 0 {
-				contextWindow = discovered.ContextWindow
-				fromAPI = true
-			}
-			if discovered.MaxOutput > 0 {
-				maxOutputTokens = discovered.MaxOutput
-			}
-		}
-		maxOutputTokens, maxOutputDerived := utils.ResolveOutputCap(contextWindow, maxOutputTokens)
-
-		var inputModalities []string
-		if modalitiesFunc != nil {
-			inputModalities = modalitiesFunc(model.ID)
-		}
-
-		var thinkingLevels []string
-		var defaultThinkingLevel string
-		if thinkingSpecFunc != nil {
-			spec := thinkingSpecFunc(model.ID)
-			thinkingLevels = spec.Options()
-			defaultThinkingLevel = spec.Default
-		}
-
-		var serviceTiers []provider.ServiceTier
-		var defaultServiceTier string
-		if serviceTierSpecFunc != nil {
-			spec := serviceTierSpecFunc(model.ID)
-			serviceTiers = spec.Options()
-			defaultServiceTier = spec.Default
-		}
-
-		modelInfos = append(modelInfos, provider.ModelInfo{
-			ID:               model.ID,
-			DisplayName:      utils.ModelDisplayName(model.ID),
-			ContextWindow:    contextWindow,
-			MaxOutputTokens:  maxOutputTokens,
-			MaxOutputDerived: maxOutputDerived,
-			// True only when this row carried its own window. An endpoint that
-			// returns bare ids — OpenAI, DeepSeek, z.ai — leaves this false, and
-			// that is what tells the UI the number was assumed, not measured.
-			FromAPI:              fromAPI,
-			InputModalities:      inputModalities,
-			ThinkingLevels:       thinkingLevels,
-			DefaultThinkingLevel: defaultThinkingLevel,
-			ServiceTiers:         serviceTiers,
-			DefaultServiceTier:   defaultServiceTier,
-		})
+		modelInfos = append(modelInfos, c.modelInfoFromRow(model.ID, model.RawJSON(), contextWindowFunc, modalitiesFunc, thinkingSpecFunc, serviceTierSpecFunc))
 	}
 
 	return modelInfos, nil
+}
+
+// modelInfoFromRow builds one model's ModelInfo from its row in a model list
+// (rawJSON, possibly empty) and the descriptor's lookups.
+func (c *Client) modelInfoFromRow(id, rawJSON string, contextWindowFunc ContextWindowFunc, modalitiesFunc ModalitiesFunc, thinkingSpecFunc ThinkingSpecFunc, serviceTierSpecFunc ServiceTierSpecFunc) provider.ModelInfo {
+	// What the endpoint says about this model outranks anything compiled
+	// in, because it describes the server that will serve the request
+	// rather than a vendor's documentation page. The two dimensions resolve
+	// independently: plenty of servers publish a window and no output cap,
+	// and the catalog is still the better answer for the half they omit.
+	var contextWindow, maxOutputTokens int
+	if contextWindowFunc != nil {
+		contextWindow, maxOutputTokens = contextWindowFunc(id)
+	}
+	fromAPI := false
+	var discoveredCaps DiscoveredCapabilities
+	if !c.limitDiscoveryDisabled {
+		discovered := DiscoverLimits(rawJSON)
+		if discovered.ContextWindow > 0 {
+			contextWindow = discovered.ContextWindow
+			fromAPI = true
+		}
+		if discovered.MaxOutput > 0 {
+			maxOutputTokens = discovered.MaxOutput
+		}
+		discoveredCaps = DiscoverCapabilities(rawJSON)
+	}
+	maxOutputTokens, maxOutputDerived := utils.ResolveOutputCap(contextWindow, maxOutputTokens)
+
+	// A row that says the model takes images outranks the descriptor's
+	// lookup for the same reason its limits do. A row that says nothing
+	// leaves the lookup in charge.
+	inputModalities := discoveredCaps.InputModalities
+	if inputModalities == nil && modalitiesFunc != nil {
+		inputModalities = modalitiesFunc(id)
+	}
+
+	// A descriptor's own thinking spec is a hand-kept set and decides alone.
+	// Without one, the levels the row lists are the model's levels, and the
+	// client sends them (see discoveredSpecs).
+	var thinkingLevels []string
+	var defaultThinkingLevel string
+	if thinkingSpecFunc != nil {
+		spec := thinkingSpecFunc(id)
+		thinkingLevels = spec.Options()
+		defaultThinkingLevel = spec.Default
+	} else {
+		thinkingLevels = discoveredCaps.ThinkingLevels
+	}
+
+	var serviceTiers []provider.ServiceTier
+	var defaultServiceTier string
+	if serviceTierSpecFunc != nil {
+		spec := serviceTierSpecFunc(id)
+		serviceTiers = spec.Options()
+		defaultServiceTier = spec.Default
+	}
+
+	return provider.ModelInfo{
+		ID:               id,
+		DisplayName:      utils.ModelDisplayName(id),
+		ContextWindow:    contextWindow,
+		MaxOutputTokens:  maxOutputTokens,
+		MaxOutputDerived: maxOutputDerived,
+		// True only when this row carried its own window. An endpoint that
+		// returns bare ids — OpenAI, DeepSeek, z.ai — leaves this false, and
+		// that is what tells the UI the number was assumed, not measured.
+		FromAPI:              fromAPI,
+		InputModalities:      inputModalities,
+		ThinkingLevels:       thinkingLevels,
+		DefaultThinkingLevel: defaultThinkingLevel,
+		ServiceTiers:         serviceTiers,
+		DefaultServiceTier:   defaultServiceTier,
+	}
 }
 
 // NewClient creates a new OpenAI-compatible client

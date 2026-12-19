@@ -156,47 +156,58 @@ func descriptorFor(accountID string, inst Instance) openaibase.Descriptor {
 		displayName, _ = instanceID(accountID)
 	}
 	configKey, envVar := keySlot(accountID)
+	// Fixed at registration, which Sync repeats after every edit, so a changed
+	// base URL re-decides both the default and which catalogue entry, if any,
+	// sizes the endpoint's models.
+	d := EndpointDescriptor(inst.BaseURL)
+	d.Name = accountID
+	d.Type = TypeName
+	d.DisplayName = displayName
+	d.Description = msg.New("A custom endpoint speaking the OpenAI Chat Completions API. Its base URL and request headers are set in the Custom Providers tab; the API key is optional, for endpoints that need one. Models come from the endpoint's own model list, along with their context windows where it publishes them (vLLM, llama.cpp and LiteLLM all do; for LM Studio, use the LM Studio provider, which reads each model's loaded window). For a hosted provider that models.dev lists, models the endpoint says nothing about take that catalogue's figures. For any other model it says nothing about, Juggler assumes 128k, or 8k for a server on this machine or your local network — set the real figure per model below.")
+	d.ConfigKeyName = configKey
+	d.EnvVarName = envVar
+	d.DisplayProvider = displayName
+	d.BaseURLFunc = func() string { return liveBaseURL(accountID) }
+	d.HeadersFunc = func() map[string]string { return liveHeaders(accountID) }
+	// The key is optional: an endpoint may serve a public model list and
+	// need no auth at all. Availability rests instead on the base URL being
+	// configured — not a network probe, since the health path of an
+	// arbitrary endpoint is unknown.
+	d.APIKeyOptional = true
+	d.AutoDetect = func() bool { return liveBaseURL(accountID) != "" }
+	return d
+}
+
+// EndpointDescriptor is the part of a descriptor that every OpenAI-compatible
+// endpoint at baseURL shares, whoever configured it: limits and image support
+// from the endpoint's own model list first, then models.dev's entry for a
+// provider it catalogues at that address, then a default; and every vendor's
+// step-down rule. The user's custom endpoints and the built-in gateway presets
+// both start from it, and add the name, key slot and endpoint of their own.
+func EndpointDescriptor(baseURL string) openaibase.Descriptor {
 	return openaibase.Descriptor{
-		Name:            accountID,
-		Type:            TypeName,
-		DisplayName:     displayName,
-		Description:     msg.New("A custom endpoint speaking the OpenAI Chat Completions API. Its base URL and request headers are set in the Custom Providers tab; the API key is optional, for endpoints that need one. Models come from the endpoint's own model list, along with their context windows where it publishes them (vLLM, llama.cpp and LiteLLM all do; for LM Studio, use the LM Studio provider, which reads each model's loaded window). For a hosted provider that models.dev lists, models the endpoint says nothing about take that catalogue's figures. For any other model it says nothing about, Juggler assumes 128k, or 8k for a server on this machine or your local network — set the real figure per model below."),
-		ConfigKeyName:   configKey,
-		EnvVarName:      envVar,
-		DisplayProvider: displayName,
-		// Fixed at registration, which Sync repeats after every edit, so a
-		// changed base URL re-decides both the default and which catalogue
-		// entry, if any, sizes the endpoint's models.
 		ContextWindowCaps: utils.ModelCaps{
-			Default:  defaultContextWindowFor(inst.BaseURL),
-			Fallback: catalogLimit(inst.BaseURL, func(m modelsdev.Model) int { return m.Context }),
+			Default:  defaultContextWindowFor(baseURL),
+			Fallback: catalogLimit(baseURL, func(m modelsdev.Model) int { return m.Context }),
 		},
 		MaxOutputCaps: utils.ModelCaps{
 			Default:  defaultMaxOutputTokens,
-			Fallback: catalogLimit(inst.BaseURL, func(m modelsdev.Model) int { return m.Output }),
+			Fallback: catalogLimit(baseURL, func(m modelsdev.Model) int { return m.Output }),
 		},
 		// The catalogue labels the models it knows, and withholds images only
 		// from the ones it knows cannot take them. Every other model is sent
 		// images as given: the endpoint may serve a vision model nobody
 		// catalogued, and its own error is a better answer than a guess.
 		InputModalitiesFn: func(model string) []string {
-			if m, ok := catalog().Lookup(inst.BaseURL, model); ok && len(m.Input) > 0 {
+			if m, ok := catalog().Lookup(baseURL, model); ok && len(m.Input) > 0 {
 				return m.Input
 			}
 			return nil
 		},
 		ImagesWithheldFn: func(model string) bool {
-			m, ok := catalog().Lookup(inst.BaseURL, model)
+			m, ok := catalog().Lookup(baseURL, model)
 			return ok && !slices.Contains(m.InputModalities(), "image")
 		},
-		BaseURLFunc: func() string { return liveBaseURL(accountID) },
-		HeadersFunc: func() map[string]string { return liveHeaders(accountID) },
-		// The key is optional: an endpoint may serve a public model list and
-		// need no auth at all. Availability rests instead on the base URL being
-		// configured — not a network probe, since the health path of an
-		// arbitrary endpoint is unknown.
-		APIKeyOptional: true,
-		AutoDetect:     func() bool { return liveBaseURL(accountID) != "" },
 		// An endpoint may serve any vendor's models (a LiteLLM proxy, a hosted
 		// router), so every vendor's step-down rule; the one whose premium line
 		// the caller is on decides.

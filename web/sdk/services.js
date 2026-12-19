@@ -223,6 +223,10 @@
  * @property {(bytes: number) => void} drawn - That this many more characters of
  *   its output are on screen. The server paces the shell by these, so call it
  *   once output is drawn, not as it arrives
+ * @property {(row: number) => void} placed - The row (from 1) of the grid its
+ *   cursor is on once a replayed history is drawn, with whatever marks its end:
+ *   where its new shell starts. A shell that asks where its cursor is as it
+ *   starts (as Windows' ConPTY always does) is told the first viewer's row
  * @property {() => void} close - Stop watching it; the host also does on teardown
  */
 

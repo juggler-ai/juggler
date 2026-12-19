@@ -9,7 +9,9 @@ import { extensionConfigGet, extensionConfigSet } from 'juggler/ops';
 import {
   canPinSource, createElement, copyToClipboard, errorText, injectStylesOnce, isMac, openExternalURL, pinSource,
 } from 'juggler/ui';
-import { loadXterm, terminalOptions, themeFrom, fontFrom, fittedFontSize, utf8Length } from '../lib/terminal-xterm.js';
+import {
+  loadXterm, terminalOptions, themeFrom, fontFrom, fittedFontSize, toEndOfText, utf8Length,
+} from '../lib/terminal-xterm.js';
 import { isTerminalId, newTerminalId } from '../lib/terminal-ids.js';
 import { followTouchScroll } from '../lib/terminal-touch.js';
 
@@ -257,6 +259,12 @@ class TerminalView {
     this.asked = null;
     /** How many replays are written and not yet drawn. */
     this.replaying = 0;
+    /**
+     * Output that came while a replayed history was being drawn, to draw once
+     * what follows the history is placed; null when none is being drawn.
+     * @type {import('juggler/services').TerminalOutput[]|null}
+     */
+    this.held = null;
     /** @type {ShellProfile[]} */
     this.profiles = [];
     this.disposed = false;
@@ -295,6 +303,7 @@ class TerminalView {
       ...this.font(),
     });
     this.term = term;
+    this.held = null;
     this.fit = new FitAddon();
     term.loadAddon(this.fit);
     term.loadAddon(new Unicode11Addon());
@@ -485,6 +494,10 @@ class TerminalView {
   onOutput(frame) {
     const term = this.term;
     if (!term) return;
+    if (this.held) {
+      this.held.push(frame);
+      return;
+    }
     let owed = utf8Length(frame.data || '');
     if (frame.reset) {
       this.hideBanner();
@@ -501,13 +514,37 @@ class TerminalView {
       });
       if (frame.history) {
         owed += utf8Length(frame.history);
-        term.write(frame.history);
-        term.write(`\r\n\x1b[2m── ${t('Restored from the last session')} ──\x1b[0m\r\n`);
+        // What follows the history goes below all of it, which can be told
+        // only once it is drawn; until then, later output waits.
+        const held = /** @type {import('juggler/services').TerminalOutput[]} */ ([]);
+        this.held = held;
+        term.write(frame.history, () => {
+          if (this.held === held) this.held = null;
+          if (term !== this.term) return;
+          term.write(`${toEndOfText(term)}\r\n\x1b[2m── ${t('Restored from the last session')} ──\x1b[0m\r\n`, () => {
+            // Where the shell is to start: what the server tells one started
+            // after a restart that asks where its cursor is.
+            if (term === this.term) this.stream?.placed(term.buffer.active.cursorY + 1);
+          });
+          this.drawOutput(term, frame, owed);
+          for (const later of held) this.onOutput(later);
+        });
+        return;
       }
     } else if (this.exited !== null && frame.data) {
       // A new shell, started from another window.
       this.hideBanner();
     }
+    this.drawOutput(term, frame, owed);
+  }
+
+  /**
+   * Draw what a frame printed, after anything it replays.
+   * @param {any} term - The terminal to draw in.
+   * @param {import('juggler/services').TerminalOutput} frame - The frame.
+   * @param {number} owed - The bytes of it to acknowledge once drawn.
+   */
+  drawOutput(term, frame, owed) {
     term.write(frame.data || '', () => {
       this.stream?.drawn(owed);
       if (frame.reset) this.replayed(term);
@@ -768,7 +805,7 @@ class TerminalView {
       ],
     });
     list.push(
-      { id: 'clear', label: t('Clear'), title: t('Clear the screen and what scrolled back'), run: () => this.term?.clear() },
+      { id: 'clear', label: t('Clear'), title: t('Clear the screen and what scrolled back'), run: () => this.clear() },
       {
         id: 'copy-all',
         label: t('Copy all'),
@@ -843,6 +880,17 @@ class TerminalView {
   }
 
   /**
+   * Clear the screen and what scrolled back: here at once, and on the server,
+   * which keeps what a terminal printed for every view and for after a
+   * restart, and sends each view what is left.
+   */
+  clear() {
+    this.term?.clear();
+    this.ctx.services.ops.client('terminal', 'clear', { termId: this.config.termId })
+      .catch((/** @type {unknown} */ err) => console.error('[Terminal] The server could not clear the terminal:', err));
+  }
+
+  /**
    * End the shell outright and start a fresh one, history and all gone —
    * asking first when the shell is running a command, which would go with it.
    */
@@ -875,6 +923,7 @@ class TerminalView {
     for (const cleanup of this.cleanups) cleanup();
     this.term?.dispose();
     this.term = null;
+    this.held = null;
   }
 }
 

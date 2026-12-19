@@ -82,6 +82,28 @@ export function terminalOptions({ mac }) {
   };
 }
 
+/**
+ * What moves a terminal's cursor to the start of its last line of text on
+ * screen, or of the line it is on when that is lower: from there, a new line
+ * is below everything shown. A history can leave its cursor above lines it
+ * drew — a ConPTY redraws its screen by absolute moves.
+ * @param {any} term - An xterm.js terminal, with everything written to it drawn.
+ * @returns {string} The escape sequences.
+ */
+export function toEndOfText(term) {
+  const buffer = term.buffer.active;
+  let row = buffer.cursorY;
+  for (let y = term.rows - 1; y > row; y--) {
+    if (buffer.getLine(buffer.baseY + y)?.translateToString(true)) {
+      row = y;
+      break;
+    }
+  }
+  // Origin mode off and the margins reset first, so the move is to a row of
+  // the whole screen.
+  return `\x1b[?6l\x1b[r\x1b[${row + 1};1H`;
+}
+
 /** @type {CanvasRenderingContext2D|null} */
 let colorContext = null;
 

@@ -118,6 +118,10 @@ type TermAckRequest struct {
 	Type   frameType `json:"type"` // "term-ack"
 	TermID string    `json:"termId"`
 	Bytes  int       `json:"bytes"`
+	// Row is the row (from 1) the viewer's cursor is on once it has drawn a
+	// replayed history: where the first shell after a restart starts
+	// (term.Registry.Placed).
+	Row int `json:"row,omitempty"`
 }
 
 // GenericWSMessage is used to determine message type before parsing

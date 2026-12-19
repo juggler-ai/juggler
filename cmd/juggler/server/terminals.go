@@ -196,6 +196,17 @@ func (t terminalTool) Execute(_ context.Context, operation string, params map[st
 		}
 		reg.Kill(p.TermID)
 		return map[string]any{"killed": true}, nil
+	case "clear":
+		p, err := paramsAs[struct {
+			TermID string `json:"termId"`
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		if err := reg.Clear(p.TermID); err != nil {
+			return nil, err
+		}
+		return map[string]any{"cleared": true}, nil
 	case "list":
 		return map[string]any{"terminals": reg.List()}, nil
 	}
@@ -241,6 +252,9 @@ func (s *Server) handleTerminalFrame(client RealtimeClient, typ frameType, raw [
 	case frameTermAck:
 		if req, ok := unmarshalWS[TermAckRequest](raw, string(typ)); ok {
 			reg.Ack(req.TermID, clientID, req.Bytes)
+			if req.Row > 0 {
+				reg.Placed(req.TermID, req.Row)
+			}
 		}
 	}
 }

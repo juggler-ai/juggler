@@ -166,12 +166,14 @@ export async function runTests() {
       terminals: {
         attach: (/** @type {string} */ termId, /** @type {any} */ handlers) => {
           // sizes: each box reported, as [cols, rows, claimed].
-          const stream = { termId, handlers, input: /** @type {string[]} */ ([]), drawn: 0, closed: false, sizes: /** @type {[number, number, boolean][]} */ ([]) };
+          // placed: each row it said a shell starts on, below a history.
+          const stream = { termId, handlers, input: /** @type {string[]} */ ([]), drawn: 0, closed: false, sizes: /** @type {[number, number, boolean][]} */ ([]), placed: /** @type {number[]} */ ([]) };
           streams.push(stream);
           return {
             input: (/** @type {string} */ d) => stream.input.push(d),
             report: (/** @type {number} */ c, /** @type {number} */ r, /** @type {{claim?: boolean}} */ o) => stream.sizes.push([c, r, !!o?.claim]),
             drawn: (/** @type {number} */ n) => { stream.drawn += n; },
+            placed: (/** @type {number} */ row) => { stream.placed.push(row); },
             close: () => { stream.closed = true; },
           };
         },
@@ -348,6 +350,41 @@ export async function runTests() {
       assert(prompt === '$ ' || prompt === '$', `the new prompt is on a screen of its own: ${JSON.stringify(prompt)}`);
     } finally {
       term.dispose();
+    }
+  });
+
+  await test('a new shell starts just below a restored history, wherever its cursor was left', async () => {
+    const m = mount({ termId: 'term13' });
+    try {
+      await waitFor(() => m.stream() || null, 'the pin to attach');
+      // How a ConPTY session ends: its screen redrawn from the top by absolute
+      // moves, the cursor left on a row above lines it drew.
+      const history = 'one\r\ntwo\r\n\x1b[HA\r\nB\r\nC\r\nD\r\nE\x1b[2;3H';
+      const h = m.stream().handlers;
+      // Wide enough for the divider to be one row.
+      h.output({ termId: 'term13', reset: true, history, data: '', cols: 60, rows: 10 });
+      // Output the shell prints while the history is still being drawn goes after it.
+      h.output({ termId: 'term13', data: '$ ' });
+      await waitFor(() => m.stream().placed.length ? m.stream() : null, 'the row the shell starts on to be told');
+      // E is on row 5; the divider on row 6; the shell starts on row 7.
+      assert(JSON.stringify(m.stream().placed) === '[7]', `told ${JSON.stringify(m.stream().placed)}`);
+      const answer = await cursorAfter(m, 'term13', '\x1b[6n');
+      assert(answer === '\x1b[7;3R', `the prompt is on row 7, after the history: ${JSON.stringify(answer)}`);
+    } finally {
+      m.teardown();
+    }
+  });
+
+  await test('Clear clears the terminal on the server too, which keeps it for every view and a restart', async () => {
+    const m = mount({ termId: 'term14' });
+    try {
+      await waitFor(() => m.stream() || null, 'the pin to attach');
+      const clear = m.controller.getActions().find((/** @type {any} */ a) => a.id === 'clear');
+      clear.run();
+      const asked = m.calls.filter((/** @type {any} */ c) => c.operation === 'clear');
+      assert(asked.length === 1 && asked[0].params.termId === 'term14', `asked ${JSON.stringify(asked)}`);
+    } finally {
+      m.teardown();
     }
   });
 

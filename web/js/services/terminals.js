@@ -64,6 +64,8 @@ import { ZOOM_APPLIED } from '../utils/zoom-manager.js';
  *   The box it is shown in, in cells; `claim` makes this the viewer in use.
  * @property {(bytes: number) => void} drawn - That this many more characters of
  *   its output are on screen.
+ * @property {(row: number) => void} placed - The row its new shell starts on,
+ *   below a replayed history.
  * @property {() => void} close - Stop watching it. Safe to call twice.
  */
 
@@ -137,6 +139,10 @@ function attachTerminal(termId, handlers) {
       if (closed || !(bytes > 0)) return;
       me.unsentAck += bytes;
       if (!me.ackTimer) me.ackTimer = setTimeout(flushAck, 0);
+    },
+    placed(row) {
+      if (closed || !(row > 0) || _attached.get(termId) !== me) return;
+      wsService.sendTerminal({ type: 'term-ack', termId, bytes: 0, row });
     },
     close() {
       if (closed) return;
@@ -290,6 +296,7 @@ export function createTerminalsService(signal) {
         input: stream.input,
         report: stream.report,
         drawn: stream.drawn,
+        placed: stream.placed,
         close() {
           signal.removeEventListener('abort', end);
           stream.close();

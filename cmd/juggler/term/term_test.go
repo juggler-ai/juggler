@@ -27,6 +27,8 @@ type fakeProc struct {
 	sizes   [][2]int
 	fg      *job
 	signals []string
+
+	keepScreen bool // started not to clear the screen
 }
 
 func newFakeProc() *fakeProc {
@@ -144,8 +146,9 @@ func withFakeShell(t *testing.T) <-chan *fakeProc {
 	t.Helper()
 	started := make(chan *fakeProc, 8)
 	prevStart := startProcess
-	startProcess = func(*exec.Cmd, int, int) (process, error) {
+	startProcess = func(_ *exec.Cmd, _, _ int, keepScreen bool) (process, error) {
 		p := newFakeProc()
+		p.keepScreen = keepScreen
 		started <- p
 		return p, nil
 	}
@@ -818,6 +821,133 @@ func TestTerminalComesBackAfterARestart(t *testing.T) {
 	again.Kill("t1")
 	if _, ok := again.loadSnapshot("t1"); ok {
 		t.Fatal("a killed terminal's snapshot is still there")
+	}
+}
+
+// The first shell after a restart starts below the restored history without
+// clearing it: its question of where the cursor is is answered with the row the
+// first viewer to draw the history says, and no viewer sees the question. Only
+// that shell is answered so.
+func TestRestoredShellStartsWhereItsViewerSays(t *testing.T) {
+	started := withFakeShell(t)
+	dir := t.TempDir()
+	reg := NewRegistry(Config{Dir: dir})
+	if _, err := reg.Ensure("t1", EnsureOptions{Cols: 90, Rows: 20}); err != nil {
+		t.Fatal(err)
+	}
+	proc := <-started
+	if proc.keepScreen {
+		t.Fatal("a new terminal's shell started to keep the screen")
+	}
+	v := newRecorder()
+	_ = reg.Attach("t1", "v", v.deliver)
+	proc.out <- []byte("one\r\ntwo\r\n")
+	v.waitFor(t, "output", func(evs []Event) bool { return strings.Contains(liveData(evs), "two") })
+	reg.Shutdown()
+
+	again := NewRegistry(Config{Dir: dir})
+	defer again.Shutdown()
+	if _, err := again.Ensure("t1", EnsureOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	proc = <-started
+	if !proc.keepScreen {
+		t.Fatal("the restored shell did not start to keep the screen")
+	}
+	r := newRecorder()
+	_ = again.Attach("t1", "r", r.deliver)
+	if ev := r.snapshot()[0]; ev.History != "one\r\ntwo\r\n"+resetModes+"\r\n" {
+		t.Fatalf("replayed history = %q", ev.History)
+	}
+	// The row is known before the shell asks: it is told as it asks.
+	again.Placed("t1", 7)
+	again.Placed("t1", 9)
+	proc.out <- []byte("\x1b[6n$ ")
+	evs := r.waitFor(t, "the prompt", func(evs []Event) bool { return strings.Contains(liveData(evs), "$ ") })
+	if got := proc.typedText(); got != "\x1b[7;1R" {
+		t.Fatalf("the shell was told %q, not the first viewer's row once", got)
+	}
+	if strings.Contains(liveData(evs), "\x1b[6n") {
+		t.Fatalf("a viewer was asked where its cursor is: %q", liveData(evs))
+	}
+
+	// A shell started again in it starts where the last one left off, and
+	// its questions are its viewers' to answer.
+	proc.exit <- 0
+	r.waitFor(t, "the exit", func(evs []Event) bool { return evs[len(evs)-1].Exited })
+	if _, err := again.Ensure("t1", EnsureOptions{Restart: true}); err != nil {
+		t.Fatal(err)
+	}
+	if proc = <-started; proc.keepScreen {
+		t.Fatal("a restarted shell started to keep the screen")
+	}
+	again.Placed("t1", 3)
+	proc.out <- []byte("\x1b[6n")
+	r.waitFor(t, "the question", func(evs []Event) bool { return strings.Contains(liveData(evs), "\x1b[6n") })
+	if got := proc.typedText(); got != "" {
+		t.Fatalf("a restarted shell was told %q", got)
+	}
+}
+
+// Clearing a terminal forgets what it printed — this session's and what was
+// restored — but the line its cursor is on: every viewer is shown what is
+// left, and that is all a restart brings back.
+func TestClearIsForgottenForGood(t *testing.T) {
+	started := withFakeShell(t)
+	dir := t.TempDir()
+	reg := NewRegistry(Config{Dir: dir})
+	if _, err := reg.Ensure("t1", EnsureOptions{Cols: 90, Rows: 20}); err != nil {
+		t.Fatal(err)
+	}
+	proc := <-started
+	v := newRecorder()
+	_ = reg.Attach("t1", "v", v.deliver)
+	proc.out <- []byte("restored output\r\n")
+	v.waitFor(t, "output", func(evs []Event) bool { return strings.Contains(liveData(evs), "restored") })
+	reg.Shutdown()
+
+	again := NewRegistry(Config{Dir: dir})
+	if _, err := again.Ensure("t1", EnsureOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	proc = <-started
+	r := newRecorder()
+	_ = again.Attach("t1", "r", r.deliver)
+	// The shell asks where its cursor is before any viewer has said: the
+	// question is held.
+	proc.out <- []byte("\x1b[6nthis session\r\n$ ")
+	r.waitFor(t, "the prompt", func(evs []Event) bool { return strings.Contains(liveData(evs), "$ ") })
+	if got := proc.typedText(); got != "" {
+		t.Fatalf("the shell was told %q before any viewer said", got)
+	}
+
+	if err := again.Clear("t1"); err != nil {
+		t.Fatal(err)
+	}
+	evs := r.waitFor(t, "a fresh screen", func(evs []Event) bool { return len(evs) > 1 && evs[len(evs)-1].Reset })
+	if ev := evs[len(evs)-1]; ev.History != "" || ev.Data != "$ " {
+		t.Fatalf("after clearing, a viewer is shown %+v", ev)
+	}
+	if strings.Contains(liveData(evs), "\x1b[6n") {
+		t.Fatalf("a viewer was asked where its cursor is: %q", liveData(evs))
+	}
+	// Cleared, there is no history left to draw: the shell's question is
+	// answered with the top row, where the viewer's cursor is.
+	if got := proc.typedText(); got != "\x1b[1;1R" {
+		t.Fatalf("the waiting shell was told %q", got)
+	}
+	again.Shutdown()
+
+	last := NewRegistry(Config{Dir: dir})
+	defer last.Shutdown()
+	if _, err := last.Ensure("t1", EnsureOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	f := newRecorder()
+	_ = last.Attach("t1", "f", f.deliver)
+	if ev := f.snapshot()[0]; strings.Contains(ev.History, "restored") || strings.Contains(ev.History, "this session") {
+		t.Fatalf("a restart brought back what was cleared: %q", ev.History)
 	}
 }
 

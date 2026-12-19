@@ -30,8 +30,16 @@ type winProcess struct {
 	once   sync.Once
 }
 
-func startPlatformProcess(cmd *exec.Cmd, cols, rows int) (process, error) {
-	cpty, err := conpty.New(cols, rows, 0)
+// startPlatformProcess starts cmd on a ConPTY, which clears the screen as its
+// shell starts. With keepScreen it is created to inherit the cursor instead:
+// it asks where the cursor is (cursorQuery) and prints nothing, nor starts the
+// shell, until it is answered.
+func startPlatformProcess(cmd *exec.Cmd, cols, rows int, keepScreen bool) (process, error) {
+	flags := 0
+	if keepScreen {
+		flags = windows.PSEUDOCONSOLE_INHERIT_CURSOR
+	}
+	cpty, err := conpty.New(cols, rows, flags)
 	if err != nil {
 		return nil, err
 	}

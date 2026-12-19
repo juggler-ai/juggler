@@ -457,6 +457,7 @@
  * @property {'term-ack'} type
  * @property {string} termId
  * @property {number} bytes
+ * @property {number} [row] - Row is the row (from 1) the viewer's cursor is on once it has drawn a replayed history: where the first shell after a restart starts (term.Registry.Placed).
  */
 
 /**

@@ -33,11 +33,15 @@ const (
 	scrollbackExt = ".scrollback"
 )
 
-// saveSnapshot writes a terminal's snapshot.
+// saveSnapshot writes a terminal's snapshot. One save of a terminal runs at a
+// time: a shell exiting saves as a shutdown or the save loop may, and two
+// writing its files at once fail on Windows.
 func (r *Registry) saveSnapshot(t *Terminal) {
 	if r.cfg.Dir == "" {
 		return
 	}
+	t.saving.Lock()
+	defer t.saving.Unlock()
 	t.mu.Lock()
 	pid := 0
 	if t.proc != nil {

@@ -160,7 +160,7 @@
     margin-right: var(--space-6);
     padding-right: var(--space-6);
     border-right: 0.0625rem solid var(--border-divider);
-    color: var(--text-tertiary);
+    color: var(--line-number-text);
     text-align: right;
     -webkit-user-select: none;
     user-select: none;

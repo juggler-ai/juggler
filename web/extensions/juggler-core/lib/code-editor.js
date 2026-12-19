@@ -77,7 +77,7 @@ injectStylesOnce('code-editor-styles', `
 .code-editor .cm-editor .cm-gutters {
   border-right: 0.0625rem solid var(--border-divider);
   background: transparent;
-  color: var(--text-tertiary);
+  color: var(--line-number-text);
 }
 
 .code-editor .cm-editor .cm-lineNumbers .cm-gutterElement {
@@ -93,7 +93,7 @@ injectStylesOnce('code-editor-styles', `
 
 .code-editor .cm-editor .cm-activeLineGutter {
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--text-tertiary);
 }
 
 .code-editor .cm-matchingBracket {

@@ -32,6 +32,7 @@
     --text-tertiary: #8c959f;
     --text-placeholder: #aab0b8; /* input hint text (see tokens/theme-dark.css) */
     --text-on-accent: #fff;
+    --line-number-text: #c8ced5; /* code gutters (see tokens/theme-dark.css) */
 
     /* Accent colors */
     --accent-blue: #0969da;

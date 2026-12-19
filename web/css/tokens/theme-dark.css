@@ -38,6 +38,7 @@
     --text-tertiary: #acb4be;
     --text-placeholder: #646b74; /* input hint text — well below tertiary so it never reads as typed text */
     --text-on-accent: #fff; /* on an accent fill: primary buttons, active segments, badges */
+    --line-number-text: #5c636c; /* code gutters: faint enough not to compete with the code beside them */
 
     /* Accent colors */
     --accent-blue: #58a6ff;

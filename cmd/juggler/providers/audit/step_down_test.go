@@ -57,6 +57,15 @@ func TestBuiltinStepDowns(t *testing.T) {
 			stepDownCase{name, "openai/gpt-6.2-astra", aggregated, "openai/gpt-6.2-sol"},
 		)
 	}
+	// Straitly serves bare vendor ids, with dotted and dashed versions side by
+	// side, as its /v1/models lists them.
+	straitlyIDs := []string{"claude-fable-5.2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-sol"}
+	cases = append(cases,
+		stepDownCase{"straitly", "claude-fable-5.2", straitlyIDs, "claude-opus-5-5"},
+		stepDownCase{"straitly", "claude-sonnet-5-5", straitlyIDs, ""},
+		stepDownCase{"straitly", "gpt-6.2-astra", straitlyIDs, "gpt-6.2-sol"},
+		stepDownCase{"straitly", "gpt-6.1-sol", straitlyIDs, ""},
+	)
 
 	for _, tc := range cases {
 		info, ok := provider.GetProviderInfo(tc.provider)

@@ -6,6 +6,7 @@ the current release). The project follows semantic versioning.
 
 ## [Unreleased]
 
+- Straitly provider, with each model's context window, output cap and image input read from its model list
 - GitHub pin: open issues and pull requests, each one click from an agent investigating it
 - Terminal pin: shells on the Pinboard that keep their history across restarts
 - Running tasks pin shows the machine's OS, CPU, memory, disk and network

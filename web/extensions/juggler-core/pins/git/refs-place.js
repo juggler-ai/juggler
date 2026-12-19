@@ -823,14 +823,26 @@ export function createRefsPlace(host) {
     el.dataset.key = row.key;
     el.setAttribute('role', 'option');
     el.setAttribute('aria-selected', String(row.key === selected));
+    // Every row opens with the gutter where a current repository or branch
+    // shows its dot, so the icons of every section line up whether or not
+    // anything in it can be current.
+    const here = createElement('span', 'git-refs__here');
+    el.append(here);
+    /** @param {string} title - What the dot says. */
+    const markHere = (title) => {
+      here.textContent = '●';
+      here.title = title;
+    };
     const name = createElement('span', 'git-refs__name text-truncate');
     if (row.ctx === 'repository') {
       /** @type {import('./refs-model.js').RepoView} */
       const v = row.entity;
       const r = v.repo;
       el.classList.add('git-refs__row--repo');
-      el.append(span('git-refs__here', v.current ? '●' : '', v.current ? t('Showing') : ''));
-      if (v.current) el.setAttribute('aria-current', 'true');
+      if (v.current) {
+        markHere(t('Showing'));
+        el.setAttribute('aria-current', 'true');
+      }
       for (let i = 0; i < v.depth; i++) el.append(createElement('span', 'git-refs__indent'));
       // A repository others lie inside folds them away; one without keeps the
       // space, so the names a level down line up.
@@ -891,8 +903,9 @@ export function createRefsPlace(host) {
     } else if (row.ctx === 'branch') {
       const b = row.entity;
       const viewed = viewedTree(s);
-      const here = Boolean(b.head || (b.worktree && viewed && b.worktree === viewed.tree.path));
-      el.append(span('git-refs__here', here ? '●' : '', here ? t('Checked out here') : ''), icon('branch'));
+      const checkedOutHere = Boolean(b.head || (b.worktree && viewed && b.worktree === viewed.tree.path));
+      if (checkedOutHere) markHere(t('Checked out here'));
+      el.append(icon('branch'));
       name.append(span('git-refs__label git-refs__mono', b.name));
       // Where it pushes and pulls: only the remote, when the upstream bears
       // the branch's own name, as it most often does.

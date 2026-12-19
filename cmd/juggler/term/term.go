@@ -314,15 +314,6 @@ func (r *Registry) Clear(id string) error {
 	return nil
 }
 
-// Placed records the row (from 1) a viewer's cursor is on once it has drawn a
-// terminal's history: what the first shell after a restart is told, if it
-// asks where its cursor is.
-func (r *Registry) Placed(id string, row int) {
-	if t := r.get(id); t != nil {
-		t.placed(row)
-	}
-}
-
 // Kill ends a terminal for good: its shell and everything started from it,
 // its viewers' attachments, and its snapshot. Each viewer is told it has gone.
 func (r *Registry) Kill(id string) {
@@ -508,21 +499,16 @@ type Terminal struct {
 	cols     int
 	rows     int
 
-	history  []byte // what an earlier session printed, from a snapshot
+	// history is what earlier sessions showed, from a snapshot: lines of
+	// text (screen.render), with no cursor moves to land anywhere but below
+	// what came before.
+	history  []byte
 	restored bool
-	// The first shell after a restart starts below the history, keeping the
-	// screen, and is told the row it starts on (answerRowLocked). firstRead is
-	// whether such a shell has yet to print: its first output is where it may
-	// ask where its cursor is. asked is whether it asked and has not been told;
-	// row is the row (from 1) the first viewer to draw the history said its
-	// cursor is on (placed), 0 until one says.
-	firstRead bool
-	asked     bool
-	row       int
-	ring      []byte
-	carry     []byte // the start of a UTF-8 sequence a read split
-	modes     modes
-	osc       oscScanner
+	ring     []byte  // this session's output as printed, replayed to a viewer attaching
+	screen   *screen // what this session's output shows, kept as lines in a snapshot
+	carry    []byte  // the start of a UTF-8 sequence a read split
+	modes    modes
+	osc      oscScanner
 
 	viewers map[string]*viewer
 	inUse   string // the viewer whose box the terminal is the size of; "" for none
@@ -546,19 +532,20 @@ type Terminal struct {
 func newTerminal(r *Registry, id string) *Terminal {
 	return &Terminal{
 		reg: r, id: id, createdAt: time.Now(), mu: newLock(), saving: newLock(), paced: make(chan struct{}, 1),
-		viewers: map[string]*viewer{}, cols: 80, rows: 24,
+		viewers: map[string]*viewer{}, cols: 80, rows: 24, screen: newScreen(80, 24),
 	}
 }
 
 // restore takes up where a snapshot left off.
 func (t *Terminal) restore(s snapshot) {
-	t.history = s.Scrollback
-	t.restored = len(s.Scrollback) > 0
 	t.cwd = s.Cwd
 	t.typed = s.Typed
 	if s.Cols > 0 && s.Rows > 0 {
-		t.cols, t.rows = s.Cols, s.Rows
+		t.cols, t.rows = clampSize(s.Cols, s.Rows)
 	}
+	t.history = historyOf(s.Scrollback, t.cols, t.rows)
+	t.restored = len(t.history) > 0
+	t.screen = newScreen(t.cols, t.rows)
 	if p, ok := findProfile(s.Profile); ok {
 		t.profile = p
 	}
@@ -594,7 +581,7 @@ func (t *Terminal) ensureRunning(opts EnsureOptions, created bool) error {
 	if t.gen > 0 {
 		// A new shell in a terminal that had one: what the old one printed
 		// stays above, and the new one starts on a clean line.
-		t.ringAppend([]byte(resetModes + "\r\n"))
+		t.keepLocked([]byte(resetModes + "\r\n"))
 		t.modes = modes{}
 	}
 	return t.startLocked(dir)
@@ -607,14 +594,10 @@ func (t *Terminal) startLocked(dir string) error {
 	if t.reg.cfg.Env != nil {
 		cmd.Env = t.reg.cfg.Env(cmd, terminalEnv(t.profile))
 	}
-	// The first shell after a restart starts below the history, without
-	// clearing it off the screen.
-	keepScreen := t.gen == 0 && t.restored
-	proc, err := startProcess(cmd, t.cols, t.rows, keepScreen)
+	proc, err := startProcess(cmd, t.cols, t.rows)
 	if err != nil {
 		return fmt.Errorf("could not start %s: %w", t.profile.Label, err)
 	}
-	t.firstRead, t.asked, t.row = keepScreen, false, 0
 	t.proc = proc
 	t.gen++
 	t.dir = dir
@@ -791,22 +774,7 @@ func (t *Terminal) output(b []byte, gen int) {
 	if t.gen != gen {
 		return
 	}
-	if t.firstRead {
-		// A question of where the cursor is, asked as the shell starts, is the
-		// terminal's to answer, once, with the row below the history the first
-		// viewer to draw it says (answerRowLocked): left to the viewers, each
-		// attached would answer it.
-		t.firstRead = false
-		if i := bytes.Index(b, cursorQuery); i >= 0 {
-			b = append(b[:i:i], b[i+len(cursorQuery):]...)
-			t.asked = true
-			t.answerRowLocked()
-			if len(b) == 0 {
-				return
-			}
-		}
-	}
-	t.ringAppend(b)
+	t.keepLocked(b)
 	bracketedBefore := t.modes.bracketedPaste()
 	t.modes.scan(b)
 	movedTo := ""
@@ -914,6 +882,17 @@ func (t *Terminal) flushCarryLocked() {
 		if !v.lagging {
 			v.deliver(Event{Data: data})
 		}
+	}
+}
+
+// keepLocked keeps what the shell printed: as printed, for a viewer attaching,
+// and as what it shows, for a snapshot. A program erasing the scrollback, as
+// `clear` does, erases it from every viewer, the history above included.
+func (t *Terminal) keepLocked(b []byte) {
+	t.ringAppend(b)
+	t.screen.write(b)
+	if t.screen.takeErasedScrollback() {
+		t.history = nil
 	}
 }
 
@@ -1073,6 +1052,7 @@ func (t *Terminal) clear() {
 	if i := bytes.LastIndexByte(t.ring, '\n'); i >= 0 {
 		t.ring = append([]byte{}, t.ring[i+1:]...)
 	}
+	t.screen.clearKeepingCursorLine()
 	t.dirty = true
 	for _, v := range t.viewers {
 		if v.lagging {
@@ -1083,35 +1063,8 @@ func (t *Terminal) clear() {
 		v.unacked = len(ev.Data) + len(ev.History)
 		v.deliver(ev)
 	}
-	// No viewer has a history left to draw: a shell that asks, or asked, where
-	// it starts below it is told the top row, where a cleared screen's cursor is.
-	t.row = 1
-	t.answerRowLocked()
 	t.mu.Unlock()
 	t.nudgePacing()
-}
-
-// placed is told by a viewer the row (from 1) its cursor is on once it has
-// drawn the history: where the first shell after a restart starts. The first
-// to say is believed; every viewer draws the same history at the same size.
-func (t *Terminal) placed(row int) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if row <= 0 || t.row != 0 {
-		return
-	}
-	t.row = row
-	t.answerRowLocked()
-}
-
-// answerRowLocked tells the shell the row it starts on, once it has asked and
-// a viewer has said. A shell that never asks is told nothing.
-func (t *Terminal) answerRowLocked() {
-	if !t.asked || t.row == 0 || t.proc == nil {
-		return
-	}
-	t.asked = false
-	_, _ = t.proc.Write(cursorAt(min(t.row, t.rows)))
 }
 
 // write types into the shell.
@@ -1192,6 +1145,7 @@ func (t *Terminal) setSizeLocked(cols, rows int) {
 		return
 	}
 	t.cols, t.rows = cols, rows
+	t.screen.resize(cols, rows)
 	t.dirty = true
 	for _, v := range t.viewers {
 		if !v.lagging {

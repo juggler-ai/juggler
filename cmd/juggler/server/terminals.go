@@ -252,9 +252,6 @@ func (s *Server) handleTerminalFrame(client RealtimeClient, typ frameType, raw [
 	case frameTermAck:
 		if req, ok := unmarshalWS[TermAckRequest](raw, string(typ)); ok {
 			reg.Ack(req.TermID, clientID, req.Bytes)
-			if req.Row > 0 {
-				reg.Placed(req.TermID, req.Row)
-			}
 		}
 	}
 }

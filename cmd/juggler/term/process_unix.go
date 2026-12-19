@@ -32,10 +32,7 @@ type unixProcess struct {
 	ended chan struct{} // closed once Wait has returned
 }
 
-// startPlatformProcess starts cmd on a pty. A pty passes on what the shell
-// prints and nothing more, so it never clears the screen: keepScreen asks for
-// nothing it does not already do.
-func startPlatformProcess(cmd *exec.Cmd, cols, rows int, _ bool) (process, error) {
+func startPlatformProcess(cmd *exec.Cmd, cols, rows int) (process, error) {
 	// Containment's parent-death signal where the kernel has one; the process
 	// group it would also ask for is the session's own here, since a session
 	// leader cannot be moved into a group.

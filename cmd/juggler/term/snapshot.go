@@ -16,7 +16,7 @@ import (
 
 // snapshot is what is kept of a terminal across a restart: two files in the
 // registry's folder, <id>.json for this and <id>.scrollback for what it
-// printed, so the scrollback is written as the bytes it was.
+// showed, as lines of text and colour (screen.render).
 type snapshot struct {
 	Profile string   `json:"profile"`
 	Cwd     string   `json:"cwd"`
@@ -51,11 +51,16 @@ func (r *Registry) saveSnapshot(t *Terminal) {
 		Profile: t.profile.ID, Cwd: t.cwd, Cols: t.cols, Rows: t.rows,
 		Typed: append([]string{}, t.typed...), SavedAt: time.Now().UTC().Format(time.RFC3339),
 	}
-	// The history an earlier session left, then this one's, ending in a
-	// terminal back in its starting modes so the next shell starts clean.
-	all := make([]byte, 0, len(t.history)+len(t.ring)+len(resetModes)+2)
+	// The history earlier sessions left, then what this one shows, as lines
+	// of text (screen.render), ending in a terminal back in its starting modes
+	// so the next shell starts clean.
+	shown := t.screen.render()
+	all := make([]byte, 0, len(t.history)+len(shown)+len(resetModes)+4)
 	all = append(all, t.history...)
-	all = append(all, t.ring...)
+	if len(t.history) > 0 && len(shown) > 0 {
+		all = append(all, "\r\n"...)
+	}
+	all = append(all, shown...)
 	t.mu.Unlock()
 
 	// Asking the system where the shell is can be slow; done without the lock.
@@ -126,6 +131,30 @@ func (r *Registry) snapshotIDs() []string {
 		}
 	}
 	return ids
+}
+
+// historyOf is the history a snapshot's scrollback shows, as lines of text.
+// Scrollback is read through a screen of the size it was saved at: what a
+// snapshot holds is lines already, which read back as themselves, but one
+// written as the bytes a shell printed is redrawn as what they showed. Blank
+// lines before the first that shows anything, which a screen drawn from a row
+// part-way down leaves, are dropped, and runs of them, which screens redrawn
+// and cleared leave, are closed up to one.
+func historyOf(scrollback []byte, cols, rows int) []byte {
+	if len(scrollback) == 0 {
+		return nil
+	}
+	s := newScreen(cols, rows)
+	s.write(scrollback)
+	lines := strings.Split(string(s.render()), "\r\n")
+	kept := make([]string, 0, len(lines))
+	for i, l := range lines {
+		if l == "" && (len(kept) == 0 || lines[i-1] == "") {
+			continue
+		}
+		kept = append(kept, l)
+	}
+	return []byte(strings.Join(kept, "\r\n"))
 }
 
 // writeAtomic replaces path with data, so a crash mid-write leaves the old file.

@@ -203,6 +203,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 				st.gitGraphs.Close()
 			}
 			s.topicHub().stop()
+			s.stopPathWatcher()
 			s.stopProjectWatchers()
 		}},
 

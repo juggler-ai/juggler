@@ -237,6 +237,11 @@ type Server struct {
 	// topicHub on first use.
 	topics     *topicHub
 	topicsOnce sync.Once
+	// pathWatch watches the files viewers name on the file topic (see
+	// file_topic.go), made by pathWatcher on first use.
+	pathWatch     *core.PathWatcher
+	pathWatchErr  error
+	pathWatchOnce sync.Once
 	// jobs is every job, running and lately ended (see jobs.go), made by
 	// jobHub on first use.
 	jobs     *jobs.Hub

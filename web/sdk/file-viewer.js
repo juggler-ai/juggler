@@ -72,6 +72,15 @@
  */
 
 /**
+ * How a newer version of a file differs from the one a viewer shows, for
+ * {@link FileViewer.update}: text added to the end, then lines left out from
+ * the start.
+ * @typedef {object} FileChange
+ * @property {string} [appended] - Text added to the end, its first line continuing the last line shown
+ * @property {number} [droppedLines] - Lines left out from the start once it was added
+ */
+
+/**
  * Per-call render context.
  * @typedef {object} RenderContext
  * @property {HTMLElement} [header] - Header region the viewer may add controls to (page count, zoom)
@@ -171,6 +180,7 @@ class FileViewer {
    */
   static METHOD_CONTEXT = {
     render:  'viewer',
+    update:  'viewer',
     extract: 'engine',
   };
 
@@ -234,6 +244,37 @@ class FileViewer {
     void host;
     void ctx;
     throw new Error('render() must be implemented by subclass');
+  }
+
+  /**
+   * Show a newer version of the file this instance rendered, in place.
+   * **Viewer realm.** Optional: return `true` once `host` shows `source`, or
+   * `false` (the default) to have the host render it afresh instead.
+   *
+   * A live surface calls it each time the file on disk changes — a log being
+   * written, a file the agent is editing — and a fresh render loses everything
+   * the reader had: their scroll position, their selection, a viewer's own
+   * state. A viewer that can change only what changed should; one that cannot
+   * loses nothing by declining. It is only asked when the same viewer class
+   * claims the new version, and must be synchronous: the host keeps the
+   * reader's place across a call that changes the DOM in one task.
+   *
+   * `change`, when the caller knows it, says how `source` differs from the
+   * version last shown: `appended` was added to its end, and then its first
+   * `droppedLines` lines were left out (`source.lineOffset` moving on by as
+   * many). A log grows that way, and a viewer that draws only that change
+   * does work in proportion to it rather than to the file. `source` is still
+   * the whole of the newer version, for a viewer that ignores the hint.
+   * @param {FileSource} source - The file's newer version
+   * @param {HTMLElement} host - The element `render` drew into
+   * @param {FileChange} [change] - How it differs from the version shown, when known
+   * @returns {boolean} Whether `host` now shows `source`
+   */
+  update(source, host, change) {
+    void source;
+    void host;
+    void change;
+    return false;
   }
 
   /**

@@ -22,6 +22,10 @@ the current release). The project follows semantic versioning.
 - The Pinboard's file editor matches each file's indentation and can wrap long lines
 - The file editor has a status line, a Markdown/HTML preview (⇧⌘V), and an unsaved-changes dot
 - Leaving the file editor with unsaved changes offers to save them, not just discard
+- File pins follow growing logs live, even outside the project or in ignored folders
+- File pins keep your scroll position when the file changes, and show terminal colours
+- File pins open files over 10 MB at their end instead of refusing them
+- Conversation footer's log button and Settings → Logs pin the log to follow live
 - Fixed the context meter showing the pre-compaction size until the next turn
 - Fixed ctrl-click in the files browser opening the file as well as its menu on macOS
 - Fixed Move to Trash failing on Windows for folders that contain subfolders

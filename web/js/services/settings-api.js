@@ -470,6 +470,19 @@ export function listLogs(policy = {}) {
 }
 
 /**
+ * One conversation's log among the files {@link listLogs} gave. Its id is the
+ * stable half of the file name (`<name>--<convID>.log`), so a renamed
+ * conversation still matches.
+ * @param {any[]} files - The files.
+ * @param {string} conversationId - The conversation.
+ * @returns {any|null} Its log file, or null when it has none yet.
+ */
+export function conversationLogFile(files, conversationId) {
+  if (!conversationId) return null;
+  return files.find((f) => f.group === 'conversations' && String(f.name).endsWith(`${conversationId}.log`)) || null;
+}
+
+/**
  * GET /api/logs/content: one log file from `offset` on.
  * @param {string} path - Absolute path of the log file.
  * @param {number} offset - Byte offset to read from.

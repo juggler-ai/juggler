@@ -63,6 +63,9 @@ export {
   // Several files in one request, held to the scope of the caller
   readFiles,
   MAX_READ_FILES_PATHS,
+  // A file for a viewer that keeps showing it: only what was added since
+  // the last read, or the file whole again when it was rewritten
+  followFile,
   uploadAssetBase64,
   // Text kept beside the conversation and named by id, such as an edit diff side
   uploadAssetText,

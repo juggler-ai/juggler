@@ -1528,6 +1528,7 @@
   "{sha} detached": "{sha} losgelöst",
   "{sha} is already pushed. Rewriting it means the branch can only be pushed by force afterwards.": "{sha} ist bereits gepusht. Wird er umgeschrieben, lässt sich der Branch danach nur noch erzwungen pushen.",
   "{shown, plural, one {First line of {total}.} other {First {shown} lines of {total}.}}": "{shown, plural, one {Erste Zeile von {total}.} other {Erste {shown} Zeilen von {total}.}}",
+  "{shown, plural, one {Last line of {total}.} other {Last {shown} lines of {total}.}}": "{shown, plural, one {Letzte Zeile von {total}.} other {Letzte {shown} Zeilen von {total}.}}",
   "{size} RAM": "{size} RAM",
   "{size} in {count, plural, one {# file} other {# files}}": "{size} in {count, plural, one {# Datei} other {# Dateien}}",
   "{size} | {count, plural, one {{count} line} other {{count} lines}}": "{size} | {count, plural, one {{count} Zeile} other {{count} Zeilen}}",

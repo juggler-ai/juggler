@@ -26,7 +26,7 @@
 import wsService from './websocket.js';
 import { clientOp } from './api.js';
 import jobsService from './jobs-service.js';
-import { createTopicsService } from './topics.js';
+import { createTopicsService, subscribe as subscribeTopic } from './topics.js';
 import { createTerminalsService } from './terminals.js';
 import { visibleWorkspaceId, onVisibleWorkspaceChange } from './visible-workspace.js';
 import { machineStatus, shellListeningPorts, shellListProcesses, shellStopProcess } from './ops-api.js';
@@ -598,6 +598,17 @@ export function createExtensionServices(host) {
         };
         wsService.on('file-change', handler);
         return tiedTo(signal, () => wsService.off('file-change', handler));
+      },
+      // The server's file topic, keyed by the path. A new connection may have
+      // missed a change, so it is reported as one.
+      watch: (path, listener) => {
+        if (typeof path !== 'string' || !path) throw new TypeError('watch needs a path');
+        if (signal.aborted) return () => {};
+        const tell = (/** @type {string} */ event) => notify(listener, [{ path, event }], 'a file change');
+        const stop = subscribeTopic('file', path,
+          (event) => tell(String(/** @type {any} */ (event)?.event || 'write')),
+          { onResync: () => tell('write') });
+        return tiedTo(signal, stop);
       },
     },
 

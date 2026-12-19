@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"golang.org/x/text/encoding/unicode"
@@ -226,7 +228,8 @@ func (s PathScope) Sanitize(requestedPath string) (string, error) {
 // (Sanitize). That lets the pin reach a file or folder outside the project root
 // whether the path is relative (e.g. ../sibling-repo) or absolute; the prior
 // absolute-only hatch silently dropped relative mentions back into the sandbox.
-// Out-of-root user-initiated access is logged for the audit trail.
+// Out-of-root user-initiated access is logged for the audit trail, once per
+// path (see logOutsideAccess).
 func (s PathScope) ResolveUserInitiated(requestedPath string, userInitiated bool) (string, error) {
 	if !userInitiated {
 		result, err := s.Resolve(requestedPath)
@@ -245,10 +248,41 @@ func (s PathScope) ResolveUserInitiated(requestedPath string, userInitiated bool
 			rootAbs = real
 		}
 		if !pathWithinRoot(abs, rootAbs) {
-			jlog.Info("ops: user-initiated out-of-workdir access: %s", abs)
+			logOutsideAccess(abs)
 		}
 	}
 	return abs, nil
+}
+
+// outsideAccessLogged is the set of paths outside the project whose
+// user-initiated access the log has recorded since the process started, and
+// outsideAccessCount how many it holds. maxOutsideAccessLogged is the most it
+// holds before it is emptied and starts again; a race there costs at most a
+// line logged twice.
+var (
+	outsideAccessLogged sync.Map // string → struct{}
+	outsideAccessCount  atomic.Int64
+)
+
+const maxOutsideAccessLogged = 4096
+
+// logOutsideAccess records, the first time only, that the user reached abs
+// outside the project. The audit trail is which paths a user's pins reached,
+// and one line per path says that. A line per read would also say it, but a
+// pin following a file reads it on every change, so a pin following the
+// server's own log would make each line the change that prompts the next read,
+// several times a second for as long as the pin is open.
+func logOutsideAccess(abs string) {
+	if _, seen := outsideAccessLogged.LoadOrStore(abs, struct{}{}); seen {
+		return
+	}
+	if outsideAccessCount.Add(1) > maxOutsideAccessLogged {
+		outsideAccessLogged.Clear()
+		outsideAccessCount.Store(0)
+		outsideAccessLogged.Store(abs, struct{}{})
+		outsideAccessCount.Add(1)
+	}
+	jlog.Info("ops: user-initiated out-of-workdir access: %s", abs)
 }
 
 // ResolveRead resolves a path for a read/search/tree op, honouring two escape

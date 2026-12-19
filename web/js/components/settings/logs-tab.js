@@ -10,8 +10,8 @@
 //   <https://www.gnu.org/licenses/agpl-3.0.html> for full terms.
 
 import { formatBytes } from '../../utils/format.js';
-import { addFilePath } from '../../utils/properties-panel-helpers.js';
-import { listLogs, getLogContent } from '../../services/settings-api.js';
+import { addFilePath, createPinControl } from '../../utils/properties-panel-helpers.js';
+import { listLogs, getLogContent, conversationLogFile } from '../../services/settings-api.js';
 import { t } from '../../../sdk/lib/i18n.js';
 
 /** Polling interval (ms) for tailing the selected log while the Logs tab is open. */
@@ -56,6 +56,8 @@ export class LogsTab {
     this._logTailBusy = false;
     /** @type {Promise<void>|null} @private - Resolves when this showing's first list+tail fetch has landed. */
     this._ready = null;
+    /** @type {HTMLElement|null} @private - The control pinning the selected log, while one is offered. */
+    this._pinControl = null;
   }
 
   /**
@@ -86,17 +88,14 @@ export class LogsTab {
    *
    * A deep link lands here immediately after `show()`, whose fetch is
    * deliberately not awaited — so without this wait there would be no file list
-   * to resolve the id against and the tab would sit on server.log. The conv id
-   * is the stable half of the file name (`<name>--<convID>.log`), so a renamed
-   * conversation still matches.
+   * to resolve the id against and the tab would sit on server.log.
    * @param {string} conversationId - Conversation whose log to select
    * @returns {Promise<boolean>} True if that log existed and is now shown
    */
   async revealEntry(conversationId) {
     if (!conversationId) return false;
     await this._ready;
-    const file = this._logFiles.find(
-      (f) => f.group === 'conversations' && String(f.name).endsWith(`${conversationId}.log`));
+    const file = conversationLogFile(this._logFiles, conversationId);
     if (!file) return false;
     this._selectLog(file.path);
     return true;
@@ -242,7 +241,8 @@ export class LogsTab {
 
   /**
    * Render the standard file-path control (copy + reveal-in-Finder) for the
-   * selected log into the #logs-filepath row, replacing any previous one.
+   * selected log into the #logs-filepath row, replacing any previous one, and
+   * beside the picker the control that pins the log to the Pinboard.
    * @private
    */
   _updateLogFilePathControl() {
@@ -250,6 +250,32 @@ export class LogsTab {
     if (!host) return;
     host.textContent = '';
     if (this._selectedLogPath) addFilePath(/** @type {HTMLElement} */ (host), this._selectedLogPath);
+    this._updatePinControl();
+  }
+
+  /**
+   * Offer to pin the selected log: a File pin follows it from its end as it is
+   * written, with all of the file to scroll back through and the viewer's own
+   * search, where this tab shows a short tail. The pin reads through the
+   * server, so a remote viewer is shown the server's log. Pinning closes the
+   * panel, which would otherwise cover the pin it just opened. Nothing is
+   * offered where there is no Pinboard to pin to (the sessions page).
+   * @private
+   */
+  _updatePinControl() {
+    this._pinControl?.remove();
+    this._pinControl = null;
+    const controls = this.host.querySelector('#logs-controls');
+    const path = this._selectedLogPath;
+    if (!controls || !path) return;
+    const control = createPinControl({ kind: 'file', path, presentation: 'live', follow: true });
+    if (!control) return;
+    control.classList.add('logs-pin');
+    control.addEventListener('click', () => {
+      /** @type {HTMLElement & {close?: () => void}} */ (this.host).close?.();
+    });
+    controls.appendChild(control);
+    this._pinControl = control;
   }
 
   /**

@@ -16,8 +16,8 @@
  *      unit or word that qualifies it, and a million-token window is stated in
  *      millions rather than as four digits of thousands.
  *   4. The button that opens this conversation's log rides with the time — the
- *      same reading, so the same visibility — and must name the conversation it
- *      belongs to when it deep-links into the Logs tab.
+ *      same reading, so the same visibility — and pins that log to follow it, or
+ *      with no log to pin deep-links into the Logs tab naming the conversation.
  *   5–6. Under en-XA, the meter and then the footer around it show no English.
  *   7. While a duplicate of this conversation is in flight, the Duplicate
  *      button is disabled and says so, so a second click has nothing to press.
@@ -30,8 +30,10 @@ import {
   initializeRegistries,
   createTestSession,
   createTestConversation,
-  assert
+  assert,
+  waitFor
 } from '../utilities/test-helpers.js';
+import pinboardView from '../../js/services/pinboard-view.js';
 import '../../js/components/conversation-footer.js';
 import '../../js/components/token-display.js';
 import { registerSettingsOpener } from '../../js/services/settings-launcher.js';
@@ -153,26 +155,55 @@ export async function runTests() {
     pill.remove();
   }
 
-  // --- 4: the log button names its own conversation ------------------------
+  // --- 4: the log button opens its own conversation's log -----------------
+  // Pinned as a File pin that follows the log from its end, when there is a
+  // log to pin and a Pinboard to pin it to; otherwise the Logs tab, on it.
   const logFooter = /** @type {any} */ (document.createElement('conversation-footer'));
   document.body.appendChild(logFooter);
   /** @type {(() => void)|null} */
   let restoreOpener = null;
+  const win = /** @type {any} */ (window);
+  const realFetch = win.fetch;
+  const realAddSource = pinboardView.addSource;
+  const realCanPin = pinboardView.canPin;
   try {
     const session = await createTestSession();
     const conversation = await createTestConversation(session);
     logFooter.setMessageThread(conversation.rootMessageThread);
+    const logPath = `/logs/session/chat--${conversation.id}.log`;
+    /** @type {any[]} */
+    let files = [{ group: 'conversations', name: `chat--${conversation.id}.log`, path: logPath, size: 10 }];
+    win.fetch = (/** @type {any} */ url, /** @type {any} */ init) => (/\/api\/logs(\?|$)/.test(String(url))
+      ? Promise.resolve({ ok: true, status: 200, json: async () => ({ files }) })
+      : realFetch(url, init));
 
     /** @type {Array<[string|undefined, any]>} */
     const opened = [];
     restoreOpener = registerSettingsOpener((tab, options) => { opened.push([tab, options]); });
+    /** @type {any[]} */
+    const pinned = [];
+    pinboardView.canPin = () => true;
+    pinboardView.addSource = async (/** @type {any} */ source) => {
+      pinned.push(source);
+      return /** @type {any} */ ({ id: 'pin_log', type: 'file', config: source });
+    };
 
-    /** @type {HTMLElement} */ (logFooter.querySelector('.footer-log-btn')).click();
-    assert(opened.length === 1, `one click opens settings once, got ${opened.length}`);
+    const button = /** @type {HTMLElement} */ (logFooter.querySelector('.footer-log-btn'));
+    button.click();
+    await waitFor(() => pinned.length + opened.length > 0, 'the log button to do something');
+    assert(opened.length === 0, `a log there is to pin was opened in settings instead: ${JSON.stringify(opened)}`);
+    assert(pinned.length === 1 && pinned[0].kind === 'file' && pinned[0].path === logPath
+      && pinned[0].presentation === 'live' && pinned[0].follow === true,
+    `the log is pinned live, followed from its end, got ${JSON.stringify(pinned)}`);
+    passed++;
+
+    // No log written yet: the Logs tab, named for this conversation — without
+    // the id it would open on server.log and leave the user hunting for theirs.
+    files = [{ group: 'server', name: 'server.log', path: '/logs/session/server.log', size: 10 }];
+    button.click();
+    await waitFor(() => opened.length > 0, 'the log button to open settings');
+    assert(pinned.length === 1, 'a conversation with no log pinned something');
     assert(opened[0][0] === 'logs', `on the Logs tab, got ${JSON.stringify(opened[0][0])}`);
-    // Without the id the Logs tab would open on server.log and leave the user
-    // hunting their conversation in the picker — the thing the button exists to
-    // avoid.
     assert(opened[0][1]?.conversationLog === conversation.id,
       `naming this conversation, got ${JSON.stringify(opened[0][1])}`);
     passed++;
@@ -180,6 +211,9 @@ export async function runTests() {
     failed++;
     errors.push(`log button: ${msg(e)}`);
   } finally {
+    win.fetch = realFetch;
+    pinboardView.addSource = realAddSource;
+    pinboardView.canPin = realCanPin;
     if (restoreOpener) restoreOpener();
     logFooter.remove();
   }

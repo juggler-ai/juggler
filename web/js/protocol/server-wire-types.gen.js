@@ -369,6 +369,15 @@
  */
 
 /**
+ * fileChangeEvent is one change to a watched file, coalesced: a burst of
+ * writes arrives as a few of these, the last saying what happened last.
+ * @typedef {object} FileChangeEvent
+ * @property {'file-change'} type
+ * @property {string} path - The key the viewer named
+ * @property {string} event - write, create, remove, rename
+ */
+
+/**
  * jobEvent is a job as it now stands, sent on each change and at its end.
  * @typedef {object} JobEvent
  * @property {'job'} type

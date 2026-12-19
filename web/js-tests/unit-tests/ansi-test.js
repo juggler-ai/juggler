@@ -169,5 +169,34 @@ export async function runTests(_ctx) {
     assert(pre.querySelectorAll('span').length === 1, 'only the second render remains');
   });
 
+  // The highlighter's `ansi` language — a log full of colour codes in a file
+  // viewer — takes markup, so the same rendering is built as HTML.
+  const { ansiToHtml } = await import('../../sdk/lib/ansi.js');
+  const { highlightCodeLines } = await import('../../sdk/lib/syntax-highlight.js');
+
+  run('ansiToHtml escapes text, and styles a run as ansiToFragment does', () => {
+    const text = `a<b & "c" ${ESC}[1;31mred${ESC}[0m ${ESC}[2Kend`;
+    const html = ansiToHtml(text);
+    const fromHtml = document.createElement('pre');
+    fromHtml.innerHTML = html;
+    assert(fromHtml.textContent === stripAnsi(text), `visible text: ${JSON.stringify(fromHtml.textContent)}`);
+    const span = fromHtml.querySelector('span');
+    const reference = render(text).querySelector('span');
+    assert(!!span && span.textContent === 'red', `span: ${span?.outerHTML}`);
+    assert(!!span && span.style.cssText === reference?.style.cssText,
+      `styled ${JSON.stringify(span?.style.cssText)}, the fragment styles ${JSON.stringify(reference?.style.cssText)}`);
+    assert(fromHtml.querySelectorAll('span').length === 1, `markup was ${html}`);
+  });
+
+  run('a colour set on one line of a log carries onto the next, as a terminal carries it', () => {
+    const lines = highlightCodeLines(`${ESC}[32mok\nstill green${ESC}[0m\nplain`, 'ansi');
+    assert(lines.length === 3, `lines: ${JSON.stringify(lines)}`);
+    const second = document.createElement('span');
+    second.innerHTML = lines[1] ?? '';
+    assert(second.querySelector('span')?.style.color === 'var(--ansi-fg-green)' && second.textContent === 'still green',
+      `the second line reads ${lines[1]}`);
+    assert(lines[2] === 'plain', `the line after the reset is plain, got ${lines[2]}`);
+  });
+
   return { passed, failed, errors };
 }

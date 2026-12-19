@@ -17,7 +17,7 @@
  * @module lib/live-file
  */
 
-import { readFile, getTree } from 'juggler/ops';
+import { readFile, getTree, followFile } from 'juggler/ops';
 import { formatFileSizeForDisplay, injectFileContentStyles } from 'juggler/item-utils';
 import { fileSourceFromReadResult } from 'juggler/file-source';
 import { createElement, createFileView } from 'juggler/ui';
@@ -47,6 +47,7 @@ injectFileContentStyles();
  * @property {string} [readMode] - Human-readable read-mode description
  * @property {string} [mime] - Mime type reported by the read op ('' when unknown)
  * @property {boolean} [isBinary] - True when the bytes are not text; the file's viewer decides what to do with them
+ * @property {boolean} [tail] - True when `content` is the end of a file too long to read whole, starting at `lineOffset`
  */
 
 /**
@@ -132,7 +133,16 @@ export async function fetchLiveFile(path, options = {}) {
     }
   }
 
-  const r = read;
+  return liveResultOf(read, path);
+}
+
+/**
+ * A file read as a {@link LiveFileResult}.
+ * @param {Partial<import('../../../js/services/ops-api.js').ReadFileLoadResult>} r - What the read op answered.
+ * @param {string} path - The path asked for.
+ * @returns {LiveFileResult} The result.
+ */
+function liveResultOf(r, path) {
   return {
     path: r.path || path,
     isDirectory: false,
@@ -149,6 +159,120 @@ export async function fetchLiveFile(path, options = {}) {
     // right reader rather than treating it as an empty text file.
     mime: r.mime || '',
     isBinary: r.isBinary === true,
+  };
+}
+
+/**
+ * What a follow read found: the file to show afresh (`reset`), text to add to
+ * the end of what is shown (`append`), or nothing new (`same`). `cursor` goes
+ * back with the next read; '' means the next read is of the file whole.
+ * @typedef {{mode: 'reset', cursor: string, result: LiveFileResult}
+ *   | {mode: 'append', cursor: string, text: string, size: number}
+ *   | {mode: 'same', cursor: string}} LiveFollowRead
+ */
+
+/**
+ * Read a file for a surface that keeps showing it — the File pin — sending only
+ * what it does not already have. Hand back the `cursor` the last read gave, or
+ * none for the file whole; the answer is what to do with what is shown. A
+ * file too long to read whole comes back as its end (`result.tail`), numbered
+ * from where that is. A folder comes back as `{isDirectory: true}` and nothing
+ * else: whoever shows it lists it. Like {@link fetchLiveFile}, it never throws:
+ * a read that fails is a reset to `exists: false` with the reason.
+ * @param {string} path - The file.
+ * @param {string} cursor - What the last read gave, or '' for the file whole.
+ * @param {{signal?: AbortSignal, userInitiated?: boolean}} [options] - Abort
+ *   signal, and whether the path came from a user gesture.
+ * @returns {Promise<LiveFollowRead>} What to show.
+ */
+export async function followLiveFile(path, cursor, options = {}) {
+  /** @type {import('../../../js/services/ops-api.js').ReadFileFollowResult} */
+  let r;
+  try {
+    r = await followFile({ path, userInitiated: options.userInitiated === true, ...(cursor ? { cursor } : {}) }, options.signal);
+  } catch (err) {
+    if (!options.signal?.aborted) console.error(`[LiveFile] Couldn't load ${path}:`, err);
+    return { mode: 'reset', cursor: '', result: { path, isDirectory: false, exists: false, content: '', error: errorText(err) } };
+  }
+  if (r.mode === 'append') return { mode: 'append', cursor: r.cursor || '', text: r.text || '', size: r.size || 0 };
+  if (r.mode === 'same') return { mode: 'same', cursor: r.cursor || '' };
+  if (r.isDirectory === true) {
+    return { mode: 'reset', cursor: '', result: { path, isDirectory: true, exists: true, content: '' } };
+  }
+  return { mode: 'reset', cursor: r.cursor || '', result: { ...liveResultOf(r, path), ...(r.tail ? { tail: true } : {}) } };
+}
+
+/**
+ * How many lines a text has, as the read op counts them: one more than its
+ * line feeds.
+ * @param {string} text - The text.
+ * @returns {number} Its line count.
+ */
+function lineCountOf(text) {
+  return lineFeedsIn(text) + 1;
+}
+
+/**
+ * @param {string} text - The text.
+ * @param {number} [end] - Where to stop counting; the end of the text when absent.
+ * @returns {number} How many line feeds it has before `end`.
+ */
+function lineFeedsIn(text, end = text.length) {
+  let count = 0;
+  for (let at = text.indexOf('\n'); at !== -1 && at < end; at = text.indexOf('\n', at + 1)) count++;
+  return count;
+}
+
+/**
+ * The most text a followed file keeps, and what it is cut back to when it
+ * passes that: the end of a log that grows while it is shown is kept, never
+ * all of it. Cutting back further than the limit means a cut, which reads the
+ * whole text once, is paid for every few megabytes of growth rather than on
+ * every line. The read op hands a viewer up to 10 MB of a file whole, so a
+ * file read whole is cut only once it has grown well past that.
+ */
+export const FOLLOW_LIMITS = Object.freeze({ maxChars: 12 << 20, keepChars: 8 << 20 });
+
+/**
+ * A followed file with text added to its end: `result` grown by `text`, and
+ * cut back to its last whole lines when it has passed `limits.maxChars`.
+ * Counting is in proportion to `text`, never to what is already held, except
+ * when it is cut. A file once cut is shown as its end (`tail`), numbered on
+ * from the lines left out.
+ * @param {LiveFileResult} result - What is shown.
+ * @param {string} text - What was added to the file.
+ * @param {number} size - The file's size now, in bytes.
+ * @param {{maxChars: number, keepChars: number}} [limits] - The most text kept, and what it is cut back to.
+ * @returns {{result: LiveFileResult, droppedLines: number}} The grown file, and how many lines were left out from its start.
+ */
+export function grownLiveFile(result, text, size, limits = FOLLOW_LIMITS) {
+  let content = result.content + text;
+  let lineCount = (result.lineCount || lineCountOf(result.content)) + lineFeedsIn(text);
+  let lineOffset = result.lineOffset || 1;
+  let droppedLines = 0;
+  if (content.length > limits.maxChars) {
+    // From the first line that starts within the last keepChars; failing one,
+    // from the last line, which is all a single line that long leaves to keep.
+    let cut = content.indexOf('\n', content.length - limits.keepChars - 1);
+    if (cut === -1 || cut === content.length - 1) cut = content.lastIndexOf('\n', content.length - 2);
+    if (cut !== -1) {
+      droppedLines = lineFeedsIn(content, cut + 1);
+      content = content.slice(cut + 1);
+      lineOffset += droppedLines;
+      lineCount -= droppedLines;
+    }
+  }
+  return {
+    result: {
+      ...result,
+      content,
+      size,
+      lineCount,
+      lineOffset,
+      totalLines: lineOffset - 1 + lineCount,
+      ...(droppedLines > 0 || result.tail ? { tail: true } : {}),
+    },
+    droppedLines,
   };
 }
 
@@ -214,7 +338,8 @@ export function liveFileInfo(result) {
  *   the spelling a reference to a selection should print, and where the
  *   viewer's Source / Preview controls go (`<file-view>`'s `viewActions`). A
  *   function hears an empty list for a body no viewer draws.
- * @returns {void}
+ * @returns {any} The `<file-view>` the file was handed to, whose `update` shows
+ *   it a newer version in place; null for a body no viewer draws.
  */
 export function renderLiveFileBody(container, result, options = {}) {
   const absolutePath = options.absolutePath || result.path || '';
@@ -227,12 +352,12 @@ export function renderLiveFileBody(container, result, options = {}) {
     container.appendChild(createElement('div', 'file-content-not-found', result.error
       ? t("Couldn't read {path}: {error}", { path: absolutePath, error: result.error })
       : t('File not found: {path}', { path: absolutePath })));
-    return;
+    return null;
   }
 
   if (result.isDirectory) {
     container.appendChild(createElement('pre', 'file-content-tree', result.content || t('(empty)')));
-    return;
+    return null;
   }
 
   const view = /** @type {any} */ (createFileView());
@@ -244,6 +369,7 @@ export function renderLiveFileBody(container, result, options = {}) {
   if (options.viewActions !== undefined) view.viewActions = options.viewActions;
   view.setSource(liveFileSource(result, absolutePath, options));
   container.appendChild(view);
+  return view;
 }
 
 /**

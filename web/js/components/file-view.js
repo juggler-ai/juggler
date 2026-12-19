@@ -34,6 +34,15 @@ class FileView extends JugglerElement {
     this._source = null;
     /** @type {(() => void)|null} @private */
     this._teardown = null;
+    /**
+     * The viewer that drew what is shown, and the element it drew into, for
+     * {@link update}. Null while nothing a viewer drew is shown.
+     * @type {any}
+     * @private
+     */
+    this._viewer = null;
+    /** @type {HTMLElement|null} @private */
+    this._host = null;
     /** @type {AbortController|null} @private */
     this._abort = null;
     /**
@@ -87,6 +96,45 @@ class FileView extends JugglerElement {
     if (this.isConnected) void this.render();
   }
 
+  /**
+   * Show a newer version of the file on display: in place, through the
+   * viewer's `update`, when the viewer that drew the old version claims the
+   * new one and can take it; else by rendering afresh. In place keeps what the
+   * reader had — their scroll position, their selection — which is the point of
+   * a live surface calling this rather than {@link setSource}. A view drawing
+   * its own path header renders afresh, so the size and line count it states
+   * are the new version's. `change` is handed on to the viewer: see
+   * `FileViewer.update`.
+   * @param {import('../../sdk/file-source.js').FileSource} source - The newer version
+   * @param {import('../../sdk/file-viewer.js').FileChange} [change] - How it differs from what is shown, when known
+   * @returns {Promise<boolean>} Whether it was shown in place; settles once it is shown either way
+   */
+  async update(source, change) {
+    const viewer = this._viewer;
+    const host = this._host;
+    const token = this._renderToken;
+    if (viewer && host && this.isConnected && !this.showPath && source.exists !== false
+      && typeof viewer.update === 'function') {
+      await fileViewerRegistry.ensureInitialized();
+      if (token === this._renderToken
+        && fileViewerRegistry.resolve(toDescriptor(source)) === viewer.constructor) {
+        let shown = false;
+        try {
+          shown = viewer.update(source, host, change) === true;
+        } catch (err) {
+          console.error('[file-view] viewer update failed:', err);
+        }
+        if (shown) {
+          this._source = source;
+          return true;
+        }
+      }
+    }
+    this._source = source;
+    if (this.isConnected) await this.render();
+    return false;
+  }
+
   connectedCallback() {
     if (this._source && !this._teardown) void this.render();
   }
@@ -104,6 +152,8 @@ class FileView extends JugglerElement {
    */
   _cleanup() {
     this._renderToken++;
+    this._viewer = null;
+    this._host = null;
     if (this._abort) {
       this._abort.abort();
       this._abort = null;
@@ -217,6 +267,8 @@ class FileView extends JugglerElement {
         return;
       }
       this._teardown = typeof teardown === 'function' ? teardown : null;
+      this._viewer = viewer;
+      this._host = host;
     } catch (err) {
       if (token !== this._renderToken) return;
       console.error('[file-view] viewer render failed:', err);

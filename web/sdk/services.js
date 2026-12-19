@@ -22,18 +22,29 @@
  */
 
 /**
- * Notification that files on disk changed, for a surface showing one of them. Only
- * files inside the open project are reported, and hidden files are not: the
- * watcher is rooted at the project and skips dot-files. A surface on anything else
- * will hear nothing, so offer the user a way to re-read rather than trusting this
- * to be complete. Do not poll for changes it does not report. The one exception
- * is a surface whose path does not exist yet: it may stat that path, backing off,
- * while it is visible and until something appears. Changes to an existing
- * file still come only from this service or from the user.
+ * Notification that files on disk changed, for a surface showing one of them.
+ *
+ * `onChange` is the project's own watcher: every file inside the open project,
+ * except gitignored ones and anything hidden (it is rooted at the project and
+ * skips dot-files). `watch` is for one file anywhere — outside the project, in a
+ * gitignored folder such as `build/`, in a dot-directory — and is how a surface
+ * showing a single file hears of it wherever it is. A surface on a folder outside
+ * what `onChange` covers will hear nothing, so offer the user a way to re-read
+ * rather than trusting this to be complete. Do not poll for changes neither
+ * reports. The one exception is a surface whose path does not exist yet: it may
+ * stat that path, backing off, while it is visible and until something appears.
  * @typedef {object} FilesService
  * @property {(listener: (changes: FileChange[]) => void) => (() => void)} onChange -
  *   Watch for file changes. Returns an unsubscribe function; the host also drops
  *   the subscription when what it was handed for ends, so forgetting it leaks nothing.
+ * @property {(path: string, listener: (change: FileChange) => void) => (() => void)} [watch] -
+ *   Watch one file, by its absolute path, wherever it is. Bursts arrive
+ *   coalesced, about ten a second at most, so re-read on each rather than counting
+ *   them. Its folder must exist; a file not there yet is reported when it
+ *   arrives, and one replaced by an atomic save or a log rotation goes on being
+ *   watched. After a lost connection a change is reported, since one may have
+ *   been missed. Absent from hosts that predate it. Returns an unsubscribe
+ *   function; the host also drops it when what it was handed for ends.
  */
 
 /**

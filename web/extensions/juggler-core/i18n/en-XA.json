@@ -1528,6 +1528,7 @@
   "{sha} detached": "[{sha} ðéţåçĥéð ···]",
   "{sha} is already pushed. Rewriting it means the branch can only be pushed by force afterwards.": "[{sha} îš åļŕéåðý þûšĥéð. Ŕéŵŕîţîñĝ îţ ɱéåñš ţĥé ƀŕåñçĥ çåñ öñļý ƀé þûšĥéð ƀý ƒöŕçé åƒţéŕŵåŕðš. ·························]",
   "{shown, plural, one {First line of {total}.} other {First {shown} lines of {total}.}}": "[{shown, plural, one {Ƒîŕšţ ļîñé öƒ {total}.} other {Ƒîŕšţ {shown} ļîñéš öƒ {total}.}} ····]",
+  "{shown, plural, one {Last line of {total}.} other {Last {shown} lines of {total}.}}": "[{shown, plural, one {Ļåšţ ļîñé öƒ {total}.} other {Ļåšţ {shown} ļîñéš öƒ {total}.}} ····]",
   "{size} RAM": "[{size} ŔÅṀ ·]",
   "{size} in {count, plural, one {# file} other {# files}}": "[{size} îñ {count, plural, one {# ƒîļé} other {# ƒîļéš}} ··]",
   "{size} | {count, plural, one {{count} line} other {{count} lines}}": "[{size} | {count, plural, one {{count} ļîñé} other {{count} ļîñéš}} ··]",

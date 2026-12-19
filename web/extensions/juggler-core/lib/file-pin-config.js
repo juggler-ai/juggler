@@ -107,9 +107,12 @@ function resolveAgainst(path, root) {
  * same file named relative and absolute is one pin. Without one — the viewer
  * normalizing a stored config — a relative path stays relative and is resolved
  * against the project when it is read.
+ *
+ * `follow` marks a file read from its end, as a log is: it opens at the end and
+ * stays there as the file grows. A folder has no end, so it never carries it.
  * @param {Record<string, unknown>} parameters - The parameters to check.
  * @param {import('juggler/pinboard-item-type').PinRequestOrigin} [origin] - Who is asking, when the agent is.
- * @returns {{path: string, isDirectory?: boolean, agentRequested?: boolean}|null} Normalized config, or null.
+ * @returns {{path: string, isDirectory?: boolean, agentRequested?: boolean, follow?: boolean}|null} Normalized config, or null.
  */
 export function normalizeFilePinParameters(parameters, origin) {
   const raw = typeof parameters?.path === 'string' ? parameters.path.trim() : '';
@@ -122,6 +125,7 @@ export function normalizeFilePinParameters(parameters, origin) {
     path,
     ...(isDirectory ? { isDirectory: true } : {}),
     ...(parameters?.agentRequested === true ? { agentRequested: true } : {}),
+    ...(parameters?.follow === true && !isDirectory ? { follow: true } : {}),
   };
 }
 

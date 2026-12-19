@@ -228,7 +228,10 @@ class PathPin extends PinboardItemType {
 }
 
 /** What the WatcherPin was told about files changing, and how it was mounted. */
-const watcherCalls = { changes: /** @type {any[]} */ ([]), unsubscribes: 0 };
+const watcherCalls = { changes: /** @type {any[]} */ ([]), watched: /** @type {any[]} */ ([]), unsubscribes: 0 };
+
+/** The one file the WatcherPin watches by itself, outside any project. */
+const WATCHED_FILE = '/elsewhere/server.log';
 
 /** A type that subscribes to file changes, for the host's half of that service. */
 class WatcherPin extends PinboardItemType {
@@ -248,10 +251,14 @@ class WatcherPin extends PinboardItemType {
     const stop = pinContext.services.files.onChange((changes) => {
       watcherCalls.changes.push(...changes);
     });
+    const stopFile = pinContext.services.files.watch?.(WATCHED_FILE, (change) => {
+      watcherCalls.watched.push(change);
+    });
     return {
       teardown: () => {
         watcherCalls.unsubscribes++;
         stop();
+        stopFile?.();
       },
     };
   }
@@ -2583,6 +2590,41 @@ export async function runTests(_ctx) {
         assert(watcherCalls.changes.length === 0,
           'a torn-down pin is not still listening');
       } finally {
+        teardown();
+      }
+    });
+
+    await run('the host watches one file for a pin through the file topic, and stops with the pin', async () => {
+      watcherCalls.watched.length = 0;
+      /** @type {{topic: string, keys: string[]}[]} */
+      const frames = [];
+      const originalSend = wsService.sendSubscriptions;
+      wsService.sendSubscriptions = /** @type {any} */ ((/** @type {string} */ topic, /** @type {string[]} */ keys) => {
+        frames.push({ topic, keys: [...keys] });
+      });
+      const fileFrames = () => frames.filter((f) => f.topic === 'file');
+      const { teardown } = await mountShell([{ id: 'pin_fw', type: 'watcher', config: {} }]);
+      try {
+        pinboardView.open();
+        await nextTask();
+        const asked = fileFrames().at(-1);
+        assert(asked?.keys.includes(WATCHED_FILE),
+          `the server is asked for the file by its path, got ${JSON.stringify(fileFrames())}`);
+
+        wsService._emit('topic-event', {
+          type: 'topic-event', topic: 'file', key: WATCHED_FILE,
+          event: { type: 'file-change', path: WATCHED_FILE, event: 'rename' },
+        });
+        assert(watcherCalls.watched.length === 1 && watcherCalls.watched[0].path === WATCHED_FILE
+          && watcherCalls.watched[0].event === 'rename',
+        `the pin hears the change, as a FileChange, got ${JSON.stringify(watcherCalls.watched)}`);
+
+        pinboardView.setActivePin(null);
+        await nextTask();
+        assert(!(fileFrames().at(-1)?.keys || []).includes(WATCHED_FILE),
+          `a torn-down pin's file is no longer asked for, got ${JSON.stringify(fileFrames().at(-1))}`);
+      } finally {
+        wsService.sendSubscriptions = originalSend;
         teardown();
       }
     });

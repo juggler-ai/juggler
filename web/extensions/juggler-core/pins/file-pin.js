@@ -11,7 +11,7 @@ import {
 } from 'juggler/ui';
 import { createFileSource } from 'juggler/file-source';
 import { stat } from 'juggler/ops';
-import { fetchLiveFile, renderLiveFileBody } from '../lib/live-file.js';
+import { followLiveFile, grownLiveFile, liveFileSource, renderLiveFileBody } from '../lib/live-file.js';
 import { MAX_EDITABLE_BYTES, openFileEditSession, wrapsByDefault } from '../lib/file-pin-editor.js';
 import { formatIndentation, parseIndentation } from '../lib/editor-indent.js';
 import { withShortcut } from '../lib/editor-status-bar.js';
@@ -93,6 +93,9 @@ injectStylesOnce('file-pin-styles', `
  * file and pins it in one turn, the two run in parallel, and the pin reads first.
  */
 const ARRIVAL_CHECK_MS = [250, 500, 1000, 2000, 5000];
+
+/** What the reader does to move a view themselves: scroll it, or reach into it. */
+const READER_MOVES = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
 
 /**
  * FilePin — a file kept where it can be seen.
@@ -218,6 +221,18 @@ class FilePin extends PinboardItemType {
   }
 
   /**
+   * A file asked to be followed that is already pinned is followed from then on.
+   * @param {Record<string, unknown>} existing - The pin's stored config.
+   * @param {Record<string, unknown>} requested - The request.
+   * @returns {Record<string, unknown>|null} The config to store, or null to only reveal it.
+   */
+  revisit(existing, requested) {
+    return requested?.follow === true && existing?.follow !== true && existing?.isDirectory !== true
+      ? { ...existing, follow: true }
+      : null;
+  }
+
+  /**
    * A pin put away mid-edit keeps its document in its view state, and that
    * document is all there is of the work until it is saved.
    * @param {unknown} viewState - What the pin's `saveViewState` gave.
@@ -272,10 +287,9 @@ class FilePin extends PinboardItemType {
   }
 
   /**
-   * Show the file, and keep showing it: a change to it on disk re-reads, and so
-   * does `Refresh` for the changes the watcher cannot see. A path with nothing at
-   * it is checked again until something arrives, because the watcher cannot see
-   * every path.
+   * Show the file, and keep showing it: a change to it on disk re-reads, wherever
+   * the file is, and so does `Refresh`. A path with nothing at it is checked
+   * again until something arrives, because no watcher sees a missing folder.
    * @param {HTMLElement} container - The body to fill.
    * @param {import('juggler/pinboard-item-type').PinContext} pinContext - The pin and its context.
    * @returns {import('juggler/pinboard-item-type').PinController} The controller.
@@ -336,6 +350,41 @@ class FilePin extends PinboardItemType {
       browser?.teardown();
       browser = null;
       browserRoot = '';
+    };
+
+    /**
+     * The file watched by itself, wherever it is, and what stops that. The
+     * project's change feed covers neither a file outside the project nor one
+     * it ignores — a log under `build/`, a file in `/tmp` — so a file pin also
+     * names its file to the server, and hears it change wherever it lives. The
+     * two feeds overlap inside the project, and the refresh's settling makes
+     * one read of both.
+     */
+    let watchedFile = '';
+    let stopFileWatch = () => {};
+
+    /**
+     * The file drawn in the body, while it is: its path, the `<file-view>` it
+     * was handed to, what was read, and the cursor that read gave, which the
+     * next read hands back to be sent only what changed.
+     * @type {{path: string, view: any, result: import('../lib/live-file.js').LiveFileResult, cursor: string}|null}
+     */
+    let shown = null;
+    /**
+     * The note saying how much of the file is shown, while there is one.
+     * @type {HTMLElement|null}
+     */
+    let note = null;
+    /** @param {string} path - The file to watch, or '' for none. */
+    const watchFile = (path) => {
+      if (path === watchedFile) return;
+      stopFileWatch();
+      stopFileWatch = () => {};
+      watchedFile = path;
+      if (!path || !context.services.files.watch) return;
+      stopFileWatch = context.services.files.watch(path, () => {
+        if (!browser) refresh.schedule();
+      });
     };
 
     /**
@@ -468,6 +517,7 @@ class FilePin extends PinboardItemType {
       body.toggleAttribute('data-code-ref-absolute', !relative);
       const userInitiated = userMade(context.pin.config);
       if (!userInitiated && !insideProject(relative)) {
+        watchFile('');
         dropBrowser();
         offerViews([]);
         body.replaceChildren(outsideNotice(context));
@@ -479,7 +529,16 @@ class FilePin extends PinboardItemType {
         browser.refresh();
         return;
       }
-      if (!browser) body.replaceChildren(createElement('div', 'file-content-loading', t('Loading…')));
+      // A pin that says it is of a folder is shown in a browser, which watches
+      // its own folders.
+      watchFile(context.pin.config.isDirectory === true ? '' : path);
+      // The file already drawn, when it is this one: it is shown what changed,
+      // and stays on screen until then rather than blinking to a placeholder.
+      const prior = shown && shown.path === path && shown.view.isConnected ? shown : null;
+      if (!browser && !prior) {
+        shown = null;
+        body.replaceChildren(createElement('div', 'file-content-loading', t('Loading…')));
+      }
 
       // A pin that says it is of a folder is checked for one, and shown in a
       // browser if it is there. One that does not say is read, and the read's
@@ -500,42 +559,160 @@ class FilePin extends PinboardItemType {
         }
       }
 
-      const result = await fetchLiveFile(path, {
-        signal: context.signal,
-        whole: true,
-        userInitiated,
-      });
+      // Only what the pin does not already have is sent: what was added to the
+      // end, or nothing, or — when the file was rewritten, truncated or
+      // rotated — the file whole again.
+      const reply = await followLiveFile(path, prior?.cursor || '', { signal: context.signal, userInitiated });
       if (!refresh.isCurrent(mine) || !live() || editing) return;
+      const sourceOptions = { conversationId: context.active?.conversation?.id, userInitiated };
+
+      if (reply.mode !== 'reset') {
+        // A cursor is only sent with a drawn file, so this answer is about it —
+        // unless the body was replaced while it was on its way.
+        if (!prior || shown !== prior || !prior.view.isConnected) {
+          shown = null;
+          refresh.schedule();
+          return;
+        }
+        prior.cursor = reply.cursor;
+        if (reply.mode === 'same') return;
+        // Grown at the end, as a log is: the viewer is told only what was
+        // added, and what was left out from the start to keep the end of a log
+        // that keeps growing, so following one costs what it wrote. A reader at
+        // the end stays there.
+        const { result, droppedLines } = grownLiveFile(prior.result, reply.text, reply.size);
+        prior.result = result;
+        await keepPlace(true, () => prior.view.update(liveFileSource(result, path, sourceOptions),
+          { appended: reply.text, droppedLines }), droppedLines);
+        if (refresh.isCurrent(mine) && live()) drawn(result);
+        return;
+      }
+
+      const result = reply.result;
       if (result.isDirectory && result.exists) {
+        shown = null;
+        watchFile('');
         showBrowser(path, userInitiated);
         return;
       }
       dropBrowser();
 
-      renderLiveFileBody(body, result, {
-        absolutePath: path,
-        conversationId: context.active?.conversation?.id,
-        userInitiated,
-        codeRefPath: relative || path,
-        codeRefAbsolute: !relative,
-        viewActions: offerViews,
-      });
+      if (prior && shown === prior && result.exists) {
+        // Rewritten in place: shown where the reader was, not followed to the end.
+        prior.result = result;
+        prior.cursor = reply.cursor;
+        await keepPlace(false, () => prior.view.update(liveFileSource(result, path, sourceOptions)));
+        if (!refresh.isCurrent(mine) || !live()) return;
+      } else {
+        const view = renderLiveFileBody(body, result, {
+          absolutePath: path,
+          ...sourceOptions,
+          codeRefPath: relative || path,
+          codeRefAbsolute: !relative,
+          viewActions: offerViews,
+        });
+        shown = view ? { path, view, result, cursor: reply.cursor } : null;
+        note = null;
+        if (view && context.pin.config.follow === true) land(view);
+      }
       if (!result.exists) awaitArrival(mine, !result.error);
-      // Every other body this read can draw offers no Edit, and says so through
-      // offerViews; this one says whether it does here. The host redraws the
-      // toolbar only when what it offers changed.
-      editable = result.exists && !result.isDirectory && !result.isBinary
+      drawn(result);
+    };
+
+    /**
+     * Say what the file just drawn offers, and whether it is all of it. Every
+     * other body a read can draw offers no Edit, and says so through
+     * offerViews; this one says whether it does here. The host redraws the
+     * toolbar only when what it offers changed.
+     * @param {import('../lib/live-file.js').LiveFileResult} result - What is drawn.
+     */
+    const drawn = (result) => {
+      editable = result.exists && !result.isDirectory && !result.isBinary && !result.tail
         && (result.size || 0) <= MAX_EDITABLE_BYTES;
       context.actionsChanged?.();
 
-      // The pin asks for the whole file, so this only speaks up when the read
-      // op cut the file short anyway — over the size a read will return at all.
-      const shown = result.lineCount || 0;
+      // A file too long to read whole is shown from as far back as a read
+      // returns, and says so above it. Anything else the pin asks for whole, so
+      // the other note only speaks when a read cut it short anyway.
+      const count = result.lineCount || 0;
       const total = result.totalLines || 0;
-      if (!result.isDirectory && shown && total > shown) {
-        body.appendChild(createElement('div', 'file-pin__note',
-          t('{shown, plural, one {First line of {total}.} other {First {shown} lines of {total}.}}', { shown, total })));
+      let words = '';
+      if (result.tail && count && total > count) {
+        words = t('{shown, plural, one {Last line of {total}.} other {Last {shown} lines of {total}.}}', { shown: count, total });
+      } else if (!result.isDirectory && count && total > count) {
+        words = t('{shown, plural, one {First line of {total}.} other {First {shown} lines of {total}.}}', { shown: count, total });
       }
+      if (!words) {
+        note?.remove();
+        note = null;
+        return;
+      }
+      if (!note || !note.isConnected) {
+        note = createElement('div', 'file-pin__note');
+        if (result.tail) body.prepend(note);
+        else body.appendChild(note);
+      }
+      note.textContent = words;
+    };
+
+    /**
+     * Change what is drawn without losing the reader's place. The pinboard's
+     * body is what scrolls, and a body that is briefly shorter while the
+     * change lands would pull it up, so the body is held at its height until
+     * the change is in. A reader at the end of a file that grew is taken to
+     * the new end, as a terminal following a log does; anyone else is left
+     * on the lines they were reading — moved up as many rows as were left out
+     * above them, every row being one line tall.
+     * @param {boolean} follow - Whether the change only grew the file at the end.
+     * @param {() => Promise<unknown>} change - Draws the change; settles once it is drawn.
+     * @param {number} [droppedLines] - Lines the change left out from the start.
+     * @returns {Promise<void>}
+     */
+    const keepPlace = async (follow, change, droppedLines = 0) => {
+      const scroller = scrollerOf(body);
+      const rowHeight = droppedLines > 0 ? body.querySelector('.ci-line')?.getBoundingClientRect().height || 0 : 0;
+      const top = scroller ? Math.max(scroller.scrollTop - droppedLines * rowHeight, 0) : 0;
+      const atEnd = !!scroller && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= 2;
+      body.style.minHeight = `${body.scrollHeight}px`;
+      try {
+        await change();
+      } finally {
+        body.style.minHeight = '';
+      }
+      if (!scroller || !live()) return;
+      if (follow && atEnd) scroller.scrollTop = scroller.scrollHeight;
+      else if (scroller.scrollTop !== top) scroller.scrollTop = top;
+    };
+
+    /**
+     * A pin that follows its file (`follow`, as a log is pinned) opens at the
+     * file's end, and is held there while the file is drawn — a viewer lays a
+     * long file out in more than one step, so one scroll as it lands would be
+     * left short of the end — and while it grows, until the reader moves the
+     * view themselves. keepPlace follows a reader at the end from then on.
+     */
+    let landing = false;
+    /** @type {HTMLElement|null} */
+    let landingScroller = null;
+    const toEnd = () => {
+      if (landing && landingScroller) landingScroller.scrollTop = landingScroller.scrollHeight;
+    };
+    const landingResizes = new ResizeObserver(toEnd);
+    const stopLanding = () => {
+      landing = false;
+      landingResizes.disconnect();
+      for (const type of READER_MOVES) landingScroller?.removeEventListener(type, stopLanding);
+      landingScroller = null;
+    };
+    /** @param {HTMLElement} view - The file's view, whose growth is the file being drawn. */
+    const land = (view) => {
+      stopLanding();
+      landingScroller = scrollerOf(body);
+      if (!landingScroller) return;
+      landing = true;
+      for (const type of READER_MOVES) landingScroller.addEventListener(type, stopLanding, { passive: true });
+      landingResizes.observe(view);
+      toEnd();
     };
 
     // A save from an editor arrives as several events, and a watcher on a busy
@@ -599,6 +776,8 @@ class FilePin extends PinboardItemType {
         refresh.cancel();
         stopArrival();
         dropBrowser();
+        // A change on disk reaches the editor through a read, wherever the file is.
+        watchFile(path);
         editing = session;
         editingPath = path;
         reopening = null;
@@ -708,8 +887,10 @@ class FilePin extends PinboardItemType {
       teardown: () => {
         tornDown = true;
         refresh.cancel();
+        stopLanding();
         stopArrival();
         stopWatching();
+        watchFile('');
         dropBrowser();
         dropEditor();
       },
@@ -778,6 +959,21 @@ function projectRelative(path, project) {
   if (!file || !root) return '';
   const prefix = root.endsWith('/') ? root : `${root}/`;
   return file.startsWith(prefix) ? file.slice(prefix.length) : '';
+}
+
+/**
+ * The element that scrolls a pin's body: the nearest ancestor set to scroll,
+ * whether or not it has anything to scroll yet — a file that fits now may not
+ * once it grows.
+ * @param {HTMLElement} el - The pin's body.
+ * @returns {HTMLElement|null} The scroller, or null when nothing above it scrolls.
+ */
+function scrollerOf(el) {
+  for (let node = el.parentElement; node; node = node.parentElement) {
+    const overflowY = getComputedStyle(node).overflowY;
+    if (overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') return node;
+  }
+  return null;
 }
 
 /**

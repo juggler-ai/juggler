@@ -22,6 +22,7 @@ import {
   setLocale, registerCatalog, unregisterCatalog, isPseudoLocalized, PSEUDO_LOCALE,
 } from '../../sdk/lib/i18n.js';
 import '../../js/components/settings-panel.js';
+import pinboardView from '../../js/services/pinboard-view.js';
 
 /**
  * @typedef {object} TestResult
@@ -225,6 +226,49 @@ export async function runTests(_ctx) {
       assert(ok === false, 'reports failure for a conversation with no log');
       assert(el._tabs.logs._selectedLogPath === '/logs/p/server.log', 'stays on server.log');
     });
+  });
+
+  // Pinned, the log is followed in a File pin; the control has to pin the log
+  // now selected, not the one it was drawn for, and get the panel out of the
+  // way of the pin it opened.
+  await run('the selected log is offered to the Pinboard, followed from its end', async () => {
+    const backend = makeBackend([
+      { name: 'server.log', path: '/logs/p/server.log', group: 'server', content: 'srv\n' },
+      { name: 'app.log', path: '/logs/app.log', group: 'app', content: 'app\n' },
+    ]);
+    const realAddSource = pinboardView.addSource;
+    const realCanPin = pinboardView.canPin;
+    /** @type {any[]} */
+    const pinned = [];
+    pinboardView.canPin = () => true;
+    pinboardView.addSource = async (/** @type {any} */ source) => {
+      pinned.push(source);
+      return /** @type {any} */ ({ id: 'pin_log', type: 'file', config: source });
+    };
+    try {
+      await withPanel(backend, async (el) => {
+        let closed = 0;
+        el.close = () => { closed++; };
+        await el._tabs.logs._openLogsTab();
+        el._tabs.logs._selectLog('/logs/app.log');
+        const control = /** @type {HTMLElement|null} */ (el.querySelector('#logs-controls .logs-pin'));
+        assert(!!control, 'a log with a Pinboard to pin to is offered to it');
+        assert(el.querySelectorAll('#logs-controls .logs-pin').length === 1, 'switching logs left a second control behind');
+        control?.click();
+        await waitFor(() => pinned.length > 0, 'the log to be pinned');
+        assert(pinned[0].kind === 'file' && pinned[0].path === '/logs/app.log' && pinned[0].presentation === 'live'
+          && pinned[0].follow === true, `pinned ${JSON.stringify(pinned[0])}, want app.log live and followed`);
+        assert(closed === 1, `pinning closed the panel ${closed} times, want once`);
+      });
+      pinboardView.canPin = () => false;
+      await withPanel(backend, async (el) => {
+        await el._tabs.logs._openLogsTab();
+        assert(!el.querySelector('#logs-controls .logs-pin'), 'a page with nothing to pin to offers to pin');
+      });
+    } finally {
+      pinboardView.addSource = realAddSource;
+      pinboardView.canPin = realCanPin;
+    }
   });
 
   await run('empty state when there are no logs', async () => {

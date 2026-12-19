@@ -1528,6 +1528,7 @@
   "{sha} detached": "{sha} 分离",
   "{sha} is already pushed. Rewriting it means the branch can only be pushed by force afterwards.": "{sha} 已推送。改写它意味着之后该分支只能强制推送。",
   "{shown, plural, one {First line of {total}.} other {First {shown} lines of {total}.}}": "{shown, plural, other {{total} 的前 {shown} 行。}}",
+  "{shown, plural, one {Last line of {total}.} other {Last {shown} lines of {total}.}}": "{shown, plural, other {{total} 的最后 {shown} 行。}}",
   "{size} RAM": "{size} 内存",
   "{size} in {count, plural, one {# file} other {# files}}": "{size}，共 {count, plural, other {# 个文件}}",
   "{size} | {count, plural, one {{count} line} other {{count} lines}}": "{size} | {count, plural, other {{count} 行}}",

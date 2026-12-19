@@ -54,6 +54,8 @@ import { MAX_ANCHOR_LOOKBACK, contextReadingFromBlob, conversationCost } from '.
 import { formatDuration, formatRelativeDateTime } from '../utils/format.js';
 import { modelEntryFor, reportSpinnerWork } from '../utils/spinner-work.js';
 import { openSettings } from '../services/settings-launcher.js';
+import { conversationLogFile, listLogs } from '../services/settings-api.js';
+import { canPinSource, pinSource } from '../utils/properties-panel-helpers.js';
 import { FORK_SVG, UNDO_SVG, REDO_SVG } from '../utils/icons.js';
 import { historyState, HISTORY_BUSY_TITLE } from '../utils/conversation-history.js';
 import { applyChromeHide, followChromeHide } from '../utils/strategy-chrome.js';
@@ -1406,7 +1408,7 @@ class ConversationFooter extends JugglerElement {
       logBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         const conversationId = this._messageThread?.conversation?.id;
-        if (conversationId) openSettings('logs', { conversationLog: conversationId });
+        if (conversationId) void openConversationLog(conversationId);
       });
 
       // Its neighbour copies the whole conversation as Markdown — the whole
@@ -1744,6 +1746,24 @@ class ConversationFooter extends JugglerElement {
     }
     this._tapGuard.disarmIfUnavailable();
   }
+}
+
+/**
+ * Open a conversation's log where it can be followed: pinned to the Pinboard
+ * as a File pin read from its end, which then keeps up as the log is written.
+ * The pin reads through the server, so a remote viewer is shown the server's
+ * log. A log not written yet, or a page with no Pinboard, opens the Logs tab
+ * on it instead, which says what there is.
+ * @param {string} conversationId - The conversation.
+ * @returns {Promise<void>}
+ */
+async function openConversationLog(conversationId) {
+  const data = await listLogs({ fallback: null });
+  const file = conversationLogFile(data?.files || [], conversationId);
+  /** @type {import('../../sdk/pinboard-item-type.js').PinSource|null} */
+  const source = file ? { kind: 'file', path: file.path, presentation: 'live', follow: true } : null;
+  if (source && canPinSource(source) && await pinSource(source)) return;
+  openSettings('logs', { conversationLog: conversationId });
 }
 
 customElements.define('conversation-footer', ConversationFooter);

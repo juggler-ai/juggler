@@ -128,6 +128,35 @@ function isStyled(state) {
 }
 
 /**
+ * The CSS properties a style state paints with, in the order a span gets them.
+ * @param {ReturnType<typeof freshState>} state - Active style state
+ * @returns {[string, string][]} Property (as CSS spells it) and value pairs
+ */
+function styleOf(state) {
+  /** @type {[string, string][]} */
+  const out = [];
+  if (state.inverse) {
+    // Swap fg/bg, substituting the panel's default colours where unset. The
+    // swapped colours adopt the role they now paint, not the one they came from.
+    out.push(['color', resolveColor(state.bg, 'fg') || 'var(--ansi-bg-default)']);
+    out.push(['background-color', resolveColor(state.fg, 'bg') || 'var(--ansi-fg-default)']);
+  } else {
+    const fg = resolveColor(state.fg, 'fg');
+    const bg = resolveColor(state.bg, 'bg');
+    if (fg) out.push(['color', fg]);
+    if (bg) out.push(['background-color', bg]);
+  }
+  if (state.bold) out.push(['font-weight', 'bold']);
+  if (state.dim) out.push(['opacity', '0.7']);
+  if (state.italic) out.push(['font-style', 'italic']);
+  const deco = [];
+  if (state.underline) deco.push('underline');
+  if (state.strike) deco.push('line-through');
+  if (deco.length) out.push(['text-decoration', deco.join(' ')]);
+  return out;
+}
+
+/**
  * Build a styled span (or bare text node when no styling is active) for a run
  * of text under the given style state.
  * @param {string} text - Run of plain text (no escapes)
@@ -138,52 +167,33 @@ function makeNode(text, state) {
   if (!isStyled(state)) return document.createTextNode(text);
   const span = document.createElement('span');
   span.textContent = text;
-  const s = span.style;
-
-  if (state.inverse) {
-    // Swap fg/bg, substituting the panel's default colours where unset. The
-    // swapped colours adopt the role they now paint, not the one they came from.
-    s.color = resolveColor(state.bg, 'fg') || 'var(--ansi-bg-default)';
-    s.backgroundColor = resolveColor(state.fg, 'bg') || 'var(--ansi-fg-default)';
-  } else {
-    const fg = resolveColor(state.fg, 'fg');
-    const bg = resolveColor(state.bg, 'bg');
-    if (fg) s.color = fg;
-    if (bg) s.backgroundColor = bg;
-  }
-
-  if (state.bold) s.fontWeight = 'bold';
-  if (state.dim) s.opacity = '0.7';
-  if (state.italic) s.fontStyle = 'italic';
-  const deco = [];
-  if (state.underline) deco.push('underline');
-  if (state.strike) deco.push('line-through');
-  if (deco.length) s.textDecoration = deco.join(' ');
-
+  for (const [property, value] of styleOf(state)) span.style.setProperty(property, value);
   return span;
 }
 
+/** @type {Record<string, string>} */
+const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+
 /**
- * Parse a string containing ANSI escape sequences into a DocumentFragment of
- * text nodes and styled spans. Non-SGR escapes (cursor moves, OSC titles,
- * etc.) are consumed and dropped rather than displayed as garbage.
- * @param {string} text - Raw output, possibly with ANSI escapes
- * @returns {DocumentFragment} Fragment ready to append into a `<pre>`
+ * @param {string} text - Plain text
+ * @returns {string} The text, safe as HTML content or a quoted attribute value
  */
-export function ansiToFragment(text) {
-  const frag = document.createDocumentFragment();
-  const str = String(text ?? '');
+function escapeText(text) {
+  return text.replace(/[&<>"']/g, (ch) => HTML_ESCAPES[ch] ?? ch);
+}
 
-  // Fast path: no escapes at all.
-  if (str.indexOf(ESC) === -1) {
-    if (str) frag.appendChild(document.createTextNode(str));
-    return frag;
-  }
-
+/**
+ * Walk a string's text runs and the style each is drawn in. SGR escapes change
+ * the style; every other escape (cursor moves, OSC titles, etc.) is consumed
+ * and dropped rather than displayed as garbage.
+ * @param {string} str - Raw output, with at least one escape in it
+ * @param {(text: string, state: ReturnType<typeof freshState>) => void} onRun - Called with each run
+ */
+function eachRun(str, onRun) {
   const state = freshState();
   let buf = '';
   const flush = () => {
-    if (buf) { frag.appendChild(makeNode(buf, state)); buf = ''; }
+    if (buf) { onRun(buf, state); buf = ''; }
   };
 
   let i = 0;
@@ -217,7 +227,49 @@ export function ansiToFragment(text) {
     }
   }
   flush();
+}
+
+/**
+ * Parse a string containing ANSI escape sequences into a DocumentFragment of
+ * text nodes and styled spans. Non-SGR escapes (cursor moves, OSC titles,
+ * etc.) are consumed and dropped rather than displayed as garbage.
+ * @param {string} text - Raw output, possibly with ANSI escapes
+ * @returns {DocumentFragment} Fragment ready to append into a `<pre>`
+ */
+export function ansiToFragment(text) {
+  const frag = document.createDocumentFragment();
+  const str = String(text ?? '');
+
+  // Fast path: no escapes at all.
+  if (str.indexOf(ESC) === -1) {
+    if (str) frag.appendChild(document.createTextNode(str));
+    return frag;
+  }
+  eachRun(str, (run, state) => frag.appendChild(makeNode(run, state)));
   return frag;
+}
+
+/**
+ * The same rendering as {@link ansiToFragment}, as safe HTML: escaped text and
+ * styled spans, for a surface that takes markup — the syntax highlighter's
+ * `ansi` language, which a log full of colour codes is drawn in. Needs no DOM,
+ * so it works in a worker too.
+ * @param {string} text - Raw output, possibly with ANSI escapes
+ * @returns {string} HTML safe to assign to `innerHTML`
+ */
+export function ansiToHtml(text) {
+  const str = String(text ?? '');
+  if (str.indexOf(ESC) === -1) return escapeText(str);
+  let html = '';
+  eachRun(str, (run, state) => {
+    if (!isStyled(state)) {
+      html += escapeText(run);
+      return;
+    }
+    const style = styleOf(state).map(([property, value]) => `${property}: ${value}`).join('; ');
+    html += `<span style="${escapeText(style)}">${escapeText(run)}</span>`;
+  });
+  return html;
 }
 
 /**

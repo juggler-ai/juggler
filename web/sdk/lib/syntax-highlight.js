@@ -31,6 +31,7 @@
 
 import { escapeHtml } from './html.js';
 import { normalizeLanguageId } from './languages.js';
+import { ansiToHtml } from './ansi.js';
 
 const BASH_SEGMENT_CLASS_COUNT = 6;
 const BASH_OPERATOR_STARTS = new Set(['&', '|', ';', '<', '>', '\n']);
@@ -57,6 +58,11 @@ export function highlightCode(code, language) {
   const id = normalizeLanguageId(language);
   if (id === 'bash') {
     return highlightBashCommand(text);
+  }
+  // Terminal output — a log written with colour codes — is coloured as a
+  // terminal would colour it, and its escapes are not shown.
+  if (id === 'ansi') {
+    return ansiToHtml(text);
   }
 
   /** @type {{Prism?: {languages?: Record<string, object>, highlight: (text: string, grammar: object, language: string) => string}}} */

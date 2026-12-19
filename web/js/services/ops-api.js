@@ -700,6 +700,36 @@ export async function readFile(params, signal, allowedPaths, workspaceId) {
 }
 
 /**
+ * Parameters for followFile.
+ * @typedef {object} ReadFileFollowParams
+ * @property {string} path - File path
+ * @property {boolean} [userInitiated] - If true (a user pin), paths outside the project root are allowed
+ * @property {string} [cursor] - The cursor the last answer gave, or none for the file whole
+ */
+
+/**
+ * Result from followFile: one of three answers. `reset` is the file as
+ * {@link readFile} gives it with no line ceiling (or, past the size a whole read
+ * returns, its end, with `tail` set and `lineOffset` saying where that starts);
+ * `append` is what was added past the cursor, as `text`; `same` is nothing new.
+ * `cursor` goes back with the next call; an answer without one (a missing file,
+ * a folder, a binary) can only be followed by reading it whole again.
+ * @typedef {Partial<ReadFileLoadResult> & {mode: 'reset'|'append'|'same', cursor?: string, text?: string, tail?: boolean, path: string, exists: boolean}} ReadFileFollowResult
+ */
+
+/**
+ * Read a file for a viewer that keeps showing it, sending only what it does not
+ * already have: see {@link ReadFileFollowResult}.
+ * @param {ReadFileFollowParams} params
+ * @param {AbortSignal} [signal] - Abort signal for cancellation
+ * @returns {Promise<ReadFileFollowResult>} What changed
+ */
+export async function followFile(params, signal) {
+  requireParam(params, 'path');
+  return callOp('read-file', 'followFile', params, signal);
+}
+
+/**
  * Most paths one {@link readFiles} call may carry (the op's MaxLoadFilesPaths).
  * @type {number}
  */

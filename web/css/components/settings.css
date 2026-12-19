@@ -1021,6 +1021,10 @@ settings-panel .logs-picker {
     min-width: 0;
 }
 
+settings-panel .logs-pin {
+    flex-shrink: 0;
+}
+
 settings-panel .logs-filepath {
     margin-bottom: var(--space-12);
 }

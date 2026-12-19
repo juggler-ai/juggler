@@ -99,6 +99,8 @@ import { validateManifest } from './lib/manifest.js';
  *   a file, for a surface that already knows which it is offering
  * @property {'live'|'snapshot'} [presentation] - Whether the pin tracks the source
  *   or freezes what it said at pin time
+ * @property {boolean} [follow] - For a live file: it is read from its end, as a
+ *   log is, so the pin opens there and stays there as the file grows
  * @property {string} [workspace] - A workspace by its id, for `kind: 'workspace'`:
  *   a surface offering to show that workspace's tree
  * @property {string} [branch] - For `kind: 'workspace'`: the branch the workspace

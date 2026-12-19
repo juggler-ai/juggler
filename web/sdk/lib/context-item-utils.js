@@ -14,6 +14,7 @@ import { createCopyButton } from './copy-button.js';
 import { renderMarkdown, decorateCodeBlocks } from './markdown.js';
 import { highlightCode } from './syntax-highlight.js';
 import { renderLineNumberedCode } from './code-lines.js';
+import { stripAnsi } from './ansi.js';
 import { injectStylesOnce } from './inject-styles.js';
 import { formatNumber } from './i18n.js';
 import { SIZE_UNITS, sizeTier, sizeWithUnit } from './unit-messages.js';
@@ -420,10 +421,24 @@ export function createTextBlock(content) {
  */
 
 /**
+ * What a line-numbered block carries besides being an element: the ways to
+ * show it other text in place, and its teardown.
+ * @typedef {object} LiveCodeBlock
+ * @property {() => void} destroy - Unsubscribe a windowed block from its scroller
+ * @property {(text: string, lineNumberStart?: number) => void} updateText - Show
+ *   this text instead
+ * @property {(text: string) => void} appendText - Add text to the end, the first
+ *   of its lines continuing the last line shown
+ * @property {(count: number) => void} dropLines - Stop showing the first `count`
+ *   lines (all but the last, at most), numbering on from where they ended
+ */
+
+/**
  * Create a code block element with proper structure for scrolling.
  *
- * A line-numbered block long enough to be windowed carries a `destroy` method,
- * which a caller with a teardown seam should call when it drops the element.
+ * A line-numbered block is also a {@link LiveCodeBlock}: a caller with a
+ * teardown seam should call its `destroy` when it drops the element, and a
+ * caller showing a file that changes can show it the change in place.
  * @param {CodeBlockOptions} options - Code block configuration
  * @returns {HTMLElement} Code block element with nested structure
  */
@@ -496,21 +511,35 @@ export function createCodeBlock(options) {
     // A numbered block is a file's source: it carries the same hover-reveal
     // copy button as the rendered text block, which copies the whole text — a
     // long file is windowed, so a selection could never reach all of it.
+    // Terminal output is copied as the text it shows, without its escapes. The
+    // text is put together when the button is pressed, not each time it
+    // changes: a live file can change many times a second.
     codeBlock.classList.add('properties-panel-copyable');
     const copyHeader = document.createElement('div');
     copyHeader.className = 'properties-panel-copy-header';
-    copyHeader.appendChild(createCopyButton(text));
+    copyHeader.appendChild(createCopyButton(() => {
+      const whole = lineCode.lines().join('\n');
+      return language === 'ansi' ? stripAnsi(whole) : whole;
+    }));
     codeBlock.appendChild(copyHeader);
 
     // Replace pre>code with one block per line inside code, and put the numbers
     // in a column beside the pre, out of reach of a selection. A long file is
     // rendered a window at a time; `destroy` unsubscribes it, for callers that
-    // have a teardown seam to hang it on.
+    // have a teardown seam to hang it on. `updateText` shows the block other
+    // text in place — a live file that changed — keeping the reader's place;
+    // `appendText` and `dropLines` are the same for a file that only grew at
+    // the end or is shown from further on, at a cost in proportion to the
+    // change rather than to the file.
     const gutter = document.createElement('div');
     codeContent.classList.add('ci-code-content-numbered');
     codeContent.insertBefore(gutter, pre);
-    const destroy = renderLineNumberedCode(code, gutter, lines, language, lineNumberStart);
-    if (destroy) /** @type {HTMLElement & {destroy?: () => void}} */ (codeBlock).destroy = destroy;
+    const lineCode = renderLineNumberedCode(code, gutter, lines, language, lineNumberStart);
+    const block = /** @type {HTMLElement & LiveCodeBlock} */ (/** @type {unknown} */ (codeBlock));
+    block.destroy = lineCode.destroy;
+    block.updateText = (next, start) => lineCode.setLines(next.split('\n'), start ?? lineNumberStart);
+    block.appendText = (more) => lineCode.appendText(more);
+    block.dropLines = (count) => lineCode.dropHead(count);
   }
 
   codeBlock.appendChild(codeContent);

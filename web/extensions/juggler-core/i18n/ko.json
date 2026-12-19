@@ -1528,6 +1528,7 @@
   "{sha} detached": "{sha} 분리됨",
   "{sha} is already pushed. Rewriting it means the branch can only be pushed by force afterwards.": "{sha}은(는) 이미 푸시되었습니다. 다시 쓰면 이후 브랜치는 강제로만 푸시할 수 있습니다.",
   "{shown, plural, one {First line of {total}.} other {First {shown} lines of {total}.}}": "{shown, plural, =1 {전체 {total}줄 중 첫 줄.} other {전체 {total}줄 중 처음 {shown}줄.}}",
+  "{shown, plural, one {Last line of {total}.} other {Last {shown} lines of {total}.}}": "{shown, plural, =1 {전체 {total}줄 중 마지막 줄.} other {전체 {total}줄 중 마지막 {shown}줄.}}",
   "{size} RAM": "RAM {size}",
   "{size} in {count, plural, one {# file} other {# files}}": "{count, plural, other {파일 #개}}, {size}",
   "{size} | {count, plural, one {{count} line} other {{count} lines}}": "{size} | {count, plural, other {{count}줄}}",

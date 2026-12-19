@@ -37,6 +37,15 @@ class TextFileViewer extends FileViewer {
   };
 
   /**
+   * The block `render` drew, which `update` shows newer text in.
+   * @type {any}
+   */
+  _block = null;
+
+  /** The language the block was highlighted as. */
+  _language = '';
+
+  /**
    * Decline binary files. This is the *only* place `isBinary` is treated as a
    * verdict — for every other viewer it stays advisory, so an image or PDF
    * viewer still claims its (binary) format.
@@ -60,22 +69,67 @@ class TextFileViewer extends FileViewer {
   }
 
   /**
+   * The language text is drawn in: `ansi` for anything holding an escape
+   * character, which is terminal output — a log written with colour codes —
+   * whatever the file is called, and drawn as a terminal draws it. Else the
+   * source's own ({@link languageFor}).
+   * @param {import('juggler/file-source').FileSource} source - The file
+   * @param {string} text - Its text
+   * @returns {string} Language identifier for highlighting
+   */
+  static drawingLanguage(source, text) {
+    return text.includes('\x1b') ? 'ansi' : TextFileViewer.languageFor(source);
+  }
+
+  /**
    * @param {import('juggler/file-source').FileSource} source - The file to render
    * @param {HTMLElement} host - Element to render into
    * @returns {Promise<(() => void)|void>} Teardown when the block windows a long file
    */
   async render(source, host) {
     const text = source.text ?? new TextDecoder().decode(await source.bytes());
+    const language = TextFileViewer.drawingLanguage(source, text);
     const block = createFileContentBlock({
       content: text,
-      language: TextFileViewer.languageFor(source),
+      language,
       lineNumberStart: source.lineOffset || 1,
     });
     host.appendChild(block);
+    this._block = /** @type {any} */ (block);
+    this._language = language;
     // A file long enough to be rendered a window at a time is subscribed to its
     // scroller; hand that subscription to the host's teardown.
-    const destroy = /** @type {any} */ (block).destroy;
-    return typeof destroy === 'function' ? destroy : undefined;
+    const destroy = this._block.destroy;
+    return typeof destroy === 'function' ? () => this._block?.destroy?.() : undefined;
+  }
+
+  /**
+   * A newer version of the same file is shown in the block already drawn, which
+   * draws only the lines that are new when the file only grew. Told what
+   * changed, it looks at nothing else — not the text it already shows, and not
+   * the rest of the file for an escape character — so following a log costs
+   * what was added to it. Prose (a source whose language says Markdown) is
+   * drawn afresh, and so is text that gains its first escape character, which
+   * is drawn as a terminal draws it from then on.
+   * @param {import('juggler/file-source').FileSource} source - The newer version
+   * @param {HTMLElement} host - The element `render` drew into
+   * @param {import('juggler/file-viewer').FileChange} [change] - What changed, when known
+   * @returns {boolean} Whether it was shown in place
+   */
+  update(source, host, change) {
+    void host;
+    const block = this._block;
+    if (typeof block?.updateText !== 'function' || typeof source.text !== 'string') return false;
+    if (change && typeof block.appendText === 'function') {
+      const appended = change.appended || '';
+      if (this._language !== 'ansi' && TextFileViewer.drawingLanguage(source, appended) !== this._language) return false;
+      block.appendText(appended);
+      if (change.droppedLines) block.dropLines(change.droppedLines);
+      return true;
+    }
+    if (TextFileViewer.drawingLanguage(source, source.text) !== this._language) return false;
+    block.updateText(source.text, source.lineOffset || 1);
+    return true;
   }
 
   /**

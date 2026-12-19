@@ -22,7 +22,7 @@
  */
 
 import FilePin from '../pins/file-pin.js';
-import { fetchLiveFile, renderLiveFileBody } from '../lib/live-file.js';
+import { fetchLiveFile, grownLiveFile, renderLiveFileBody } from '../lib/live-file.js';
 import { comparablePath } from '../lib/file-pin-config.js';
 import { writeFile } from '../../../js/services/ops-api.js';
 import pinboardItemRegistry from '../../../js/registries/pinboard-item-registry.js';
@@ -45,6 +45,7 @@ const CORE_TEXT = [
   '{kind, select, folder {The agent pinned a folder from outside this project.} other {The agent pinned a file from outside this project.}}',
   '{kind, select, folder {Show folder} other {Show file}}',
   '{shown, plural, one {First line of {total}.} other {First {shown} lines of {total}.}}',
+  '{shown, plural, one {Last line of {total}.} other {Last {shown} lines of {total}.}}',
 ];
 
 /**
@@ -62,6 +63,8 @@ const CORE_TEXT = [
  * @property {import('juggler/pinboard-item-type').PinController} controller - What mount returned.
  * @property {(changes: {path: string, event: string}[]) => void} fireChange - Deliver a file change.
  * @property {() => number} watchers - How many file-change listeners are live.
+ * @property {() => string[]} fileWatches - The paths watched one file at a time (`files.watch`).
+ * @property {(path: string, event: string) => void} fireFileWatch - Deliver a change to one watched file.
  * @property {() => number} actionsChanged - How many times the pin said its actions changed.
  * @property {() => void} teardown - Tear the pin down and abort its signal.
  */
@@ -120,6 +123,8 @@ export async function runTests(ctx) {
     const abort = new AbortController();
     /** @type {((changes: any[]) => void)[]} */
     const listeners = [];
+    /** @type {{path: string, listener: (change: any) => void}[]} */
+    const fileWatches = [];
     let actionsChanged = 0;
 
     const controller = /** @type {any} */ (pin.mount(body, {
@@ -139,6 +144,14 @@ export async function runTests(ctx) {
               if (at >= 0) listeners.splice(at, 1);
             };
           },
+          watch: (path, listener) => {
+            const entry = { path, listener };
+            fileWatches.push(entry);
+            return () => {
+              const at = fileWatches.indexOf(entry);
+              if (at >= 0) fileWatches.splice(at, 1);
+            };
+          },
         },
       }),
       signal: abort.signal,
@@ -153,6 +166,10 @@ export async function runTests(ctx) {
       actionsChanged: () => actionsChanged,
       fireChange: (changes) => { for (const listener of [...listeners]) listener(changes); },
       watchers: () => listeners.length,
+      fileWatches: () => fileWatches.map((w) => w.path),
+      fireFileWatch: (path, event) => {
+        for (const w of [...fileWatches]) if (w.path === path) w.listener({ path, event });
+      },
       teardown: () => {
         try {
           controller?.teardown?.();
@@ -322,6 +339,21 @@ export async function runTests(ctx) {
     assert(!FilePin.canPinSource({ kind: 'context-item', path: '/a/b.txt' }),
       'and this pin knows nothing about other kinds of source');
     assert(!FilePin.canPinSource({ kind: 'file', path: '  ' }), 'an empty path is not a source');
+  });
+
+  // A log pinned to be followed keeps saying so, or it reopens at its top the
+  // next time the board is loaded; and asking to follow a file already pinned
+  // follows it.
+  await test('a followed file keeps following, a folder never does, and a request to follow one already pinned follows it', () => {
+    assert(FilePin.configFromSource({ kind: 'file', path: '/logs/server.log', presentation: 'live', follow: true })?.follow === true,
+      'a source asking to be followed lost it');
+    assert(pin.normalizeConfig({ path: '/logs/server.log', follow: true })?.follow === true, 'a stored follow was dropped');
+    assert(pin.normalizeConfig({ path: '/logs/', follow: true })?.follow === undefined, 'a folder was made to follow');
+    assert(JSON.stringify(pin.revisit({ path: '/logs/server.log' }, { path: '/logs/server.log', follow: true }))
+      === JSON.stringify({ path: '/logs/server.log', follow: true }), 'a request to follow left the pin as it was');
+    assert(pin.revisit({ path: '/logs/server.log', follow: true }, { path: '/logs/server.log', follow: true }) === null
+      && pin.revisit({ path: '/logs/server.log' }, { path: '/logs/server.log' }) === null,
+    'a request asking nothing new rewrote the pin');
   });
 
   await test('a source becomes a config through the same normalization', () => {
@@ -823,6 +855,186 @@ export async function runTests(ctx) {
     }
   });
 
+  await test('a pinned file is watched by itself, so a change the project feed never sees re-reads it', async () => {
+    // Stands for a log under build/ or a file in /tmp: the project's change feed
+    // is never fired here, only the pin's own watch of its file.
+    const path = await writeFixture('own-watch.log', 'line one');
+    const mounted = mount({ path });
+    try {
+      assert((await settled(mounted.body)).includes('line one'), 'it starts with what was there');
+      assert(JSON.stringify(mounted.fileWatches()) === JSON.stringify([path]),
+        `the pin watches exactly its own file, got ${JSON.stringify(mounted.fileWatches())}`);
+      await writeFile({ path, content: 'line one\nline two' });
+      mounted.fireFileWatch(path, 'write');
+      await eventually(mounted.body, 'line two', 'the pin to follow its file through its own watch', 5000);
+    } finally {
+      mounted.teardown();
+    }
+    assert(mounted.fileWatches().length === 0, 'a torn-down pin watches nothing');
+  });
+
+  /**
+   * Lines a test can tell apart, one per row.
+   * @param {number} from - First line number
+   * @param {number} to - Last line number, inclusive
+   * @returns {string} The lines, joined
+   */
+  const numberedLines = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => `entry ${from + i}`).join('\n');
+
+  /**
+   * Make a mounted pin's container the thing that scrolls, as the pinboard's
+   * body is, so where a reader is can be set and read back.
+   * @param {MountedPin} mounted - The pin
+   * @returns {HTMLElement} The scroller
+   */
+  const scrolling = (mounted) => {
+    mounted.body.style.overflow = 'auto';
+    return mounted.body;
+  };
+
+  /**
+   * @param {HTMLElement} scroller - The scroller
+   * @returns {boolean} Whether it is at its end
+   */
+  const atEnd = (scroller) => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= 2;
+
+  /**
+   * @param {HTMLElement} body - A pin's body
+   * @returns {string} The text of the last line drawn
+   */
+  const lastRow = (body) => [...body.querySelectorAll('.ci-line')].at(-1)?.textContent || '';
+
+  await test('a file that grows is drawn in place, and a reader at its end follows it', async () => {
+    const path = await writeFixture('growing.log', numberedLines(1, 200));
+    const mounted = mount({ path });
+    try {
+      await settled(mounted.body);
+      const scroller = scrolling(mounted);
+      scroller.scrollTop = scroller.scrollHeight;
+      assert(atEnd(scroller) && scroller.scrollTop > 0, 'test setup: the file overflows the pin and the reader is at its end');
+      const firstRow = mounted.body.querySelector('.ci-line');
+
+      // Told what was added, the block draws it without looking at the text it
+      // already holds; handed the whole text it would compare every line.
+      const block = /** @type {any} */ ([...mounted.body.querySelectorAll('*')]
+        .find((el) => typeof (/** @type {any} */ (el)).appendText === 'function'));
+      assert(!!block, 'test setup: the file is drawn in a block that takes appends');
+      let wholeUpdates = 0;
+      const updateText = block.updateText;
+      block.updateText = (/** @type {any[]} */ ...args) => {
+        wholeUpdates++;
+        return updateText(...args);
+      };
+
+      await writeFile({ path, content: `${numberedLines(1, 200)}\n${numberedLines(201, 260)}` });
+      mounted.fireFileWatch(path, 'write');
+      await waitFor(() => lastRow(mounted.body) === 'entry 260',
+        () => `the new lines to be drawn (the last reads "${lastRow(mounted.body)}")`, 5000);
+      assert(mounted.body.querySelector('.ci-line') === firstRow,
+        'the lines already shown were drawn again rather than added to');
+      assert(wholeUpdates === 0, 'the file was handed to the block whole rather than as what was added');
+      assert(atEnd(scroller), `a reader at the end was left behind at ${scroller.scrollTop} of ${scroller.scrollHeight}`);
+    } finally {
+      mounted.teardown();
+    }
+  });
+
+  // A log that grows while it is pinned is kept as its end: what the pin holds
+  // stays within the limit however long it is followed, and is numbered from
+  // where it really starts. Nothing on screen shows the pin holding the whole
+  // log, until the app runs out of memory.
+  await test('a followed file keeps its end, within the limit, numbered where it starts', () => {
+    const limits = { maxChars: 400, keepChars: 200 };
+    /** @type {import('../lib/live-file.js').LiveFileResult} */
+    let result = { path: 'x.log', isDirectory: false, exists: true, content: 'entry 1', lineOffset: 1, lineCount: 1, totalLines: 1 };
+    let next = 2;
+    let dropped = 0;
+    for (let round = 0; round < 300; round++) {
+      const text = `\n${numberedLines(next, next + 2)}`;
+      next += 3;
+      const grown = grownLiveFile(result, text, 0, limits);
+      dropped += grown.droppedLines;
+      result = grown.result;
+      assert(result.content.length <= limits.maxChars, `round ${round}: holding ${result.content.length} chars`);
+    }
+    const last = next - 1;
+    const lines = result.content.split('\n');
+    assert(dropped > 0 && result.tail === true, `nothing was left out (dropped ${dropped}, tail ${result.tail})`);
+    assert(lines[0] === `entry ${result.lineOffset}` && lines.at(-1) === `entry ${last}`,
+      `held ${JSON.stringify(lines[0])}..${JSON.stringify(lines.at(-1))} from line ${result.lineOffset}`);
+    assert(result.lineCount === lines.length && result.totalLines === last && result.lineOffset === dropped + 1,
+      `counted ${result.lineCount} lines from ${result.lineOffset} of ${result.totalLines}; holds ${lines.length}, ${dropped} left out, last is ${last}`);
+  });
+
+  await test('a followed file under the limit is grown whole and counted from what was added', () => {
+    const grown = grownLiveFile(
+      { path: 'x.log', isDirectory: false, exists: true, content: 'a\nb', lineOffset: 1, lineCount: 2, totalLines: 2 },
+      'c\nd\n', 9);
+    assert(grown.droppedLines === 0 && !grown.result.tail, 'a short file was cut');
+    assert(grown.result.content === 'a\nbc\nd\n' && grown.result.lineCount === 4 && grown.result.totalLines === 4
+      && grown.result.size === 9, `grew to ${JSON.stringify(grown.result)}`);
+  });
+
+  await test('a reader partway up a growing file stays where they are', async () => {
+    const path = await writeFixture('growing-read.log', numberedLines(1, 200));
+    const mounted = mount({ path });
+    try {
+      await settled(mounted.body);
+      const scroller = scrolling(mounted);
+      scroller.scrollTop = Math.floor((scroller.scrollHeight - scroller.clientHeight) / 2);
+      const top = scroller.scrollTop;
+      assert(top > 0 && !atEnd(scroller), 'test setup: the reader is partway up');
+
+      await writeFile({ path, content: `${numberedLines(1, 200)}\n${numberedLines(201, 260)}` });
+      mounted.fireFileWatch(path, 'write');
+      await waitFor(() => lastRow(mounted.body) === 'entry 260',
+        () => `the new lines to be drawn (the last reads "${lastRow(mounted.body)}")`, 5000);
+      assert(scroller.scrollTop === top, `the reader was moved from ${top} to ${scroller.scrollTop}`);
+    } finally {
+      mounted.teardown();
+    }
+  });
+
+  await test('a file rewritten under a reader keeps their place, and never blinks to Loading', async () => {
+    const path = await writeFixture('rewritten.txt', numberedLines(1, 200));
+    const mounted = mount({ path });
+    /** @type {MutationObserver|null} */
+    let observer = null;
+    try {
+      await settled(mounted.body);
+      const scroller = scrolling(mounted);
+      scroller.scrollTop = Math.floor((scroller.scrollHeight - scroller.clientHeight) / 2);
+      const top = scroller.scrollTop;
+      let blinked = false;
+      observer = new MutationObserver(() => {
+        if (mounted.body.querySelector('.file-content-loading')) blinked = true;
+      });
+      observer.observe(mounted.body, { childList: true, subtree: true });
+
+      // The same length, other text: only the content says it changed.
+      await writeFile({ path, content: numberedLines(1, 200).replace('entry 1\n', 'ENTRY 1\n') });
+      mounted.fireFileWatch(path, 'write');
+      await waitFor(() => mounted.body.querySelector('.ci-line')?.textContent === 'ENTRY 1',
+        () => `the rewrite to be drawn (the first line reads "${mounted.body.querySelector('.ci-line')?.textContent}")`, 5000);
+      assert(!blinked, 'a re-read of the file on screen swapped it for the loading placeholder');
+      assert(scroller.scrollTop === top, `the reader was moved from ${top} to ${scroller.scrollTop}`);
+    } finally {
+      observer?.disconnect();
+      mounted.teardown();
+    }
+  });
+
+  await test('a directory pin watches no single file', async () => {
+    const mounted = mount({ path: `${base}_dir`, isDirectory: true });
+    try {
+      await settled(mounted.body);
+      assert(mounted.fileWatches().length === 0,
+        `a folder is its browser's to watch, got ${JSON.stringify(mounted.fileWatches())}`);
+    } finally {
+      mounted.teardown();
+    }
+  });
+
   await test('tearing a pin down stops it listening', async () => {
     const path = await writeFixture('tidy.txt', 'x');
     const mounted = mount({ path });
@@ -1105,7 +1317,7 @@ export async function runTests(ctx) {
   // en-XA
   // ========================================================================
 
-  await test('en-XA: the add reason, tab, dialog, outside notice, loading state, cut-short note and Refresh are translated', async () => {
+  await test('en-XA: the add reason, tab, dialog, outside notice, loading state, cut-short and tail notes and Refresh are translated', async () => {
     await underPseudoLocale('file-pin-test', async () => {
       /** @type {Record<string, string>} */
       const shown = {};
@@ -1136,10 +1348,11 @@ export async function runTests(ctx) {
       const realFetch = window.fetch;
       window.fetch = /** @type {any} */ (async (/** @type {any} */ url, /** @type {any} */ init) => {
         if (!String(url).includes('/ops/call')) return realFetch(url, init);
-        const { operation } = JSON.parse(init.body);
+        const { operation, params } = JSON.parse(init.body);
+        const tail = params?.path === '/1/3.log' ? { tail: true, lineOffset: 6 } : {};
         const data = operation === 'stat'
           ? { exists: true, isDirectory: false }
-          : { path: '/1/2.txt', exists: true, content: '1\n2', lineCount: 2, totalLines: 7 };
+          : { path: params?.path, exists: true, content: '1\n2', lineCount: 2, totalLines: 7, ...tail };
         return new window.Response(JSON.stringify({ success: true, data }),
           { status: 200, headers: { 'Content-Type': 'application/json' } });
       });
@@ -1155,6 +1368,15 @@ export async function runTests(ctx) {
           shown['edit action'] = String(actions.find((/** @type {any} */ a) => a.id === 'edit')?.label);
         } finally {
           mounted.teardown();
+        }
+        // A file too long to read whole is shown from its end, and says so.
+        const tailed = mount({ path: '/1/3.log' });
+        try {
+          await waitFor(() => tailed.body.querySelector('.file-pin__note'),
+            () => `the tail note (the pin shows "${tailed.body.textContent}")`);
+          shown['tail note'] = String(tailed.body.querySelector('.file-pin__note')?.textContent);
+        } finally {
+          tailed.teardown();
         }
       } finally {
         window.fetch = realFetch;

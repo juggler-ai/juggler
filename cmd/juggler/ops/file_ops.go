@@ -138,6 +138,8 @@ func (ops *FileOperations) Execute(ctx context.Context, operation string, params
 		return ops.loadFile(params)
 	case "loadFiles":
 		return ops.loadFiles(ctx, params)
+	case "followFile":
+		return ops.followFile(params)
 	case "writeFile":
 		return ops.writeFile(params)
 	case "editFile":

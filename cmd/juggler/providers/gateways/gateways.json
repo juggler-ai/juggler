@@ -1,1 +1,23 @@
-[]
+[
+  {
+    "name": "requesty",
+    "displayName": "Requesty",
+    "baseURL": "https://router.requesty.ai/v1",
+    "apiKeyURL": "https://app.requesty.ai/api-keys",
+    "envVar": "REQUESTY_API_KEY",
+    "usage": {
+      "url": "https://api-v2.requesty.ai/v1/manage/apikey/self",
+      "spent": "monthly_spend",
+      "limit": "monthly_limit",
+      "period": "month"
+    },
+    "extraModelPaths": ["/models/managed"]
+  },
+  {
+    "name": "straitly",
+    "displayName": "Straitly",
+    "baseURL": "https://api.straitly.ai/v1",
+    "apiKeyURL": "https://straitly.ai/app/keys",
+    "envVar": "STRAITLY_API_KEY"
+  }
+]

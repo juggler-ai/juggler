@@ -51,6 +51,15 @@ func TestBuiltinStepDowns(t *testing.T) {
 		{"openai", "gpt-6.1-sol", gpt, ""},
 		{"openaicodex", "gpt-6-astra", gpt, "gpt-6.2-sol"},
 	}
+	// Straitly lists bare ids, spelling some versions dotted and some dashed.
+	straitly := []string{"claude-fable-5.2", "claude-opus-5-5", "claude-sonnet-5-5", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-sol"}
+	cases = append(cases,
+		stepDownCase{"straitly", "claude-fable-5.2", straitly, "claude-opus-5-5"},
+		stepDownCase{"straitly", "claude-sonnet-5-5", straitly, ""},
+		stepDownCase{"straitly", "gpt-6.2-astra", straitly, "gpt-6.2-sol"},
+		stepDownCase{"straitly", "gpt-6.1-sol", straitly, ""},
+		stepDownCase{"requesty", "vertex/claude-fable-5.2", []string{"vertex/claude-fable-5.2", "vertex/claude-opus-5.5", "vertex/claude-sonnet-5.5"}, "vertex/claude-opus-5.5"},
+	)
 	aggregators := []string{"copilot", "openrouter", "opencodezen"}
 	for _, g := range gateways.All() {
 		aggregators = append(aggregators, g.Name)

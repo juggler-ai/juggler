@@ -632,12 +632,11 @@ async function mountShell(pins, { rowPx } = {}) {
 
 /**
  * The board's chord, as this platform delivers it.
- * @returns {KeyboardEvent} An ⌥⌘P / Ctrl+Alt+P keydown.
+ * @returns {KeyboardEvent} A ⌘P / Ctrl+P keydown.
  */
 function chord() {
   return new KeyboardEvent('keydown', {
     key: 'p',
-    altKey: true,
     metaKey: isMac(),
     ctrlKey: !isMac(),
     bubbles: true,

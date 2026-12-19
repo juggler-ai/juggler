@@ -827,13 +827,18 @@ export class SessionSwitcher {
   _key(e) {
     const it = this._items[this._sel];
     const mod = commandHeld(e);
+    // ⌃N/⌃P step through the list. Off macOS they are also the command chords
+    // of New conversation and the pinboard toggle, which the shortcut manager
+    // matches as the keydown bubbles on, so the list keeps them to itself.
     if (e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'n')) {
       e.preventDefault();
+      if (e.key === 'n') e.stopPropagation();
       this._confirmKey = null;
       this._render(false);
       this.select(this._sel + 1);
     } else if (e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'p')) {
       e.preventDefault();
+      if (e.key === 'p') e.stopPropagation();
       this._confirmKey = null;
       this._render(false);
       this.select(this._sel - 1);

@@ -545,7 +545,7 @@ class PinboardShell extends JugglerElement {
   }
 
   /**
-   * The toggle chord (⌥⌘P). Window scope, so it closes the floating board over
+   * The toggle chord (⌘P). Window scope, so it closes the floating board over
    * the board's own token, and a modal stands it down either way.
    * @returns {boolean} True when the keystroke was the board's.
    * @private

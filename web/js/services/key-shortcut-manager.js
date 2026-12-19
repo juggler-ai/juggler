@@ -784,11 +784,14 @@ const SHORTCUT_DEFS = [
     description: markForTranslation('Open or close the pinboard \u2014 the tabbed panel of pinned items '
       + 'behind the right edge of the window.'),
     category: markForTranslation('View'),
-    // ⌥⌘P / Ctrl+Alt+P — P for pinboard, in the same ⌥⌘ family as the other
-    // panel/mode toggles (⌥⌘G, ⌥⌘M, ⌥⌘T). Bare ⌘P is Print in every browser and
-    // ⇧⌘P is Firefox's private window, so the Option is load-bearing. Fires from
-    // the composer: the command modifier means it never lands as typed text.
-    defaultBinding: { mod: true, alt: true, key: 'p' },
+    // ⌘P / Ctrl+P — P for pinboard. It is Print in every browser, but unlike ⌘N
+    // or ⌘T a browser delivers it to the page and honours preventDefault, so the
+    // board takes it whenever it acts; Juggler prints nothing of its own.
+    // shift:false is load-bearing (an omitted shift is *tolerant*, see
+    // eventMatchesBinding): ⇧⌘P is Firefox's private window and the editors'
+    // command palette, and stays free. Fires from the composer: the command
+    // modifier means it never lands as typed text.
+    defaultBinding: { mod: true, shift: false, key: 'p' },
     allowInInput: true,
     // The board is the window's, not the conversation's: the key fires over the
     // floating board's own panel token to close it, and over a menu.

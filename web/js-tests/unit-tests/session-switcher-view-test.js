@@ -243,6 +243,27 @@ export async function runTests() {
     }
   });
 
+  // Off macOS, Ctrl+N and Ctrl+P are also New conversation and the pinboard
+  // toggle, which the shortcut manager matches on document as the keydown
+  // bubbles; the pinboard's would close the popover from under the press.
+  await test('⌃N/⌃P move the selection and go no further than the list', () => {
+    const { sw, done } = mount();
+    /** @type {string[]} */
+    const reached = [];
+    const onDoc = (/** @type {KeyboardEvent} */ e) => { reached.push(e.key); };
+    document.addEventListener('keydown', onDoc);
+    try {
+      press(sw, 'n', { ctrlKey: true });
+      assert(lit(sw) === 's:beta', `⌃N moves down — got ${lit(sw)}`);
+      press(sw, 'p', { ctrlKey: true });
+      assert(lit(sw) === 's:here', `⌃P moves up — got ${lit(sw)}`);
+      assert(reached.length === 0, `the document saw ${reached.join()}`);
+    } finally {
+      document.removeEventListener('keydown', onDoc);
+      done();
+    }
+  });
+
   // The popover is a menu: the lit row follows a pointer that moves, but not
   // the mousemove a still pointer gets when the list scrolls or opens under it.
   // The page is a page: the pointer never takes the keys' row.

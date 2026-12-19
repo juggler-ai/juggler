@@ -15,6 +15,7 @@ the current release). The project follows semantic versioning.
 - OpenAI-compatible endpoints pick up image support and reasoning levels from their model lists
 - Requesty and Straitly providers, with Requesty's monthly spend and limit
 - Fixed window shortcuts like ⌘K and ⇧⌘J not working while the Pinboard is open
+- The Pinboard opens and closes with ⌘P / Ctrl+P instead of ⌥⌘P
 - The Pinboard reopens on the tab it was showing when the window closed
 - New projects' pinboards start with Project files, Git, Running tasks, Terminal and Help
 - ⌘1–9 now switch between windows, remote servers' included, rather than sessions

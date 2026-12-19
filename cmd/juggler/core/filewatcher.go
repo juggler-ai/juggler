@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"juggler/internal/dirhold"
 	"juggler/internal/gitignore"
 	"juggler/internal/jlog"
 	"juggler/internal/projectpaths"
@@ -120,6 +121,10 @@ type FileWatcher struct {
 	// Stop knows whether closing the watcher is left to it.
 	events  chan fsnotify.Event
 	started atomic.Bool
+
+	// unhold takes the watcher off dirhold's list, which it joins once its
+	// walk has watched the tree.
+	unhold func()
 }
 
 // FileWatcherOptions are what a watcher is for beyond the viewers' stream.
@@ -178,6 +183,7 @@ func NewFileWatcherWith(projectPath string, opts FileWatcherOptions) (*FileWatch
 	// One BFS walk registers directory watches and builds the path index.
 	paths, partial := w.buildWatchesAndIndex(projectPath)
 	w.index = newPathIndex(paths, partial)
+	w.unhold = dirhold.Register(w.releaseUnder)
 
 	jlog.Info("[FileWatcher] Watching project: %s (%d paths indexed)", projectPath, len(paths))
 
@@ -807,6 +813,27 @@ func (w *FileWatcher) emitChange(relPath, eventType string) {
 	}
 }
 
+// releaseUnder unwatches dir and every directory watched under it, so that
+// the folder can be moved on Windows (package dirhold), and returns what
+// watches again those still there once the move is over. A move that
+// succeeded is picked up as any other: the folder's new name arrives as a
+// create, which watches it and its subtree (handleEvent).
+func (w *FileWatcher) releaseUnder(dir string) func() {
+	var released []string
+	for _, watched := range w.watcher.WatchList() {
+		if dirhold.Within(watched, dir) && w.watcher.Remove(watched) == nil {
+			released = append(released, watched)
+		}
+	}
+	return func() {
+		for _, watched := range released {
+			if info, err := os.Stat(watched); err == nil && info.IsDir() {
+				_ = w.watcher.Add(watched)
+			}
+		}
+	}
+}
+
 // Changes returns the channel for receiving change notifications
 func (w *FileWatcher) Changes() <-chan ChangeNotification {
 	return w.changeChan
@@ -817,6 +844,9 @@ func (w *FileWatcher) Changes() <-chan ChangeNotification {
 func (w *FileWatcher) Stop() {
 	w.stopOnce.Do(func() {
 		close(w.stopChan)
+		if w.unhold != nil {
+			w.unhold()
+		}
 		// Reclaim the index goroutine even if Start (hence watchLoop, which
 		// also stops the index on teardown) was never called. Idempotent, so
 		// the two paths can't double-close.

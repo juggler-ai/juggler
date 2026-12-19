@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"juggler/internal/dirhold"
 	"juggler/internal/jlog"
 	"juggler/internal/ostrash"
 )
@@ -88,8 +89,13 @@ func (ops *TrashOperations) trash(params map[string]any) (any, error) {
 	if err := refuseHeld(ops.scope, abs, "trash"); err != nil {
 		return nil, err
 	}
-	if _, err := os.Lstat(abs); err != nil {
+	info, err := os.Lstat(abs)
+	if err != nil {
 		return nil, fmt.Errorf("nothing to move to the trash: %w", err)
+	}
+	if info.IsDir() {
+		// A folder whose subfolders are watched can't be moved on Windows.
+		defer dirhold.Release(abs)()
 	}
 	if err := ostrash.MoveToTrash(abs); err != nil {
 		return nil, fmt.Errorf("couldn't move %s to the trash: %w", filepath.Base(abs), err)

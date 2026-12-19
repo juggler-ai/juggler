@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"juggler/internal/dirhold"
 	"juggler/internal/jlog"
 )
 
@@ -108,6 +109,10 @@ func (ops *RenameOperations) rename(params map[string]any) (any, error) {
 		}
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("couldn't check for %s: %w", p.Name, err)
+	}
+	if from.IsDir() {
+		// A folder whose subfolders are watched can't be renamed on Windows.
+		defer dirhold.Release(abs)()
 	}
 	if err := os.Rename(abs, target); err != nil {
 		return nil, fmt.Errorf("couldn't rename %s: %w", filepath.Base(abs), err)

@@ -30,6 +30,7 @@ import pinboardView from '../../../js/services/pinboard-view.js';
 import { writeFile, mkdir } from '../../../js/services/ops-api.js';
 import { clientOp } from '../../../js/services/api.js';
 import { describePin } from '../../../js/components/pinboard-content.js';
+import { isMac } from '../../../js/services/key-shortcut-manager.js';
 import { assert, waitFor } from '../../../js-tests/utilities/test-helpers.js';
 import { underPseudoLocale, shownStrings } from '../../../js-tests/utilities/pseudo-locale.js';
 import { isPseudoLocalized } from '../../../sdk/lib/i18n.js';
@@ -1203,8 +1204,8 @@ export async function runTests(ctx) {
           // Waits until every note has spoken, however long the slow read
           // takes to cross the grace period.
           await wait(() => mounted.body.querySelectorAll('.file-browser__note').length === 3, 'three note rows');
-          // ⌘/Ctrl-click hands a file to its application.
-          /** @type {HTMLElement} */ (rowOf('5')).dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: true }));
+          // ⌘-click (Ctrl-click off a Mac) hands a file to its application.
+          /** @type {HTMLElement} */ (rowOf('5')).dispatchEvent(new MouseEvent('click', { bubbles: true, ...(isMac() ? { metaKey: true } : { ctrlKey: true }) }));
           await wait(() => !!mounted.body.querySelector('.file-browser__status'), 'the open failure');
 
           const notes = [...mounted.body.querySelectorAll('.file-browser__note')].map((el) => el.textContent || '');

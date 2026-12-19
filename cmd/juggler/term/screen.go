@@ -5,6 +5,7 @@
 package term
 
 import (
+	"runtime"
 	"strconv"
 	"strings"
 	"unicode"
@@ -24,11 +25,19 @@ import (
 // another size, they land somewhere else. What a screen renders (render) is
 // plain lines, which read the same at any size and after anything.
 //
+// The same screen is what a viewer attaching is sent (replay): drawn at its
+// size, it puts every row and the cursor where the shell's next output
+// expects them, whatever sizes that output was printed at before.
+//
 // It does as much as that needs: the cursor, scrolling, erasing, the main and
 // alternate screens and the colours and styles of each character. Whatever
 // else a program sends (titles, queries, modes no line shows) is read past.
 type screen struct {
 	cols, rows int
+	// conpty is whether it is resized as a ConPTY resizes its own screen,
+	// which its viewers are told to do too (Info.ConPTYBuild): rows added
+	// come in blank at the foot, none back from the scrollback.
+	conpty     bool
 	lines      []line // the screen in view: rows of them
 	scrollback []line // what scrolled off the top of the main screen, oldest first
 
@@ -43,10 +52,6 @@ type screen struct {
 	origin   bool
 	noWrap   bool
 
-	// erasedScrollback is set when a program erased what can be scrolled
-	// back to (CSI 3 J), as `clear` does: taken by takeErasedScrollback.
-	erasedScrollback bool
-
 	state  int
 	params []byte
 	carry  []byte // the start of a UTF-8 sequence a write split
@@ -55,11 +60,18 @@ type screen struct {
 // maxScrollbackLines is how many lines a screen keeps scrolled back.
 const maxScrollbackLines = 10000
 
+// conptyScreens is whether screens are resized as a ConPTY resizes: every
+// shell runs on one on Windows. A variable so tests can say.
+var conptyScreens = runtime.GOOS == "windows"
+
 // line is one row of characters, and whether it carries on in the next row
-// (the text ran past the last column).
+// (the text ran past the last column). A divider is the row between a
+// restored history and what followed it, which a viewer draws its own words
+// in (restoreHistory).
 type line struct {
 	cells   []cell
 	wrapped bool
+	divider bool
 }
 
 // cell is one column of a line: the character drawn there, "" for nothing,
@@ -95,7 +107,7 @@ const (
 const maxCSIParams = 64
 
 func newScreen(cols, rows int) *screen {
-	s := &screen{}
+	s := &screen{conpty: conptyScreens}
 	s.cols, s.rows = clampSize(cols, rows)
 	s.lines = make([]line, s.rows)
 	s.bot = s.rows - 1
@@ -468,16 +480,7 @@ func (s *screen) eraseDisplay(n int) {
 		}
 	case 3:
 		s.scrollback = nil
-		s.erasedScrollback = true
 	}
-}
-
-// takeErasedScrollback reports whether a program erased the scrollback since
-// it was last asked.
-func (s *screen) takeErasedScrollback() bool {
-	e := s.erasedScrollback
-	s.erasedScrollback = false
-	return e
 }
 
 // eraseLine is CSI n K.
@@ -666,9 +669,20 @@ func (p pen) sgrCode() string {
 	return b.String()
 }
 
-// shows reports whether a cell shows anything: a character, or a background.
+// visibleWidth is how many of a line's first n columns text writes: up to
+// the last that shows anything.
+func visibleWidth(l line, n int) int {
+	cells := l.cells[:min(n, len(l.cells))]
+	for len(cells) > 0 && !cells[len(cells)-1].shows() {
+		cells = cells[:len(cells)-1]
+	}
+	return len(cells)
+}
+
+// shows reports whether a cell shows anything: a character, the second
+// column of one, or a background.
 func (c cell) shows() bool {
-	return (c.ch != "" && c.ch != " ") || c.pen.bg != "" || c.pen.flags&(1<<7) != 0
+	return c.tail || (c.ch != "" && c.ch != " ") || c.pen.bg != "" || c.pen.flags&(1<<7) != 0
 }
 
 func (l line) blank() bool {
@@ -682,8 +696,9 @@ func (l line) blank() bool {
 
 // resize makes the screen cols by rows, as xterm.js does its own: rows taken
 // away go from the blank foot below the cursor first, then from the top into
-// the scrollback; rows added come back from the scrollback first. Lines wider
-// than the screen keep what is past its edge.
+// the scrollback; rows added come back from the scrollback first, or on a
+// ConPTY's screen come in blank at the foot. Lines wider than the screen keep
+// what is past its edge.
 func (s *screen) resize(cols, rows int) {
 	cols, rows = clampSize(cols, rows)
 	if s.main != nil {
@@ -714,6 +729,9 @@ func resizeMain(s *screen, rows int) ([]line, int) {
 		lines = lines[over:]
 		moved -= over
 	}
+	if short := rows - len(lines); short > 0 && s.conpty {
+		return append(append([]line{}, lines...), make([]line, short)...), moved
+	}
 	if short := rows - len(lines); short > 0 {
 		back := min(short, len(s.scrollback))
 		lines = append(append(append([]line{}, s.scrollback[len(s.scrollback)-back:]...), lines...), make([]line, short-back)...)
@@ -732,6 +750,141 @@ func resizeRows(lines []line, rows, cursorY int) []line {
 		lines = lines[over:]
 	}
 	return append(append([]line{}, lines...), make([]line, rows-len(lines))...)
+}
+
+// restoreHistory draws a history restored from a snapshot (screen.render's
+// lines), a divider row under it, and leaves the cursor on the row below:
+// where a shell started after a restart begins. A viewer draws the same rows
+// at the same size, its own words in the divider (replay).
+func (s *screen) restoreHistory(history []byte) {
+	if len(history) == 0 {
+		return
+	}
+	s.write(history)
+	s.write([]byte("\r\n"))
+	s.lines[s.y].divider = true
+	s.write([]byte("\r\n"))
+}
+
+// replay is what draws the screen on a viewer's fresh terminal of the same
+// size: every row, the cursor where it is and the pen it draws with. With a
+// divider, history is the rows above it, each ended by a line break, and data
+// the rows below it, for the viewer to draw its divider between; without one,
+// history is empty and data is every row. Rows in view are cut at the edge,
+// so each takes one row and the cursor lands on the row it is on here; a row
+// the next carries on from is drawn to the edge, to wrap there as it did.
+func (s *screen) replay() (history string, divider bool, data string) {
+	view := s.lines
+	if s.main != nil {
+		view = s.main
+	}
+	// Each row's text, and what goes after it: a line break, or nothing for a
+	// row that wraps into the next.
+	rows := make([]string, 0, len(s.scrollback)+len(view))
+	ends := make([]string, 0, cap(rows))
+	at := -1
+	add := func(l line, inView bool) {
+		if l.divider {
+			at = len(rows)
+		}
+		switch {
+		case l.wrapped && (len(l.cells) == s.cols || inView && len(l.cells) > s.cols):
+			rows = append(rows, l.text(s.cols)+strings.Repeat(" ", s.cols-visibleWidth(l, s.cols)))
+			ends = append(ends, "")
+		case inView:
+			rows = append(rows, l.text(s.cols))
+			ends = append(ends, "\r\n")
+		default:
+			rows = append(rows, l.text(len(l.cells)))
+			ends = append(ends, "\r\n")
+		}
+	}
+	for _, l := range s.scrollback {
+		add(l, false)
+	}
+	for _, l := range view {
+		add(l, true)
+	}
+	// join is rows from..to, each but the last followed by its end.
+	join := func(from, to int) string {
+		var b strings.Builder
+		for i := from; i < to; i++ {
+			b.WriteString(rows[i])
+			if i < to-1 {
+				b.WriteString(ends[i])
+			}
+		}
+		return b.String()
+	}
+	var tail strings.Builder
+	if s.main != nil {
+		// A full-screen program's screen, over the main one: entered with the
+		// main screen's cursor where it was left.
+		tail.WriteString("\x1b[" + strconv.Itoa(s.alt.y+1) + ";" + strconv.Itoa(s.alt.x+1) + "H\x1b[?1049h\x1b[H")
+		for i, l := range s.lines {
+			if i > 0 {
+				tail.WriteString("\r\n")
+			}
+			tail.WriteString(l.text(s.cols))
+		}
+	}
+	if s.top != 0 || s.bot != s.rows-1 {
+		tail.WriteString("\x1b[" + strconv.Itoa(s.top+1) + ";" + strconv.Itoa(s.bot+1) + "r")
+	}
+	y := s.y
+	if s.origin {
+		tail.WriteString("\x1b[?6h")
+		y -= s.top
+	}
+	tail.WriteString("\x1b[" + strconv.Itoa(y+1) + ";" + strconv.Itoa(s.x+1) + "H")
+	if s.noWrap {
+		tail.WriteString("\x1b[?7l")
+	}
+	if s.pen != (pen{}) {
+		tail.WriteString(s.pen.sgrCode())
+	}
+	if at < 0 {
+		return "", false, join(0, len(rows)) + tail.String()
+	}
+	if at > 0 {
+		history = join(0, at) + "\r\n"
+	}
+	if at+1 < len(rows) {
+		data = "\r\n" + join(at+1, len(rows))
+	}
+	return history, true, data + tail.String()
+}
+
+// text is the line's first n columns as text with their colours, from the
+// default pen and back to it, without what shows nothing at its end.
+func (l line) text(n int) string {
+	cells := l.cells
+	if len(cells) > n {
+		cells = cells[:n]
+	}
+	for len(cells) > 0 && !cells[len(cells)-1].shows() {
+		cells = cells[:len(cells)-1]
+	}
+	var b strings.Builder
+	cur := pen{}
+	for _, c := range cells {
+		if c.tail {
+			continue
+		}
+		if c.pen != cur {
+			b.WriteString(c.pen.sgrCode())
+			cur = c.pen
+		}
+		if c.ch != "" {
+			b.WriteString(c.ch)
+		} else {
+			b.WriteByte(' ')
+		}
+	}
+	if cur != (pen{}) {
+		b.WriteString("\x1b[0m")
+	}
+	return b.String()
 }
 
 // clearKeepingCursorLine forgets everything but the line the cursor is on,
@@ -768,31 +921,19 @@ func (s *screen) render() []byte {
 	}
 	var b strings.Builder
 	for i, l := range all {
-		cells := l.cells
-		if !l.wrapped {
-			for len(cells) > 0 && !cells[len(cells)-1].shows() {
-				cells = cells[:len(cells)-1]
-			}
-		}
-		cur := pen{}
-		for _, c := range cells {
-			if c.tail {
-				continue
-			}
-			if c.pen != cur {
-				b.WriteString(c.pen.sgrCode())
-				cur = c.pen
-			}
-			if c.ch != "" {
-				b.WriteString(c.ch)
-			} else {
+		if l.wrapped {
+			// Its blank columns too, so the next line carries on after them.
+			full := l
+			full.wrapped = false
+			n := len(l.cells)
+			b.WriteString(full.text(n))
+			for w := visibleWidth(l, n); w < n; w++ {
 				b.WriteByte(' ')
 			}
+			continue
 		}
-		if cur != (pen{}) {
-			b.WriteString("\x1b[0m")
-		}
-		if i < len(all)-1 && !l.wrapped {
+		b.WriteString(l.text(len(l.cells)))
+		if i < len(all)-1 {
 			b.WriteString("\r\n")
 		}
 	}

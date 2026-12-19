@@ -129,10 +129,11 @@ export async function runTests() {
   /**
    * Mount the pin over stand-ins for the terminal tool and the terminals service.
    * @param {Record<string, unknown>} config - The pin's config.
-   * @param {{failEnsures?: number}} [options] - How many `ensure`s fail first.
+   * @param {{failEnsures?: number, conptyBuild?: number}} [options] - How many
+   *   `ensure`s fail first, and the Windows build whose ConPTY the shell is on.
    * @returns {any} Its body, controller, and what it asked for.
    */
-  function mount(config, { failEnsures = 0 } = {}) {
+  function mount(config, { failEnsures = 0, conptyBuild = 0 } = {}) {
     let failsLeft = failEnsures;
     const body = document.createElement('div');
     body.style.cssText = 'width: 40rem; height: 20rem;';
@@ -159,7 +160,7 @@ export async function runTests() {
             failsLeft--;
             throw new Error('Couldn\u2019t start the terminal: no shell');
           }
-          if (operation === 'ensure') return { termId: params.termId, label: 'zsh', running: true };
+          if (operation === 'ensure') return { termId: params.termId, label: 'zsh', running: true, ...(conptyBuild ? { conptyBuild } : {}) };
           return {};
         },
       },
@@ -348,6 +349,28 @@ export async function runTests() {
       assert(prompt === '$ ' || prompt === '$', `the new prompt is on a screen of its own: ${JSON.stringify(prompt)}`);
     } finally {
       term.dispose();
+    }
+  });
+
+  await test('a restored history\u2019s divider takes one row, and a ConPTY\u2019s terminal grows as a ConPTY does', async () => {
+    const m = mount({ termId: 'term13' }, { conptyBuild: 26100 });
+    try {
+      await waitFor(() => m.stream() || null, 'the pin to attach');
+      const h = m.stream().handlers;
+      // Ten columns: the divider's words are far wider, and still take one
+      // row. The server puts the shell's prompt on the row below it, row 3.
+      h.output({ termId: 'term13', reset: true, history: 'old\r\n', divider: true, data: '\r\n$ ', cols: 10, rows: 4 });
+      const placed = await cursorAfter(m, 'term13', '\x1b[6n');
+      assert(placed === '\x1b[3;3R', `the prompt is on the row below the divider: ${JSON.stringify(placed)}`);
+      // Shrunk, the top row goes into what scrolls back; grown again, a
+      // ConPTY takes nothing back from it, and neither does its terminal.
+      h.output({ termId: 'term13', data: '\r\nx\r\n$ ' });
+      h.size({ termId: 'term13', cols: 10, rows: 3 });
+      h.size({ termId: 'term13', cols: 10, rows: 6 });
+      const grown = await cursorAfter(m, 'term13', '\x1b[6n');
+      assert(grown === '\x1b[3;3R', `the prompt stays on row 3 as a ConPTY's does: ${JSON.stringify(grown)}`);
+    } finally {
+      m.teardown();
     }
   });
 

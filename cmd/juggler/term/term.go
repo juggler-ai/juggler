@@ -7,12 +7,12 @@
 // goes on running while no one is looking at it and any number of viewers can
 // attach to it at once.
 //
-// A terminal is known by an id its pin chose. The registry keeps what each has
-// printed (a ring of the most recent output), the few terminal modes a viewer
-// must be told about when it attaches part-way through, and — on disk, in the
-// project's state folder — a snapshot of its scrollback, working directory and
-// shell, so that after the app restarts the pin comes back with its history
-// and a new shell where the old one was.
+// A terminal is known by an id its pin chose. The registry keeps what each
+// shows (a screen, worked out from what it printed), the few terminal modes a
+// viewer must be told about when it attaches part-way through, and — on disk,
+// in the project's state folder — a snapshot of its scrollback, working
+// directory and shell, so that after the app restarts the pin comes back with
+// its history and a new shell below it.
 //
 // Output is paced by its viewers: each acknowledges what it has drawn, and the
 // shell is not read further while every viewer has too much undrawn, so a
@@ -38,11 +38,8 @@ import (
 	"juggler/internal/jlog"
 )
 
-// Tunables. The ring is what a viewer attaching later is shown, and what is
-// written to disk for a restart; the water marks pace a shell against the
-// fastest of its viewers.
+// Tunables. The water marks pace a shell against the fastest of its viewers.
 const (
-	ringBytes      = 1 << 20   // live output kept per terminal
 	snapshotBytes  = 256 << 10 // scrollback kept on disk per terminal
 	highWater      = 256 << 10 // stop reading the shell while every viewer has this much undrawn
 	lagLimit       = 2 << 20   // a viewer this far behind is stopped and resynced
@@ -74,8 +71,10 @@ func ValidID(id string) bool { return idRe.MatchString(id) }
 var ErrNoTerminal = errors.New("no such terminal")
 
 // Event is what a viewer is sent. A Reset event replaces everything the viewer
-// has shown: History is what an earlier session printed (shown above a
-// divider), Data what this one has. Otherwise Data is new output to append.
+// has shown with the terminal's screen (screen.replay): History, then — with
+// Divider — a row the viewer writes its own words in, saying what is above
+// came from before a restart, then Data. Otherwise Data is new output to
+// append.
 // Exited events say the shell has ended; the terminal stays until killed, so
 // its output can still be read and a new shell started in it. Cwd is where the
 // shell is: on a Reset event, and alone on an event saying it has moved. Gone
@@ -86,6 +85,7 @@ var ErrNoTerminal = errors.New("no such terminal")
 type Event struct {
 	Data     string
 	History  string
+	Divider  bool
 	Reset    bool
 	Resize   bool
 	Cols     int
@@ -179,6 +179,10 @@ type Info struct {
 	Running  bool   `json:"running"`
 	ExitCode int    `json:"exitCode"`
 	Restored bool   `json:"restored"`
+	// ConPTYBuild is the Windows build whose ConPTY the shell runs on, 0 for
+	// a Unix pty. A ConPTY redraws its screen in place as it is resized, and a
+	// viewer must resize its own as the ConPTY does to keep up.
+	ConPTYBuild int `json:"conptyBuild,omitempty"`
 	// Busy is whether its shell is running a command in the foreground, as
 	// last looked (every busyEvery); Command is that command's line.
 	Busy    bool   `json:"busy"`
@@ -500,15 +504,18 @@ type Terminal struct {
 	rows     int
 
 	// history is what earlier sessions showed, from a snapshot: lines of
-	// text (screen.render), with no cursor moves to land anywhere but below
-	// what came before.
+	// text (screen.render), drawn on the screen as the first shell starts.
 	history  []byte
 	restored bool
-	ring     []byte  // this session's output as printed, replayed to a viewer attaching
-	screen   *screen // what this session's output shows, kept as lines in a snapshot
+	screen   *screen // what the terminal shows: replayed to viewers, kept in snapshots
 	carry    []byte  // the start of a UTF-8 sequence a read split
 	modes    modes
 	osc      oscScanner
+	// awaitQuery is whether the shell started below a restored history and
+	// has yet to print: a ConPTY's asks where its cursor is before anything
+	// else (startPlatformProcess). startRow is the row (from 1) it is told.
+	awaitQuery bool
+	startRow   int
 
 	viewers map[string]*viewer
 	inUse   string // the viewer whose box the terminal is the size of; "" for none
@@ -594,10 +601,20 @@ func (t *Terminal) startLocked(dir string) error {
 	if t.reg.cfg.Env != nil {
 		cmd.Env = t.reg.cfg.Env(cmd, terminalEnv(t.profile))
 	}
-	proc, err := startProcess(cmd, t.cols, t.rows)
+	// The first shell after a restart starts below the history, drawn on the
+	// screen now at the size it starts at, as each viewer draws it.
+	keepScreen := t.gen == 0 && len(t.history) > 0
+	if keepScreen {
+		t.screen = newScreen(t.cols, t.rows)
+		t.screen.restoreHistory(t.history)
+		t.history = nil
+		t.startRow = t.screen.y + 1
+	}
+	proc, err := startProcess(cmd, t.cols, t.rows, keepScreen)
 	if err != nil {
 		return fmt.Errorf("could not start %s: %w", t.profile.Label, err)
 	}
+	t.awaitQuery = keepScreen
 	t.proc = proc
 	t.gen++
 	t.dir = dir
@@ -774,6 +791,18 @@ func (t *Terminal) output(b []byte, gen int) {
 	if t.gen != gen {
 		return
 	}
+	if t.awaitQuery {
+		// The terminal answers, from its own screen: left to the viewers,
+		// each attached would, or none if none is.
+		t.awaitQuery = false
+		if i := bytes.Index(b, cursorQuery); i >= 0 {
+			b = append(b[:i:i], b[i+len(cursorQuery):]...)
+			_, _ = t.proc.Write(cursorAt(t.startRow))
+			if len(b) == 0 {
+				return
+			}
+		}
+	}
 	t.keepLocked(b)
 	bracketedBefore := t.modes.bracketedPaste()
 	t.modes.scan(b)
@@ -885,26 +914,9 @@ func (t *Terminal) flushCarryLocked() {
 	}
 }
 
-// keepLocked keeps what the shell printed: as printed, for a viewer attaching,
-// and as what it shows, for a snapshot. A program erasing the scrollback, as
-// `clear` does, erases it from every viewer, the history above included.
+// keepLocked keeps what the shell printed, as what it shows.
 func (t *Terminal) keepLocked(b []byte) {
-	t.ringAppend(b)
 	t.screen.write(b)
-	if t.screen.takeErasedScrollback() {
-		t.history = nil
-	}
-}
-
-// ringAppend keeps b, dropping the oldest output beyond the ring's size. The
-// cut is made after a line break, so what is kept never starts part-way
-// through an escape sequence or a character.
-func (t *Terminal) ringAppend(b []byte) {
-	t.ring = append(t.ring, b...)
-	if len(t.ring) <= ringBytes+ringBytes/4 {
-		return
-	}
-	t.ring = trimToLine(t.ring, ringBytes)
 }
 
 // trimToLine is the last n bytes of b, or fewer, starting after a line break.
@@ -980,8 +992,9 @@ var lookupDir = processDir
 
 // replayLocked is everything a newly attached viewer is shown.
 func (t *Terminal) replayLocked() Event {
-	ev := Event{Reset: true, Cols: t.cols, Rows: t.rows, History: string(t.history), Cwd: t.cwd}
-	ev.Data = string(t.ring) + t.modes.restore()
+	ev := Event{Reset: true, Cols: t.cols, Rows: t.rows, Cwd: t.cwd}
+	ev.History, ev.Divider, ev.Data = t.screen.replay()
+	ev.Data += t.modes.restore()
 	if !t.running && t.gen > 0 {
 		ev.Exited = true
 		ev.ExitCode = t.exitCode
@@ -1002,8 +1015,8 @@ func (t *Terminal) attach(id string, deliver Deliver) {
 	t.viewers[id] = v
 	deliver(ev)
 	if t.modes.altScreen() && t.proc != nil {
-		// A full-screen program drew its screen before this viewer was here,
-		// and what of it is in the ring may have been cut. Ask it to draw again.
+		// A full-screen program drew its screen before this viewer was here:
+		// ask it to draw again, in case what it drew is not what it meant.
 		t.nudgeLocked()
 	}
 	t.nudgePacing()
@@ -1049,9 +1062,6 @@ func (t *Terminal) ack(id string, n int) {
 func (t *Terminal) clear() {
 	t.mu.Lock()
 	t.history = nil
-	if i := bytes.LastIndexByte(t.ring, '\n'); i >= 0 {
-		t.ring = append([]byte{}, t.ring[i+1:]...)
-	}
 	t.screen.clearKeepingCursorLine()
 	t.dirty = true
 	for _, v := range t.viewers {
@@ -1315,6 +1325,7 @@ func (t *Terminal) info() Info {
 	info := Info{
 		ID: t.id, Profile: t.profile.ID, Label: t.profile.Label, Cwd: t.cwd,
 		Running: t.running, ExitCode: t.exitCode, Restored: t.restored,
+		ConPTYBuild: conptyBuild(),
 	}
 	if t.job != nil {
 		info.Busy, info.Command = true, t.job.command

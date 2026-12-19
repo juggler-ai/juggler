@@ -170,14 +170,15 @@
 
 /**
  * What a terminal prints, as one viewer is sent it. A `reset` frame replaces
- * everything shown: `history` is what an earlier session printed (before the
- * app last restarted), to show above a divider, then `data`, at `cols` x
- * `rows`; `exitCode` is set when its shell has already ended. Any other frame's
- * `data` follows on from the last.
+ * everything shown with the terminal's screen, drawn at `cols` x `rows`:
+ * `history`, then — with `divider` — a row saying that what is above came from
+ * before the app last restarted, then `data`; `exitCode` is set when its shell
+ * has already ended. Any other frame's `data` follows on from the last.
  * @typedef {object} TerminalOutput
  * @property {string} termId - The terminal
  * @property {string} data - Its output, as text
- * @property {string} [history] - An earlier session's output (reset frames only)
+ * @property {string} [history] - What is above the divider (reset frames only)
+ * @property {boolean} [divider] - Draw the divider, on one row, between history and data (reset frames only)
  * @property {boolean} [reset] - Replace everything shown
  * @property {number} [cols] - Its width, to draw the replay at (reset frames only)
  * @property {number} [rows] - Its height, to draw the replay at (reset frames only)

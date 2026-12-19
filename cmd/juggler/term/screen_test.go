@@ -18,6 +18,18 @@ func plainLines(b []byte) []string {
 	return strings.Split(sgrRe.ReplaceAllString(string(b), ""), "\r\n")
 }
 
+// shown is what a viewer drawing a Reset event shows, as lines of text
+// without colours, its divider drawn as "--".
+func shown(ev Event) string {
+	s := newScreen(ev.Cols, ev.Rows)
+	s.write([]byte(ev.History))
+	if ev.Divider {
+		s.write([]byte("--"))
+	}
+	s.write([]byte(ev.Data))
+	return strings.Join(plainLines(s.render()), "\n")
+}
+
 // The scrollback of a Git Bash terminal saved as raw ConPTY output across
 // several restarts (testdata/conpty-restored-sessions.scrollback): each
 // restored shell redrew its screen from a row part-way down, again at every
@@ -101,6 +113,7 @@ func TestScreenRendersWhatItShows(t *testing.T) {
 // row after a resize lands on the rows the viewers show.
 func TestScreenResizesAsTheViewersDo(t *testing.T) {
 	s := newScreen(10, 4)
+	s.conpty = false
 	s.write([]byte("1\r\n2\r\n3\r\n4"))
 	s.resize(10, 2)
 	if s.y != 1 || len(s.scrollback) != 2 {
@@ -114,12 +127,60 @@ func TestScreenResizesAsTheViewersDo(t *testing.T) {
 	if got := string(s.render()); got != "1\r\n2\r\nX\r\n4" {
 		t.Fatalf("render = %q", got)
 	}
+	// A ConPTY's screen, grown, takes nothing back: its shell redraws as if
+	// the rows came in at the foot.
+	c := newScreen(10, 4)
+	c.conpty = true
+	c.write([]byte("1\r\n2\r\n3\r\n4"))
+	c.resize(10, 2)
+	c.resize(10, 4)
+	if c.y != 1 || len(c.scrollback) != 2 {
+		t.Fatalf("ConPTY grown: cursor row %d, %d scrolled back", c.y, len(c.scrollback))
+	}
 	// Blank rows below the cursor go first.
 	b := newScreen(10, 5)
 	b.write([]byte("a\r\nb"))
 	b.resize(10, 2)
 	if len(b.scrollback) != 0 || b.y != 1 {
 		t.Fatalf("blank rows: cursor row %d, %d scrolled back", b.y, len(b.scrollback))
+	}
+}
+
+// A viewer drawing a screen's replay on a fresh terminal of its size shows
+// what the screen shows, with the cursor where it is: what the shell prints
+// next, by absolute moves too, lands where it would have on the screen.
+func TestScreenReplayDrawsTheSameScreen(t *testing.T) {
+	for _, conpty := range []bool{false, true} {
+		s := newScreen(20, 5)
+		s.conpty = conpty
+		s.restoreHistory([]byte("old 1\r\nold 2"))
+		s.write([]byte("\x1b[1;31m$ ls\r\nfile\r\n$ "))
+		s.resize(20, 3)
+		s.write([]byte("\x1b[0mwide line longer than twenty\r\n$ "))
+		history, divider, data := s.replay()
+		if !divider || history != "old 1\r\nold 2\r\n" {
+			t.Fatalf("conpty %v: history %q, divider %v", conpty, history, divider)
+		}
+		v := newScreen(20, 3)
+		v.conpty = conpty
+		v.write([]byte(history))
+		v.write([]byte("--"))
+		v.write([]byte(data))
+		// The next output, by an absolute move to the prompt's row.
+		for _, sc := range []*screen{s, v} {
+			sc.write([]byte("\x1b[3;1H$ next"))
+		}
+		if v.y != s.y || v.x != s.x || v.pen != s.pen {
+			t.Fatalf("conpty %v: viewer cursor %d,%d pen %+v; screen %d,%d pen %+v", conpty, v.x, v.y, v.pen, s.x, s.y, s.pen)
+		}
+		want := "old 1\nold 2\n\n$ ls\nfile\n$ wide line longer than twenty\n$ next"
+		got := strings.Join(plainLines(s.render()), "\n")
+		if got != want {
+			t.Fatalf("conpty %v: screen shows\n%q\nwant\n%q", conpty, got, want)
+		}
+		if seen := strings.Replace(strings.Join(plainLines(v.render()), "\n"), "--", "", 1); seen != want {
+			t.Fatalf("conpty %v: viewer shows\n%q\nwant\n%q", conpty, seen, want)
+		}
 	}
 }
 

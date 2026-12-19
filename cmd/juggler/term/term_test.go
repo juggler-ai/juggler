@@ -7,6 +7,7 @@ package term
 import (
 	"io"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -27,6 +28,8 @@ type fakeProc struct {
 	sizes   [][2]int
 	fg      *job
 	signals []string
+
+	keepScreen bool // started not to clear the screen
 }
 
 func newFakeProc() *fakeProc {
@@ -144,8 +147,9 @@ func withFakeShell(t *testing.T) <-chan *fakeProc {
 	t.Helper()
 	started := make(chan *fakeProc, 8)
 	prevStart := startProcess
-	startProcess = func(*exec.Cmd, int, int) (process, error) {
+	startProcess = func(_ *exec.Cmd, _, _ int, keepScreen bool) (process, error) {
 		p := newFakeProc()
+		p.keepScreen = keepScreen
 		started <- p
 		return p, nil
 	}
@@ -244,7 +248,7 @@ func TestTerminalAttachReplaysThenStreams(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := late.snapshot()[0]
-	if !first.Reset || first.Data != "$ ls\r\nfile\r\n" || first.Cols != 100 || first.Rows != 30 {
+	if !first.Reset || shown(first) != "$ ls\nfile" || first.Cols != 100 || first.Rows != 30 {
 		t.Fatalf("replay = %+v", first)
 	}
 
@@ -638,7 +642,7 @@ func TestTerminalPacesTheShellByItsViewers(t *testing.T) {
 	reg.Ack("t1", "slow", owed)
 	evs := slow.snapshot()
 	last := evs[len(evs)-1]
-	if !last.Reset || !strings.HasSuffix(last.Data, "ignored by the laggard\n") {
+	if !last.Reset || !strings.HasSuffix(shown(last), "ignored by the laggard") {
 		t.Fatalf("resync = reset %v, %d bytes", last.Reset, len(last.Data))
 	}
 }
@@ -757,7 +761,7 @@ func TestModesAreRestoredForALateViewer(t *testing.T) {
 	if !m.altScreen() || m.bracketedPaste() {
 		t.Fatalf("alt %v, paste %v", m.altScreen(), m.bracketedPaste())
 	}
-	if got := m.restore(); got != "\x1b[?1h\x1b[?25l\x1b[?1006h\x1b[?1049h" {
+	if got := m.restore(); got != "\x1b[?1h\x1b[?25l\x1b[?1006h" {
 		t.Fatalf("restore = %q", got)
 	}
 }
@@ -804,7 +808,7 @@ func TestTerminalComesBackAfterARestart(t *testing.T) {
 	r := newRecorder()
 	_ = again.Attach("t1", "r", r.deliver)
 	ev := r.snapshot()[0]
-	if !strings.Contains(ev.History, "before the restart") || ev.Data != "" || ev.Cols != 90 || ev.Rows != 20 {
+	if shown(ev) != "before the restart\n--" || ev.Cols != 90 || ev.Rows != 20 {
 		t.Fatalf("replay after restart = %+v", ev)
 	}
 	// What was typed before the restart is not typed again.
@@ -821,20 +825,14 @@ func TestTerminalComesBackAfterARestart(t *testing.T) {
 	}
 }
 
-// A terminal is kept as the lines it showed, not the bytes that drew them: a
-// shell that draws by moving to rows of the screen (as Windows' ConPTY does,
-// again at every resize) comes back after each restart in the order it was
-// seen, below what came before, with nothing left to move the cursor.
+// A terminal is kept as the lines it showed, and each shell after a restart
+// starts below them: a ConPTY's asks where its cursor is, and the terminal
+// answers with the row below the history and divider its viewers draw, so
+// that what the shell then draws by moving to rows of the screen lands below
+// the history. Across restarts, every session is kept in the order it ran.
 func TestRestoredHistoryKeepsItsOrderAcrossRestarts(t *testing.T) {
 	started := withFakeShell(t)
 	dir := t.TempDir()
-	// conptySession is what a ConPTY prints for a shell that runs cmd: a
-	// prompt drawn at row 3, the rows below it blanked down to the foot of
-	// the screen, a move back to the prompt, and the command's output.
-	conptySession := func(cmd string) []byte {
-		return []byte("\x1b[3;1H\x1b[K$" + strings.Repeat("\x1b[K\r\n", 7) + "\x1b[3;3H" + cmd + "\r\n" + cmd + " ran\r\n$ ")
-	}
-	history := ""
 	for i, cmd := range []string{"first", "second", "third"} {
 		reg := NewRegistry(Config{Dir: dir})
 		if _, err := reg.Ensure("t1", EnsureOptions{Cols: 40, Rows: 10}); err != nil {
@@ -843,26 +841,45 @@ func TestRestoredHistoryKeepsItsOrderAcrossRestarts(t *testing.T) {
 		proc := <-started
 		v := newRecorder()
 		_ = reg.Attach("t1", "v", v.deliver)
-		history = v.snapshot()[0].History
-		proc.out <- conptySession(cmd)
-		v.waitFor(t, cmd, func(evs []Event) bool { return strings.Contains(liveData(evs), cmd+" ran") })
-		reg.Shutdown()
-		if i == 0 && history != "" {
-			t.Fatalf("a new terminal has a history: %q", history)
+		row := 1
+		var out string
+		if i == 0 {
+			if proc.keepScreen {
+				t.Fatal("a new terminal's shell started to keep the screen")
+			}
+			// A ConPTY clears the screen as its shell starts.
+			out = "\x1b[2J\x1b[H"
+		} else {
+			if !proc.keepScreen {
+				t.Fatal("a restored shell did not start below its history")
+			}
+			// The history and the divider under it, then the row it starts on.
+			row = min(strings.Count(shown(v.snapshot()[0]), "\n")+2, 10)
+			out = string(cursorQuery)
 		}
+		// Drawn by moves to rows of the screen, as a ConPTY draws.
+		out += "\x1b[" + strconv.Itoa(row) + ";1H\x1b[K$ " + cmd + "\r\n" + cmd + " ran\r\n\x1b[" + strconv.Itoa(min(row+2, 10)) + ";1H$ "
+		proc.out <- []byte(out)
+		evs := v.waitFor(t, cmd, func(evs []Event) bool { return strings.Contains(liveData(evs), cmd+" ran") })
+		if want := cursorAt(row); i > 0 && proc.typedText() != string(want) {
+			t.Fatalf("session %d: the shell was told %q, want %q", i+1, proc.typedText(), want)
+		}
+		if strings.Contains(liveData(evs), string(cursorQuery)) {
+			t.Fatalf("a viewer was asked where its cursor is: %q", liveData(evs))
+		}
+		reg.Shutdown()
 	}
 	again := NewRegistry(Config{Dir: dir})
 	defer again.Shutdown()
-	if _, err := again.Ensure("t1", EnsureOptions{}); err != nil {
+	if _, err := again.Ensure("t1", EnsureOptions{Cols: 40, Rows: 10}); err != nil {
 		t.Fatal(err)
 	}
 	<-started
 	r := newRecorder()
 	_ = again.Attach("t1", "r", r.deliver)
-	history = r.snapshot()[0].History
-	want := "$ first\r\nfirst ran\r\n$\r\n$ second\r\nsecond ran\r\n$\r\n$ third\r\nthird ran\r\n$"
-	if history != want {
-		t.Fatalf("history after three sessions =\n%q\nwant\n%q", history, want)
+	want := "$ first\nfirst ran\n$\n\n$ second\nsecond ran\n$\n\n$ third\nthird ran\n$\n--"
+	if got := shown(r.snapshot()[0]); got != want {
+		t.Fatalf("shown after three sessions =\n%q\nwant\n%q", got, want)
 	}
 }
 
@@ -897,7 +914,7 @@ func TestClearIsForgottenForGood(t *testing.T) {
 		t.Fatal(err)
 	}
 	evs := r.waitFor(t, "a fresh screen", func(evs []Event) bool { return len(evs) > 1 && evs[len(evs)-1].Reset })
-	if ev := evs[len(evs)-1]; ev.History != "" || ev.Data != "$ " {
+	if ev := evs[len(evs)-1]; ev.Divider || shown(ev) != "$" {
 		t.Fatalf("after clearing, a viewer is shown %+v", ev)
 	}
 	again.Shutdown()

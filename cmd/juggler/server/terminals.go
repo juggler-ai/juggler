@@ -319,7 +319,7 @@ func termFrameFor(termID string, ev term.Event) any {
 	}
 	f := termOutputFrame{
 		Type: frameTermOutput, TermID: termID, Data: ev.Data,
-		History: ev.History, Reset: ev.Reset, Cols: ev.Cols, Rows: ev.Rows,
+		History: ev.History, Divider: ev.Divider, Reset: ev.Reset, Cols: ev.Cols, Rows: ev.Rows,
 	}
 	if ev.Reset {
 		f.Cwd = ev.Cwd

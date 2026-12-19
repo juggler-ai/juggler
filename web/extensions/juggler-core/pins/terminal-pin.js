@@ -387,7 +387,7 @@ class TerminalView {
     // with none, or one the server does not have, the server picks its own.
     const profile = cfg.profile || await readChosenShell().catch(() => chosenShell);
     const box = this.measureBox();
-    const answer = /** @type {{label?: string}} */ (await this.ctx.services.ops.client('terminal', 'ensure', {
+    const answer = /** @type {{label?: string, conptyBuild?: number}} */ (await this.ctx.services.ops.client('terminal', 'ensure', {
       termId: cfg.termId,
       profile,
       cwd: cfg.cwd || '',
@@ -397,6 +397,9 @@ class TerminalView {
       ...(cfg.typeIn ? { typeIn: cfg.typeIn } : {}),
     }, { workspace: this.workspace }));
     if (this.disposed) return;
+    // A ConPTY redraws its screen in place as it is resized: drawn as it
+    // resizes, rows land where it puts them.
+    if (answer?.conptyBuild && this.term) this.term.options.windowsPty = { backend: 'conpty', buildNumber: answer.conptyBuild };
     const label = typeof answer?.label === 'string' ? answer.label : '';
     if (cfg.typeIn || (label && label !== cfg.label)) {
       // Written down where it stands, so the next mount neither types the
@@ -503,9 +506,12 @@ class TerminalView {
       });
       if (frame.history) {
         owed += utf8Length(frame.history);
-        // The history is lines of text, which leave the cursor below them all.
         term.write(frame.history);
-        term.write(`\r\n\x1b[2m── ${t('Restored from the last session')} ──\x1b[0m\r\n`);
+      }
+      if (frame.divider) {
+        // On one row, whatever its length: the server counts it as one, and
+        // the shell's next output lands by rows of the screen.
+        term.write(`\x1b[2m\x1b[?7l── ${t('Restored from the last session')} ──\x1b[?7h\x1b[0m`);
       }
     } else if (this.exited !== null && frame.data) {
       // A new shell, started from another window.

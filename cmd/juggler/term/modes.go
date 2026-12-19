@@ -133,14 +133,14 @@ func (m *modes) altScreen() bool {
 	return m.on(modeAltScreenSaved) || m.on(modeAltScreen) || m.on(modeAltScreenOld)
 }
 
-// restore is what puts a reset terminal in these modes.
+// restore is what puts a reset terminal in these modes, but for which screen
+// is in view: the screen's replay puts that right.
 func (m *modes) restore() string {
-	if len(m.set) == 0 {
-		return ""
-	}
 	nums := make([]int, 0, len(m.set))
 	for n := range m.set {
-		nums = append(nums, n)
+		if n != modeAltScreenOld && n != modeAltScreen && n != modeAltScreenSaved {
+			nums = append(nums, n)
+		}
 	}
 	sort.Ints(nums)
 	var b strings.Builder

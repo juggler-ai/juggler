@@ -202,15 +202,17 @@ func shellRefusedFrame(shellID, reason string) shellOutputFrame {
 }
 
 // termOutputFrame is a terminal's output, to one viewer attached to it. A
-// Reset frame replaces all the viewer shows: History is an earlier session's
-// output, drawn above a divider, then Data, at the size given; ExitCode is
-// set when that terminal's shell has already ended. Otherwise Data follows on
-// from what the viewer was last sent.
+// Reset frame replaces all the viewer shows with the terminal's screen, drawn
+// at the size given: History, then — with Divider — the viewer's own words
+// saying what is above came from before a restart, on the row Data starts
+// below; ExitCode is set when that terminal's shell has already ended.
+// Otherwise Data follows on from what the viewer was last sent.
 type termOutputFrame struct {
 	Type     frameType `json:"type"`
 	TermID   string    `json:"termId"`
 	Data     string    `json:"data"`
 	History  string    `json:"history,omitempty"`
+	Divider  bool      `json:"divider,omitempty"`
 	Reset    bool      `json:"reset,omitempty"`
 	Cols     int       `json:"cols,omitempty"`
 	Rows     int       `json:"rows,omitempty"`

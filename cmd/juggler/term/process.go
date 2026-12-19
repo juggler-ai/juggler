@@ -4,7 +4,10 @@
 
 package term
 
-import "io"
+import (
+	"io"
+	"strconv"
+)
 
 // process is a shell running in a pseudo-terminal: a Unix pty, or a ConPTY on
 // Windows (process_unix.go, process_windows.go).
@@ -40,6 +43,18 @@ type job struct {
 	command string // its command line, or "" when that could not be read
 }
 
-// startProcess starts cmd in a new pseudo-terminal of the given size. A
-// variable so tests can run a terminal on a process they script.
+// startProcess starts cmd in a new pseudo-terminal of the given size. With
+// keepScreen the terminal does not clear the screen as the shell starts; one
+// that would otherwise (a ConPTY) asks where the cursor is instead
+// (cursorQuery), and waits for the answer (cursorAt) before the shell starts.
+// A variable so tests can run a terminal on a process they script.
 var startProcess = startPlatformProcess
+
+// cursorQuery is a cursor-position query: where is the cursor?
+var cursorQuery = []byte("\x1b[6n")
+
+// cursorAt is the answer to a cursor-position query: the cursor is at the
+// start of row (from 1).
+func cursorAt(row int) []byte {
+	return []byte("\x1b[" + strconv.Itoa(row) + ";1R")
+}

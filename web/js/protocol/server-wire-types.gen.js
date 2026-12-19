@@ -461,15 +461,17 @@
 
 /**
  * termOutputFrame is a terminal's output, to one viewer attached to it. A
- * Reset frame replaces all the viewer shows: History is an earlier session's
- * output, drawn above a divider, then Data, at the size given; ExitCode is
- * set when that terminal's shell has already ended. Otherwise Data follows on
- * from what the viewer was last sent.
+ * Reset frame replaces all the viewer shows with the terminal's screen, drawn
+ * at the size given: History, then — with Divider — the viewer's own words
+ * saying what is above came from before a restart, on the row Data starts
+ * below; ExitCode is set when that terminal's shell has already ended.
+ * Otherwise Data follows on from what the viewer was last sent.
  * @typedef {object} TermOutputFrame
  * @property {'term-output'} type
  * @property {string} termId
  * @property {string} data
  * @property {string} [history]
+ * @property {boolean} [divider]
  * @property {boolean} [reset]
  * @property {number} [cols]
  * @property {number} [rows]

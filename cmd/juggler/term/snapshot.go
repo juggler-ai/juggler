@@ -51,16 +51,13 @@ func (r *Registry) saveSnapshot(t *Terminal) {
 		Profile: t.profile.ID, Cwd: t.cwd, Cols: t.cols, Rows: t.rows,
 		Typed: append([]string{}, t.typed...), SavedAt: time.Now().UTC().Format(time.RFC3339),
 	}
-	// The history earlier sessions left, then what this one shows, as lines
-	// of text (screen.render), ending in a terminal back in its starting modes
-	// so the next shell starts clean.
-	shown := t.screen.render()
-	all := make([]byte, 0, len(t.history)+len(shown)+len(resetModes)+4)
-	all = append(all, t.history...)
-	if len(t.history) > 0 && len(shown) > 0 {
-		all = append(all, "\r\n"...)
+	// What it shows, earlier sessions' history included, as lines of text
+	// (screen.render). A terminal whose first shell has yet to start shows
+	// its history still to be drawn.
+	all := t.screen.render()
+	if len(t.history) > 0 {
+		all = append([]byte{}, t.history...)
 	}
-	all = append(all, shown...)
 	t.mu.Unlock()
 
 	// Asking the system where the shell is can be slow; done without the lock.
@@ -68,7 +65,6 @@ func (r *Registry) saveSnapshot(t *Terminal) {
 		snap.Cwd = dir
 	}
 	all = trimToLine(all, snapshotBytes)
-	all = append(all, resetModes+"\r\n"...)
 	snap.Scrollback = all
 
 	if err := os.MkdirAll(r.cfg.Dir, 0o700); err != nil {

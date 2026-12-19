@@ -97,12 +97,32 @@ const BUTTON_STATES = [
 ];
 
 /**
+ * A stand-in machine feed, up, saying build is installed in the machine
+ * server's place ('' for none). Setting `installedBuild` and calling `push()`
+ * plays the feed changing.
+ * @param {string} [build]
+ * @returns {any} The feed.
+ */
+function standInFeed(build = '') {
+  /** @type {Set<() => void>} */
+  const listeners = new Set();
+  return {
+    available: true,
+    installedBuild: build,
+    subscribe(/** @type {() => void} */ fn) { listeners.add(fn); return () => { listeners.delete(fn); }; },
+    push() { for (const fn of listeners) fn(); },
+  };
+}
+
+/**
  * An <update-button> that draws only when told to: no seeding, no scheduled
  * frame, no proactive kick and no dialog to keep in step.
+ * @param {any} [feed] - The machine feed it reads; one with nothing installed by default.
  * @returns {any} The connected button.
  */
-function quietButton() {
+function quietButton(feed = standInFeed()) {
   const el = /** @type {any} */ (document.createElement('update-button'));
+  el._feed = feed;
   el._seedServer = async () => {};
   el._seedUpdater = async () => {};
   el._scheduleRender = () => {};
@@ -301,6 +321,61 @@ export async function runTests() {
     } finally {
       notice.close();
       notice.remove();
+      btn.remove();
+    }
+  });
+
+  // A window the app offers no relaunch — a remote one, which its control
+  // endpoint refuses — offers the machine server's, once another build is
+  // installed in that server's place, and relaunches it rather than the app.
+  // The app's own offer, where there is one, comes first.
+  await test('a window with no app offer offers the machine server\'s relaunch', async () => {
+    const feed = standInFeed();
+    const btn = quietButton(feed);
+    /** @type {string[]} */
+    const asked = [];
+    btn._relaunchMachine = async () => { asked.push('machine'); return true; };
+    try {
+      drawButton(btn, { server: {}, updater: { present: false } });
+      assert(btn.hidden, 'the button shows with nothing installed');
+
+      feed.installedBuild = '9.8.7-dev (built 2026-12-19 10:00:00)';
+      feed.push();
+      btn.render();
+      assert(!btn.hidden && btn.querySelector('.update-btn__label').textContent === 'Relaunch',
+        `the server's installed build offers no relaunch: ${btn.hidden} ${btn.querySelector('.update-btn__label').textContent}`);
+      assert(btn.querySelector('.update-btn').title === 'Juggler 9.8.7-dev (built 2026-12-19 10:00:00) is installed. Relaunch to use it.',
+        `title: ${JSON.stringify(btn.querySelector('.update-btn').title)}`);
+      btn.querySelector('.update-btn').click();
+      await Promise.resolve();
+      assert(JSON.stringify(asked) === '["machine"]', `the click relaunched: ${JSON.stringify(asked)}`);
+
+      // While it relaunches, a second click asks nothing; once the feed says
+      // the server runs the installed build, the button is idle again.
+      btn.querySelector('.update-btn').click();
+      await Promise.resolve();
+      assert(asked.length === 1, `a second click asked again: ${JSON.stringify(asked)}`);
+      feed.installedBuild = '';
+      feed.push();
+      btn.render();
+      assert(btn.hidden && !btn._relaunching, 'the relaunched server left the button offering');
+
+      // A feed that is down offers nothing, whatever it last said.
+      feed.installedBuild = '9.8.7';
+      feed.available = false;
+      btn.render();
+      assert(btn.hidden, 'a feed that is down offered a relaunch');
+
+      // With the app's offer too, the click is the app's: there is no native
+      // host here, so it comes to nothing, but it never reaches the server.
+      feed.available = true;
+      btn._relaunch = { app: true, server: true, version: '9.8.7' };
+      btn.render();
+      btn.querySelector('.update-btn').click();
+      await Promise.resolve();
+      await Promise.resolve();
+      assert(asked.length === 1, `the app's offer relaunched the server: ${JSON.stringify(asked)}`);
+    } finally {
       btn.remove();
     }
   });

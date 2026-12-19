@@ -4,12 +4,15 @@
 
 import wsService from '../services/websocket.js';
 import { getUpdaterState, startInstall, requestRelaunch } from '../services/updater-control.js';
-import { showAlert } from './modal-dialog.js';
+import { machineFeed } from '../services/machine-feed.js';
+import { relaunchMachineServer } from '../services/relaunch-server.js';
+import { showAlert, showConfirm } from './modal-dialog.js';
 import { fetchJson, bodyServerMessage } from '../services/http.js';
 import JugglerElement from './juggler-element.js';
 import { apiUrl } from '../utils/api-url.js';
 import { t, serverText } from '../../sdk/lib/i18n.js';
 import { escapeHtml } from '../../sdk/lib/html.js';
+import { errorText } from '../../sdk/lib/error-utils.js';
 
 /**
  * <update-button> — the single header affordance for updates. It merges the two
@@ -39,6 +42,14 @@ import { escapeHtml } from '../../sdk/lib/html.js';
  * `juggler:relaunch-offer` event). A click then relaunches the app straight
  * away, confirming first if a conversation is working; there is no dialog,
  * since nothing is downloaded or installed.
+ *
+ * A window the app offers nothing — a browser tab, a remote one, which the
+ * app's control endpoint refuses — offers the machine server's relaunch
+ * instead, when the machine feed says another build is installed in the
+ * server's place (`installedBuild`). The click relaunches that server through
+ * this page's session (relaunchMachineServer), asking first in the page if
+ * work would stop; a desktop app on that machine follows the server through
+ * its relaunch, and relaunches too when it is another build itself.
  */
 
 /** Updater states in which the button should be visible. */
@@ -61,6 +72,8 @@ class UpdateButton extends JugglerElement {
     this._relaunch = null;
     /** @type {boolean} @private — a relaunch request is in flight */
     this._relaunching = false;
+    /** @type {{available: boolean, installedBuild: string, subscribe: (fn: () => void) => () => void}|null} @private — the machine feed, once connected */
+    this._feed = null;
     /** @type {number} @private — pending rAF handle for throttled renders */
     this._raf = 0;
     /** @type {HTMLButtonElement} @private — the pill (set in connectedCallback) */
@@ -101,6 +114,14 @@ class UpdateButton extends JugglerElement {
     this.onWindow('juggler:open-update-dialog', () => this._openDialog(true));
     // The app's relaunch offer changed; it carries nothing, so read it again.
     this.onWindow('juggler:relaunch-offer', () => { void this._seedUpdater(); });
+
+    // Source 3 — the machine server's own relaunch offer, for a window the app
+    // offers none.
+    this._feed = this._feed || machineFeed();
+    this.addCleanup(this._feed.subscribe(() => {
+      if (!this._machineInstalledBuild()) this._relaunching = false;
+      this._scheduleRender();
+    }));
 
     this._scheduleRender();
   }
@@ -205,21 +226,32 @@ class UpdateButton extends JugglerElement {
   }
 
   /**
-   * Whether the button offers the app's relaunch: there is one on offer, and
-   * no update to show, which comes first.
+   * The build the machine feed says is installed in the machine server's
+   * place, while the feed is up; '' when there is none, or no feed.
    * @private
-   * @param {import('./update-notice.js').UpdateViewModel} vm
-   * @returns {boolean} True when a click relaunches the app.
+   * @returns {string} The installed build, or ''.
    */
-  _offersRelaunch(vm) {
-    return !!this._relaunch && !this._isRelevant(vm);
+  _machineInstalledBuild() {
+    const feed = this._feed;
+    return feed && feed.available ? feed.installedBuild : '';
   }
 
   /**
-   * Relaunch the app — which asks first, natively, when it would stop work —
-   * saying why when it could not. Once the app has taken the relaunch, the
-   * button stays inert while the app quits: a second click would ask for a
-   * second relaunch.
+   * Whether the button offers a relaunch — the app's, or else the machine
+   * server's — with no update to show, which comes first.
+   * @private
+   * @param {import('./update-notice.js').UpdateViewModel} vm
+   * @returns {boolean} True when a click relaunches.
+   */
+  _offersRelaunch(vm) {
+    return (!!this._relaunch || !!this._machineInstalledBuild()) && !this._isRelevant(vm);
+  }
+
+  /**
+   * Relaunch — the app, which asks first, natively, when it would stop work,
+   * or, with no app offer, the machine server, which this page asks about —
+   * saying why when it could not. Once the relaunch is taken, the button stays
+   * inert while it happens: a second click would ask for a second relaunch.
    * @private
    */
   async _doRelaunch() {
@@ -227,12 +259,36 @@ class UpdateButton extends JugglerElement {
     this._relaunching = true;
     let accepted = false;
     try {
+      if (!this._relaunch) {
+        accepted = await this._relaunchMachine();
+        return;
+      }
       const res = await requestRelaunch();
       if (res.status === 'error') await showAlert(res.message || t('Juggler could not relaunch.'), t('Relaunch failed'));
       // status 'ok' quits the app; nothing more to do.
       accepted = res.status === 'ok';
     } finally {
       if (!accepted) this._relaunching = false;
+    }
+  }
+
+  /**
+   * Relaunch the machine server through this page's session.
+   * @private
+   * @returns {Promise<boolean>} Whether the server is relaunching.
+   */
+  async _relaunchMachine() {
+    try {
+      const api = (await import('../services/api.js')).default;
+      return await relaunchMachineServer({
+        relaunch: (options) => api.relaunchMachine(options),
+        confirm: (warning) => showConfirm(warning, t('Relaunch Juggler?'), {
+          confirmText: t('Relaunch anyway'), cancelText: t('Keep working'), danger: true,
+        }),
+      });
+    } catch (err) {
+      await showAlert(err instanceof Error ? errorText(err) : t('Juggler could not relaunch.'), t('Relaunch failed'));
+      return false;
     }
   }
 
@@ -311,8 +367,9 @@ class UpdateButton extends JugglerElement {
       this._btn.classList.add('update-btn--ready');
       this._btn.classList.remove('update-btn--progress', 'update-btn--error');
       this._btn.style.setProperty('--update-pct', '0%');
-      this._btn.title = this._relaunch?.version
-        ? t('Juggler {version} is installed. Relaunch to use it.', { version: this._relaunch.version })
+      const version = this._relaunch ? this._relaunch.version : this._machineInstalledBuild();
+      this._btn.title = version
+        ? t('Juggler {version} is installed. Relaunch to use it.', { version })
         : t('A new build of Juggler is installed. Relaunch to use it.');
       if (!this._wasVisible) {
         this._btn.classList.add('update-btn--attention');

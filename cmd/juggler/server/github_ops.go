@@ -37,9 +37,11 @@ import (
 //   - repos {}: the repositories in the tree a pin can be set to, as the git
 //     client names them ("" the tree's own), as a githubRepos. It runs no gh.
 //   - list {kind, search?, repo?}: the open issues (kind "issues") or pull
-//     requests ("prs") of one of those repositories, as a githubList.
+//     requests ("prs"), or the recent GitHub Actions workflow runs ("runs"),
+//     of one of those repositories, as a githubList.
 //   - item {kind, number, repo?}: one issue or pull request, with its body
-//     and, for a pull request, its checks, as a githubItem.
+//     and, for a pull request, its checks — or one run, by its id, with its
+//     jobs — as a githubItem.
 //
 // A read runs gh in the repository repo names — the tree's own when it names
 // none, so a project whose root is one repository and whose subfolders are
@@ -50,7 +52,8 @@ import (
 // disagree about which remote is meant. Every command is a fixed argv run
 // without a shell: the only text a caller supplies is a search, which travels
 // as one argument, --search=<text>, and the number of an item, which must be
-// a positive whole number.
+// a positive whole number. gh cannot search runs, so a search of runs never
+// reaches gh: it filters the runs listed (githubRunsMatching).
 //
 // The states the pin explains rather than reports fail with a code
 // (ops.CodedError): githubCodeMissing, githubCodeUnauthenticated,
@@ -105,6 +108,7 @@ const (
 	githubIssueFields = "number,title,url,author,labels,updatedAt"
 	githubPRFields    = githubIssueFields + ",isDraft,reviewDecision,headRefName,statusCheckRollup"
 	githubItemFields  = "body,state"
+	githubRunFields   = "databaseId,number,displayTitle,workflowName,status,conclusion,headBranch,event,url,updatedAt"
 )
 
 // nameWithOwnerPattern is a repository's owner/name as gh reports it: the
@@ -179,10 +183,17 @@ type githubLabel struct {
 	Color string `json:"color"`
 }
 
-// githubEntry is one issue or pull request as a list shows it. Draft, Review,
-// Branch and Checks are a pull request's alone: Review is GitHub's review
-// decision (APPROVED, CHANGES_REQUESTED, REVIEW_REQUIRED or ""), Checks the
-// head commit's checks summed up (checksSummary).
+// githubEntry is one issue or pull request as a list shows it. Draft and
+// Review are a pull request's alone: Review is GitHub's review decision
+// (APPROVED, CHANGES_REQUESTED, REVIEW_REQUIRED or ""). Branch is a pull
+// request's or a run's head branch. Checks is a pull request's head commit's
+// checks summed up (checksSummary), or a run's own outcome (runState).
+//
+// A run is an entry too: Number is its id (databaseId), the number its page
+// and every gh run command name it by, Title its display title, Workflow its
+// workflow's name, RunNumber its number among that workflow's runs (what
+// GitHub shows beside it) and Event what started it. It has no author or
+// labels.
 type githubEntry struct {
 	Number    int           `json:"number"`
 	Title     string        `json:"title"`
@@ -194,6 +205,9 @@ type githubEntry struct {
 	Review    string        `json:"review,omitempty"`
 	Branch    string        `json:"branch,omitempty"`
 	Checks    string        `json:"checks,omitempty"`
+	Workflow  string        `json:"workflow,omitempty"`
+	RunNumber int           `json:"runNumber,omitempty"`
+	Event     string        `json:"event,omitempty"`
 }
 
 // githubList is a list's answer: the repository, and its open items.
@@ -203,7 +217,8 @@ type githubList struct {
 }
 
 // githubCheck is one of a pull request's checks: a check run, named by its
-// workflow and job, or a commit status, named by its context.
+// workflow and job, or a commit status, named by its context — or one of a
+// run's jobs, named by the job.
 type githubCheck struct {
 	Name     string `json:"name"`
 	Workflow string `json:"workflow,omitempty"`
@@ -213,7 +228,9 @@ type githubCheck struct {
 
 // githubItem is an item's answer: the repository, the item as a list shows
 // it, its body (as written, Markdown; the pin shows it as text), its state
-// (OPEN, CLOSED, MERGED) and, for a pull request, its checks.
+// (OPEN, CLOSED, MERGED) and, for a pull request, its checks. A run has no
+// body; its state is gh's status (queued, in_progress, completed…) and its
+// checks are its jobs.
 type githubItem struct {
 	Repo      githubRepo    `json:"repo"`
 	Item      githubEntry   `json:"item"`
@@ -323,6 +340,75 @@ func checksSummary(checks []ghCheck) string {
 	return summary
 }
 
+// ghRun is a workflow run as gh run's --json writes it, with its jobs when
+// viewed.
+type ghRun struct {
+	DatabaseID   int     `json:"databaseId"`
+	Number       int     `json:"number"`
+	DisplayTitle string  `json:"displayTitle"`
+	WorkflowName string  `json:"workflowName"`
+	Status       string  `json:"status"`
+	Conclusion   string  `json:"conclusion"`
+	HeadBranch   string  `json:"headBranch"`
+	Event        string  `json:"event"`
+	URL          string  `json:"url"`
+	UpdatedAt    string  `json:"updatedAt"`
+	Jobs         []ghJob `json:"jobs"`
+}
+
+// ghJob is one of a run's jobs as gh run view's --json writes it.
+type ghJob struct {
+	Name       string `json:"name"`
+	Status     string `json:"status"`
+	Conclusion string `json:"conclusion"`
+	URL        string `json:"url"`
+}
+
+// runState is a run's or a job's outcome, from gh's lowercase status and
+// conclusion: pending until it completes, then passed, failed (a failure, a
+// time-out, a start-up failure, an action required) or skipped (skipped,
+// cancelled, neutral, stale — nothing that says the code is wrong).
+func runState(status, conclusion string) string {
+	if !strings.EqualFold(status, "completed") {
+		return githubChecksPending
+	}
+	switch strings.ToLower(conclusion) {
+	case "success":
+		return githubChecksPass
+	case "skipped", "cancelled", "neutral", "stale":
+		return githubChecksSkipped
+	}
+	return githubChecksFail
+}
+
+// entry is the run as a list shows it.
+func (r ghRun) entry() githubEntry {
+	return githubEntry{
+		Number: r.DatabaseID, Title: r.DisplayTitle, URL: r.URL, Labels: []githubLabel{}, UpdatedAt: r.UpdatedAt,
+		Branch: r.HeadBranch, Checks: runState(r.Status, r.Conclusion), Workflow: r.WorkflowName,
+		RunNumber: r.Number, Event: r.Event,
+	}
+}
+
+// githubRunsMatching is the runs whose title, workflow or branch holds
+// search, ignoring case; all of them for a blank search.
+func githubRunsMatching(runs []ghRun, search string) []ghRun {
+	needle := strings.ToLower(strings.TrimSpace(search))
+	if needle == "" {
+		return runs
+	}
+	var kept []ghRun
+	for _, r := range runs {
+		for _, text := range []string{r.DisplayTitle, r.WorkflowName, r.HeadBranch} {
+			if strings.Contains(strings.ToLower(text), needle) {
+				kept = append(kept, r)
+				break
+			}
+		}
+	}
+	return kept
+}
+
 // registerGitHubTool adds the github tool to the server's ops table.
 func (s *Server) registerGitHubTool(table *ops.Table) {
 	table.Register(githubToolID, ops.Registration{
@@ -345,13 +431,15 @@ type githubParams struct {
 	Repo   string `json:"repo"`
 }
 
-// noun is the gh command for Kind: issue or pr.
+// noun is the gh command for Kind: issue, pr or run.
 func (p githubParams) noun() (string, error) {
 	switch p.Kind {
 	case "issues":
 		return "issue", nil
 	case "prs":
 		return "pr", nil
+	case "runs":
+		return "run", nil
 	}
 	return "", msg.NewError("Invalid request: {detail}", "detail", fmt.Sprintf("unknown kind %q", p.Kind))
 }
@@ -382,8 +470,13 @@ func (g githubTool) Execute(ctx context.Context, operation string, params map[st
 	if err != nil {
 		return nil, err
 	}
-	if operation == "list" {
+	switch {
+	case operation == "list" && noun == "run":
+		return in.runs(ctx, p.Search)
+	case operation == "list":
 		return in.list(ctx, noun, p.Search)
+	case noun == "run":
+		return in.run(ctx, p.Number)
 	}
 	return in.item(ctx, noun, p.Number)
 }
@@ -476,6 +569,50 @@ func (g githubCheckout) item(ctx context.Context, noun string, number int) (gith
 	answer.Truncated = len(answer.Body) < len(raw.Body)
 	for _, c := range raw.StatusCheckRollup {
 		answer.Checks = append(answer.Checks, c.check())
+	}
+	return answer, nil
+}
+
+// runs is the repository's most recent workflow runs, of every state, newest
+// first, those matching search when it holds anything.
+func (g githubCheckout) runs(ctx context.Context, search string) (githubList, error) {
+	repo, err := g.repo(ctx)
+	if err != nil {
+		return githubList{}, err
+	}
+	out, err := g.gh(ctx, "run", "list", "-R", repo.Target, "--limit", githubListLimit, "--json", githubRunFields)
+	if err != nil {
+		return githubList{}, err
+	}
+	var raw []ghRun
+	if err := json.Unmarshal(out, &raw); err != nil {
+		return githubList{}, msg.NewError("GitHub CLI answered with something unexpected: {detail}", "detail", err.Error())
+	}
+	kept := githubRunsMatching(raw, cutText(search, githubSearchLimit))
+	items := make([]githubEntry, 0, len(kept))
+	for _, r := range kept {
+		items = append(items, r.entry())
+	}
+	return githubList{Repo: repo, Items: items}, nil
+}
+
+// run is one workflow run of the repository, by its id, with its jobs.
+func (g githubCheckout) run(ctx context.Context, id int) (githubItem, error) {
+	repo, err := g.repo(ctx)
+	if err != nil {
+		return githubItem{}, err
+	}
+	out, err := g.gh(ctx, "run", "view", strconv.Itoa(id), "-R", repo.Target, "--json", githubRunFields+",jobs")
+	if err != nil {
+		return githubItem{}, err
+	}
+	var raw ghRun
+	if err := json.Unmarshal(out, &raw); err != nil {
+		return githubItem{}, msg.NewError("GitHub CLI answered with something unexpected: {detail}", "detail", err.Error())
+	}
+	answer := githubItem{Repo: repo, Item: raw.entry(), State: raw.Status}
+	for _, j := range raw.Jobs {
+		answer.Checks = append(answer.Checks, githubCheck{Name: j.Name, State: runState(j.Status, j.Conclusion), URL: j.URL})
 	}
 	return answer, nil
 }

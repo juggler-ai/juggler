@@ -1,4 +1,5 @@
 {
+  "Actions": "Actions",
   "Ask an agent": "Ask an agent",
   "Checks failing": "Checks failing",
   "Checks passed": "Checks passed",
@@ -11,6 +12,7 @@
   "Details": "Details",
   "Draft": "Draft",
   "Each starts a new conversation and sends it at once.": "Each starts a new conversation and sends it at once.",
+  "Filter recent runs": "Filter recent runs",
   "Finds the cause and reports back. Changes no files until you tell it to.": "Finds the cause and reports back. Changes no files until you tell it to.",
   "Finds the cause, then changes files in {place} to fix it, with a test if it needs one.": "Finds the cause, then changes files in {place} to fix it, with a test if it needs one.",
   "Fix": "Fix",
@@ -25,10 +27,12 @@
   "No open issues.": "No open issues.",
   "No open pull requests.": "No open pull requests.",
   "No project": "No project",
+  "No recent run matches “{search}”.": "No recent run matches “{search}”.",
+  "No recent workflow runs.": "No recent workflow runs.",
   "Nothing open matches “{search}”.": "Nothing open matches “{search}”.",
   "Open a project to see its GitHub issues and pull requests.": "Open a project to see its GitHub issues and pull requests.",
   "Open a terminal": "Open a terminal",
-  "Open issues and pull requests, each a click from a conversation about it": "Open issues and pull requests, each a click from a conversation about it",
+  "Open issues, pull requests and Actions runs, each a click from a conversation about it": "Open issues, pull requests and Actions runs, each a click from a conversation about it",
   "Open on GitHub": "Open on GitHub",
   "Project root": "Project root",
   "Pull requests": "Pull requests",
@@ -39,6 +43,10 @@
   "Refresh": "Refresh",
   "Repository": "Repository",
   "Review": "Review",
+  "Run cancelled or skipped": "Run cancelled or skipped",
+  "Run failed": "Run failed",
+  "Run in progress": "Run in progress",
+  "Run succeeded": "Run succeeded",
   "Search open issues": "Search open issues",
   "Search open pull requests": "Search open pull requests",
   "The GitHub CLI (gh) isn’t installed. Install it from {url}, then run {command} in a terminal.": "The GitHub CLI (gh) isn’t installed. Install it from {url}, then run {command} in a terminal.",
@@ -46,5 +54,6 @@
   "This folder isn’t a GitHub repository: none of its git remotes is on GitHub.": "This folder isn’t a GitHub repository: none of its git remotes is on GitHub.",
   "This item can’t be handed to an agent: GitHub described it in a way Juggler doesn’t recognise.": "This item can’t be handed to an agent: GitHub described it in a way Juggler doesn’t recognise.",
   "This tree has no repository at {path}. Choose another above.": "This tree has no repository at {path}. Choose another above.",
-  "{author} · updated {when}": "{author} · updated {when}"
+  "{author} · updated {when}": "{author} · updated {when}",
+  "{workflow} · {event} · updated {when}": "{workflow} · {event} · updated {when}"
 }

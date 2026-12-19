@@ -15,7 +15,7 @@ import { cleanRepoPath } from '../lib/repo-path.js';
  */
 function itemOf(kind, number) {
   if (kind === undefined) return number === undefined ? {} : null;
-  if (kind !== 'issues' && kind !== 'prs') return null;
+  if (kind !== 'issues' && kind !== 'prs' && kind !== 'runs') return null;
   if (number === undefined) return { kind };
   if (typeof number !== 'number' || !Number.isSafeInteger(number) || number <= 0) return null;
   return { kind, number };
@@ -56,13 +56,13 @@ function storedOf(config) {
  */
 export default {
   id: 'github',
-  description: 'The open GitHub issues and pull requests of a repository in the visible conversation\u2019s tree, read with the user\u2019s GitHub CLI. Each has a button that starts a new conversation about it. Open it on one item to show the user that issue or pull request.',
+  description: 'The open GitHub issues and pull requests, and the recent GitHub Actions workflow runs, of a repository in the visible conversation\u2019s tree, read with the user\u2019s GitHub CLI. Each has a button that starts a new conversation about it (for a run, one that failed). Open it on one item to show the user that issue, pull request or run.',
   parameters: {
     type: 'object',
     properties: {
       repository: { type: 'string', description: 'The repository, as its folder relative to the project (a submodule, say). Omit it for the project\u2019s own. Each repository has a pin of its own.' },
-      kind: { type: 'string', enum: ['issues', 'prs'], description: 'Which list to show: issues (default) or prs (pull requests).' },
-      number: { type: 'integer', minimum: 1, description: 'The issue or pull request to open, by number. Needs kind.' },
+      kind: { type: 'string', enum: ['issues', 'prs', 'runs'], description: 'Which list to show: issues (default), prs (pull requests) or runs (GitHub Actions workflow runs).' },
+      number: { type: 'integer', minimum: 1, description: 'The item to open: an issue or pull request by its number, a run by its id (the number in its page\u2019s /actions/runs/<id>, or databaseId from gh run list). Needs kind.' },
     },
     required: [],
   },

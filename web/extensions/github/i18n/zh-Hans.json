@@ -1,4 +1,5 @@
 {
+  "Actions": "Actions",
   "Ask an agent": "交给代理",
   "Checks failing": "检查失败",
   "Checks passed": "检查已通过",
@@ -11,6 +12,7 @@
   "Details": "详情",
   "Draft": "草稿",
   "Each starts a new conversation and sends it at once.": "每项都会开始一个新对话并立即发送。",
+  "Filter recent runs": "筛选最近的运行",
   "Finds the cause and reports back. Changes no files until you tell it to.": "找出原因并汇报。在你吩咐之前不更改任何文件。",
   "Finds the cause, then changes files in {place} to fix it, with a test if it needs one.": "找出原因，然后更改 {place} 中的文件进行修复，必要时添加测试。",
   "Fix": "修复",
@@ -25,10 +27,12 @@
   "No open issues.": "没有未关闭的议题。",
   "No open pull requests.": "没有未关闭的拉取请求。",
   "No project": "没有项目",
+  "No recent run matches “{search}”.": "没有与“{search}”匹配的最近运行。",
+  "No recent workflow runs.": "没有最近的工作流运行。",
   "Nothing open matches “{search}”.": "没有与“{search}”匹配的未关闭项。",
   "Open a project to see its GitHub issues and pull requests.": "打开一个项目以查看其 GitHub 议题和拉取请求。",
   "Open a terminal": "打开终端",
-  "Open issues and pull requests, each a click from a conversation about it": "未关闭的议题和拉取请求，点一下即可就其开始对话",
+  "Open issues, pull requests and Actions runs, each a click from a conversation about it": "未关闭的议题、拉取请求和 Actions 运行，点一下即可就其开始对话",
   "Open on GitHub": "在 GitHub 上打开",
   "Project root": "项目根目录",
   "Pull requests": "拉取请求",
@@ -39,6 +43,10 @@
   "Refresh": "刷新",
   "Repository": "仓库",
   "Review": "审查",
+  "Run cancelled or skipped": "运行已取消或已跳过",
+  "Run failed": "运行失败",
+  "Run in progress": "运行中",
+  "Run succeeded": "运行成功",
   "Search open issues": "搜索未关闭的议题",
   "Search open pull requests": "搜索未关闭的拉取请求",
   "The GitHub CLI (gh) isn’t installed. Install it from {url}, then run {command} in a terminal.": "未安装 GitHub CLI (gh)。请从 {url} 安装，然后在终端中运行 {command}。",
@@ -46,5 +54,6 @@
   "This folder isn’t a GitHub repository: none of its git remotes is on GitHub.": "此文件夹不是 GitHub 仓库：它的 git 远程都不在 GitHub 上。",
   "This item can’t be handed to an agent: GitHub described it in a way Juggler doesn’t recognise.": "无法将此项交给代理：GitHub 对它的描述方式 Juggler 无法识别。",
   "This tree has no repository at {path}. Choose another above.": "此目录树中 {path} 处没有仓库。请在上方选择其他仓库。",
-  "{author} · updated {when}": "{author} · {when}更新"
+  "{author} · updated {when}": "{author} · {when}更新",
+  "{workflow} · {event} · updated {when}": "{workflow} · {event} · {when}更新"
 }

@@ -1,4 +1,5 @@
 {
+  "Actions": "Actions",
   "Ask an agent": "에이전트에게 요청",
   "Checks failing": "검사 실패",
   "Checks passed": "검사 통과",
@@ -11,6 +12,7 @@
   "Details": "세부 정보",
   "Draft": "초안",
   "Each starts a new conversation and sends it at once.": "각 항목은 새 대화를 시작하고 바로 보냅니다.",
+  "Filter recent runs": "최근 실행 필터",
   "Finds the cause and reports back. Changes no files until you tell it to.": "원인을 찾아 보고합니다. 지시하기 전까지 파일은 변경하지 않습니다.",
   "Finds the cause, then changes files in {place} to fix it, with a test if it needs one.": "원인을 찾은 다음 {place}의 파일을 변경해 수정하고, 필요하면 테스트도 추가합니다.",
   "Fix": "수정",
@@ -25,10 +27,12 @@
   "No open issues.": "열린 이슈가 없습니다.",
   "No open pull requests.": "열린 풀 리퀘스트가 없습니다.",
   "No project": "프로젝트 없음",
+  "No recent run matches “{search}”.": "“{search}”와 일치하는 최근 실행이 없습니다.",
+  "No recent workflow runs.": "최근 워크플로 실행이 없습니다.",
   "Nothing open matches “{search}”.": "“{search}”와(과) 일치하는 열린 항목이 없습니다.",
   "Open a project to see its GitHub issues and pull requests.": "프로젝트를 열면 GitHub 이슈와 풀 리퀘스트를 볼 수 있습니다.",
   "Open a terminal": "터미널 열기",
-  "Open issues and pull requests, each a click from a conversation about it": "열린 이슈와 풀 리퀘스트, 클릭 한 번으로 각각에 대한 대화를 시작",
+  "Open issues, pull requests and Actions runs, each a click from a conversation about it": "열린 이슈와 풀 리퀘스트, Actions 실행. 각각 클릭 한 번으로 대화를 시작할 수 있습니다",
   "Open on GitHub": "GitHub에서 열기",
   "Project root": "프로젝트 루트",
   "Pull requests": "풀 리퀘스트",
@@ -39,6 +43,10 @@
   "Refresh": "새로 고침",
   "Repository": "저장소",
   "Review": "리뷰",
+  "Run cancelled or skipped": "실행 취소됨 또는 건너뜀",
+  "Run failed": "실행 실패",
+  "Run in progress": "실행 중",
+  "Run succeeded": "실행 성공",
   "Search open issues": "열린 이슈 검색",
   "Search open pull requests": "열린 풀 리퀘스트 검색",
   "The GitHub CLI (gh) isn’t installed. Install it from {url}, then run {command} in a terminal.": "GitHub CLI(gh)가 설치되어 있지 않습니다. {url}에서 설치한 다음 터미널에서 {command}를 실행하세요.",
@@ -46,5 +54,6 @@
   "This folder isn’t a GitHub repository: none of its git remotes is on GitHub.": "이 폴더는 GitHub 저장소가 아닙니다. git 원격 중 GitHub에 있는 것이 없습니다.",
   "This item can’t be handed to an agent: GitHub described it in a way Juggler doesn’t recognise.": "이 항목은 에이전트에게 넘길 수 없습니다. GitHub가 Juggler가 인식할 수 없는 방식으로 설명했습니다.",
   "This tree has no repository at {path}. Choose another above.": "이 트리의 {path}에는 저장소가 없습니다. 위에서 다른 저장소를 선택하세요.",
-  "{author} · updated {when}": "{author} · {when} 업데이트됨"
+  "{author} · updated {when}": "{author} · {when} 업데이트됨",
+  "{workflow} · {event} · updated {when}": "{workflow} · {event} · {when} 업데이트됨"
 }

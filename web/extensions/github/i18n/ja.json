@@ -1,4 +1,5 @@
 {
+  "Actions": "Actions",
   "Ask an agent": "エージェントに依頼",
   "Checks failing": "チェック失敗",
   "Checks passed": "チェック成功",
@@ -11,6 +12,7 @@
   "Details": "詳細",
   "Draft": "下書き",
   "Each starts a new conversation and sends it at once.": "どれを選んでも新しい会話を始め、すぐに送信します。",
+  "Filter recent runs": "最近の実行を絞り込む",
   "Finds the cause and reports back. Changes no files until you tell it to.": "原因を見つけて報告します。指示するまでファイルは変更しません。",
   "Finds the cause, then changes files in {place} to fix it, with a test if it needs one.": "原因を見つけ、{place} のファイルを変更して修正します。必要ならテストも追加します。",
   "Fix": "修正",
@@ -25,10 +27,12 @@
   "No open issues.": "オープンな Issue はありません。",
   "No open pull requests.": "オープンなプルリクエストはありません。",
   "No project": "プロジェクトがありません",
+  "No recent run matches “{search}”.": "「{search}」に一致する最近の実行はありません。",
+  "No recent workflow runs.": "最近のワークフロー実行はありません。",
   "Nothing open matches “{search}”.": "「{search}」に一致するオープンな項目はありません。",
   "Open a project to see its GitHub issues and pull requests.": "プロジェクトを開くと、その GitHub の Issue とプルリクエストが表示されます。",
   "Open a terminal": "ターミナルを開く",
-  "Open issues and pull requests, each a click from a conversation about it": "オープンな Issue とプルリクエスト。それぞれクリック一つで会話を始められます",
+  "Open issues, pull requests and Actions runs, each a click from a conversation about it": "オープンな Issue とプルリクエスト、Actions の実行。それぞれクリック一つで会話を始められます",
   "Open on GitHub": "GitHub で開く",
   "Project root": "プロジェクトのルート",
   "Pull requests": "プルリクエスト",
@@ -39,6 +43,10 @@
   "Refresh": "更新",
   "Repository": "リポジトリ",
   "Review": "レビュー",
+  "Run cancelled or skipped": "実行はキャンセルまたはスキップされました",
+  "Run failed": "実行が失敗しました",
+  "Run in progress": "実行中",
+  "Run succeeded": "実行が成功しました",
   "Search open issues": "オープンな Issue を検索",
   "Search open pull requests": "オープンなプルリクエストを検索",
   "The GitHub CLI (gh) isn’t installed. Install it from {url}, then run {command} in a terminal.": "GitHub CLI (gh) がインストールされていません。{url} からインストールし、ターミナルで {command} を実行してください。",
@@ -46,5 +54,6 @@
   "This folder isn’t a GitHub repository: none of its git remotes is on GitHub.": "このフォルダーは GitHub リポジトリではありません。どの git リモートも GitHub 上にありません。",
   "This item can’t be handed to an agent: GitHub described it in a way Juggler doesn’t recognise.": "この項目はエージェントに渡せません。GitHub の記述が Juggler の認識できない形式です。",
   "This tree has no repository at {path}. Choose another above.": "このツリーの {path} にはリポジトリがありません。上で別のものを選んでください。",
-  "{author} · updated {when}": "{author} · {when}に更新"
+  "{author} · updated {when}": "{author} · {when}に更新",
+  "{workflow} · {event} · updated {when}": "{workflow} · {event} · {when}に更新"
 }

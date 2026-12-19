@@ -18,7 +18,8 @@ const t = translator('@juggler/github');
 /** @typedef {import('../lib/handoff.js').GitHubVerb} GitHubVerb */
 
 /**
- * One of a pull request's checks, as the github tool reports it.
+ * One of a pull request's checks, or one of a run's jobs, as the github tool
+ * reports it.
  * @typedef {object} GitHubCheck
  * @property {string} name - The job, or a commit status's context
  * @property {string} [workflow] - The workflow the job belongs to
@@ -31,10 +32,10 @@ const t = translator('@juggler/github');
  * @typedef {object} GitHubItem
  * @property {GitHubRepo} repo - The repository
  * @property {GitHubEntry} item - The item as a list shows it
- * @property {string} body - What its author wrote, as written
+ * @property {string} body - What its author wrote, as written; '' for a run
  * @property {boolean} [truncated] - The body was cut short
- * @property {string} state - OPEN, CLOSED or MERGED
- * @property {GitHubCheck[]} [checks] - A pull request's checks
+ * @property {string} state - OPEN, CLOSED or MERGED; a run's status
+ * @property {GitHubCheck[]} [checks] - A pull request's checks, or a run's jobs
  */
 
 /**
@@ -59,6 +60,21 @@ const STALE_MS = 60_000;
 const SEARCH_SETTLE_MS = 300;
 
 injectStylesOnce('github-pin-styles', `
+/* The GitHub mark (the Invertocat), GitHub's trademark: the path of
+   GitHub_Invertocat_Black.svg from GitHub's own logo kit
+   (brand.github.com/foundations/logo), unaltered, used as its guidelines
+   allow, to show that the pin is an integration with GitHub. Those guidelines
+   also set its colour: black, white or grey, never a tint — so the pin's
+   colour (MANIFEST.color) and the head's glyph are the text colour. Not
+   covered by this file's licence. No size: the host sizes a pin's glyph
+   where it draws one, and this rule, being unlayered, would beat it. */
+.icon-github {
+  display: inline-block;
+  flex-shrink: 0;
+  background-color: currentcolor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 98 96'%3E%3Cpath d='M41.4395 69.3848C28.8066 67.8535 19.9062 58.7617 19.9062 46.9902C19.9062 42.2051 21.6289 37.0371 24.5 33.5918C23.2559 30.4336 23.4473 23.7344 24.8828 20.959C28.7109 20.4805 33.8789 22.4902 36.9414 25.2656C40.5781 24.1172 44.4062 23.543 49.0957 23.543C53.7852 23.543 57.6133 24.1172 61.0586 25.1699C64.0254 22.4902 69.2891 20.4805 73.1172 20.959C74.457 23.543 74.6484 30.2422 73.4043 33.4961C76.4668 37.1328 78.0937 42.0137 78.0937 46.9902C78.0937 58.7617 69.1934 67.6621 56.3691 69.2891C59.623 71.3945 61.8242 75.9883 61.8242 81.252L61.8242 91.2051C61.8242 94.0762 64.2168 95.7031 67.0879 94.5547C84.4102 87.9512 98 70.6289 98 49.1914C98 22.1074 75.9883 6.69539e-07 48.9043 4.309e-07C21.8203 1.92261e-07 -1.9479e-07 22.1074 -4.3343e-07 49.1914C-6.20631e-07 70.4375 13.4941 88.0469 31.6777 94.6504C34.2617 95.6074 36.75 93.8848 36.75 91.3008L36.75 83.6445C35.4102 84.2188 33.6875 84.6016 32.1562 84.6016C25.8398 84.6016 22.1074 81.1563 19.4277 74.7441C18.375 72.1602 17.2266 70.6289 15.0254 70.3418C13.877 70.2461 13.4941 69.7676 13.4941 69.1934C13.4941 68.0449 15.4082 67.1836 17.3223 67.1836C20.0977 67.1836 22.4902 68.9063 24.9785 72.4473C26.8926 75.2227 28.9023 76.4668 31.2949 76.4668C33.6875 76.4668 35.2187 75.6055 37.4199 73.4043C39.0469 71.7773 40.291 70.3418 41.4395 69.3848Z'/%3E%3C/svg%3E") center/contain no-repeat;
+}
+
 .github-pin {
   display: flex;
   flex-direction: column;
@@ -80,7 +96,7 @@ injectStylesOnce('github-pin-styles', `
 .github-pin__glyph {
   display: inline-flex;
   flex-shrink: 0;
-  color: var(--accent-purple);
+  color: var(--text-primary);
 }
 
 .github-pin__glyph > span {
@@ -406,8 +422,9 @@ function failureText(err) {
 }
 
 /**
- * GitHubPin — the open issues and pull requests of the repository the visible
- * conversation works in, each a click away from a conversation about it.
+ * GitHubPin — the open issues and pull requests, and the recent GitHub Actions
+ * workflow runs, of the repository the visible conversation works in, each a
+ * click away from a conversation about it.
  *
  * It reads through the github tool (github_ops.go), which runs the GitHub CLI
  * the user already has, logged in as they are: the pin stores no token and
@@ -421,7 +438,8 @@ function failureText(err) {
  * choice outlives a restart. The board holds a pin per repository.
  *
  * Each row's Ask an agent opens a menu of what an agent can do with the item,
- * each choice saying whether it changes files, and where (`VERB_INFO`).
+ * each choice saying whether it changes files, and where (`VERB_INFO`). A row
+ * with nothing to offer — a run that did not fail — has no such button.
  * Choosing one starts the conversation and sends its first message at once:
  * `lib/handoff.js`'s, the item's reference, never its text.
  *
@@ -432,7 +450,8 @@ function failureText(err) {
  * the search changes, on Refresh, and on coming back into sight after a
  * minute out of it. Nothing polls. Each read supersedes the one before it,
  * which is aborted. A list is at most the fifty newest (the tool's limit), so
- * every row is drawn; a search reaches the rest.
+ * every row is drawn; a search reaches the rest of the issues and pull
+ * requests, and filters the runs listed.
  * @class
  * @augments PinboardItemType
  */
@@ -442,11 +461,11 @@ class GitHubPin extends PinboardItemType {
     id: 'github',
     name: 'GitHub',
     version: '1.0.0',
-    description: 'Open issues and pull requests, each a click from a conversation about it',
+    description: 'Open issues, pull requests and Actions runs, each a click from a conversation about it',
     instances: 'multiple',
     toolbar: false,
-    icon: 'icon-checklist',
-    color: 'var(--accent-purple)',
+    icon: 'icon-github',
+    color: 'var(--text-primary)',
     order: 55,
   };
 
@@ -460,7 +479,7 @@ class GitHubPin extends PinboardItemType {
   normalizeConfig(config) {
     const repo = cleanRepoPath(config?.repo) || '';
     const out = /** @type {Record<string, unknown>} */ (repo ? { repo } : {});
-    const kind = config?.kind === 'prs' || config?.kind === 'issues' ? config.kind : undefined;
+    const kind = config?.kind === 'prs' || config?.kind === 'issues' || config?.kind === 'runs' ? config.kind : undefined;
     const number = config?.number;
     if (!kind) return out;
     if (typeof number === 'number' && Number.isSafeInteger(number) && number > 0) return { ...out, kind, number };
@@ -523,7 +542,7 @@ class GitHubPin extends PinboardItemType {
     const config = this.normalizeConfig(context.pin.config);
 
     /** @type {GitHubKind} */
-    let kind = config.kind === 'prs' ? 'prs' : 'issues';
+    let kind = config.kind === 'prs' || config.kind === 'runs' ? config.kind : 'issues';
     let search = '';
     let workspace = services.workspaces?.followed?.() ?? '';
     /** The repository shown: its folder in the tree, '' for the tree's own. */
@@ -582,7 +601,8 @@ class GitHubPin extends PinboardItemType {
     };
     const issuesTab = tabFor('issues');
     const prsTab = tabFor('prs');
-    tabs.append(issuesTab, prsTab);
+    const runsTab = tabFor('runs');
+    tabs.append(issuesTab, prsTab, runsTab);
 
     const searchBox = /** @type {HTMLInputElement} */ (createElement('input', 'field-input field-input-sm github-pin__search'));
     searchBox.type = 'search';
@@ -613,7 +633,7 @@ class GitHubPin extends PinboardItemType {
     });
     const glyph = createElement('span', 'github-pin__glyph');
     glyph.setAttribute('aria-hidden', 'true');
-    glyph.append(createElement('span', 'icon-checklist'));
+    glyph.append(createElement('span', 'icon-github'));
     const name = createElement('span', 'github-pin__name');
     const link = /** @type {HTMLButtonElement} */ (createElement('button', 'btn btn-sm btn-ghost github-pin__link'));
     link.type = 'button';
@@ -932,8 +952,8 @@ class GitHubPin extends PinboardItemType {
       }
       const { answer } = detail;
       // As text: the body is a stranger's Markdown, and nothing in it is
-      // drawn as markup.
-      box.append(createElement('pre', 'github-pin__body', answer.body || t('No description.')));
+      // drawn as markup. A run has none: its jobs are what it says.
+      if (kind !== 'runs') box.append(createElement('pre', 'github-pin__body', answer.body || t('No description.')));
       const page = answer.item?.url;
       if (isWebLink(page)) {
         const actions = createElement('div', 'github-pin__detail-actions');
@@ -987,9 +1007,17 @@ class GitHubPin extends PinboardItemType {
         dot.dataset.checks = item.checks || 'none';
         dot.title = item.checks === 'fail' ? t('Checks failing') : item.checks === 'pending' ? t('Checks running') : item.checks === 'pass' ? t('Checks passed') : t('No checks');
         toggle.append(dot);
+      } else if (kind === 'runs') {
+        const dot = createElement('span', 'github-pin__checks');
+        dot.dataset.checks = item.checks || 'none';
+        dot.title = item.checks === 'fail' ? t('Run failed') : item.checks === 'pending' ? t('Run in progress') : item.checks === 'pass' ? t('Run succeeded') : t('Run cancelled or skipped');
+        toggle.append(dot);
       }
+      // A run is shown by its number among its workflow's runs, as GitHub
+      // shows it; its id stays the row's key.
+      const shown = kind === 'runs' && typeof item.runNumber === 'number' ? item.runNumber : item.number;
       // Text, never markup: a title is whatever its author typed.
-      toggle.append(createElement('span', 'github-pin__number', `#${item.number}`), createElement('span', 'github-pin__title text-truncate', item.title));
+      toggle.append(createElement('span', 'github-pin__number', `#${shown}`), createElement('span', 'github-pin__title text-truncate', item.title));
       toggle.addEventListener('click', () => {
         open = isOpen ? 0 : item.number;
         if (open && details.get(open)?.phase !== 'read') void readItem(open);
@@ -1002,15 +1030,24 @@ class GitHubPin extends PinboardItemType {
       ask.setAttribute('aria-expanded', 'false');
       ask.append(createElement('span', '', t('Ask an agent')), createElement('span', 'icon-chevron-down'));
       ask.addEventListener('click', () => openAsk(item, ask));
-      line.append(toggle, ask);
+      line.append(toggle);
+      if (verbsFor(kind, item).length) line.append(ask);
 
       const meta = createElement('div', 'github-pin__meta');
       if (item.draft) meta.append(createElement('span', 'github-pin__badge', t('Draft')));
       for (const label of item.labels ?? []) meta.append(createElement('span', 'github-pin__label', label.name));
       const when = ago(item.updatedAt);
-      meta.append(createElement('span', '', when
-        ? t('{author} \u00b7 updated {when}', { author: item.author ?? '', when })
-        : item.author ?? ''));
+      if (kind === 'runs') {
+        if (item.branch) meta.append(createElement('span', 'github-pin__label', item.branch));
+        const workflow = item.workflow ?? '';
+        meta.append(createElement('span', '', when
+          ? t('{workflow} \u00b7 {event} \u00b7 updated {when}', { workflow, event: item.event ?? '', when })
+          : workflow));
+      } else {
+        meta.append(createElement('span', '', when
+          ? t('{author} \u00b7 updated {when}', { author: item.author ?? '', when })
+          : item.author ?? ''));
+      }
 
       row.append(line, meta);
       if (isOpen) row.append(detailFor(item.number));
@@ -1044,9 +1081,11 @@ class GitHubPin extends PinboardItemType {
       else delete root.dataset.problem;
       issuesTab.textContent = t('Issues');
       prsTab.textContent = t('Pull requests');
+      runsTab.textContent = t('Actions');
       issuesTab.setAttribute('aria-selected', String(kind === 'issues'));
       prsTab.setAttribute('aria-selected', String(kind === 'prs'));
-      searchBox.placeholder = kind === 'prs' ? t('Search open pull requests') : t('Search open issues');
+      runsTab.setAttribute('aria-selected', String(kind === 'runs'));
+      searchBox.placeholder = kind === 'prs' ? t('Search open pull requests') : kind === 'runs' ? t('Filter recent runs') : t('Search open issues');
       searchBox.setAttribute('aria-label', searchBox.placeholder);
 
       /** @type {HTMLElement[]} */
@@ -1079,9 +1118,11 @@ class GitHubPin extends PinboardItemType {
           for (const item of items) list.append(rowFor(item));
           parts.push(list);
         } else if (status === 'ready') {
-          parts.push(createElement('p', 'github-pin__note', search
-            ? t('Nothing open matches \u201c{search}\u201d.', { search })
-            : kind === 'prs' ? t('No open pull requests.') : t('No open issues.')));
+          /** @type {Record<GitHubKind, string>} */
+          const none = { issues: t('No open issues.'), prs: t('No open pull requests.'), runs: t('No recent workflow runs.') };
+          parts.push(createElement('p', 'github-pin__note', !search ? none[kind]
+            : kind === 'runs' ? t('No recent run matches \u201c{search}\u201d.', { search })
+              : t('Nothing open matches \u201c{search}\u201d.', { search })));
         }
       }
       content.replaceChildren(...parts);

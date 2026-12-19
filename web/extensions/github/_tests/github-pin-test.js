@@ -4,9 +4,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * GitHub pin tests — the open issues and pull requests of the tree the
- * visible conversation works in, and the hand-off of one to a new
- * conversation.
+ * GitHub pin tests — the open issues and pull requests, and the recent
+ * workflow runs, of the tree the visible conversation works in, and the
+ * hand-off of one to a new conversation.
  *
  * Each case mounts the pin over services of its own: the github tool's answers
  * are canned (`ops.client`), and the workspaces service records the
@@ -43,6 +43,12 @@ const ISSUES = [
 /** The open pull requests every case's tree has. */
 const PRS = [
   { number: 7, title: 'Fix the crash', url: 'https://github.com/acme/widgets/pull/7', author: 'ada', labels: [], updatedAt: '2026-12-02T10:00:00Z', branch: 'fix-crash', checks: 'fail' },
+];
+
+/** The recent workflow runs every case's tree has: one failed, one passed. */
+const RUNS = [
+  { number: 50495514768, runNumber: 745, workflow: 'CI', title: 'Added a provider', url: 'https://github.com/acme/widgets/actions/runs/50495514768', labels: [], updatedAt: '2026-12-02T10:00:00Z', branch: 'develop', event: 'push', checks: 'fail' },
+  { number: 50495308561, runNumber: 12, workflow: 'Release', title: 'Nightly', url: 'https://github.com/acme/widgets/actions/runs/50495308561', labels: [], updatedAt: '2026-12-01T10:00:00Z', branch: 'main', event: 'schedule', checks: 'pass' },
 ];
 
 /**
@@ -106,7 +112,11 @@ export async function runTests() {
               err.code = problem;
               throw err;
             }
-            if (op === 'list') return { repo: ACME, items: params.kind === 'prs' ? PRS : ISSUES };
+            if (op === 'list') return { repo: ACME, items: params.kind === 'prs' ? PRS : params.kind === 'runs' ? RUNS : ISSUES };
+            if (params.kind === 'runs') {
+              const item = RUNS.find((i) => i.number === params.number);
+              return { repo: ACME, item, body: '', state: 'completed', checks: [{ name: 'unit tests', state: 'fail', url: 'https://github.com/acme/widgets/actions/runs/1/job/2' }] };
+            }
             const item = [...ISSUES, ...PRS].find((i) => i.number === params.number);
             return { repo: ACME, item, body: `Body of #${params.number}`, state: 'OPEN', checks: [] };
           },
@@ -242,6 +252,36 @@ export async function runTests() {
     }
   });
 
+  await test('the Actions tab lists recent runs, a failed one handed to an agent by its id', async () => {
+    const m = mount();
+    try {
+      await rowFor(m.body, 12);
+      const tab = /** @type {HTMLElement|null} */ (m.body.querySelector('.github-pin__tab[data-kind="runs"]'));
+      assert(!!tab, 'no Actions tab');
+      tab?.click();
+      const failedRow = await rowFor(m.body, 50495514768);
+      assert(m.calls.some((/** @type {any} */ c) => c.op === 'list' && c.params.kind === 'runs'), `calls: ${JSON.stringify(m.calls)}`);
+      assert(failedRow.querySelector('.github-pin__number')?.textContent === '#745', `shown as ${failedRow.querySelector('.github-pin__number')?.textContent}`);
+      assert(!!failedRow.querySelector('.github-pin__checks[data-checks="fail"]'), 'the failure is not shown');
+      const passedRow = await rowFor(m.body, 50495308561);
+      assert(!passedRow.querySelector('.github-pin__ask'), 'a run that passed offers to ask an agent');
+
+      const menu = await askMenu(m.body, 50495514768);
+      assert(JSON.stringify(verbsIn(menu)) === JSON.stringify(['ci']), `a failed run offers ${verbsIn(menu)}`);
+      /** @type {HTMLElement|null} */ (menu.querySelector('[data-verb="ci"]'))?.click();
+      await waitFor(() => m.started.length > 0, 'a conversation to be started');
+      const want = handoffMessage({ kind: 'runs', verb: 'ci', repo: ACME, item: /** @type {any} */ (RUNS[0]) });
+      assert(m.started[0].message === want, `message:\n${m.started[0].message}\nwant:\n${want}`);
+
+      /** @type {HTMLButtonElement|null} */ ((await rowFor(m.body, 50495514768)).querySelector('.github-pin__toggle'))?.click();
+      await waitFor(() => m.body.querySelector('.github-pin__detail[data-number="50495514768"]')?.textContent?.includes('unit tests'), 'the run opened on its jobs');
+      assert(m.calls.some((/** @type {any} */ c) => c.op === 'item' && c.params.kind === 'runs' && c.params.number === 50495514768), `calls: ${JSON.stringify(m.calls)}`);
+      assert(!m.body.querySelector('.github-pin__body'), 'a run was given a description');
+    } finally {
+      m.teardown();
+    }
+  });
+
   await test('each state gh can be in is explained, with what to do about it', async () => {
     for (const [code, says] of /** @type {[string, string][]} */ ([['GH_MISSING', 'cli.github.com'], ['GH_UNAUTHENTICATED', 'gh auth login'], ['GH_NO_REPOSITORY', 'GitHub']])) {
       const m = mount({ problem: code });
@@ -348,6 +388,7 @@ export async function runTests() {
     assert(same(normalize({}), {}), `{} → ${JSON.stringify(normalize({}))}`);
     assert(same(normalize({ kind: 'prs' }), { kind: 'prs' }), `prs → ${JSON.stringify(normalize({ kind: 'prs' }))}`);
     assert(same(normalize({ kind: 'issues', number: 12 }), { kind: 'issues', number: 12 }), 'an issue by number was not kept');
+    assert(same(normalize({ kind: 'runs', number: 50495514768 }), { kind: 'runs', number: 50495514768 }), 'a run by id was not kept');
     for (const bad of [{ number: 12 }, { kind: 'wikis' }, { kind: 'issues', number: 0 }, { kind: 'issues', number: 1.5 },
       { kind: 'issues', number: '12' }, { kind: 'issues', number: 12, repo: 'evil/x' }]) {
       assert(normalize(bad) === null, `${JSON.stringify(bad)} was accepted as ${JSON.stringify(normalize(bad))}`);

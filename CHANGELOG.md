@@ -6,7 +6,7 @@ the current release). The project follows semantic versioning.
 
 ## [Unreleased]
 
-- GitHub pin: open issues and pull requests, each one click from an agent investigating it
+- GitHub pin: open issues, pull requests and Actions runs, each one click from an agent
 - Terminal pin: shells on the Pinboard that keep their history across restarts
 - Running tasks pin shows the machine's OS, CPU, memory, disk and network
 - Web preview pin: see a dev server's page live, even from another device

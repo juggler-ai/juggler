@@ -1,4 +1,5 @@
 {
+  "Actions": "Actions",
   "Ask an agent": "Agenten fragen",
   "Checks failing": "Prüfungen schlagen fehl",
   "Checks passed": "Prüfungen bestanden",
@@ -11,6 +12,7 @@
   "Details": "Details",
   "Draft": "Entwurf",
   "Each starts a new conversation and sends it at once.": "Jede Auswahl beginnt eine neue Unterhaltung und sendet sie sofort.",
+  "Filter recent runs": "Letzte Läufe filtern",
   "Finds the cause and reports back. Changes no files until you tell it to.": "Findet die Ursache und berichtet. Ändert keine Dateien, bis du es sagst.",
   "Finds the cause, then changes files in {place} to fix it, with a test if it needs one.": "Findet die Ursache und ändert dann Dateien in {place}, um sie zu beheben – bei Bedarf mit einem Test.",
   "Fix": "Beheben",
@@ -25,10 +27,12 @@
   "No open issues.": "Keine offenen Issues.",
   "No open pull requests.": "Keine offenen Pull Requests.",
   "No project": "Kein Projekt",
+  "No recent run matches “{search}”.": "Kein letzter Lauf passt zu „{search}“.",
+  "No recent workflow runs.": "Keine letzten Workflow-Läufe.",
   "Nothing open matches “{search}”.": "Nichts Offenes passt zu „{search}“.",
   "Open a project to see its GitHub issues and pull requests.": "Öffne ein Projekt, um seine GitHub-Issues und Pull Requests zu sehen.",
   "Open a terminal": "Terminal öffnen",
-  "Open issues and pull requests, each a click from a conversation about it": "Offene Issues und Pull Requests, jeweils einen Klick von einer Unterhaltung darüber entfernt",
+  "Open issues, pull requests and Actions runs, each a click from a conversation about it": "Offene Issues, Pull Requests und Actions-Läufe, jeweils einen Klick von einer Unterhaltung darüber entfernt",
   "Open on GitHub": "Auf GitHub öffnen",
   "Project root": "Projektstamm",
   "Pull requests": "Pull Requests",
@@ -39,6 +43,10 @@
   "Refresh": "Aktualisieren",
   "Repository": "Repository",
   "Review": "Überprüfen",
+  "Run cancelled or skipped": "Lauf abgebrochen oder übersprungen",
+  "Run failed": "Lauf fehlgeschlagen",
+  "Run in progress": "Lauf läuft",
+  "Run succeeded": "Lauf erfolgreich",
   "Search open issues": "Offene Issues durchsuchen",
   "Search open pull requests": "Offene Pull Requests durchsuchen",
   "The GitHub CLI (gh) isn’t installed. Install it from {url}, then run {command} in a terminal.": "Die GitHub-CLI (gh) ist nicht installiert. Installiere sie von {url} und führe dann {command} in einem Terminal aus.",
@@ -46,5 +54,6 @@
   "This folder isn’t a GitHub repository: none of its git remotes is on GitHub.": "Dieser Ordner ist kein GitHub-Repository: Keines seiner Git-Remotes liegt auf GitHub.",
   "This item can’t be handed to an agent: GitHub described it in a way Juggler doesn’t recognise.": "Dieses Element kann keinem Agenten übergeben werden: GitHub hat es auf eine Weise beschrieben, die Juggler nicht erkennt.",
   "This tree has no repository at {path}. Choose another above.": "In diesem Baum gibt es kein Repository unter {path}. Wähle oben ein anderes.",
-  "{author} · updated {when}": "{author} · aktualisiert {when}"
+  "{author} · updated {when}": "{author} · aktualisiert {when}",
+  "{workflow} · {event} · updated {when}": "{workflow} · {event} · aktualisiert {when}"
 }

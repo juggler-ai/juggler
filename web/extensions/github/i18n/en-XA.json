@@ -1,4 +1,5 @@
 {
+  "Actions": "[Åçţîöñš ··]",
   "Ask an agent": "[Åšķ åñ åĝéñţ ····]",
   "Checks failing": "[Çĥéçķš ƒåîļîñĝ ·····]",
   "Checks passed": "[Çĥéçķš þåššéð ····]",
@@ -11,6 +12,7 @@
   "Details": "[Ðéţåîļš ··]",
   "Draft": "[Ðŕåƒţ ··]",
   "Each starts a new conversation and sends it at once.": "[Éåçĥ šţåŕţš å ñéŵ çöñṽéŕšåţîöñ åñð šéñðš îţ åţ öñçé. ···············]",
+  "Filter recent runs": "[Ƒîļţéŕ ŕéçéñţ ŕûñš ······]",
   "Finds the cause and reports back. Changes no files until you tell it to.": "[Ƒîñðš ţĥé çåûšé åñð ŕéþöŕţš ƀåçķ. Çĥåñĝéš ñö ƒîļéš ûñţîļ ýöû ţéļļ îţ ţö. ····················]",
   "Finds the cause, then changes files in {place} to fix it, with a test if it needs one.": "[Ƒîñðš ţĥé çåûšé, ţĥéñ çĥåñĝéš ƒîļéš îñ {place} ţö ƒîẋ îţ, ŵîţĥ å ţéšţ îƒ îţ ñééðš öñé. ·····················]",
   "Fix": "[Ƒîẋ ·]",
@@ -25,10 +27,12 @@
   "No open issues.": "[Ñö öþéñ îššûéš. ····]",
   "No open pull requests.": "[Ñö öþéñ þûļļ ŕéǫûéšţš. ······]",
   "No project": "[Ñö þŕöĵéçţ ···]",
+  "No recent run matches “{search}”.": "[Ñö ŕéçéñţ ŕûñ ɱåţçĥéš “{search}”. ······]",
+  "No recent workflow runs.": "[Ñö ŕéçéñţ ŵöŕķƒļöŵ ŕûñš. ·······]",
   "Nothing open matches “{search}”.": "[Ñöţĥîñĝ öþéñ ɱåţçĥéš “{search}”. ······]",
   "Open a project to see its GitHub issues and pull requests.": "[Öþéñ å þŕöĵéçţ ţö šéé îţš ĜîţĤûƀ îššûéš åñð þûļļ ŕéǫûéšţš. ················]",
   "Open a terminal": "[Öþéñ å ţéŕɱîñåļ ·····]",
-  "Open issues and pull requests, each a click from a conversation about it": "[Öþéñ îššûéš åñð þûļļ ŕéǫûéšţš, éåçĥ å çļîçķ ƒŕöɱ å çöñṽéŕšåţîöñ åƀöûţ îţ ·····················]",
+  "Open issues, pull requests and Actions runs, each a click from a conversation about it": "[Öþéñ îššûéš, þûļļ ŕéǫûéšţš åñð Åçţîöñš ŕûñš, éåçĥ å çļîçķ ƒŕöɱ å çöñṽéŕšåţîöñ åƀöûţ îţ ·························]",
   "Open on GitHub": "[Öþéñ öñ ĜîţĤûƀ ····]",
   "Project root": "[Þŕöĵéçţ ŕööţ ····]",
   "Pull requests": "[Þûļļ ŕéǫûéšţš ····]",
@@ -39,6 +43,10 @@
   "Refresh": "[Ŕéƒŕéšĥ ··]",
   "Repository": "[Ŕéþöšîţöŕý ····]",
   "Review": "[Ŕéṽîéŵ ··]",
+  "Run cancelled or skipped": "[Ŕûñ çåñçéļļéð öŕ šķîþþéð ·······]",
+  "Run failed": "[Ŕûñ ƒåîļéð ···]",
+  "Run in progress": "[Ŕûñ îñ þŕöĝŕéšš ·····]",
+  "Run succeeded": "[Ŕûñ šûççééðéð ····]",
   "Search open issues": "[Šéåŕçĥ öþéñ îššûéš ······]",
   "Search open pull requests": "[Šéåŕçĥ öþéñ þûļļ ŕéǫûéšţš ········]",
   "The GitHub CLI (gh) isn’t installed. Install it from {url}, then run {command} in a terminal.": "[Ţĥé ĜîţĤûƀ ÇĻÎ (ĝĥ) îšñ’ţ îñšţåļļéð. Îñšţåļļ îţ ƒŕöɱ {url}, ţĥéñ ŕûñ {command} îñ å ţéŕɱîñåļ. ····················]",
@@ -46,5 +54,6 @@
   "This folder isn’t a GitHub repository: none of its git remotes is on GitHub.": "[Ţĥîš ƒöļðéŕ îšñ’ţ å ĜîţĤûƀ ŕéþöšîţöŕý: ñöñé öƒ îţš ĝîţ ŕéɱöţéš îš öñ ĜîţĤûƀ. ·····················]",
   "This item can’t be handed to an agent: GitHub described it in a way Juggler doesn’t recognise.": "[Ţĥîš îţéɱ çåñ’ţ ƀé ĥåñðéð ţö åñ åĝéñţ: ĜîţĤûƀ ðéšçŕîƀéð îţ îñ å ŵåý Ĵûĝĝļéŕ ðöéšñ’ţ ŕéçöĝñîšé. ··························]",
   "This tree has no repository at {path}. Choose another above.": "[Ţĥîš ţŕéé ĥåš ñö ŕéþöšîţöŕý åţ {path}. Çĥööšé åñöţĥéŕ åƀöṽé. ···············]",
-  "{author} · updated {when}": "[{author} · ûþðåţéð {when} ··]"
+  "{author} · updated {when}": "[{author} · ûþðåţéð {when} ··]",
+  "{workflow} · {event} · updated {when}": "[{workflow} · {event} · ûþðåţéð {when} ··]"
 }

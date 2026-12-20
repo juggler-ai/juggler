@@ -28,15 +28,17 @@ import (
 // endpoint, not via a special variant. (Verified on the wire: the coding endpoint
 // ingested and billed 640K+ input tokens for a single glm-5.2 request. An earlier
 // "glm-5.2[1m]" suffix was a phantom — z.ai 400s it as "Unknown Model" — so the 1M
-// window belongs on the base id, not an opt-in variant.) GLM-5.4's 1M is models.dev's
-// figure for the coding plan, not verified on the wire.
+// window belongs on the base id, not an opt-in variant.) GLM-5.4's and GLM-5.3-FlashX's
+// 1M are models.dev's figures, not verified on the wire.
 var ModelContextWindows = map[string]int{
-	"glm-4.5":       128000,
-	"glm-4.5-air":   128000,
-	"glm-5.2":       1000000,
-	"glm-5.3":       1000000,
-	"glm-5.3-flash": 1000000,
-	"glm-5.4":       1000000,
+	"glm-4.5":              128000,
+	"glm-4.5-air":          128000,
+	"glm-5.2":              1000000,
+	"glm-5.3":              1000000,
+	"glm-5.3-flash":        1000000,
+	"glm-5.3-flashx":       1000000,
+	"glm-5.3-flashx-legal": 1000000,
+	"glm-5.4":              1000000,
 	// The vision line sits below the 200K default rather than above it.
 	"glm-4.6v":            128000,
 	"glm-4.6v-flash":      128000,

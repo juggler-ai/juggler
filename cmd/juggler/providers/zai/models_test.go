@@ -73,10 +73,11 @@ func TestContextWindowDefaultsToModernCatalog(t *testing.T) {
 		{"glm-5.2", 1000000},       // override → 1M window on the base id
 		{"glm-5.3", 1000000},       // override → 1M window on the base id
 		{"glm-5.3-flash", 1000000}, // the vision-capable flash variant, same 1M window
-		{"glm-4.6v", 128000},       // the vision line is below the default
-		{"glm-9-future", 200000},   // unknown → default
-		{"glm-4.5", 128000},        // override
-		{"glm-4.5-air", 128000},    // override
+		{"glm-5.3-flashx", 1000000},
+		{"glm-4.6v", 128000},     // the vision line is below the default
+		{"glm-9-future", 200000}, // unknown → default
+		{"glm-4.5", 128000},      // override
+		{"glm-4.5-air", 128000},  // override
 	}
 	for _, tc := range cases {
 		if got := contextWindowCaps.Lookup(tc.model); got != tc.want {

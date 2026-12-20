@@ -22,7 +22,7 @@ require (
 	github.com/pion/mdns/v2 v2.2.2
 	github.com/pion/webrtc/v4 v4.2.30
 	github.com/skyterra/y-crdt v0.0.0-20261210120336-c35eae8ebc5e
-	github.com/wailsapp/wails/v3 v3.2.0-nightly.20261205
+	github.com/wailsapp/wails/v3 v3.2.0-nightly.20261216
 	golang.org/x/image v0.49.0
 	golang.org/x/net v0.65.0
 	golang.org/x/oauth2 v0.38.0

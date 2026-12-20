@@ -1027,6 +1027,11 @@ export async function runTests(ctx) {
       await waitFor(() => !!field(), 'the button to ask for a new name');
       assert(field()?.value === 'box' && field()?.selectionEnd === 3, 'a folder\'s whole name is selected');
       answer('crate');
+      // A refusal (on Windows, a handle still open inside the folder) keeps the
+      // dialog open with the server's words: name them rather than time out.
+      const refusal = () => (dialog()?.querySelector('[role="alert"]')?.textContent || '').trim();
+      await waitFor(() => !dialog() || refusal() !== '', 'the folder rename to land or be refused');
+      assert(!dialog(), `renaming the open folder was refused: "${refusal()}"`);
       await waitForPin(() => !dialog() && namesOf(mounted.body).includes('crate') && namesOf(mounted.body).includes('in.txt'),
         'box to become crate, still open', mounted.body);
       assert(JSON.stringify(mounted.saved()?.expanded) === JSON.stringify(['crate', 'crate/deep']),

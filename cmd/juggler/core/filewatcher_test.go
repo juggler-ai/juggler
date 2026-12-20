@@ -69,6 +69,60 @@ func TestFileWatcher_IndexBuildsFromTree(t *testing.T) {
 	}
 }
 
+// TestFileWatcher_ReleasedFolderStaysUnwatchedUntilRestored: a folder let go
+// of for a move (dirhold) must not be watched again until the move is over —
+// on Windows a watch on it or under it makes the move fail with "Access is
+// denied" — however the watcher comes to want it meanwhile: a re-walk
+// (rebuild, recoverLost) or a folder created inside it. Once restored, it is
+// watched again.
+func TestFileWatcher_ReleasedFolderStaysUnwatchedUntilRestored(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, []string{"box/deep/in.txt", "other/x.txt"})
+	w, err := newFileWatcher(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Stop()
+	box := filepath.Join(root, "box")
+	under := func() []string {
+		var got []string
+		for _, p := range w.watcher.WatchList() {
+			if p == box || len(p) > len(box) && p[:len(box)+1] == box+string(filepath.Separator) {
+				got = append(got, p)
+			}
+		}
+		return got
+	}
+	if len(under()) == 0 {
+		t.Fatal("box was never watched")
+	}
+
+	restore := w.releaseUnder(box)
+	if got := under(); len(got) != 0 {
+		t.Fatalf("released, yet still watched: %v", got)
+	}
+	w.rebuild("a test")
+	if got := under(); len(got) != 0 {
+		t.Fatalf("a re-walk watched the released folder again before its move was over: %v", got)
+	}
+	created := filepath.Join(box, "new")
+	if err := os.Mkdir(created, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	w.handleEvent(fsnotify.Event{Name: created, Op: fsnotify.Create})
+	if got := under(); len(got) != 0 {
+		t.Fatalf("a folder created inside the released one was watched before the move was over: %v", got)
+	}
+	if !contains(w.watcher.WatchList(), filepath.Join(root, "other")) {
+		t.Fatal("a folder outside the released one was let go of too")
+	}
+
+	restore()
+	if got := under(); !contains(got, box) || !contains(got, filepath.Join(box, "deep")) {
+		t.Fatalf("restore left the folder unwatched: %v", got)
+	}
+}
+
 // TestFileWatcher_StopReclaimsIndexWithoutStart guards against an index
 // goroutine leak: the index goroutine starts at construction, so Stop() must
 // reclaim it even when Start() (hence watchLoop) was never called.

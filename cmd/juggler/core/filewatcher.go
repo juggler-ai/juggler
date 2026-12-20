@@ -125,6 +125,15 @@ type FileWatcher struct {
 	// unhold takes the watcher off dirhold's list, which it joins once its
 	// walk has watched the tree.
 	unhold func()
+
+	// held are the folders let go of for a move (releaseUnder), each counted
+	// by the moves still under way; nothing at or under one is watched until
+	// they are over. holdLock guards held and also spans each watch's check
+	// and Add, so a watch is either in place before a release, which then
+	// removes it, or not made. A 1-capacity channel used as a binary semaphore
+	// (the codebase forbids sync.Mutex).
+	holdLock chan struct{}
+	held     map[string]int
 }
 
 // FileWatcherOptions are what a watcher is for beyond the viewers' stream.
@@ -156,6 +165,7 @@ func NewFileWatcherWith(projectPath string, opts FileWatcherOptions) (*FileWatch
 		watcher:     fsw,
 		projectPath: projectPath,
 		opts:        opts,
+		holdLock:    make(chan struct{}, 1),
 		outsideState: func() string {
 			if dirs := projectpaths.For(projectPath); dirs.Outside() {
 				return dirs.State
@@ -235,7 +245,7 @@ func (w *FileWatcher) buildWatchesAndIndex(root string) (paths []string, partial
 	// Fresh matcher per walk (so a rebuild picks up edited .gitignore files).
 	w.ign = gitignore.NewMatcher(root)
 
-	_ = w.watcher.Add(root)
+	_ = w.watch(root)
 	watched++
 
 	// The directories holding the allowlisted hidden files, which the walk below
@@ -245,11 +255,11 @@ func (w *FileWatcher) buildWatchesAndIndex(root string) (paths []string, partial
 		if _, err := os.Stat(filepath.Join(root, dir)); err != nil {
 			continue
 		}
-		_ = w.watcher.Add(filepath.Join(root, dir))
+		_ = w.watch(filepath.Join(root, dir))
 		watched++
 	}
 	if w.outsideState != "" {
-		_ = w.watcher.Add(w.outsideState)
+		_ = w.watch(w.outsideState)
 		watched++
 	}
 
@@ -321,7 +331,7 @@ func (w *FileWatcher) buildWatchesAndIndex(root string) (paths []string, partial
 			if isDir {
 				abs := filepath.Join(cur.abs, name)
 				if watched < watchCap {
-					_ = w.watcher.Add(abs)
+					_ = w.watch(abs)
 					watched++
 				} else {
 					skippedWatch++
@@ -419,7 +429,7 @@ func (w *FileWatcher) watchCreatedHidden(absPath, rel string) {
 	if err != nil || !info.IsDir() || w.ign.Ignored(rel, true) {
 		return
 	}
-	_ = w.watcher.Add(absPath)
+	_ = w.watch(absPath)
 	w.indexSubtree(absPath, rel, true)
 }
 
@@ -490,7 +500,7 @@ func (w *FileWatcher) indexSubtree(absRoot, relRoot string, hiddenRoot bool) {
 				if !hidden {
 					w.indexAdd(rel + "/")
 				}
-				_ = w.watcher.Add(abs)
+				_ = w.watch(abs)
 				queue = append(queue, queued{abs: abs, rel: rel, hidden: hidden})
 			} else if !hidden {
 				w.indexAdd(rel)
@@ -718,7 +728,7 @@ func (w *FileWatcher) handleEvent(event fsnotify.Event) {
 	// committed, in a project whose state is kept outside it — is watched as
 	// one that was there at the start would have been.
 	if eventType == "create" && slices.Contains(watchedHiddenDirs(), filepath.ToSlash(relPath)) {
-		_ = w.watcher.Add(event.Name)
+		_ = w.watch(event.Name)
 	}
 
 	// An allowlisted file inside a dot-directory — the project memory file — is
@@ -758,7 +768,7 @@ func (w *FileWatcher) handleEvent(event fsnotify.Event) {
 	switch eventType {
 	case "create":
 		// If a new directory was created, add it to the watcher
-		_ = w.watcher.Add(event.Name) // Ignore errors for dynamic directory watching
+		_ = w.watch(event.Name) // Ignore errors for dynamic directory watching
 		w.indexCreated(event.Name)
 	case "remove", "rename":
 		w.indexRemoved(event.Name)
@@ -813,12 +823,32 @@ func (w *FileWatcher) emitChange(relPath, eventType string) {
 	}
 }
 
+// watch adds path to the watcher unless it lies in a folder let go of for a
+// move: watching it then would make the move fail on Windows (releaseUnder).
+func (w *FileWatcher) watch(path string) error {
+	w.holdLock <- struct{}{}
+	defer func() { <-w.holdLock }()
+	for dir := range w.held {
+		if dirhold.Within(path, dir) {
+			return nil
+		}
+	}
+	return w.watcher.Add(path)
+}
+
 // releaseUnder unwatches dir and every directory watched under it, so that
 // the folder can be moved on Windows (package dirhold), and returns what
-// watches again those still there once the move is over. A move that
-// succeeded is picked up as any other: the folder's new name arrives as a
+// watches again those still there once the move is over. Until then nothing
+// re-watches them — not a re-walk, nor a folder created inside (watch). A move
+// that succeeded is picked up as any other: the folder's new name arrives as a
 // create, which watches it and its subtree (handleEvent).
 func (w *FileWatcher) releaseUnder(dir string) func() {
+	w.holdLock <- struct{}{}
+	if w.held == nil {
+		w.held = map[string]int{}
+	}
+	w.held[dir]++
+	<-w.holdLock
 	var released []string
 	for _, watched := range w.watcher.WatchList() {
 		if dirhold.Within(watched, dir) && w.watcher.Remove(watched) == nil {
@@ -826,9 +856,14 @@ func (w *FileWatcher) releaseUnder(dir string) func() {
 		}
 	}
 	return func() {
+		w.holdLock <- struct{}{}
+		if w.held[dir]--; w.held[dir] <= 0 {
+			delete(w.held, dir)
+		}
+		<-w.holdLock
 		for _, watched := range released {
 			if info, err := os.Stat(watched); err == nil && info.IsDir() {
-				_ = w.watcher.Add(watched)
+				_ = w.watch(watched)
 			}
 		}
 	}

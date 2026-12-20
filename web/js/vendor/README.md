@@ -31,6 +31,7 @@ adds to its size.
 | `prism-{markup-templating,scss,sass,c,cpp,csharp,java,kotlin,ruby,rust,swift,php,yaml,toml,sql,diff,ini,docker,makefile,cmake,properties,groovy}.js` | Prism | 1.30.0 | jsDelivr (`npm/prismjs@1.30.0/components/prism-<lang>.min.js`) | MIT | 2026-09-09; unchanged by 1.30.0 |
 | `xterm/` | [xterm.js](https://github.com/xtermjs/xterm.js) | `@xterm/xterm` 6.0.0; addons fit 0.11.0, web-links 0.12.0, unicode11 0.9.0 | npm tarballs: `package/lib/*.mjs`, `package/css/xterm.css` (see xterm.js notes) | MIT (`xterm/LICENSE`) | 2026-12-17 |
 | `codemirror/` | [CodeMirror 6](https://codemirror.net) | view 6.44.2, state 6.7.6 (every package pinned in `tooling/vendor-codemirror/package.json`) | npm packages bundled by esbuild (see CodeMirror notes) | MIT (`codemirror/LICENSE`) | 2026-12-09 |
+| `temml/` | [Temml](https://github.com/ronkok/Temml) | 0.14.1 | `temml` npm tarball: `package/dist/{temml.min.js,Temml-Local.css,Temml.woff2}`, `package/LICENSE` (see Temml notes) | MIT (`temml/LICENSE`) | 2026-12-20 |
 
 The rows marked "before this file existed" were backfilled from the version
 banners inside the files themselves; treat their vendored dates as unknown.
@@ -54,6 +55,30 @@ fails only in tests, and one missing from `index.html` fails only in the app.
 `unit:language-coverage` fails when a language `web/sdk/lib/languages.js` can
 resolve has no grammar loaded — a missing grammar otherwise degrades silently to
 uncoloured plain text, which nothing else would notice.
+
+## Temml notes
+
+LaTeX math in rendered Markdown (`web/sdk/lib/markdown-math.js`). Temml turns
+TeX into MathML and leaves the drawing to the engine, so it needs no font set
+of its own: `Temml-Local.css` names the platforms' installed math fonts
+(Cambria Math on Windows, STIX Two on macOS, Noto Sans Math where present), and
+`Temml.woff2` is the 9 KB script-capitals face that CSS adds to them. KaTeX was
+the alternative; it draws with HTML and ships about 260 KB of fonts, and
+renders more uniformly across engines at roughly three times the size.
+
+**Nothing loads it up front.** No page has a script tag for it: the first
+rendered message that holds math injects `temml.min.js` (a classic script that
+sets the global `temml`) and links the CSS, both resolved against
+`markdown-math.js`'s own URL. A conversation with no math never fetches it.
+
+It is always called with `trust: false`, which refuses `\includegraphics`,
+`\class`, `\id`, `\style` and `\data` (Temml has no `\href` or `\url`), and its
+output is still filtered against a MathML allowlist before it reaches the page:
+that drops the `id` a `\label` sets, which would otherwise let a message name an
+element of the app's. WebKit
+draws a few constructs imperfectly (`\left( … \right)` alignment, no line
+breaking of long equations); see temml.org's administration page before
+blaming the renderer.
 
 ## Yjs notes
 

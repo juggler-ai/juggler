@@ -6,6 +6,7 @@ the current release). The project follows semantic versioning.
 
 ## [Unreleased]
 
+- LaTeX math in replies renders as formulas: `$…$`, `$$…$$`, `\(…\)` and `\[…\]`
 - GitHub pin: open issues, pull requests and Actions runs, each one click from an agent
 - Terminal pin: shells on the Pinboard that keep their history across restarts
 - Running tasks pin shows the machine's OS, CPU, memory, disk and network

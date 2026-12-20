@@ -95,7 +95,7 @@ unrestricted and common (the app uses its own SDK).
 ## Vendored third-party code
 
 `web/js/vendor/` holds third-party libraries copied into the repository verbatim
-(PDF.js, marked, Yjs, Prism). They keep their own upstream licences — all
+(PDF.js, marked, Yjs, Prism, Temml and others). They keep their own upstream licences — all
 permissive (Apache-2.0 or MIT) — and each is recorded with its version, source
 and licence in [`web/js/vendor/README.md`](web/js/vendor/README.md). Apache-2.0
 code sitting inside the AGPL tree is compatible in that direction; it is stated

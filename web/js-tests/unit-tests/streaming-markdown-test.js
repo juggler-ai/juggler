@@ -224,6 +224,36 @@ export async function runTests(_ctx) {
       'a closed fence should seal along with the text before it');
   });
 
+  await run('a blank line inside a display formula is not a seal point', () => {
+    /** @type {Array<[open: string, close: string]>} */
+    const delimiters = [['$$', '$$'], ['\\[', '\\]']];
+    for (const [open, close] of delimiters) {
+      const text = [
+        'The system:',
+        '',
+        open,
+        '\\begin{aligned}',
+        'a &= b',
+        '',
+        'c &= d',
+        '\\end{aligned}',
+        close,
+        '',
+        'Solved.',
+        '',
+      ].join('\n');
+      const openBlock = text.slice(0, text.indexOf('c &= d'));
+      assert(findSealPoint(openBlock, 0).seal === text.indexOf(open),
+        `${open}: an open display formula must not be sealed into`);
+      assert(findSealPoint(text, 0).seal === text.indexOf('Solved.'),
+        `${open}: a closed display formula should seal along with the text before it`);
+      // A one-line block opens and closes on the same line.
+      const oneLine = `${open}x^2${close}\n\nNext.\n`;
+      assert(findSealPoint(oneLine, 0).seal === oneLine.indexOf('Next.'),
+        `${open}: a one-line display formula leaves nothing open`);
+    }
+  });
+
   await run('a blank line between list items is not a seal point', () => {
     const text = [
       'Options:',

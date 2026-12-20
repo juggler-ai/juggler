@@ -1091,6 +1091,7 @@
 		"task-list-item",
 		"code-block-wrap",
 		"table-scroll-wrap",
+		"md-math*",
 		"code-copy-button",
 		"quote-copy-button",
 		"syntax-highlight",

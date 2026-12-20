@@ -52,6 +52,15 @@ const FENCE_RE = /^ {0,3}(```|~~~)/;
  */
 const CONTINUABLE_RE = /^ {0,3}(?:[-*+]|\d+[.)])[ \t]|^ {0,3}>|^ {0,3}\||^(?:\t| {4,})\S/;
 
+/**
+ * Opens a display formula block (`markdown-math.js`); the capture is the opener.
+ * Like a fence, it runs to its own closer, blank lines and all.
+ */
+const DISPLAY_MATH_RE = /^ {0,3}(\$\$|\\\[)/;
+
+/** The closer for each display formula opener. */
+const DISPLAY_MATH_CLOSERS = new Map([['$$', '$$'], ['\\[', '\\]']]);
+
 /** A link reference definition, whose effect reaches back over the whole document. */
 const REF_DEF_RE = /^ {0,3}\[[^\]\n]+\]:/;
 
@@ -145,6 +154,8 @@ function endsInsideFence(text) {
 export function findSealPoint(text, from) {
   /** The marker that opened the fence we are inside, or '' when outside one. */
   let fence = '';
+  /** The closer of the display formula we are inside, or '' when outside one. */
+  let mathCloser = '';
   let nonLocal = false;
   let seal = from;
   let lastContentLine = '';
@@ -169,6 +180,22 @@ export function findSealPoint(text, from) {
       continue;
     }
     if (fence) continue;
+    // A display formula may hold blank lines (between the rows of an `aligned`,
+    // say); sealing at one would hand each half to the parser on its own, and
+    // neither half is a formula.
+    if (mathCloser) {
+      if (line.includes(mathCloser)) mathCloser = '';
+      lastContentLine = line;
+      continue;
+    }
+    const mathOpener = DISPLAY_MATH_RE.exec(line)?.[1];
+    if (mathOpener) {
+      const closer = DISPLAY_MATH_CLOSERS.get(mathOpener) || mathOpener;
+      // `$$x^2$$` opens and closes on the one line.
+      if (!line.slice(line.indexOf(mathOpener) + mathOpener.length).includes(closer)) mathCloser = closer;
+      lastContentLine = line;
+      continue;
+    }
     if (REF_DEF_RE.test(line)) nonLocal = true;
     // Authored CSS is scoped to a box minted per parse, so a <style> sealed
     // away from the markup it names is scoped to a box that markup is not in,

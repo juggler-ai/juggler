@@ -339,6 +339,34 @@
     margin: 0;
 }
 
+/* A LaTeX formula (sdk/lib/markdown-math.js). Display math gets a line of its
+   own and scrolls sideways when it is wider than the panel, since WebKit
+   never breaks an equation across lines; the padding keeps tall glyphs (a
+   big integral, a stacked fraction) clear of the scroll box's clipping edge.
+   Until a formula renders — and for good if it cannot — its source shows in
+   the inline-code look, kept as the model wrote it, line breaks included. */
+:where(.markdown) .md-math-display {
+    display: block;
+    margin: var(--space-12) 0;
+    padding: var(--space-2) 0;
+    overflow: auto hidden;
+    text-align: center;
+}
+
+/* The platforms' math fonts (Cambria Math, STIX Two) have a far smaller
+   x-height than the sans the prose is set in, so at the same size a formula
+   reads a size too small beside the text around it. */
+:where(.markdown .md-math) > math {
+    font-size: 1.15em;
+}
+
+:where(.markdown) .md-math:not([data-math-state="rendered"]) {
+    font-family: var(--font-mono);
+    color: var(--accent-green);
+    white-space: pre-wrap;
+    text-align: start;
+}
+
 :where(.markdown) table th,
 :where(.markdown) table td {
     border: 0.0625rem solid var(--border-color);

@@ -12,6 +12,7 @@ import { externalURLFromHref } from './window-control.js';
 import { TASK_STATES, TASK_LABELS, TASK_MARKER_RE } from './task-markers.js';
 import { highlightCode } from './syntax-highlight.js';
 import { normalizeLanguageId } from './languages.js';
+import { installMathExtension, renderMath } from './markdown-math.js';
 
 /**
  * Escape XML/HTML tags that appear outside of code blocks
@@ -663,7 +664,7 @@ let quoteRender = null;
  * @typedef {object} MarkedLib
  * @property {(src: string) => string} parse - Render markdown to HTML
  * @property {(options: {breaks?: boolean, gfm?: boolean}) => void} setOptions - Set parse options
- * @property {(extension: {renderer: {blockquote: (this: MarkedRendererContext, token: {text: string, tokens: object[]}) => string|false}}) => void} use - Install renderer overrides
+ * @property {(extension: {renderer?: {blockquote: (this: MarkedRendererContext, token: {text: string, tokens: object[]}) => string|false}, extensions?: object[]}) => void} use - Install renderer overrides and tokenizer extensions
  */
 
 /** The marked instances {@link installQuoteRenderer} has already extended. */
@@ -764,6 +765,7 @@ export function renderMarkdown(content, options = {}) {
     // default, so a link like [click](javascript:alert(1)) would render
     // as a live XSS sink. Belt-and-braces neutralisation post-parse:
     installQuoteRenderer(marked);
+    installMathExtension(marked);
     const render = { tag: quoteRenderTag(), sources: /** @type {string[]} */ ([]) };
     quoteRender = render;
     let raw;
@@ -875,7 +877,9 @@ function highlightFencedBlock(pre) {
 
 /**
  * Post-process a freshly-rendered markdown element: syntax-highlight every
- * fenced code block, add our standard copy-to-clipboard button to every `<pre>`
+ * fenced code block, render its LaTeX formulas (see `markdown-math.js`; the
+ * first formula on the page loads the renderer, so those fill in a moment
+ * later), add our standard copy-to-clipboard button to every `<pre>`
  * and to every outermost `<blockquote>`, and wrap every `<table>` in a
  * horizontal-scroll container so a table wider than the panel can be scrolled
  * instead of silently spilling off the edge.
@@ -892,14 +896,17 @@ function highlightFencedBlock(pre) {
  * same subtree is a no-op.
  * @param {HTMLElement|null|undefined} root - Container holding rendered markdown.
  * @param {object} [options] - Decoration options.
- * @param {boolean} [options.highlight=true] - Syntax-highlight fenced blocks.
- *   Pass false for text still being streamed: a fence that is still arriving
- *   would be re-tokenised on every delta, for tokens that are wrong until it
- *   closes. The caller highlights once the text settles.
+ * @param {boolean} [options.highlight=true] - Syntax-highlight fenced blocks
+ *   and render formulas. Pass false for text still being streamed: a fence that
+ *   is still arriving would be re-tokenised on every delta, for tokens that are
+ *   wrong until it closes, and a formula re-typeset with it. The caller
+ *   highlights once the text settles.
  */
 export function decorateCodeBlocks(root, options = {}) {
   if (!root || typeof root.querySelectorAll !== 'function') return;
   const { highlight = true } = options;
+
+  if (highlight) void renderMath(root);
 
   root.querySelectorAll('pre').forEach((pre) => {
     if (highlight) highlightFencedBlock(/** @type {HTMLElement} */ (pre));

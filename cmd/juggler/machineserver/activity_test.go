@@ -117,13 +117,21 @@ func runningSession(t *testing.T, sc *stubChild) (*registry, string, func()) {
 	return r, sess.ID, stop
 }
 
-// waitPolls returns once the stub has answered n more polls.
+// waitPolls returns once the poller has taken in n polls the stub answered
+// after this call, so the session shows what the stub said then.
+//
+// Answered is not taken in: the stub counts a poll as it answers, before the
+// poller has recorded the answer. The poller asks one at a time, so a poll's
+// arrival says the one before it was taken in — and the one in flight when
+// this is called may have read the stub as it was. So it waits for two more
+// than n: the stale one, then the one after the last that counts. It gives up
+// only near the test's own deadline: the poller's pace is the machine's.
 func (sc *stubChild) waitPolls(t *testing.T, n int64) {
 	t.Helper()
-	target := sc.polls.Load() + n
-	deadline := time.Now().Add(5 * time.Second)
+	target := sc.polls.Load() + n + 2
+	deadline, has := t.Deadline()
 	for sc.polls.Load() < target {
-		if time.Now().After(deadline) {
+		if has && time.Until(deadline) < time.Second {
 			t.Fatalf("stub child answered %d polls, want %d", sc.polls.Load(), target)
 		}
 		time.Sleep(time.Millisecond)

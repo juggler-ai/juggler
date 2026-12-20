@@ -42,6 +42,9 @@ import (
 //   - item {kind, number, repo?}: one issue or pull request, with its body
 //     and, for a pull request, its checks — or one run, by its id, with its
 //     jobs — as a githubItem.
+//   - delete {kind: "runs", number, repo?}: deletes one workflow run, by its
+//     id (`gh run delete`). Runs are the only kind it deletes; the pin asks
+//     the user first.
 //
 // A read runs gh in the repository repo names — the tree's own when it names
 // none, so a project whose root is one repository and whose subfolders are
@@ -227,7 +230,7 @@ type githubCheck struct {
 }
 
 // githubItem is an item's answer: the repository, the item as a list shows
-// it, its body (as written, Markdown; the pin shows it as text), its state
+// it, its body (as written, Markdown), its state
 // (OPEN, CLOSED, MERGED) and, for a pull request, its checks. A run has no
 // body; its state is gh's status (queued, in_progress, completed…) and its
 // checks are its jobs.
@@ -456,14 +459,17 @@ func (g githubTool) Execute(ctx context.Context, operation string, params map[st
 	if operation == "repos" {
 		return g.repos(ctx), nil
 	}
-	if operation != "list" && operation != "item" {
+	if operation != "list" && operation != "item" && operation != "delete" {
 		return nil, fmt.Errorf("unknown github operation: %s", operation)
 	}
 	noun, err := p.noun()
 	if err != nil {
 		return nil, err
 	}
-	if operation == "item" && p.Number <= 0 {
+	if operation == "delete" && noun != "run" {
+		return nil, msg.NewError("Invalid request: {detail}", "detail", "only a workflow run can be deleted")
+	}
+	if operation != "list" && p.Number <= 0 {
 		return nil, msg.NewError("Invalid request: {detail}", "detail", "number must be a positive whole number")
 	}
 	in, err := g.checkout(ctx, p.Repo)
@@ -471,6 +477,8 @@ func (g githubTool) Execute(ctx context.Context, operation string, params map[st
 		return nil, err
 	}
 	switch {
+	case operation == "delete":
+		return in.deleteRun(ctx, p.Number)
 	case operation == "list" && noun == "run":
 		return in.runs(ctx, p.Search)
 	case operation == "list":
@@ -615,6 +623,24 @@ func (g githubCheckout) run(ctx context.Context, id int) (githubItem, error) {
 		answer.Checks = append(answer.Checks, githubCheck{Name: j.Name, State: runState(j.Status, j.Conclusion), URL: j.URL})
 	}
 	return answer, nil
+}
+
+// githubDeleted is a deletion's answer: the run that went, by its id.
+type githubDeleted struct {
+	Deleted int `json:"deleted"`
+}
+
+// deleteRun deletes one workflow run of the repository, by its id. GitHub
+// refuses a run still in progress, and gh's word for that is the failure.
+func (g githubCheckout) deleteRun(ctx context.Context, id int) (githubDeleted, error) {
+	repo, err := g.repo(ctx)
+	if err != nil {
+		return githubDeleted{}, err
+	}
+	if _, err := g.gh(ctx, "run", "delete", strconv.Itoa(id), "-R", repo.Target); err != nil {
+		return githubDeleted{}, err
+	}
+	return githubDeleted{Deleted: id}, nil
 }
 
 // repo is the GitHub repository gh says the checkout is.

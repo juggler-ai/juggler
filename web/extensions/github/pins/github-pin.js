@@ -5,7 +5,7 @@
 
 import PinboardItemType from 'juggler/pinboard-item-type';
 import { translator, markUntranslated, serverText, formatRelativeTime } from 'juggler/i18n';
-import { attachMenuKeyboard, createElement, injectStylesOnce, openExternalURL, extractErrorMessage, presentPopup } from 'juggler/ui';
+import { attachMenuKeyboard, createElement, injectStylesOnce, openExternalURL, extractErrorMessage, presentPopup, renderMarkdown, decorateCodeBlocks } from 'juggler/ui';
 import { debounce } from 'juggler/utils/debounce';
 import { handoffMessage, verbsFor, conversationName, VERB_INFO } from '../lib/handoff.js';
 import { cleanRepoPath, repoName } from '../lib/repo-path.js';
@@ -261,7 +261,8 @@ injectStylesOnce('github-pin-styles', `
   white-space: normal;
 }
 
-.github-pin__ask {
+.github-pin__ask,
+.github-pin__row-action {
   flex-shrink: 0;
 }
 
@@ -306,12 +307,14 @@ injectStylesOnce('github-pin-styles', `
 
 .github-pin__body {
   max-height: 20rem;
-  margin: 0;
   overflow: auto;
   color: var(--text-primary);
-  font-family: inherit;
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.github-pin__image {
+  display: inline-flex;
+  vertical-align: middle;
 }
 
 .github-pin__check-list {
@@ -327,11 +330,6 @@ injectStylesOnce('github-pin-styles', `
   display: flex;
   align-items: center;
   gap: var(--space-6);
-}
-
-.github-pin__detail-actions {
-  display: flex;
-  justify-content: flex-end;
 }
 
 /* The Ask an agent menu: each choice says what it will do, under its name. */
@@ -422,6 +420,56 @@ function failureText(err) {
 }
 
 /**
+ * GitHub's collapsible sections, as Markdown the renderer keeps: the summary
+ * in bold, the tags dropped, so the section reads open. Code fences are left
+ * as written.
+ * @param {string} text - An item's body.
+ * @returns {string} The body without details/summary tags outside code.
+ */
+function unfoldDetails(text) {
+  return text.split(/(^```[^\n]*\n[\s\S]*?^```)/m).map((part, i) => (i % 2 ? part : part
+    .replace(/<\/?details\b[^>]*>/gi, '')
+    .replace(/<summary\b[^>]*>([\s\S]*?)<\/summary>/gi, (_m, summary) => `**${String(summary).trim()}**\n`)))
+    .join('');
+}
+
+/**
+ * An item's body, drawn as GitHub draws it: Markdown with the HTML GitHub
+ * allows. It goes through the app's markdown renderer, whose sanitiser is the
+ * boundary for a stranger's markup as it is for a model's (no script, no
+ * handlers, no custom elements, links opened outside the app). Two things
+ * more: ids are dropped, so nothing in the body can shadow one of the app's,
+ * and an image — which the page's content policy would not load — becomes a
+ * link that opens it.
+ * @param {string} text - The body, as written.
+ * @returns {HTMLElement} The drawn body.
+ */
+function renderBody(text) {
+  const el = createElement('div', 'markdown github-pin__body');
+  el.innerHTML = renderMarkdown(unfoldDetails(text), { escapeXml: false });
+  for (const node of el.querySelectorAll('[id]')) node.removeAttribute('id');
+  for (const img of [...el.querySelectorAll('img')]) {
+    const alt = (img.getAttribute('alt') ?? '').trim();
+    const label = alt && alt.toLowerCase() !== 'image' ? t('Image: {name}', { name: alt }) : t('Image');
+    const src = img.getAttribute('src');
+    // Inside a link already, the image's words stand in the link; elsewhere
+    // they are a button of their own.
+    if (img.closest('a') || !isWebLink(src)) {
+      img.replaceWith(document.createTextNode(`[${label}]`));
+      continue;
+    }
+    const open = /** @type {HTMLButtonElement} */ (createElement('button', 'btn btn-xs btn-ghost github-pin__image'));
+    open.type = 'button';
+    open.title = src;
+    open.append(createElement('span', '', label), createElement('span', 'icon-open-in-new'));
+    open.addEventListener('click', () => openExternalURL(src));
+    img.replaceWith(open);
+  }
+  decorateCodeBlocks(el);
+  return el;
+}
+
+/**
  * GitHubPin — the open issues and pull requests, and the recent GitHub Actions
  * workflow runs, of the repository the visible conversation works in, each a
  * click away from a conversation about it.
@@ -441,7 +489,9 @@ function failureText(err) {
  * each choice saying whether it changes files, and where (`VERB_INFO`). A row
  * with nothing to offer — a run that did not fail — has no such button.
  * Choosing one starts the conversation and sends its first message at once:
- * `lib/handoff.js`'s, the item's reference, never its text.
+ * `lib/handoff.js`'s, the item's reference, never its text. Every row also
+ * opens its item on GitHub, and a run's row deletes the run, once the user
+ * confirms it.
  *
  * It draws no host toolbar: its head line names the repository and carries
  * every control, Refresh included.
@@ -570,8 +620,10 @@ class GitHubPin extends PinboardItemType {
     let open = typeof config.number === 'number' ? /** @type {number} */ (config.number) : 0;
     /** @type {Map<number, Detail>} */
     const details = new Map();
-    /** A note under the bar: a hand-off that did not start. */
+    /** A note under the bar: a hand-off that did not start, a run not deleted. */
     let notice = '';
+    /** The runs being deleted, by id: their buttons are held off meanwhile. */
+    const deleting = /** @type {Set<number>} */ (new Set());
 
     /** @type {AbortController|null} */
     let listRead = null;
@@ -887,6 +939,45 @@ class GitHubPin extends PinboardItemType {
     };
 
     /**
+     * Delete a workflow run, once the user has said so, in the tree its list
+     * was read in. It leaves the list when GitHub has deleted it.
+     * @param {GitHubEntry} item - The run.
+     * @returns {Promise<void>}
+     */
+    const deleteRun = async (item) => {
+      if (deleting.has(item.number)) return;
+      const confirm = /** @type {{showConfirm?: (message: string, title: string, options: object) => Promise<boolean>}} */ (/** @type {unknown} */ (window)).showConfirm;
+      const shown = typeof item.runNumber === 'number' ? item.runNumber : item.number;
+      const ok = await confirm?.(
+        t('Run #{number} of {workflow}, \u201c{title}\u201d, and its logs and artifacts will be deleted from GitHub. This can\u2019t be undone.',
+          { number: shown, workflow: item.workflow ?? '', title: item.title }),
+        t('Delete this workflow run?'),
+        { confirmText: t('Delete'), danger: true },
+      );
+      if (ok !== true || context.signal.aborted) return;
+      const at = listWorkspace;
+      const shownKind = kind;
+      deleting.add(item.number);
+      notice = '';
+      draw();
+      try {
+        await services.ops.client('github', 'delete', { kind: 'runs', number: item.number, ...(repoPath ? { repo: repoPath } : {}) },
+          { workspace: at, signal: context.signal });
+        if (shownKind === kind && at === listWorkspace) {
+          items = items.filter((i) => i.number !== item.number);
+          details.delete(item.number);
+          if (open === item.number) open = 0;
+        }
+      } catch (err) {
+        if (context.signal.aborted) return;
+        notice = t('Couldn\u2019t delete the run. {error}', { error: failureText(err) });
+      } finally {
+        deleting.delete(item.number);
+      }
+      if (!context.signal.aborted) draw();
+    };
+
+    /**
      * What a problem says, and the control that deals with it.
      * @returns {HTMLElement} The note.
      */
@@ -951,18 +1042,9 @@ class GitHubPin extends PinboardItemType {
         return box;
       }
       const { answer } = detail;
-      // As text: the body is a stranger's Markdown, and nothing in it is
-      // drawn as markup. A run has none: its jobs are what it says.
-      if (kind !== 'runs') box.append(createElement('pre', 'github-pin__body', answer.body || t('No description.')));
-      const page = answer.item?.url;
-      if (isWebLink(page)) {
-        const actions = createElement('div', 'github-pin__detail-actions');
-        const openIt = /** @type {HTMLButtonElement} */ (createElement('button', 'btn btn-xs btn-ghost'));
-        openIt.type = 'button';
-        openIt.append(createElement('span', '', t('Open on GitHub')), createElement('span', 'icon-open-in-new'));
-        openIt.addEventListener('click', () => openExternalURL(page));
-        actions.append(openIt);
-        box.append(actions);
+      // A run has no body: its jobs are what it says.
+      if (kind !== 'runs') {
+        box.append(answer.body ? renderBody(answer.body) : createElement('p', 'github-pin__note', t('No description.')));
       }
       if (answer.truncated) box.append(createElement('p', 'github-pin__note', t('Cut short: open it on GitHub to read the rest.')));
       const checks = Array.isArray(answer.checks) ? answer.checks : [];
@@ -1032,6 +1114,30 @@ class GitHubPin extends PinboardItemType {
       ask.addEventListener('click', () => openAsk(item, ask));
       line.append(toggle);
       if (verbsFor(kind, item).length) line.append(ask);
+
+      const page = item.url;
+      if (isWebLink(page)) {
+        const openIt = /** @type {HTMLButtonElement} */ (createElement('button', 'btn btn-icon btn-sm btn-ghost github-pin__row-action github-pin__open'));
+        openIt.type = 'button';
+        openIt.title = t('Open on GitHub');
+        openIt.setAttribute('aria-label', t('Open on GitHub'));
+        openIt.append(createElement('span', 'icon-open-in-new'));
+        openIt.addEventListener('click', () => openExternalURL(page));
+        line.append(openIt);
+      }
+      // Every run row has the button, so the column lines up; GitHub refuses
+      // to delete a run still going, so that one's is held off.
+      if (kind === 'runs') {
+        const running = item.checks === 'pending';
+        const remove = /** @type {HTMLButtonElement} */ (createElement('button', 'btn btn-icon btn-sm btn-ghost github-pin__row-action github-pin__delete'));
+        remove.type = 'button';
+        remove.disabled = running || deleting.has(item.number);
+        remove.title = running ? t('A run can\u2019t be deleted while it\u2019s in progress.') : t('Delete run');
+        remove.setAttribute('aria-label', remove.title);
+        remove.append(createElement('span', 'icon-trashcan'));
+        remove.addEventListener('click', () => void deleteRun(item));
+        line.append(remove);
+      }
 
       const meta = createElement('div', 'github-pin__meta');
       if (item.draft) meta.append(createElement('span', 'github-pin__badge', t('Draft')));

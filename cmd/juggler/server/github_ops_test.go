@@ -337,6 +337,37 @@ func TestGitHubToolRunItem(t *testing.T) {
 	}
 }
 
+// A run is deleted by its id, with a fixed argv naming the repository; no
+// other kind is deleted, and gh never runs for one.
+func TestGitHubToolDeleteRun(t *testing.T) {
+	fake := &fakeGitHub{replies: map[string]ghResult{
+		"repo view":  acmeRepo("github.com"),
+		"run delete": {},
+	}}
+	fake.install(t)
+	entry := newTestServerStateWithProject(t).newOpsAPI().HandleClientCall
+	got := decodeAs[githubDeleted](t, askGitHub(t, entry, "delete", map[string]any{"kind": "runs", "number": 50495514768}))
+	want := [][]string{{"repo", "view", "--json", "nameWithOwner,url"}, {"run", "delete", "50495514768", "-R", "acme/widgets"}}
+	if got.Deleted != 50495514768 || !reflect.DeepEqual(fake.calls, want) {
+		t.Errorf("deleted %d; gh ran\n  %q\nwant\n  %q", got.Deleted, fake.calls, want)
+	}
+
+	fake.calls = nil
+	for _, params := range []map[string]any{
+		{"kind": "issues", "number": 12},
+		{"kind": "prs", "number": 7},
+		{"kind": "runs", "number": 0},
+		{"kind": "runs"},
+	} {
+		if resp := askGitHub(t, entry, "delete", params); resp.Success {
+			t.Errorf("delete %v succeeded", params)
+		}
+	}
+	if len(fake.calls) != 0 {
+		t.Errorf("gh ran for a refused delete: %q", fake.calls)
+	}
+}
+
 // A run is pending until it completes; a cancelled or skipped one says
 // nothing is wrong with the code, and anything else that is not a success
 // failed.

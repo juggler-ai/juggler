@@ -76,12 +76,12 @@ export async function runTests() {
 
   /**
    * Mount the pin over canned answers.
-   * @param {{config?: Record<string, unknown>, followed?: string, problem?: string, repos?: string[]}} [opts] -
+   * @param {{config?: Record<string, unknown>, followed?: string, problem?: string, repos?: string[], bodies?: Record<number, string>}} [opts] -
    *   The pin's config, the workspace being followed, a code every list fails
-   *   with, and the repositories the tree holds.
+   *   with, the repositories the tree holds, and items' bodies by number.
    * @returns {any} The body, what was asked, started and saved, and the levers a case needs.
    */
-  function mount({ config = {}, followed = 'ws1', problem = '', repos = [''] } = {}) {
+  function mount({ config = {}, followed = 'ws1', problem = '', repos = [''], bodies = {} } = {}) {
     const body = document.createElement('div');
     document.body.appendChild(body);
     const abort = new AbortController();
@@ -113,12 +113,13 @@ export async function runTests() {
               throw err;
             }
             if (op === 'list') return { repo: ACME, items: params.kind === 'prs' ? PRS : params.kind === 'runs' ? RUNS : ISSUES };
+            if (op === 'delete') return { deleted: params.number };
             if (params.kind === 'runs') {
               const item = RUNS.find((i) => i.number === params.number);
               return { repo: ACME, item, body: '', state: 'completed', checks: [{ name: 'unit tests', state: 'fail', url: 'https://github.com/acme/widgets/actions/runs/1/job/2' }] };
             }
             const item = [...ISSUES, ...PRS].find((i) => i.number === params.number);
-            return { repo: ACME, item, body: `Body of #${params.number}`, state: 'OPEN', checks: [] };
+            return { repo: ACME, item, body: bodies[params.number] ?? `Body of #${params.number}`, state: 'OPEN', checks: [] };
           },
         },
         workspaces: {
@@ -314,6 +315,72 @@ export async function runTests() {
       assert(m.calls.some((/** @type {any} */ c) => c.op === 'item' && c.params.kind === 'prs' && c.params.number === 7), `calls: ${JSON.stringify(m.calls)}`);
       await waitFor(() => (detail.textContent ?? '').includes('Body of #7'), 'the body shown');
     } finally {
+      m.teardown();
+    }
+  });
+
+  await test('a body is drawn as Markdown, its images as links and its script as nothing', async () => {
+    const body = [
+      'Steps **to** reproduce:',
+      '<img width="400" alt="crash dialog" src="https://github.com/user-attachments/assets/abc">',
+      '![](https://example.com/shot.png)',
+      '<img src=x onerror="window.__githubPinPwned = 1"><script>window.__githubPinPwned = 1</script>',
+      '<div id="app">shadow</div>',
+      '<details><summary>Logs</summary>',
+      '',
+      'boom',
+      '</details>',
+    ].join('\n');
+    const m = mount({ config: { kind: 'issues', number: 9 }, bodies: { 9: body } });
+    try {
+      const drawn = /** @type {HTMLElement} */ (await waitFor(() => m.body.querySelector('.github-pin__detail[data-number="9"] .github-pin__body'), 'the body drawn'));
+      assert(!!drawn.querySelector('strong'), `Markdown not rendered: ${drawn.innerHTML}`);
+      assert(!drawn.querySelector('img, script, [onerror], [id]'), `markup survived: ${drawn.innerHTML}`);
+      const images = [...drawn.querySelectorAll('.github-pin__image')];
+      assert(images.length === 2, `${images.length} image links: ${drawn.innerHTML}`);
+      assert((images[0]?.textContent ?? '').includes('crash dialog'), `first image says ${images[0]?.textContent}`);
+      assert(!(drawn.textContent ?? '').includes('<details') && !(drawn.textContent ?? '').includes('<summary'), `details shown as text: ${drawn.textContent}`);
+      assert((drawn.textContent ?? '').includes('boom'), 'the folded section is missing');
+      assert(!(/** @type {any} */ (window)).__githubPinPwned, 'the body ran script');
+    } finally {
+      m.teardown();
+    }
+  });
+
+  await test('every row opens its item on GitHub without being opened first', async () => {
+    const m = mount();
+    try {
+      const row = await rowFor(m.body, 12);
+      assert(!!row.querySelector('.github-pin__line .github-pin__open'), 'a closed row has no Open on GitHub button');
+    } finally {
+      m.teardown();
+    }
+  });
+
+  await test('a run is deleted only once the user confirms, and leaves the list', async () => {
+    const win = /** @type {any} */ (window);
+    const realConfirm = win.showConfirm;
+    let answer = false;
+    let asked = 0;
+    win.showConfirm = async () => { asked++; return answer; };
+    const m = mount({ config: { kind: 'runs' } });
+    try {
+      const row = await rowFor(m.body, 50495308561);
+      const remove = /** @type {HTMLButtonElement|null} */ (row.querySelector('.github-pin__delete'));
+      assert(!!remove && !remove.disabled, 'no delete button on a finished run');
+      remove?.click();
+      await waitFor(() => asked === 1, 'the confirmation');
+      await new Promise((r) => setTimeout(r, 0));
+      assert(!m.calls.some((/** @type {any} */ c) => c.op === 'delete'), 'deleted without a yes');
+      answer = true;
+      /** @type {HTMLButtonElement|null} */ ((await rowFor(m.body, 50495308561)).querySelector('.github-pin__delete'))?.click();
+      await waitFor(() => !m.body.querySelector('.github-pin__row[data-number="50495308561"]'), 'the run to leave the list');
+      const del = m.calls.filter((/** @type {any} */ c) => c.op === 'delete');
+      assert(del.length === 1 && del[0].params.kind === 'runs' && del[0].params.number === 50495308561 && del[0].workspace === 'ws1',
+        `deletes: ${JSON.stringify(del)}`);
+      assert(!!m.body.querySelector('.github-pin__row[data-number="50495514768"]'), 'the other run went too');
+    } finally {
+      win.showConfirm = realConfirm;
       m.teardown();
     }
   });

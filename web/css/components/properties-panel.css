@@ -98,7 +98,7 @@ properties-panel-section {
     align-items: flex-start;
     min-width: 0;
     max-width: 100%;
-    gap: var(--space-12);
+    gap: var(--space-8);
     padding-bottom: var(--space-8);
     border-bottom: 1px solid var(--border-divider);
 }
@@ -417,12 +417,12 @@ reveal-button {
     font-style: italic;
 }
 
-/* Status in properties panel title */
+/* Status in properties panel title. Spacing comes from the header's gap alone,
+   so every element in the row sits the same distance from its neighbour. */
 .properties-panel-title-status {
     font-weight: var(--font-weight-normal);
     color: var(--text-secondary);
-    font-size: 0.85em;
-    margin-left: 0.75em;
+    font-size: var(--font-size-sm);
 }
 
 /* Pulse the icon box in the properties panel header while the tool action is running */
@@ -454,7 +454,6 @@ properties-panel-section .properties-panel-result {
 /* Token count chip in header */
 .properties-panel-token-chip {
     margin-left: auto;
-    margin-right: var(--space-2);
     padding: var(--space-2) var(--space-8);
     border-radius: var(--radius-2xl);
     font-size: var(--font-size-xs);
@@ -474,9 +473,11 @@ properties-panel-section .properties-panel-result {
     color: var(--text-primary);
 }
 
-/* With a timestamp before it, the chip sits next to the timestamp rather than pushing right */
+/* With a timestamp before it, the timestamp takes the auto margin and the chip
+   follows it at the header's gap — two auto margins would split the free space
+   and strand the chip mid-row. */
 .properties-panel-timestamp ~ .properties-panel-token-chip {
-    margin-left: var(--space-6);
+    margin-left: 0;
 }
 
 /* Controls */

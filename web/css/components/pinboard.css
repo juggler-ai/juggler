@@ -928,10 +928,15 @@ pinboard-content:focus {
 }
 
 /* The add picker: a grid of cards, one per type — its glyph in its colour, its
-   name, and a line saying what it is. The popup is as wide as two columns of
-   them and no wider than the screen. */
+   name, and a line saying what it is. The popup is as wide as
+   --pinboard-picker-columns columns of them (two until openAddPicker counts
+   how many it takes to fit the height there is) and no wider than the screen. A column is
+   14rem, past the grid's 13rem minimum, so auto-fill lands on exactly that
+   many. */
 .pinboard-add-picker {
-    width: 30rem;
+    --pinboard-picker-columns: 2;
+
+    width: calc(var(--pinboard-picker-columns) * 14rem + (var(--pinboard-picker-columns) - 1) * var(--space-8) + 2 * var(--space-10));
     max-width: calc(100vw - var(--space-32));
     padding: var(--space-10);
 }

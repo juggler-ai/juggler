@@ -30,7 +30,7 @@ import pinboardItemRegistry from '../registries/pinboard-item-registry.js';
 import pinboardStore from '../services/pinboard-store.js';
 import keyShortcutManager from '../services/key-shortcut-manager.js';
 import { pinTypeLook } from '../services/pin-look.js';
-import { presentPopup, POPUP_REVEALED_EVENT } from '../utils/popup-surface.js';
+import { presentPopup, POPUP_REVEALED_EVENT, SHEET_QUERY } from '../utils/popup-surface.js';
 import { attachMenuKeyboard, focusMenuItem } from '../utils/menu-roles.js';
 import { capabilityLabel } from '../utils/capability-label.js';
 import { t } from '../../sdk/lib/i18n.js';
@@ -298,6 +298,56 @@ export function buildPickerCards({ active, onPick, onShow, inline = false }) {
   return { root, list, filter };
 }
 
+/** Gap (px) between the `+` and the popup. */
+const PICKER_GAP = 6;
+
+/** Clearance (px) the placement keeps from the viewport's edges (dropdown-positioning.js). */
+const VIEWPORT_EDGE = 8;
+
+/**
+ * Widen the popup a column at a time until all of it fits the taller of the
+ * spaces above and below its anchor, or until another column would not fit the
+ * screen. Two columns is the floor, the most the cards themselves need is the
+ * ceiling. The width is chosen once, on opening, for everything: a filter that
+ * leaves fewer cards does not make the popup jump narrower under the cursor.
+ *
+ * Not on a phone, where the popup is a full-width sheet.
+ * @param {HTMLElement} menu - The popup, in the page and laid out.
+ * @param {HTMLElement} anchor - The control it hangs from.
+ * @returns {void}
+ */
+function fitColumns(menu, anchor) {
+  if (window.matchMedia(SHEET_QUERY).matches) return;
+  const cards = menu.querySelectorAll('.pinboard-add-picker__item').length;
+  const rect = anchor.getBoundingClientRect();
+  const room = Math.max(window.innerHeight - rect.bottom, rect.top) - PICKER_GAP - VIEWPORT_EDGE;
+  // The stylesheet's own bound on the width, 2rem short of the screen: a width
+  // past it is clamped, and the clamped grid holds a column fewer.
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  const widthRoom = window.innerWidth - 2 * rem;
+  // Measured unbounded: the stylesheet's caps would make every height look as
+  // if it fitted and every width as if it were allowed.
+  menu.style.maxHeight = 'none';
+  menu.style.maxWidth = 'none';
+  /**
+   * @param {number} n - Columns.
+   * @returns {void}
+   */
+  const setColumns = (n) => menu.style.setProperty('--pinboard-picker-columns', String(n));
+  let columns = 2;
+  setColumns(columns);
+  while (menu.offsetHeight > room && columns < cards) {
+    setColumns(columns + 1);
+    if (menu.offsetWidth > widthRoom) {
+      setColumns(columns);
+      break;
+    }
+    columns++;
+  }
+  menu.style.removeProperty('max-height');
+  menu.style.removeProperty('max-width');
+}
+
 /**
  * Open the add picker.
  * @param {object} opts - Options.
@@ -341,9 +391,12 @@ export function openAddPicker({ anchor, active, onPick, onShow }) {
     id: POPUP_ID,
     onClose: close,
     align: 'left',
-    gap: 6,
+    gap: PICKER_GAP,
     insideSelectors: ['.pinboard-add-picker'],
   });
+  // The surface is in the page now, hidden but laid out, and is placed on the
+  // next frame: choose its width before then, so it is placed at that width.
+  fitColumns(menu, anchor);
   attachMenuKeyboard(list, { close, autoFocus: !filter });
 
   return close;

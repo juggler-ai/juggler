@@ -1198,7 +1198,11 @@ tool-group-message .thread-summary {
     font-style: italic;
 }
 
+/* The clubs fill only the middle of the spinner's box, so a box the height of
+   the line's text draws them far smaller than the glyphs beside them. */
 .thread-summary.thread-status .thread-status-spinner {
+    --spinner-size: 1.5em;
+
     flex-shrink: 0;
 }
 

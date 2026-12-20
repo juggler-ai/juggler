@@ -18,7 +18,7 @@ import (
 // A real shell is seen running a command, by its command line, and is seen
 // back at its prompt once a stop has interrupted it.
 func TestTerminalSeesWhatARealShellRuns(t *testing.T) {
-	useRealSh(t)
+	useRealShell(t, "/bin/sh")
 	busy := newBusyLog()
 	reg := NewRegistry(Config{OnBusy: busy.onBusy, Env: func(*exec.Cmd, map[string]string) []string {
 		return []string{"PATH=/usr/bin:/bin", "PS1=$ ", "TERM=xterm-256color"}
@@ -47,12 +47,15 @@ func TestTerminalSeesWhatARealShellRuns(t *testing.T) {
 	until("sleep stopped", func() bool { return busy.said() == "busy sleep 300, done sleep 300" })
 }
 
-// useRealSh makes /bin/sh the only shell there is, for this test.
-func useRealSh(t *testing.T) {
+// useRealShell makes the shell at path the only shell there is, for this test.
+func useRealShell(t *testing.T, path string) {
 	t.Helper()
+	if _, err := os.Stat(path); err != nil {
+		t.Skipf("no %s here: %v", path, err)
+	}
 	profileCache.Lock()
 	prevList, prevAt := profileCache.list, profileCache.at
-	profileCache.list = []Profile{{ID: "sh", Label: "sh", Default: true, path: "/bin/sh"}}
+	profileCache.list = []Profile{{ID: "sh", Label: "sh", Default: true, path: path}}
 	profileCache.at = time.Now()
 	profileCache.Unlock()
 	t.Cleanup(func() {
@@ -64,9 +67,12 @@ func useRealSh(t *testing.T) {
 
 // A shutdown hangs each shell up and waits for it to go, so that what a shell
 // writes as it exits (zsh's and bash's history) is written before the server
-// exits — after which the shell would be killed outright.
+// exits — after which the shell would be killed outright. Bash, because the
+// wait is for the shells that keep a history: dash, /bin/sh on Debian and
+// Ubuntu, runs no HUP trap while it waits at its prompt, so its trap never
+// fires and it is killed once the grace runs out, which is all it needs.
 func TestShutdownWaitsForAHungUpShell(t *testing.T) {
-	useRealSh(t)
+	useRealShell(t, "/bin/bash")
 	dir := t.TempDir()
 	saved := filepath.Join(dir, "saved")
 	reg := NewRegistry(Config{Env: func(*exec.Cmd, map[string]string) []string {
@@ -79,10 +85,12 @@ func TestShutdownWaitsForAHungUpShell(t *testing.T) {
 	if err := reg.Attach("real", "v", v.deliver); err != nil {
 		t.Fatal(err)
 	}
-	if err := reg.Input("real", "v", "trap 'sleep 0.2; echo yes > saved; exit 0' HUP; echo trap-set\r"); err != nil {
+	// The marker is computed, so the echo of the typed line (which may come
+	// before or after the shell's prompt) can never be mistaken for it.
+	if err := reg.Input("real", "v", "trap 'sleep 0.2; echo yes > saved; exit 0' HUP; echo trap-$((40+2))\r"); err != nil {
 		t.Fatal(err)
 	}
-	v.waitFor(t, "the trap set", func(evs []Event) bool { return strings.Contains(liveData(evs), "\ntrap-set") })
+	v.waitFor(t, "the trap set", func(evs []Event) bool { return strings.Contains(liveData(evs), "trap-42") })
 	reg.Shutdown()
 	if _, err := os.Stat(saved); err != nil {
 		t.Fatalf("Shutdown returned before the hung-up shell had finished exiting: %v", err)

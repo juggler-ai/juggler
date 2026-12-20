@@ -7,10 +7,11 @@
 package term
 
 import (
+	"errors"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -67,14 +68,15 @@ func useRealShell(t *testing.T, path string) {
 
 // A shutdown hangs each shell up and waits for it to go, so that what a shell
 // writes as it exits (zsh's and bash's history) is written before the server
-// exits — after which the shell would be killed outright. Bash, because the
-// wait is for the shells that keep a history: dash, /bin/sh on Debian and
-// Ubuntu, runs no HUP trap while it waits at its prompt, so its trap never
-// fires and it is killed once the grace runs out, which is all it needs.
+// exits — after which the shell would be killed outright. What is asserted is
+// the wait: the shell is gone, reaped, by the time Shutdown returns. Whether a
+// shell runs a trap on the way out is its own business — a hangup closes its
+// terminal too, as closing a window does, and bash 5 and dash then end on the
+// closed terminal without running one — so the exit trap's pause only makes
+// the wait observable where it runs (macOS's bash, zsh).
 func TestShutdownWaitsForAHungUpShell(t *testing.T) {
 	useRealShell(t, "/bin/bash")
 	dir := t.TempDir()
-	saved := filepath.Join(dir, "saved")
 	reg := NewRegistry(Config{Env: func(*exec.Cmd, map[string]string) []string {
 		return []string{"PATH=/usr/bin:/bin", "PS1=$ ", "TERM=xterm-256color"}
 	}})
@@ -87,13 +89,19 @@ func TestShutdownWaitsForAHungUpShell(t *testing.T) {
 	}
 	// The marker is computed, so the echo of the typed line (which may come
 	// before or after the shell's prompt) can never be mistaken for it.
-	if err := reg.Input("real", "v", "trap 'sleep 0.2; echo yes > saved; exit 0' HUP; echo trap-$((40+2))\r"); err != nil {
+	if err := reg.Input("real", "v", "trap 'sleep 0.2' EXIT; echo trap-$((40+2))\r"); err != nil {
 		t.Fatal(err)
 	}
 	v.waitFor(t, "the trap set", func(evs []Event) bool { return strings.Contains(liveData(evs), "trap-42") })
+	reg.mu.Lock()
+	term := reg.terms["real"]
+	reg.mu.Unlock()
+	term.mu.Lock()
+	pid := term.proc.Pid()
+	term.mu.Unlock()
 	reg.Shutdown()
-	if _, err := os.Stat(saved); err != nil {
-		t.Fatalf("Shutdown returned before the hung-up shell had finished exiting: %v", err)
+	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
+		t.Fatalf("Shutdown returned before the hung-up shell (pid %d) had finished exiting: kill 0 says %v", pid, err)
 	}
 }
 

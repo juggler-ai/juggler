@@ -158,14 +158,14 @@
 
     /* How strongly the line pattern behind the header and sidebar is inked
        (layout/app-shell.css). Per theme because light lines on dark and dark
-       lines on light don't read at the same opacity. Zero in both: the chrome
-       is flat, and the pattern is kept only as a knob. */
-    --chrome-pattern-strength: 0;
+       lines on light don't read at the same opacity. Faint enough to sit
+       behind the controls as texture rather than as a drawing. */
+    --chrome-pattern-strength: 0.04;
 
     /* How strongly the dot grid behind the properties panel is inked
        (components/properties-panel.css). Dots cover less ground than lines, so
-       they take more ink to read as faintly. Zero, as the chrome pattern is:
-       the panel is told apart by its own shade, --properties-bg. */
+       they take more ink to read as faintly. Zero: the panel is told apart by
+       its own shade, --properties-bg. */
     --properties-pattern-strength: 0;
 
     /* The properties panel's ground: a step off the conversation columns'

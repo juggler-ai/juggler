@@ -21,7 +21,7 @@ app-container {
        file. Its strength, --chrome-pattern-strength, is set per theme in
        tokens/theme-*.css. */
     --chrome-pattern-url: url("../../resources/chrome-pattern.svg");
-    --chrome-pattern-scale: 1.4;
+    --chrome-pattern-scale: 2;
     /* stylelint-disable rem-over-px/rem-over-px, unit-disallowed-list -- the SVG tile's own width and height, in its own pixels */
     --chrome-pattern-size:
         calc(639px * var(--chrome-pattern-scale))

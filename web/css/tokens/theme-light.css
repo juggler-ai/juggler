@@ -121,7 +121,7 @@
     --pin-colour-project-files: #8250df;
 
     /* The header/sidebar line pattern's strength (see tokens/theme-dark.css). */
-    --chrome-pattern-strength: 0;
+    --chrome-pattern-strength: 0.04;
 
     /* The properties panel's dot-grid strength (see tokens/theme-dark.css). */
     --properties-pattern-strength: 0;

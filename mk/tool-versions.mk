@@ -16,7 +16,7 @@
 GOLANGCI_LINT_VERSION := v2.14.0
 
 # deadcode, a golang.org/x/tools release (the tool is versioned with the module).
-DEADCODE_VERSION := v0.53.0
+DEADCODE_VERSION := v0.54.0
 
 # DEADCODE_SEAMS: exported registration seams of the server whose only callers
 # are mains in another module, which embeds this one and registers into them

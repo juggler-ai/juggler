@@ -163,10 +163,10 @@ class MemoryContextItem extends ContextItem {
         name: 'memory',
         category: 'meta', // internal durable state, not a project-source mutation
         description:
-					markUntranslated('Record or remove a durable project fact in long-term memory, injected at the start of ' +
-					'every future conversation. "remember" stores one concise durable fact (a build/test ' +
-					'command, a convention, a correction the user made); "forget" removes one now stale or ' +
-					'wrong. NOT for ephemeral within-task state.'),
+          markUntranslated('Record or remove a durable project fact in long-term memory, injected at the start of ' +
+          'every future conversation. "remember" stores one concise durable fact (a build/test ' +
+          'command, a convention, a correction the user made); "forget" removes one now stale or ' +
+          'wrong. NOT for ephemeral within-task state.'),
         input_schema: {
           type: 'object',
           properties: {

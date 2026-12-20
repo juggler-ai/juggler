@@ -30,7 +30,7 @@ adds to its size.
 | `prism-{markup,css,javascript,typescript,python,go,bash,json,markdown}.js` | Prism | 1.30.0 | jsDelivr (`npm/prismjs@1.30.0/components/prism-<lang>.min.js`) | MIT | before this file existed; unchanged by 1.30.0 |
 | `prism-{markup-templating,scss,sass,c,cpp,csharp,java,kotlin,ruby,rust,swift,php,yaml,toml,sql,diff,ini,docker,makefile,cmake,properties,groovy}.js` | Prism | 1.30.0 | jsDelivr (`npm/prismjs@1.30.0/components/prism-<lang>.min.js`) | MIT | 2026-09-09; unchanged by 1.30.0 |
 | `xterm/` | [xterm.js](https://github.com/xtermjs/xterm.js) | `@xterm/xterm` 6.0.0; addons fit 0.11.0, web-links 0.12.0, unicode11 0.9.0 | npm tarballs: `package/lib/*.mjs`, `package/css/xterm.css` (see xterm.js notes) | MIT (`xterm/LICENSE`) | 2026-12-17 |
-| `codemirror/` | [CodeMirror 6](https://codemirror.net) | view 6.44.2, state 6.7.6 (every package pinned in `tooling/vendor-codemirror/package.json`) | npm packages bundled by esbuild (see CodeMirror notes) | MIT (`codemirror/LICENSE`) | 2026-12-09 |
+| `codemirror/` | [CodeMirror 6](https://codemirror.net) | view 6.44.3, state 6.7.6 (every package pinned in `tooling/vendor-codemirror/package.json`) | npm packages bundled by esbuild (see CodeMirror notes) | MIT (`codemirror/LICENSE`) | 2026-12-20 |
 | `temml/` | [Temml](https://github.com/ronkok/Temml) | 0.14.1 | `temml` npm tarball: `package/dist/{temml.min.js,Temml-Local.css,Temml.woff2}`, `package/LICENSE` (see Temml notes) | MIT (`temml/LICENSE`) | 2026-12-20 |
 
 The rows marked "before this file existed" were backfilled from the version

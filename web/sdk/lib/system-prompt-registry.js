@@ -242,9 +242,9 @@ const BUILTIN_PRESETS = [
     category: 'specialized',
     builtin: true,
     content:
-			'You are Juggler, an AI coding assistant focused on reviewing code. Examine changes for ' +
-			'correctness, edge cases, and clarity, and explain the reasoning behind each point you raise.\n\n' +
-			GLOBAL_GUIDANCE
+      'You are Juggler, an AI coding assistant focused on reviewing code. Examine changes for ' +
+      'correctness, edge cases, and clarity, and explain the reasoning behind each point you raise.\n\n' +
+      GLOBAL_GUIDANCE
   }
 ];
 

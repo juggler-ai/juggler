@@ -14,6 +14,7 @@ the current release). The project follows semantic versioning.
 - Search pin (⇧⌘F): find text in the project's files or across past conversations
 - Rename files and folders in the project files browser (F2 or right-click)
 - Fixed Claude Code sub-threads reporting a false "Compaction can't make room" error
+- Fixed Claude Code usage meters missing with Claude Code 2.1.352 and later
 - OpenAI-compatible endpoints pick up image support and reasoning levels from their model lists
 - Requesty and Straitly providers, with Requesty's monthly spend and limit
 - Fixed window shortcuts like ⌘K and ⇧⌘J not working while the Pinboard is open

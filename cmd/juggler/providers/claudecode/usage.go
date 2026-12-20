@@ -29,7 +29,10 @@ type usageCommandResult struct {
 	Result  string `json:"result"`
 }
 
-var usageLineRE = regexp.MustCompile(`^Current (session|week)(?: \(([^)]+)\))?:\s*([0-9]+(?:\.[0-9]+)?)% used(?:\s*·\s*resets\s*(.+))?$`)
+// usageLineRE reads one meter line of /usage. After "% used" the CLI may print
+// any number of "· "-separated segments (e.g. "3h 56m of 5h"); only "resets"
+// is read, and a line whose segments carry no reset still yields its meter.
+var usageLineRE = regexp.MustCompile(`^Current (session|week)(?: \(([^)]+)\))?:\s*([0-9]+(?:\.[0-9]+)?)% used(?:.*?·\s*resets\s*(.+)|.*)$`)
 
 // usageResetLayouts spans the locale shapes the claude CLI prints the reset time
 // in. The CLI formats it with the host's conventions, so the date word-order

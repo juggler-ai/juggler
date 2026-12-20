@@ -101,6 +101,30 @@ Current week (Sonnet only): 4% used · resets Jun 18, 9pm (Europe/London)`, now)
 	}
 }
 
+// Claude Code 2.1.352 put a window-progress segment between "% used" and
+// "resets"; a segment the parser does not know must not drop the meter.
+func TestParseUsageTextProgressSegment(t *testing.T) {
+	now := time.Date(2026, time.December, 20, 12, 0, 0, 0, time.UTC)
+	stats := parseUsageText(`Current session: 42% used · 3h 56m of 5h · resets Dec 20 at 5:10pm (Europe/Rome)
+Current week (all models): 7% used · 1d 2h of 7d
+Current week (Sonnet only): 0% used`, now)
+
+	if len(stats.Stats) != 3 {
+		t.Fatalf("got %d stats, want 3: %+v", len(stats.Stats), stats.Stats)
+	}
+	if got := derefPct(stats.Stats[0].UsedPercent); got != 42 {
+		t.Fatalf("session pct = %v, want 42", got)
+	}
+	// Dec 20 5:10pm Europe/Rome (CET, UTC+1) == 16:10 UTC.
+	wantSession := time.Date(2026, time.December, 20, 16, 10, 0, 0, time.UTC)
+	if got := stats.Stats[0].ResetsAt; got == nil || !got.Equal(wantSession) {
+		t.Fatalf("session reset = %v, want %v", got, wantSession)
+	}
+	if got := derefPct(stats.Stats[1].UsedPercent); got != 7 || stats.Stats[1].ResetsAt != nil {
+		t.Fatalf("week stat = %+v, want 7%% and no reset", stats.Stats[1])
+	}
+}
+
 // The claude CLI prints the reset time using the host's locale conventions, so
 // the clock (11:50am vs 13:50) and date word-order (Jun 12 vs 12 Jun) vary by
 // machine — a 24-hour Windows box emits no am/pm. parseUsageReset must accept

@@ -19,7 +19,7 @@
 
 import TerminalPin, { __setShellSettingForTests } from '../pins/terminal-pin.js';
 import descriptor from '../pins/terminal-pin.meta.js';
-import { fittedFontSize, loadXterm, terminalOptions, utf8Length } from '../lib/terminal-xterm.js';
+import { __setXtermImportForTests, fittedFontSize, loadXterm, terminalOptions, utf8Length } from '../lib/terminal-xterm.js';
 import { assert, waitFor } from '../../../js-tests/utilities/test-helpers.js';
 import { isMac } from 'juggler/ui';
 
@@ -206,6 +206,16 @@ export async function runTests() {
       actionsAsked: () => actionsAsked,
       descriptionsAsked: () => descriptionsAsked,
       stream: () => streams[streams.length - 1],
+      /**
+       * The stream, once the pin watches its terminal; a pin that failed to
+       * start says why at once rather than leave the wait to run out.
+       * @returns {any} The stream, or undefined while it is still starting.
+       */
+      attached: () => {
+        const banner = /** @type {HTMLElement|null} */ (body.querySelector('.terminal-pin__banner--error:not(.hidden)'));
+        if (!streams.length && banner) throw new Error(`the pin failed to start: ${banner.textContent?.trim()}`);
+        return streams[streams.length - 1];
+      },
       ensures: () => calls.filter((c) => c.operation === 'ensure'),
       failNext: () => { failsLeft++; },
       teardown: () => {
@@ -219,7 +229,7 @@ export async function runTests() {
   await test('an agent\u2019s command is handed to the server once, then dropped from the config', async () => {
     const m = mount({ termId: 'agentabc', cwd: '/proj/web', typeIn: { text: 'npm test', nonce: 'n1' } });
     try {
-      await waitFor(() => m.stream() || null, 'the pin to attach to its terminal');
+      await waitFor(() => m.attached() || null, 'the pin to attach to its terminal');
       const [ensure] = m.ensures();
       assert(ensure.params.termId === 'agentabc' && ensure.params.cwd === '/proj/web', `ensured ${JSON.stringify(ensure.params)}`);
       assert(ensure.params.typeIn?.nonce === 'n1', 'the command goes with the request');
@@ -237,7 +247,7 @@ export async function runTests() {
   await test('what is drawn is acknowledged in UTF-8 bytes, history included', async () => {
     const m = mount({ termId: 'term1' });
     try {
-      await waitFor(() => m.stream() || null, 'the pin to attach');
+      await waitFor(() => m.attached() || null, 'the pin to attach');
       const history = 'before ☃\r\n';
       const data = '€ now\r\n';
       m.stream().handlers.output({ termId: 'term1', reset: true, history, data, cols: 80, rows: 24 });
@@ -331,6 +341,34 @@ export async function runTests() {
     }
   });
 
+  await test('xterm.js that failed to load is fetched again, not taken from the failure', async () => {
+    // A browser may keep a module's failed fetch for the page's life (WebKit
+    // before 27.3, Chromium before 156), so importing the same address again
+    // fails without asking: one dropped request would leave every Terminal
+    // pin in the window dead until it reloads.
+    /** @type {string[]} */
+    const asked = [];
+    let fail = true;
+    const restore = __setXtermImportForTests(async (url) => {
+      asked.push(url);
+      if (fail || asked.filter((u) => u === url).length > 1) throw new TypeError(`Importing a module script failed: ${url}`);
+      return { Terminal: 'T', FitAddon: 'F', Unicode11Addon: 'U', WebLinksAddon: 'W' };
+    });
+    try {
+      let failed = false;
+      await loadXterm().catch(() => { failed = true; });
+      assert(failed, 'the first load should fail');
+      fail = false;
+      const firstTry = asked.splice(0);
+      const loaded = await loadXterm().catch((/** @type {Error} */ e) => e);
+      assert(!(loaded instanceof Error), `the next pin's load should work once the server answers, got ${loaded}`);
+      assert(asked.length === 4 && asked.every((url) => !firstTry.includes(url)),
+        `each module should be fetched from an address it never failed at: first ${JSON.stringify(firstTry)}, then ${JSON.stringify(asked)}`);
+    } finally {
+      restore();
+    }
+  });
+
   await test('a new shell clearing the screen keeps what was restored above it, to scroll back to', async () => {
     const { Terminal } = await loadXterm();
     const term = new Terminal({ ...terminalOptions({ mac: false }), cols: 40, rows: 10 });
@@ -355,7 +393,7 @@ export async function runTests() {
   await test('a restored history\u2019s divider takes one row, and a ConPTY\u2019s terminal grows as a ConPTY does', async () => {
     const m = mount({ termId: 'term13' }, { conptyBuild: 26100 });
     try {
-      await waitFor(() => m.stream() || null, 'the pin to attach');
+      await waitFor(() => m.attached() || null, 'the pin to attach');
       const h = m.stream().handlers;
       // Ten columns: the divider's words are far wider, and still take one
       // row. The server puts the shell's prompt on the row below it, row 3.
@@ -377,7 +415,7 @@ export async function runTests() {
   await test('Clear clears the terminal on the server too, which keeps it for every view and a restart', async () => {
     const m = mount({ termId: 'term14' });
     try {
-      await waitFor(() => m.stream() || null, 'the pin to attach');
+      await waitFor(() => m.attached() || null, 'the pin to attach');
       const clear = m.controller.getActions().find((/** @type {any} */ a) => a.id === 'clear');
       clear.run();
       const asked = m.calls.filter((/** @type {any} */ c) => c.operation === 'clear');
@@ -399,7 +437,7 @@ export async function runTests() {
   await test('an ended shell says so, and Enter starts a new one', async () => {
     const m = mount({ termId: 'term2' });
     try {
-      await waitFor(() => m.stream() || null, 'the pin to attach');
+      await waitFor(() => m.attached() || null, 'the pin to attach');
       m.stream().handlers.exit({ termId: 'term2', exitCode: 3 });
       const banner = /** @type {HTMLElement} */ (m.body.querySelector('.terminal-pin__banner'));
       assert(!banner.classList.contains('hidden') && banner.textContent?.includes('3'), `banner: ${banner.textContent}`);
@@ -415,7 +453,7 @@ export async function runTests() {
   await test('a terminal the server does not have is started again', async () => {
     const m = mount({ termId: 'term3' });
     try {
-      await waitFor(() => m.stream() || null, 'the pin to attach');
+      await waitFor(() => m.attached() || null, 'the pin to attach');
       m.stream().handlers.exit({ termId: 'term3', exitCode: 0, missing: true });
       await waitFor(() => (m.ensures().length === 2 && m.streams.length === 2) || null, 'it to be ensured and attached again');
       assert(m.streams[0].closed, 'the view of the terminal that went is closed');
@@ -443,7 +481,7 @@ export async function runTests() {
   await test('a terminal that went and then failed to start is watched once Try again starts it', async () => {
     const m = mount({ termId: 'term9' });
     try {
-      await waitFor(() => m.stream() || null, 'the pin to attach');
+      await waitFor(() => m.attached() || null, 'the pin to attach');
       // The pin's terminal went, and could not be started again.
       m.failNext();
       m.stream().handlers.exit({ termId: 'term9', exitCode: 0, missing: true });
@@ -533,7 +571,7 @@ export async function runTests() {
   await test('the text size is −, 100% and + buttons, and the − and + say the size', async () => {
     const m = mount({ termId: 'term7' });
     try {
-      await waitFor(() => m.stream() || null, 'the pin to attach');
+      await waitFor(() => m.attached() || null, 'the pin to attach');
       const find = (/** @type {string} */ id) => m.controller.getActions().find((/** @type {any} */ a) => a.id === id);
       const smaller = find('smaller');
       const larger = find('larger');
@@ -563,7 +601,7 @@ export async function runTests() {
   await test('the toolbar says where the shell is, or that it ended, and offers Restart then', async () => {
     const m = mount({ termId: 'term6' });
     try {
-      await waitFor(() => m.stream() || null, 'the pin to attach');
+      await waitFor(() => m.attached() || null, 'the pin to attach');
       m.stream().handlers.output({ termId: 'term6', reset: true, data: '$ ', cols: 80, rows: 24, cwd: '/srv/app' });
       assert(m.controller.describe().subtitle === '/srv/app', `after the replay: ${JSON.stringify(m.controller.describe())}`);
       const told = m.descriptionsAsked();

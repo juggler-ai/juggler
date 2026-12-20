@@ -22,13 +22,61 @@
 let loading = null;
 
 /**
+ * A vendored xterm.js file's address.
+ * @param {string} name - The file.
+ * @returns {string} Its URL.
+ */
+const vendored = (name) => new URL(`../../../js/vendor/xterm/${name}`, import.meta.url).href;
+
+/**
+ * The first import of each module, by its address: written out, so what this
+ * file takes from the vendored tree is plain to see (tooling/sdk-boundary.json).
+ * @type {Record<string, () => Promise<any>>}
+ */
+const firstImports = {
+  [vendored('xterm.mjs')]: () => import('../../../js/vendor/xterm/xterm.mjs'),
+  [vendored('addon-fit.mjs')]: () => import('../../../js/vendor/xterm/addon-fit.mjs'),
+  [vendored('addon-unicode11.mjs')]: () => import('../../../js/vendor/xterm/addon-unicode11.mjs'),
+  [vendored('addon-web-links.mjs')]: () => import('../../../js/vendor/xterm/addon-web-links.mjs'),
+};
+
+/** @type {(url: string) => Promise<any>} How a module is imported; a test swaps in its own. */
+let importModule = (url) => firstImports[url]?.() ?? import(/* @vite-ignore */ url);
+
+/**
+ * Import modules through a stand-in, from a fresh start.
+ * @param {(url: string) => Promise<any>} importer - The stand-in.
+ * @returns {() => void} Puts the real one back, again from a fresh start.
+ */
+export function __setXtermImportForTests(importer) {
+  const before = importModule;
+  importModule = importer;
+  loading = null;
+  failures = 0;
+  return () => {
+    importModule = before;
+    loading = null;
+    failures = 0;
+  };
+}
+
+/**
+ * How many loads have failed. Each retry asks at addresses no earlier try
+ * used: a browser may keep a module's failed fetch for the page's life (WebKit
+ * before 27.3, Chromium before 156) and fail the same address again without
+ * asking. The modules import nothing themselves, so a fresh address for each is
+ * a fresh fetch of all of it.
+ */
+let failures = 0;
+
+/**
  * xterm.js and its addons, with its stylesheet in the document.
  * @returns {Promise<XtermModules>} The classes.
  */
 export function loadXterm() {
   if (!loading) {
     loading = (async () => {
-      const css = new URL('../../../js/vendor/xterm/xterm.css', import.meta.url).href;
+      const css = vendored('xterm.css');
       if (!document.querySelector(`link[data-xterm-css]`)) {
         const link = document.createElement('link');
         link.rel = 'stylesheet';
@@ -36,11 +84,12 @@ export function loadXterm() {
         link.dataset.xtermCss = '';
         document.head.append(link);
       }
+      const at = (/** @type {string} */ name) => (failures ? `${vendored(name)}?retry=${failures}` : vendored(name));
       const [core, fit, unicode, links] = await Promise.all([
-        import('../../../js/vendor/xterm/xterm.mjs'),
-        import('../../../js/vendor/xterm/addon-fit.mjs'),
-        import('../../../js/vendor/xterm/addon-unicode11.mjs'),
-        import('../../../js/vendor/xterm/addon-web-links.mjs'),
+        importModule(at('xterm.mjs')),
+        importModule(at('addon-fit.mjs')),
+        importModule(at('addon-unicode11.mjs')),
+        importModule(at('addon-web-links.mjs')),
       ]);
       return {
         Terminal: core.Terminal,
@@ -50,7 +99,10 @@ export function loadXterm() {
       };
     })();
     // A failed load is tried again by the next pin, not remembered.
-    loading.catch(() => { loading = null; });
+    loading.catch(() => {
+      loading = null;
+      failures++;
+    });
   }
   return loading;
 }

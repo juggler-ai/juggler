@@ -108,6 +108,13 @@
     outline: none;
 }
 
+/* A search field's clear button is a button, not more of the text: without
+   this it shows the text caret the field around it does. */
+:where(.field-input)::-webkit-search-cancel-button,
+:where(.field-input) input::-webkit-search-cancel-button {
+    cursor: pointer;
+}
+
 .field-input:where([aria-invalid="true"]) {
     border-color: var(--danger);
 }

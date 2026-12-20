@@ -812,7 +812,7 @@ export function createExtensionServices(host) {
     workspaces: {
       list: () => (session()?.workspaces ?? []).map((/** @type {any} */ w) => ({
         id: w.id, label: w.label ?? '', root: w.root ?? '', providerId: w.providerId ?? '',
-        state: w.state ?? '', meta: JSON.parse(JSON.stringify(w.meta ?? {})),
+        state: w.state ?? '', available: w.available !== false, meta: JSON.parse(JSON.stringify(w.meta ?? {})),
       })),
       followed: () => visibleWorkspaceId(),
       onChange: (listener) => {

@@ -2754,5 +2754,11 @@
   "← Back": "← 返回",
   "↵ to relaunch": "↵ 重新启动",
   "↵ to retry": "↵ 重试",
-  "✓ Copied!": "✓ 已复制！"
+  "✓ Copied!": "✓ 已复制！",
+  "Not a regular expression: {detail}": "不是正则表达式：{detail}",
+  "Nothing to search for.": "没有要搜索的内容。",
+  "The search is too long.": "搜索内容过长。",
+  "Which conversation?": "哪个对话？",
+  "Search project": "搜索项目",
+  "Open the Search pin, to find text in the project’s files or in its conversations. Text you have selected becomes the search.": "打开“搜索”置顶项，在项目的文件或对话中查找文本。所选文本会成为搜索内容。"
 }

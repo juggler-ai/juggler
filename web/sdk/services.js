@@ -139,8 +139,10 @@
  * finishing and adopting one are the workspace machinery's: each opens what the
  * rest of the app opens for it, and the user still confirms there.
  * @typedef {object} WorkspacesService
- * @property {() => {id: string, label: string, root: string, providerId: string, state: string, meta: Record<string, unknown>}[]} list -
- *   Every row, closed ones included
+ * @property {() => {id: string, label: string, root: string, providerId: string, state: string, available: boolean, meta: Record<string, unknown>}[]} list -
+ *   Every row, closed ones included. `available` is false when the row's
+ *   folder is not there — a worktree deleted outside Juggler — whatever its
+ *   state says
  * @property {() => string} followed - The workspace id the visible conversation works in, '' for the project
  * @property {(listener: () => void) => (() => void)} onChange - Hear the table,
  *   the conversations in it or the followed tree change

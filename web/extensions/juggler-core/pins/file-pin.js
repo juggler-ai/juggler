@@ -62,6 +62,11 @@ injectStylesOnce('file-pin-styles', `
   background: transparent;
 }
 
+/* The line a pin was opened at, as a search result asks. */
+.file-pin .file-pin__opened-line {
+  background: color-mix(in srgb, var(--accent-yellow) 25%, transparent);
+}
+
 .file-pin__note {
   color: var(--text-tertiary);
   font-size: var(--font-size-sm);
@@ -200,8 +205,11 @@ class FilePin extends PinboardItemType {
   normalizeConfig(config) {
     const base = normalizeFilePinParameters(config);
     // A folder is shown in a file browser, whose arrangement is kept beside
-    // the path; a file keeps the editor's settings instead.
-    return base ? { ...base, ...browserFieldsOf(config), ...editorFieldsOf(config) } : null;
+    // the path; a file keeps the editor's settings instead, and the line it
+    // was asked to open at until it has.
+    if (!base) return null;
+    const line = base.isDirectory ? 0 : lineOf(config);
+    return { ...base, ...browserFieldsOf(config), ...editorFieldsOf(config), ...(line ? { line } : {}) };
   }
 
   /**
@@ -221,15 +229,20 @@ class FilePin extends PinboardItemType {
   }
 
   /**
-   * A file asked to be followed that is already pinned is followed from then on.
+   * A file asked to be followed that is already pinned is followed from then on;
+   * one asked to open at a line is shown again at that line.
    * @param {Record<string, unknown>} existing - The pin's stored config.
    * @param {Record<string, unknown>} requested - The request.
    * @returns {Record<string, unknown>|null} The config to store, or null to only reveal it.
    */
   revisit(existing, requested) {
-    return requested?.follow === true && existing?.follow !== true && existing?.isDirectory !== true
-      ? { ...existing, follow: true }
-      : null;
+    if (existing?.isDirectory === true) return null;
+    /** @type {Record<string, unknown>|null} */
+    let next = null;
+    if (requested?.follow === true && existing?.follow !== true) next = { ...existing, follow: true };
+    const line = lineOf(requested);
+    if (line) next = { ...(next || existing), line };
+    return next;
   }
 
   /**
@@ -613,7 +626,16 @@ class FilePin extends PinboardItemType {
         });
         shown = view ? { path, view, result, cursor: reply.cursor } : null;
         note = null;
-        if (view && context.pin.config.follow === true) land(view);
+        const line = lineOf(context.pin.config);
+        if (view && context.pin.config.follow === true) {
+          land(view);
+        } else if (view && line && result.exists) {
+          land(view, lineTarget(line));
+          // Opened at the line once: shown again later, the pin is where the
+          // reader left it, not back at the line.
+          const { line: _opened, ...rest } = context.pin.config;
+          void context.updateConfig(rest, { inPlace: true });
+        }
       }
       if (!result.exists) awaitArrival(mine, !result.error);
       drawn(result);
@@ -694,25 +716,50 @@ class FilePin extends PinboardItemType {
     let landing = false;
     /** @type {HTMLElement|null} */
     let landingScroller = null;
-    const toEnd = () => {
-      if (landing && landingScroller) landingScroller.scrollTop = landingScroller.scrollHeight;
+    /** @type {(scroller: HTMLElement) => number} Where the landing holds the view: the end, or a line. */
+    let landingTarget = (scroller) => scroller.scrollHeight;
+    const holdLanding = () => {
+      if (landing && landingScroller) landingScroller.scrollTop = landingTarget(landingScroller);
     };
-    const landingResizes = new ResizeObserver(toEnd);
+    const landingResizes = new ResizeObserver(holdLanding);
     const stopLanding = () => {
       landing = false;
       landingResizes.disconnect();
       for (const type of READER_MOVES) landingScroller?.removeEventListener(type, stopLanding);
       landingScroller = null;
     };
-    /** @param {HTMLElement} view - The file's view, whose growth is the file being drawn. */
-    const land = (view) => {
+    /**
+     * A line opened at (`line`, as a search result asks) is landed on the same
+     * way, a third of the way down the view, and marked. The file is drawn a
+     * window of lines at a time, so until the line itself is drawn its place
+     * is reckoned from a line that is, every line being one row tall.
+     * @param {number} line - The line, counted from 1.
+     * @returns {(scroller: HTMLElement) => number} Where the view goes.
+     */
+    const lineTarget = (line) => (scroller) => {
+      const exact = /** @type {HTMLElement|null} */ (body.querySelector(`.ci-line[data-line="${line}"]`));
+      const ref = exact || /** @type {HTMLElement|null} */ (body.querySelector('.ci-line[data-line]'));
+      if (!ref) return scroller.scrollTop;
+      exact?.classList.add('file-pin__opened-line');
+      const box = ref.getBoundingClientRect();
+      const top = box.top - scroller.getBoundingClientRect().top + scroller.scrollTop
+        + (exact ? 0 : (line - Number(ref.dataset.line)) * box.height);
+      return Math.max(0, top - scroller.clientHeight / 3);
+    };
+
+    /**
+     * @param {HTMLElement} view - The file's view, whose growth is the file being drawn.
+     * @param {(scroller: HTMLElement) => number} [target] - Where to hold it; the end by default.
+     */
+    const land = (view, target = (scroller) => scroller.scrollHeight) => {
       stopLanding();
       landingScroller = scrollerOf(body);
       if (!landingScroller) return;
+      landingTarget = target;
       landing = true;
       for (const type of READER_MOVES) landingScroller.addEventListener(type, stopLanding, { passive: true });
       landingResizes.observe(view);
-      toEnd();
+      holdLanding();
     };
 
     // A save from an editor arrives as several events, and a watcher on a busy
@@ -974,6 +1021,18 @@ function scrollerOf(el) {
     if (overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') return node;
   }
   return null;
+}
+
+/**
+ * The line a config asks the pin to open at, or 0 for none: a whole number
+ * from 1, as a number or a numeric string.
+ * @param {Record<string, unknown>|null|undefined} config - A config or a request.
+ * @returns {number} The line, or 0.
+ */
+function lineOf(config) {
+  const raw = config?.line;
+  const line = typeof raw === 'number' || typeof raw === 'string' ? Number(raw) : 0;
+  return Number.isInteger(line) && line >= 1 ? line : 0;
 }
 
 /**

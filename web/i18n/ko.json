@@ -2754,5 +2754,11 @@
   "← Back": "← 뒤로",
   "↵ to relaunch": "↵ 다시 시작",
   "↵ to retry": "↵ 다시 시도",
-  "✓ Copied!": "✓ 복사됨!"
+  "✓ Copied!": "✓ 복사됨!",
+  "Not a regular expression: {detail}": "정규 표현식이 아닙니다: {detail}",
+  "Nothing to search for.": "검색할 내용이 없습니다.",
+  "The search is too long.": "검색어가 너무 깁니다.",
+  "Which conversation?": "어떤 대화인가요?",
+  "Search project": "프로젝트 검색",
+  "Open the Search pin, to find text in the project’s files or in its conversations. Text you have selected becomes the search.": "검색 핀을 열어 프로젝트의 파일이나 대화에서 텍스트를 찾습니다. 선택한 텍스트가 검색어가 됩니다."
 }

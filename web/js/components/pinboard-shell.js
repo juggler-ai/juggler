@@ -99,6 +99,29 @@ const OPEN_PREF = 'juggler-pinboard-open';
  */
 const DOCKED_WORKSPACE_REM = 40;
 
+/** The longest selection that becomes a project search's query. */
+const MAX_SELECTED_QUERY = 200;
+
+/**
+ * The text selected where the user is, as a project search's query: in the
+ * text field that holds focus, or in the page. Only a short run of text on one
+ * line counts — a selected paragraph is something being read, not searched
+ * for. '' for none.
+ * @returns {string} The query.
+ */
+function selectionForSearch() {
+  const field = /** @type {HTMLInputElement|HTMLTextAreaElement|null} */ (document.activeElement);
+  let text = '';
+  if (field?.tagName === 'INPUT' || field?.tagName === 'TEXTAREA') {
+    const { selectionStart, selectionEnd, value } = field;
+    if (selectionStart !== null && selectionEnd !== null) text = value.slice(selectionStart, selectionEnd);
+  } else {
+    text = window.getSelection()?.toString() || '';
+  }
+  text = text.trim();
+  return text && !text.includes('\n') && text.length <= MAX_SELECTED_QUERY ? text : '';
+}
+
 class PinboardShell extends JugglerElement {
   constructor() {
     super();
@@ -154,6 +177,7 @@ class PinboardShell extends JugglerElement {
     this.addCleanup(keyShortcutManager.register('prev-pin', () => this._cyclePins(-1)));
     this.addCleanup(keyShortcutManager.register('next-pin', () => this._cyclePins(1)));
     this.addCleanup(keyShortcutManager.claim('find-in-conversation', PINBOARD_POPUP_ID, () => this._openFind()));
+    this.addCleanup(keyShortcutManager.register('search-project', () => this._openSearch()));
     // The board's width is in rem and its room is the window's, so it is laid
     // out again whenever either changes size.
     this.onWindow('resize', () => this._syncDock());
@@ -575,6 +599,36 @@ class PinboardShell extends JugglerElement {
   _cyclePins(delta) {
     if (this.hidden || !pinboardView.isOpen()) return false;
     pinboardView.selectRelative(delta);
+    return true;
+  }
+
+  /**
+   * Begin a project search (⇧⌘F): open the Search pin, or reveal the one there
+   * is, aimed at the tree the visible conversation works in, with that
+   * conversation for the scopes that name one and any selected text as the
+   * query — then put the keys in its query box. Which tree a search is of is
+   * decided here, when it is begun, and nowhere else: the pin does not follow
+   * the conversations the user moves between afterwards.
+   *
+   * Passes the key on when the board is not drawn here, or the Search pin's
+   * extension is off.
+   * @returns {boolean} True when the keystroke was the board's.
+   * @private
+   */
+  _openSearch() {
+    if (this.hidden || !pinboardItemRegistry.getType('search')) return false;
+    const conversation = this._session?.getVisibleConversation?.();
+    /** @type {Record<string, unknown>} */
+    const request = { root: conversation?.workspaceId || '' };
+    if (conversation?.id) {
+      request.conv = conversation.id;
+      request.convTitle = conversation.name || '';
+    }
+    const selected = selectionForSearch();
+    if (selected) request.query = selected;
+    void pinboardView.add('search', request).then((pin) => {
+      if (pin) this._panel?.focusInto();
+    });
     return true;
   }
 

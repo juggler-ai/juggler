@@ -10,6 +10,7 @@ the current release). The project follows semantic versioning.
 - Terminal pin: shells on the Pinboard that keep their history across restarts
 - Running tasks pin shows the machine's OS, CPU, memory, disk and network
 - Web preview pin: see a dev server's page live, even from another device
+- Search pin (⇧⌘F): find text in the project's files or across past conversations
 - Rename files and folders in the project files browser (F2 or right-click)
 - Fixed Claude Code sub-threads reporting a false "Compaction can't make room" error
 - OpenAI-compatible endpoints pick up image support and reasoning levels from their model lists

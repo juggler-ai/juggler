@@ -2754,5 +2754,11 @@
   "← Back": "← 戻る",
   "↵ to relaunch": "↵ 再起動",
   "↵ to retry": "↵ 再試行",
-  "✓ Copied!": "✓ コピーしました！"
+  "✓ Copied!": "✓ コピーしました！",
+  "Not a regular expression: {detail}": "正規表現ではありません: {detail}",
+  "Nothing to search for.": "検索する語句がありません。",
+  "The search is too long.": "検索語句が長すぎます。",
+  "Which conversation?": "どの会話ですか?",
+  "Search project": "プロジェクトを検索",
+  "Open the Search pin, to find text in the project’s files or in its conversations. Text you have selected becomes the search.": "検索ピンを開いて、プロジェクトのファイルや会話からテキストを探します。選択中のテキストが検索語になります。"
 }

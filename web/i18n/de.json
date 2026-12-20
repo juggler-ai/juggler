@@ -2754,5 +2754,11 @@
   "← Back": "← Zurück",
   "↵ to relaunch": "↵ neu starten",
   "↵ to retry": "↵ erneut versuchen",
-  "✓ Copied!": "✓ Kopiert!"
+  "✓ Copied!": "✓ Kopiert!",
+  "Not a regular expression: {detail}": "Kein regulärer Ausdruck: {detail}",
+  "Nothing to search for.": "Nichts zu suchen.",
+  "The search is too long.": "Die Suche ist zu lang.",
+  "Which conversation?": "Welche Unterhaltung?",
+  "Search project": "Projekt durchsuchen",
+  "Open the Search pin, to find text in the project’s files or in its conversations. Text you have selected becomes the search.": "Öffnet den Such-Pin, um Text in den Dateien oder Unterhaltungen des Projekts zu finden. Markierter Text wird zum Suchbegriff."
 }

@@ -229,6 +229,14 @@ func (ops *SearchOperations) grep(ctx context.Context, params map[string]any) (a
 	}
 	lc := lineContext{before: contextCount(p.ContextBefore), after: contextCount(p.ContextAfter)}
 
+	// An explicit list of files to search, in place of a walk. Read beside the
+	// declared params because decodeParams takes no lists; absent (nil) and
+	// empty are different requests — an empty list searches nothing.
+	listed, err := listedPaths(params["paths"])
+	if err != nil {
+		return nil, err
+	}
+
 	// Get noIgnore parameter (when true, don't respect .gitignore)
 	noIgnore := p.NoIgnore
 
@@ -250,10 +258,13 @@ func (ops *SearchOperations) grep(ctx context.Context, params map[string]any) (a
 	var matches []map[string]any
 	var truncated bool
 
-	if pathIsGlob {
+	switch {
+	case listed != nil:
+		matches, truncated = ops.searchListedFiles(ctx, listed, re, maxResults, include, lc)
+	case pathIsGlob:
 		// Use glob to find matching files, then search in each
 		matches, truncated = ops.searchGlobFiles(ctx, searchPath, re, maxResults, include, lc, ign)
-	} else {
+	default:
 		matches, truncated = ops.searchFiles(ctx, searchPath, re, maxResults, include, lc, ign)
 	}
 	fileCount := countUniqueFiles(matches)
@@ -275,6 +286,60 @@ func (ops *SearchOperations) grep(ctx context.Context, params map[string]any) (a
 // containsGlobChars checks if a path contains glob special characters
 func containsGlobChars(path string) bool {
 	return strings.ContainsAny(path, "*?[")
+}
+
+// listedPaths reads grep's "paths": the files to search instead of walking
+// the tree, each relative to the root (or absolute). nil when absent; an
+// empty slice for an empty list, which searches nothing.
+func listedPaths(raw any) ([]string, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	list, ok := raw.([]any)
+	if !ok {
+		return nil, fmt.Errorf("paths must be a list of strings, got %T", raw)
+	}
+	out := make([]string, 0, len(list))
+	for _, v := range list {
+		s, ok := v.(string)
+		if !ok {
+			return nil, fmt.Errorf("paths must be a list of strings, got a %T in it", v)
+		}
+		if s != "" {
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
+// searchListedFiles searches the files named, in their order, that include
+// admits. A file named outright is searched whether or not .gitignore would
+// hide it, as naming a path to grep does; one outside the scope, missing, a
+// folder, too large or binary is passed over.
+func (ops *SearchOperations) searchListedFiles(ctx context.Context, listed []string, pattern *regexp.Regexp, maxResults int, include fileFilter, lc lineContext) ([]map[string]any, bool) {
+	matches := make([]map[string]any, 0)
+	for _, name := range listed {
+		if ctx.Err() != nil {
+			return matches, false
+		}
+		absPath, err := ops.scope.ResolveRead(name, false, false)
+		if err != nil {
+			continue
+		}
+		info, err := os.Stat(absPath)
+		if err != nil || info.IsDir() || info.Size() > maxSearchFileBytes {
+			continue
+		}
+		rel := filepath.ToSlash(filepathRelEvalSymlinks(ops.scope.Root(), absPath))
+		if !include.admits(rel, info.Name()) {
+			continue
+		}
+		matches = append(matches, ops.searchInFile(absPath, pattern, maxResults-len(matches), lc)...)
+		if len(matches) >= maxResults {
+			return matches, true
+		}
+	}
+	return matches, false
 }
 
 // searchGlobFiles searches files matching a glob pattern that include

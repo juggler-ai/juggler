@@ -683,8 +683,20 @@ const SHORTCUT_DEFS = [
     description: markForTranslation('Open the find bar to search for text in the panel you are in.'),
     category: markForTranslation('Search'),
     // Works while typing in the composer — the find bar is a search overlay, so
-    // it must be reachable without first leaving the text field.
-    defaultBinding: { mod: true, key: 'f' },
+    // it must be reachable without first leaving the text field. shift:false
+    // leaves ⇧⌘F to project search (an omitted shift is tolerant, see
+    // eventMatchesBinding).
+    defaultBinding: { mod: true, shift: false, key: 'f' },
+    allowInInput: true,
+  },
+  {
+    id: 'search-project',
+    label: markForTranslation('Search project'),
+    description: markForTranslation('Open the Search pin, to find text in the project’s files or in its conversations. '
+      + 'Text you have selected becomes the search.'),
+    category: markForTranslation('Search'),
+    // The editors' search-in-files chord. Works while typing, like Find.
+    defaultBinding: { mod: true, shift: true, key: 'f' },
     allowInInput: true,
   },
   {

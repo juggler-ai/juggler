@@ -138,21 +138,27 @@ func (d conversationDirectory) Transcript(id string) (title string, items []work
 	if !ok {
 		return "", nil, false
 	}
-	title = idx.Names[id]
+	return idx.Names[id], d.itemsOf(id, dir), true
+}
+
+// itemsOf is the items of the conversation id, whose folder is dir: from its
+// live document when it is loaded, and from what it stored otherwise. One
+// with nothing stored, or nothing readable, has none.
+func (d conversationDirectory) itemsOf(id, dir string) []worker.ConversationItem {
 	if d.s.workerManager != nil {
 		if live := d.s.workerManager.Get(id); live != nil {
-			return title, live.Document().GetItems(), true
+			return live.Document().GetItems()
 		}
 	}
 	state, err := os.ReadFile(core.ConvDocPath(dir))
 	if err != nil {
-		return title, nil, true
+		return nil
 	}
 	doc := worker.NewConversationDocument(id, "")
 	if err := doc.LoadFromState(state); err != nil {
-		return title, nil, true
+		return nil
 	}
-	return title, doc.GetItems(), true
+	return doc.GetItems()
 }
 
 // digestItems digests a conversation's items for scope (see

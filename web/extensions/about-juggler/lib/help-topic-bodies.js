@@ -92,7 +92,7 @@ const CONVERSATIONS = `Start another conversation when you have a second task: o
 
 When one of them needs you, the Jump to conversation needing attention shortcut takes you there, to the approval it is waiting on.
 
-Click the name of the conversation you are in to rename it, or press F2. Right-click a tab for Rename, Duplicate, Export as HTML… and Move to Bin.
+Click the name of the conversation you are in to rename it, or press F2. Right-click a tab for Rename, Duplicate, Copy Conversation to Clipboard, Export as HTML… and, while it is not running, Move to Bin.
 
 The **Bin** at the foot of the list keeps binned conversations until you restore or delete them. Nothing in it is deleted on its own.
 
@@ -155,7 +155,7 @@ A sub-thread does not see the conversation it came from. Its first message has t
 
 const PINBOARD = `The Pinboard keeps things beside the conversation while you work: a file you are checking, the git changes, the commands that are running, the plan.
 
-Open it with the **Toggle Pinboard** button in the header, or its shortcut. Pins sit in a [rail](juggler:show/pinboard-rail) down the board's edge. The rail's **+** lists every kind: Plan, Todos, Git, Memory, Running tasks, a file, Project files, Environment, Web preview and Help.
+Open it with the **Toggle Pinboard** button in the header, or its shortcut. Pins sit in a [rail](juggler:show/pinboard-rail) down the board's edge. The rail's **+** lists every kind: a file, Web preview, Project files, Search, Git, Running tasks, Terminal, Plan, Todos, GitHub, Memory, Environment and Help.
 
 **Dock to side** puts the board beside the conversation instead of over it; **Float on top** puts it back. **Pop out** opens it in a window of its own.
 
@@ -200,7 +200,7 @@ A workspace shows as a box in the conversation list. Its **+** starts a conversa
 ### More with workspaces
 
 - Several conversations can share one workspace.
-- Right-click a box to finish it. A worktree can commit its changes, close and keep the worktree, or close and delete it. A scratch copy can apply its changes back to the project or be thrown away. Applying copies whole files, and refuses any file the project changed since.
+- Select a box to open its panel, with the ways to finish it. A worktree can commit its changes, land them in the branch it came from, close and keep the worktree, or close and delete it. A scratch copy can apply its changes back to the project, close and keep the copy, or be thrown away. Applying copies whole files, and refuses any file the project changed since unless you choose Apply, overwriting.
 - Closing a worktree or scratch copy bins its conversations, and the Bin restores them. Ungrouping a group returns its conversations to the project.`;
 
 const ATTACHMENTS = `Show the agent what you are looking at: a screenshot of a broken layout, an error dialog, a log file, a spec.
@@ -323,7 +323,7 @@ const MODEL_TIERS = `Not every model call needs your best model. Naming a conver
 
 In [Settings › Models](juggler:settings/models):
 
-- **Cheap model** runs background jobs: naming conversations, suggesting prompts, commit messages, Auto-approve's judgements. It is never used for your conversations. Automatic picks the small model of the provider you are using, such as Claude Haiku on Anthropic. Off means no cheap model.
+- **Cheap model** runs background jobs: naming conversations, suggesting prompts, commit messages, Auto-approve's judgements. You do not pick it for a conversation, though an agent may run a sub-thread on it. Automatic picks the small model of the provider you are using, such as Claude Haiku on Anthropic. Off means no cheap model.
 - **Decision model** answers yes-or-no and multiple-choice questions; Auto-approve uses it to judge calls. Without one, the cheap model does that.
 
 In [Settings › Sub-agents](juggler:settings/sub-agents):
@@ -341,7 +341,7 @@ Type **[/handoff](juggler:command/handoff)**. Juggler copies the conversation in
 
 The original conversation is left exactly as it was.
 
-/handoff waits for the current turn to finish; it will not start while one is running.
+/handoff will not start while a turn is running: wait for it to finish, or stop it first.
 
 ### More with hand-offs
 
@@ -350,14 +350,15 @@ The original conversation is left exactly as it was.
 
 const PERMISSIONS = `When the agent runs the same kind of command over and over, such as the tests or git status, approving each one is noise. Allow it once.
 
-On the approval card, **Yes + Don't Ask Again** runs the call and saves a rule. The button shows the rule, a command pattern or a folder, and calls that match it run without asking from then on. When a tool offers several, the narrowest comes first.
+On the approval card, **Yes + Don't Ask Again** runs the call and saves a rule. The button shows the rule, such as a command pattern, a folder or file edits, and calls that match it run without asking from then on. When a tool offers several, the narrowest comes first.
 
 The permissions button under the message box (it reads **Edits on** or **Edits off**) lists what you have allowed:
 
 - **Allowed paths**: folders the agent may work in.
 - **Shell command patterns**: commands that run without asking.
+- **MCP tools approved**: MCP tools that run without asking, once you have allowed one.
 
-You can add a path or pattern there, or delete one. Each row has a scope button that chooses this conversation, its workspace, or all conversations.
+You can add a path or pattern there, or delete one. Each row you added has a scope button that chooses this conversation, its workspace, or all conversations.
 
 ### More with permissions
 
@@ -374,6 +375,7 @@ const SLASH_COMMANDS = `Type / at the start of the message box for a menu of com
 - **/thread** opens a sub-thread you talk to yourself.
 - **/init** drafts an AGENTS.md. **/doctor** checks your setup: providers, MCP servers, instruction files. The agent offers fixes and changes nothing you have not agreed to.
 - **/export** saves the conversation as an HTML page.
+- **/preview** and a port, such as /preview 5173, pins a live view of a dev server's page (see [Web preview](juggler:help/web-preview)).
 - **/shell** runs a command yourself, with no approval and no model call. Starting a message with ! does the same: ! npm test.
 - **/commands** manages commands of your own. **/mcp** lists MCP servers.
 
@@ -387,7 +389,7 @@ const CUSTOM_COMMANDS = `If you keep typing the same request, such as "review th
 
 Three ways to make one:
 
-- Type / and a new name in the message box, then choose **New command**.
+- Type / and a new name in the message box, then choose **New command “/name”…**.
 - Open **[/commands](juggler:command/commands)**, or [Settings › Slash commands](juggler:settings/commands), and choose **New command…**.
 - Ask the agent to save one. It shows you the whole command before it writes it.
 
@@ -406,7 +408,7 @@ Commands for this project live in .juggler/commands, where they can be committed
 
 const MCP = `An MCP server gives the agent tools for another system: an issue tracker, a database, a browser. Add one when you find yourself copying things between that system and the conversation.
 
-[Settings › MCP servers](juggler:settings/mcp) › **Add MCP server**:
+[Settings › MCP servers](juggler:settings/mcp) › **Add server**:
 
 - **Name**, and **Scope**: Global (all projects) or This project only.
 - **Transport**: Local process (stdio) for a program on this machine, with its **Command**, **Arguments** and **Environment variables**; or Remote (HTTP) or Remote (SSE), with its **URL** and **Headers**.
@@ -427,7 +429,7 @@ const PROVIDERS = `Juggler uses models from the providers you already have: an A
 [Settings › Providers](juggler:settings/providers) › **Add account** offers four kinds:
 
 - **Subscriptions**: Anthropic (Claude Code CLI), OpenAI Codex (ChatGPT plan), GitHub Copilot.
-- **API keys**: Anthropic (API), OpenAI ChatGPT, Google Gemini, Mistral AI, Moonshot Kimi, DeepSeek, Z.AI GLM, OpenRouter, OpenCode Zen, and Jev (TypeSafe), which answers yes-or-no and choice questions for Auto-approve and cannot chat.
+- **API keys**: Anthropic (API), OpenAI ChatGPT, Google Gemini, Mistral AI, Moonshot Kimi, DeepSeek, Z.AI GLM, OpenRouter, OpenCode Zen, Requesty, Straitly, and Jev (TypeSafe), which answers yes-or-no and choice questions for Auto-approve and cannot chat.
 - **Local servers**: Ollama, LM Studio, llama.cpp, LocalAI.
 - **Custom**: an OpenAI-compatible endpoint, such as a company gateway, with its Base URL, an API key if it needs one, and request headers.
 
@@ -467,7 +469,7 @@ Hook files are yours alone: a project cannot bring its own. Saving a file applie
 
 const EXTENSIONS = `Almost everything in Juggler is an extension: the tools, the commands, the strategies, the pins. Extensions of your own add more.
 
-[Settings › Extensions](juggler:settings/extensions) lists every extension and what it provides. You can turn an extension, or one thing it provides, on or off for this project, and change its settings. Juggler Core, Juggler MCP, Chat, Web Search Services and About Juggler come built in.
+[Settings › Extensions](juggler:settings/extensions) lists every extension and what it provides. You can turn an extension, or one thing it provides, on or off for this project, and change its settings. Juggler Core, Juggler MCP, Chat, Web Search Services, GitHub and About Juggler come built in.
 
 Your own extensions go in ~/.juggler/extensions (~/.config/juggler/extensions on Linux). The juggler command installs one from a repository, showing the permissions it asks for before you confirm:
 
@@ -515,7 +517,7 @@ Files dropped into a message that are too large or not text go to .juggler-drops
 
 const LOGS = `Logs record what Juggler did. You need them when something goes wrong, and when you report a problem.
 
-[Settings › Logs](juggler:settings/logs) shows the logs for the current session. Pick a file to watch it update as Juggler writes. Each file can be opened, its path copied, or its folder shown in your file manager.
+[Settings › Logs](juggler:settings/logs) shows the logs for the current session. Pick a file to see its latest lines, or press **Pin to Pinboard** to follow it live in a file pin, with the whole file to scroll through. Each file can be opened, its path copied, or its folder shown in your file manager.
 
 They are kept outside your Juggler folder:
 
@@ -574,22 +576,25 @@ const WHATS_NEW = `Things worth knowing about, some new and some easy to miss.
 
 ### While you work
 
+- **Math in replies.** LaTeX formulas, between $ or $$ signs, show as formulas.
 - **See where the tokens go.** Click the [context meter](juggler:show/context-meter) to see what each turn reads: tools, MCP servers, instructions, the conversation itself (see [Watch the context meter](juggler:help/context)).
 - **Cheaper models for side work.** Sub-threads, conversations the agent opens and your own commands can run on a cheap, standard or advanced model (see [Cheaper models for side work](juggler:help/model-tiers)).
-- **Enter for a new line.** Change **Send and new line** in [Settings › Keyboard shortcuts](juggler:settings/shortcuts).
 - **Send it later.** The clock beside **Send** holds a message until a time you choose, or until the current run ends.
-- **Hooks** are rules around every tool call, whatever the strategy (see [Tool hooks](juggler:help/hooks)).
 
 ### On the Pinboard
 
+- **A terminal.** The [Terminal pin](juggler:pin/terminal) is a shell in the project that keeps its history when Juggler restarts.
+- **Search.** The [Search pin](juggler:pin/search) finds text in the project's files or in past conversations. ⇧⌘F on a Mac, Ctrl+Shift+F elsewhere, opens it.
+- **GitHub.** The [GitHub pin](juggler:pin/github) lists issues, pull requests and Actions runs, and hands one to an agent to investigate, fix or review.
+- **See your app running.** A Web preview pin shows a dev server's page live, from any device (see [Web preview](juggler:help/web-preview)).
 - **A git client.** The [Git pin](juggler:pin/git) has Changes, History, Compare and Refs.
-- **Edit in place.** A file pinned on the board can be edited and saved there, and [Project files](juggler:pin/project-files) browses the whole project.
-- **Dock it.** **Dock to side** puts the board beside the conversation instead of over it (see [The Pinboard](juggler:help/pinboard)).
+- **Edit and follow files.** A file pinned on the board can be edited and saved there, and a growing log scrolls as it is written. [Project files](juggler:pin/project-files) browses, renames and trashes.
+- **Machine status.** The [Running tasks](juggler:pin/tasks) pin shows the machine's CPU, memory, disk and network beside the commands it runs.
 
 ### Setting up
 
-- **MCP sign-in.** Remote MCP servers can sign in through your browser (see [MCP servers](juggler:help/mcp)).
-- **Tell windows apart.** The window border button in the header frames each project's windows in a colour of its own.`;
+- **More providers.** Requesty and Straitly join the API-key providers (see [More providers](juggler:help/providers)).
+- **MCP sign-in.** Remote MCP servers can sign in through your browser (see [MCP servers](juggler:help/mcp)).`;
 
 /**
  * Markdown bodies by topic id. English, and not translated messages.

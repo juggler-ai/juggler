@@ -32,7 +32,7 @@
  * (lib/help-topic-bodies.js), were last checked against the source by the
  * REGEN-CORPUS.md procedure. Set it on every full check, even one that changes
  * nothing else; an edit to a single section leaves it alone.
- * Checked against source: 2026-12-15 19:17 UTC
+ * Checked against source: 2026-12-20 19:18 UTC
  * @module about-juggler/corpus
  */
 
@@ -98,11 +98,26 @@ Pop out moves it into a window of its own. Built-in pins:
   drop, squash) each with an Undo. Conflicted files show a banner whose Resolve with an
   agent starts a conversation to fix them. It reads git, so hand edits show too.
 - **Memory** — the project facts the assistant keeps.
-- **Running tasks** — every command the project's conversations are running, with Stop
-  and a link to the action that started it.
-- **File** (the + menu's "Add a file to view/edit…") — a live file or directory. Edit opens a text file in place (Save, Done);
-  unsaved edits are kept, and closing asks before losing them. **Project files** — the
-  project's files as a tree, with folder sizes and Move to Trash.
+- **Running tasks** — every command the project's conversations (and its terminals) are
+  running, with Stop and a link to the action that started it, under the machine's OS,
+  CPU, memory, disk and network.
+- **Terminal** — a shell in the project, running on the server's machine and shared by
+  every window; it comes back with its history (and a new shell) after a restart. Several may be open; New picks the shell,
+  and Default shell (also Settings → Extensions → Juggler Core) the one a new terminal
+  starts. The agent opens one with pin_to_pinboard, type terminal, parameters {"command":
+  "...", "cwd": "...", "name": "...", "profile": "..."} (all optional): a command is typed
+  at the prompt for the user to run, never run for the agent, which cannot read the terminal.
+- **Search** (Mod+Shift+F; the selected text becomes the query) — text in the project's
+  files (the agent's own grep, so the same regexes and .gitignore), optionally only files
+  changed since the last commit, on the branch or by one conversation; or across the
+  project's past conversations. Nothing is indexed. The agent cannot open it.
+- **File** (the + menu's "Add a file to view/edit…") — a live file or directory; a growing
+  file (a log) is followed as it is written, and one over 10 MB opens at its end. Edit opens
+  a text file in place (Save, Done), matching its indentation, with word wrap, a status line
+  and a Markdown/HTML preview; unsaved edits are kept, and leaving offers to save them. The
+  conversation footer's log button and Settings → Logs pin a log here to follow live.
+  **Project files** — the project's files as a tree, with folder sizes, Rename (F2) and Move
+  to Trash.
 - **Environment** — the variables commands get, and approval of the project's env.json.
 - **Web preview** (the + menu's "Web preview…", which offers the ports already listening;
   or /preview <port> [page]) — a page a dev server on a loopback port of the server's
@@ -144,7 +159,8 @@ Pop out moves it into a window of its own. Built-in pins:
 An HTML file is shown as its rendered page wherever a file is displayed, in a sandboxed
 frame with a Source button — so the agent can show a report or mock-up by writing an
 HTML file and pinning it. Markdown and HTML pins switch to the source with a toolbar
-button; SVG previews fit the view and zoom by pinch, Ctrl/⌘-scroll or buttons.
+button; SVG previews fit the view and zoom by pinch, Ctrl/⌘-scroll or buttons. Rendered
+markdown, replies included, shows LaTeX math ($…$, $$…$$, \\(…\\), \\[…\\]) as formulas.
 
 ### Help guide topics
 
@@ -250,7 +266,8 @@ Type "/" in the composer. Built in: **/new**, **/duplicate**, **/clear**, **/com
 into a new conversation), **/thread**, **/export** (HTML page), **/commands** (manage
 custom commands), **/init** (draft an AGENTS.md), **/doctor** (check configuration,
 providers, MCP servers and instruction files; the agent offers fixes and changes nothing
-you have not agreed to), **/shell**. Juggler MCP adds **/mcp** (list servers;
+you have not agreed to), **/shell**, **/preview <port> [page]** (a Web preview pin).
+Juggler MCP adds **/mcp** (list servers;
 /mcp start, stop, restart, reload or logs <name>).
 
 **Run a command yourself** with "!" ("! npm test" = "/shell npm test"): posted as a bash
@@ -302,7 +319,8 @@ A workspace is where a conversation's tools run; every project is one. Providers
 Create one with "New workspace or group". Several conversations can share one and it can
 outlive them. They sit in a box in the tab strip (a dot means uncommitted work, + adds a
 conversation). Selecting the box opens its panel: path, state and ways to finish. A worktree can
-commit, or close keeping the worktree and branch on disk, or close deleting them; a Group's
+commit, land in or merge into its base branch, or close keeping the worktree and branch on disk,
+or close deleting them; a Scratch Copy can apply back, or close keeping or discarding the copy; a Group's
 Ungroup and a Subfolder's Close the workspace return its conversations to the project.
 Every other way of closing bins them (the Bin restores them). Drag a tab to another box to move a conversation. Providers are extension
 files (workspaces/*-workspace-provider.js, no rebuild); every workspace is a tree on the
@@ -319,7 +337,8 @@ the other bindings are fixed. Current bindings for this platform:
 
 **Anthropic (API)**, **Anthropic (Claude Code CLI)**, **OpenAI ChatGPT**, **OpenAI Codex
 (ChatGPT plan)**, **Google Gemini**, **GitHub Copilot**, **Mistral AI**, **Moonshot Kimi**,
-**DeepSeek**, **Z.AI GLM**, **OpenRouter**, **OpenCode Zen**, **ACP Agents** (external
+**DeepSeek**, **Z.AI GLM**, **OpenRouter**, **OpenCode Zen**, **Requesty** (with its monthly
+spend and limit), **Straitly**, **ACP Agents** (external
 Agent Client Protocol agents; Settings → ACP agents), **Ollama (local)**, **LM Studio
 (local)**, **llama.cpp (local)**, **LocalAI (local)**, and **Jev (TypeSafe)** — a decision
 model for yes/no, choice and score questions, not chat. Plus any number of **custom

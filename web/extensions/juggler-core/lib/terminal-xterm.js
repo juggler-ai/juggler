@@ -139,20 +139,34 @@ let colorContext = null;
 
 /**
  * A CSS colour as `[r, g, b, a]`, whatever syntax the theme wrote it in, by way
- * of a canvas, which reads every syntax the page does.
+ * of a canvas, which reads every syntax the page does. A canvas the browser
+ * could not give a buffer (WebKit then throws InvalidStateError) costs this
+ * colour and is let go, so the next one is read on a fresh canvas: a terminal
+ * drawn in xterm.js's own colours beats one that cannot start.
  * @param {string} value - The colour.
  * @returns {[number, number, number, number]|null} Its channels, or null.
  */
 function channels(value) {
   if (!value) return null;
-  colorContext ??= document.createElement('canvas').getContext('2d');
+  if (!colorContext) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1;
+    canvas.height = 1;
+    colorContext = canvas.getContext('2d');
+  }
   if (!colorContext) return null;
-  colorContext.clearRect(0, 0, 1, 1);
-  colorContext.fillStyle = '#000';
-  colorContext.fillStyle = value;
-  colorContext.fillRect(0, 0, 1, 1);
-  const data = colorContext.getImageData(0, 0, 1, 1).data;
-  return [data[0] ?? 0, data[1] ?? 0, data[2] ?? 0, (data[3] ?? 255) / 255];
+  try {
+    colorContext.clearRect(0, 0, 1, 1);
+    colorContext.fillStyle = '#000';
+    colorContext.fillStyle = value;
+    colorContext.fillRect(0, 0, 1, 1);
+    const data = colorContext.getImageData(0, 0, 1, 1).data;
+    return [data[0] ?? 0, data[1] ?? 0, data[2] ?? 0, (data[3] ?? 255) / 255];
+  } catch (err) {
+    console.warn('[Terminal] Could not read a theme colour from a canvas:', err);
+    colorContext = null;
+    return null;
+  }
 }
 
 /**

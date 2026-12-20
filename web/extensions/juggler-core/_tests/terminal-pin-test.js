@@ -19,7 +19,7 @@
 
 import TerminalPin, { __setShellSettingForTests } from '../pins/terminal-pin.js';
 import descriptor from '../pins/terminal-pin.meta.js';
-import { __setXtermImportForTests, fittedFontSize, loadXterm, terminalOptions, utf8Length } from '../lib/terminal-xterm.js';
+import { __setXtermImportForTests, fittedFontSize, loadXterm, terminalOptions, themeFrom, utf8Length } from '../lib/terminal-xterm.js';
 import { assert, waitFor } from '../../../js-tests/utilities/test-helpers.js';
 import { isMac } from 'juggler/ui';
 
@@ -338,6 +338,38 @@ export async function runTests() {
       assert(m.stream().sizes.at(-1)[2] === true, `being shown claims: ${JSON.stringify(m.stream().sizes)}`);
     } finally {
       m.teardown();
+    }
+  });
+
+  await test('a canvas that cannot be read costs the theme, not the terminal, and only once', () => {
+    // WebKit throws InvalidStateError from a canvas whose buffer it could not
+    // allocate. The colours are read through one kept canvas, so a throw that
+    // escaped would leave every Terminal pin in the window unable to start.
+    const el = document.createElement('div');
+    el.style.cssText = '--bg-primary: rgb(10, 20, 30); --text-primary: rgb(200, 210, 220);';
+    document.body.appendChild(el);
+    const proto = Object.getPrototypeOf(document.createElement('canvas').getContext('2d'));
+    const real = proto.getImageData;
+    let broken = true;
+    proto.getImageData = /** @type {any} */ (function (/** @type {any[]} */ ...args) {
+      if (broken) throw new DOMException('The object is in an invalid state.', 'InvalidStateError');
+      return real.apply(this, /** @type {any} */ (args));
+    });
+    try {
+      /** @type {any} */
+      let theme;
+      try {
+        theme = themeFrom(el);
+      } catch (/** @type {any} */ e) {
+        assert(false, `an unreadable canvas threw out of themeFrom: ${e.message}`);
+      }
+      assert(theme && typeof theme === 'object', 'the theme is still an object, if an empty one');
+      broken = false;
+      const after = themeFrom(el);
+      assert(after.background === 'rgba(10, 20, 30, 1)', `once the canvas can be read, the colours are read again: ${JSON.stringify(after)}`);
+    } finally {
+      proto.getImageData = real;
+      el.remove();
     }
   });
 

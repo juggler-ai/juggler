@@ -1,0 +1,372 @@
+//     ▄▄ ▄▄ ▄▄  ▄▄▄▄  ▄▄▄▄ ▄▄    ▄▄▄▄▄ ▄▄▄▄
+//     ██ ██ ██ ██ ▄▄ ██ ▄▄ ██    ██▄▄  ██▄█▄   Copyright (c) 2026 Julian Storer
+//   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   AGPL-3.0-or-later - see LICENSE
+
+package machineserver
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+// askedRequest is POST /api/pair/requests's answer.
+type askedRequest struct {
+	ID        string    `json:"id"`
+	Secret    string    `json:"secret"`
+	Number    string    `json:"number"`
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+// requestState is GET /api/pair/requests/{id}'s answer.
+type requestState struct {
+	State string `json:"state"`
+	Code  string `json:"code"`
+	Next  string `json:"next"`
+}
+
+// listedRequest is a request as the owner's list shows it.
+type listedRequest struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Addr   string `json:"addr"`
+	Via    string `json:"via"`
+	Number string `json:"number"`
+}
+
+// askToConnect sends a pairing request from addr, named name.
+func askToConnect(t *testing.T, h http.Handler, addr, name, next string) (int, askedRequest) {
+	t.Helper()
+	rec := call(h, addr, "POST", "/api/pair/requests", fmt.Sprintf(`{"name":%q,"next":%q}`, name, next), false, nil)
+	var got askedRequest
+	if rec.Code == http.StatusCreated {
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatalf("ask: %s: %v", rec.Body, err)
+		}
+	}
+	return rec.Code, got
+}
+
+// pollRequest asks how request id is going, from addr, with secret.
+func pollRequest(t *testing.T, h http.Handler, addr, id, secret string) (int, requestState) {
+	t.Helper()
+	rec := call(h, addr, "GET", "/api/pair/requests/"+id, "", false, http.Header{requestSecretHeader: {secret}})
+	var got requestState
+	_ = json.Unmarshal(rec.Body.Bytes(), &got)
+	return rec.Code, got
+}
+
+// listRequests is the requests waiting, as this machine lists them.
+func listRequests(t *testing.T, h http.Handler) []listedRequest {
+	t.Helper()
+	rec := call(h, "", "GET", "/api/server/pair-requests", "", true, nil)
+	var got struct {
+		Requests []listedRequest `json:"requests"`
+	}
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil {
+		t.Fatalf("list requests: %d %s", rec.Code, rec.Body)
+	}
+	return got.Requests
+}
+
+// approve approves request id with number, from addr ("" for this machine),
+// on cred when set.
+func approve(h http.Handler, addr, cred, id, number string) *httptest.ResponseRecorder {
+	var header http.Header
+	if cred != "" {
+		header = http.Header{"Authorization": {"Bearer " + cred}}
+	}
+	return call(h, addr, "POST", "/api/server/pair-requests/approve", fmt.Sprintf(`{"id":%q,"number":%q}`, id, number), addr == "", header)
+}
+
+// otherNumber is a two-digit number that is not n.
+func otherNumber(n string) string {
+	v, _ := strconv.Atoi(n)
+	return strconv.Itoa(10 + (v-10+1)%90)
+}
+
+// TestAPairingRequestNeedsTheOwnersApproval: an unpaired device asks to
+// connect and is told a two-digit number; until the owner approves, its
+// request is pending and it holds nothing. Approved, its own poll hands it a
+// code that pairs it through POST /api/pair, going on to where it asked, and
+// added by whoever approved. A declined request says so.
+func TestAPairingRequestNeedsTheOwnersApproval(t *testing.T) {
+	_, h, _ := pairingServer(t)
+	code, asked := askToConnect(t, h, lanLaptop, "PC-DOWNSTAIRS", "/p/abc/")
+	if code != http.StatusCreated || asked.ID == "" || asked.Secret == "" || len(asked.Number) != 2 {
+		t.Fatalf("ask: %d %+v", code, asked)
+	}
+	if code, st := pollRequest(t, h, lanLaptop, asked.ID, asked.Secret); code != http.StatusOK || st.State != "pending" || st.Code != "" {
+		t.Fatalf("poll before approval: %d %+v", code, st)
+	}
+	listed := listRequests(t, h)
+	if len(listed) != 1 || listed[0].Name != "PC-DOWNSTAIRS" || listed[0].Addr != "192.168.1.21" || listed[0].Via != "lan" {
+		t.Fatalf("listed: %+v", listed)
+	}
+	if rec := approve(h, "", "", asked.ID, asked.Number); rec.Code != http.StatusOK {
+		t.Fatalf("approve: %d %s", rec.Code, rec.Body)
+	}
+	_, st := pollRequest(t, h, lanLaptop, asked.ID, asked.Secret)
+	if st.State != "approved" || st.Code == "" || st.Next != "/p/abc/" {
+		t.Fatalf("poll after approval: %+v", st)
+	}
+	if rec := redeem(h, lanLaptop, st.Code, true); rec.Code != http.StatusCreated {
+		t.Fatalf("redeeming the approved code: %d %s", rec.Code, rec.Body)
+	}
+	if got := listRequests(t, h); len(got) != 0 {
+		t.Errorf("requests after approval: %+v; want none waiting", got)
+	}
+
+	_, again := askToConnect(t, h, lanPhone, "Phone", "/")
+	if rec := call(h, "", "POST", "/api/server/pair-requests/decline", fmt.Sprintf(`{"id":%q}`, again.ID), true, nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("decline: %d %s", rec.Code, rec.Body)
+	}
+	if _, st := pollRequest(t, h, lanPhone, again.ID, again.Secret); st.State != "declined" || st.Code != "" {
+		t.Errorf("poll after declining: %+v", st)
+	}
+}
+
+// TestApprovingNeedsTheNumberTheDeviceShows: approving a request takes the
+// number its device shows, which the owner's list never gives. A wrong
+// number declines it. By number alone (the CLI), the request showing it is
+// approved; a number no request shows approves and declines nothing.
+func TestApprovingNeedsTheNumberTheDeviceShows(t *testing.T) {
+	_, h, _ := pairingServer(t)
+	_, asked := askToConnect(t, h, lanLaptop, "PC", "/")
+	if listed := listRequests(t, h); len(listed) != 1 || listed[0].Number != "" {
+		t.Fatalf("the owner's list gives the number: %+v", listed)
+	}
+	if rec := approve(h, "", "", asked.ID, otherNumber(asked.Number)); rec.Code != http.StatusBadRequest {
+		t.Fatalf("approving with the wrong number: %d %s; want 400", rec.Code, rec.Body)
+	}
+	if _, st := pollRequest(t, h, lanLaptop, asked.ID, asked.Secret); st.State != "declined" {
+		t.Errorf("after a wrong number: %+v; want declined", st)
+	}
+
+	_, asked = askToConnect(t, h, lanLaptop, "PC", "/")
+	_, other := askToConnect(t, h, lanPhone, "Phone", "/")
+	none := "10"
+	for none == asked.Number || none == other.Number {
+		none = otherNumber(none)
+	}
+	byNumber := func(n string) int {
+		return call(h, "", "POST", "/api/server/pair-requests/approve", fmt.Sprintf(`{"number":%q}`, n), true, nil).Code
+	}
+	if code := byNumber(none); code != http.StatusNotFound {
+		t.Errorf("a number no request shows: %d; want 404", code)
+	}
+	if got := listRequests(t, h); len(got) != 2 {
+		t.Errorf("after a number no request shows: %+v; want both still waiting", got)
+	}
+	if code := byNumber(asked.Number); code != http.StatusOK {
+		t.Fatalf("approving by number: %d", code)
+	}
+	if _, st := pollRequest(t, h, lanLaptop, asked.ID, asked.Secret); st.State != "approved" {
+		t.Errorf("the request showing that number: %+v", st)
+	}
+	if _, st := pollRequest(t, h, lanPhone, other.ID, other.Secret); st.State != "pending" {
+		t.Errorf("the other request: %+v; want it still pending", st)
+	}
+}
+
+// TestOnlyTheOwnerApprovesRequests: this machine and a paired device approve
+// requests (a paired device also on its own credential, from a session's
+// page); an unpaired caller and a bare grant do not, and never see the list.
+func TestOnlyTheOwnerApprovesRequests(t *testing.T) {
+	s, h, _ := pairingServer(t)
+	phone := pairDevice(t, h, lanPhone)
+
+	_, asked := askToConnect(t, h, lanLaptop, "PC", "/")
+	if rec := approve(h, "192.168.1.30:1000", "", asked.ID, asked.Number); rec.Code != http.StatusUnauthorized {
+		t.Errorf("an unpaired caller approves: %d %s; want 401", rec.Code, rec.Body)
+	}
+	id, _, _ := parseDeviceCredential(phone)
+	grant := s.mintGrant(id)
+	if rec := call(h, lanLaptop, "GET", "/api/server/pair-requests", "", false, http.Header{TokenHeader: {grant}}); rec.Code != http.StatusForbidden {
+		t.Errorf("a bare grant lists requests: %d %s; want 403", rec.Code, rec.Body)
+	}
+	rec := call(h, lanLaptop, "POST", "/api/server/pair-requests/approve", fmt.Sprintf(`{"id":%q,"number":%q}`, asked.ID, asked.Number), false, http.Header{TokenHeader: {grant}})
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("a bare grant approves: %d %s; want 403", rec.Code, rec.Body)
+	}
+	if _, st := pollRequest(t, h, lanLaptop, asked.ID, asked.Secret); st.State != "pending" {
+		t.Fatalf("after refused approvals: %+v; want pending", st)
+	}
+	if rec := approve(h, lanPhone, phone, asked.ID, asked.Number); rec.Code != http.StatusOK {
+		t.Fatalf("a paired device approves: %d %s", rec.Code, rec.Body)
+	}
+	_, st := pollRequest(t, h, lanLaptop, asked.ID, asked.Secret)
+	if rec := redeem(h, lanLaptop, st.Code, false); rec.Code != http.StatusCreated {
+		t.Fatalf("redeem: %d %s", rec.Code, rec.Body)
+	}
+	if devices := listDevices(t, h); len(devices) != 2 || devices[1].AddedBy != id {
+		t.Errorf("devices: %+v; want the PC added by the phone (%s)", devices, id)
+	}
+
+	// From a session's page, which holds no grant: on the device's own cookie.
+	_, asked = askToConnect(t, h, "192.168.1.40:1000", "Tablet", "/")
+	host := "192.168.1.5:3939"
+	if rec := gateCall(h, lanPhone, host, "GET", "/pair/requests", "", deviceCookie(phone)); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Tablet") {
+		t.Errorf("the phone lists on its cookie: %d %s", rec.Code, rec.Body)
+	}
+	if rec := gateCall(h, "192.168.1.50:1000", host, "GET", "/pair/requests", ""); rec.Code != http.StatusUnauthorized {
+		t.Errorf("an unpaired caller lists: %d; want 401", rec.Code)
+	}
+	body := fmt.Sprintf(`{"id":%q,"number":%q}`, asked.ID, asked.Number)
+	if rec := gateCall(h, lanPhone, host, "POST", "/pair/requests/approve", body, deviceCookie(phone)); rec.Code != http.StatusOK {
+		t.Errorf("the phone approves on its cookie: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// TestOnlyTheRequesterReceivesItsCode: an approved request's code goes only
+// to a poll carrying that request's secret; any other poll learns nothing of
+// it, not even that it exists. The requester can cancel its own request.
+func TestOnlyTheRequesterReceivesItsCode(t *testing.T) {
+	_, h, _ := pairingServer(t)
+	_, asked := askToConnect(t, h, lanLaptop, "PC", "/")
+	approve(h, "", "", asked.ID, asked.Number)
+	for _, secret := range []string{"", "wrong", asked.Secret[:len(asked.Secret)-1]} {
+		code, st := pollRequest(t, h, lanPhone, asked.ID, secret)
+		if code != http.StatusNotFound || st.Code != "" {
+			t.Errorf("polled with secret %q: %d %+v; want 404 and no code", secret, code, st)
+		}
+	}
+	if _, st := pollRequest(t, h, lanLaptop, asked.ID, asked.Secret); st.Code == "" {
+		t.Errorf("the requester's own poll: %+v; want its code", st)
+	}
+
+	_, mine := askToConnect(t, h, lanPhone, "Phone", "/")
+	if rec := call(h, lanPhone, "DELETE", "/api/pair/requests/"+mine.ID, "", false, http.Header{requestSecretHeader: {"wrong"}}); rec.Code != http.StatusNotFound {
+		t.Errorf("cancelling without the secret: %d; want 404", rec.Code)
+	}
+	if rec := call(h, lanPhone, "DELETE", "/api/pair/requests/"+mine.ID, "", false, http.Header{requestSecretHeader: {mine.Secret}}); rec.Code != http.StatusNoContent {
+		t.Errorf("cancelling: %d", rec.Code)
+	}
+	if got := listRequests(t, h); len(got) != 0 {
+		t.Errorf("after cancelling: %+v", got)
+	}
+}
+
+// TestPairingRequestsAreLimitedAndExpire: one request waits per address, a
+// newer one replacing it; a few are asked a minute from one address, and a
+// few wait in all; each lasts five minutes, and an approved one lasts as long
+// as its code.
+func TestPairingRequestsAreLimitedAndExpire(t *testing.T) {
+	_, h, clock := pairingServer(t)
+	_, first := askToConnect(t, h, lanLaptop, "PC", "/")
+	_, second := askToConnect(t, h, lanLaptop, "PC", "/")
+	if code, _ := pollRequest(t, h, lanLaptop, first.ID, first.Secret); code != http.StatusNotFound {
+		t.Errorf("the replaced request: %d; want 404", code)
+	}
+	if got := listRequests(t, h); len(got) != 1 || got[0].ID != second.ID {
+		t.Errorf("requests from one address: %+v; want the newer alone", got)
+	}
+	for i := 2; i < pairRequestsPerAddress; i++ {
+		askToConnect(t, h, lanLaptop, "PC", "/")
+	}
+	if code, _ := askToConnect(t, h, lanLaptop, "PC", "/"); code != http.StatusTooManyRequests {
+		t.Errorf("asking past the limit a minute: %d; want 429", code)
+	}
+	clock.advance(time.Minute)
+	if code, _ := askToConnect(t, h, lanLaptop, "PC", "/"); code != http.StatusCreated {
+		t.Errorf("asking a minute later: %d", code)
+	}
+
+	for i := 1; i < pairRequestsWaiting; i++ {
+		if code, _ := askToConnect(t, h, fmt.Sprintf("192.168.2.%d:1000", i), "Device", "/"); code != http.StatusCreated {
+			t.Fatalf("request %d: %d", i+1, code)
+		}
+	}
+	if code, _ := askToConnect(t, h, "192.168.3.1:1000", "One too many", "/"); code != http.StatusServiceUnavailable {
+		t.Errorf("a request past those waiting: %d; want 503", code)
+	}
+	clock.advance(pairRequestLife)
+	if got := listRequests(t, h); len(got) != 0 {
+		t.Errorf("after their life: %+v; want none", got)
+	}
+	_, asked := askToConnect(t, h, lanPhone, "Phone", "/")
+	clock.advance(pairRequestLife - time.Second)
+	approve(h, "", "", asked.ID, asked.Number)
+	clock.advance(pairingCodeLife - time.Second)
+	if _, st := pollRequest(t, h, lanPhone, asked.ID, asked.Secret); st.State != "approved" {
+		t.Errorf("an approved request near its code's end: %+v; want approved", st)
+	}
+	clock.advance(time.Second)
+	if code, _ := pollRequest(t, h, lanPhone, asked.ID, asked.Secret); code != http.StatusNotFound {
+		t.Errorf("an approved request past its code's end: %d; want 404", code)
+	}
+}
+
+// TestPairingRequestsReachOnlyTheOwnersEvents: the sessions events of this
+// machine and of a paired device carry the requests waiting; those of a bare
+// grant do not.
+func TestPairingRequestsReachOnlyTheOwnersEvents(t *testing.T) {
+	s, h, _ := pairingServer(t)
+	phone := pairDevice(t, h, lanPhone)
+	askToConnect(t, h, lanLaptop, "PC-DOWNSTAIRS", "/")
+
+	local := httptest.NewRequest("GET", "/api/server/events", nil)
+	local.RemoteAddr = "127.0.0.1:50000"
+	if got := s.sessionsEvent(local, ""); got.PairRequests == nil || len(*got.PairRequests) != 1 || (*got.PairRequests)[0].Name != "PC-DOWNSTAIRS" {
+		t.Errorf("this machine's events: %+v", got.PairRequests)
+	}
+	var owner, bare eventsPayload
+	h = s.authGate(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			owner = s.sessionsEvent(r, "")
+		} else {
+			bare = s.sessionsEvent(r, "")
+		}
+	}))
+	call(h, lanPhone, "GET", "/api/server/events", "", false, bearer(phone))
+	id, _, _ := parseDeviceCredential(phone)
+	call(h, lanLaptop, "GET", "/api/server/events", "", false, http.Header{TokenHeader: {s.mintGrant(id)}})
+	if owner.PairRequests == nil || len(*owner.PairRequests) != 1 {
+		t.Errorf("a paired device's events: %+v", owner.PairRequests)
+	}
+	if bare.PairRequests != nil {
+		t.Errorf("a bare grant's events: %+v; want none", *bare.PairRequests)
+	}
+	// The owner is told when none wait, so its page clears them.
+	if data, _ := json.Marshal(s.sessionsEvent(local, "")); !strings.Contains(string(data), `"pairRequests":[{`) {
+		t.Errorf("this machine's event: %s", data)
+	}
+	call(s.routes(), "", "POST", "/api/server/pair-requests/decline", fmt.Sprintf(`{"id":%q}`, (*owner.PairRequests)[0].ID), true, nil)
+	if data, _ := json.Marshal(s.sessionsEvent(local, "")); !strings.Contains(string(data), `"pairRequests":[]`) {
+		t.Errorf("this machine's event with none waiting: %s; want an empty list", data)
+	}
+}
+
+// TestServerApproveCommand: `juggler server requests` lists the requests
+// waiting, without their numbers, and `juggler server approve <number>`
+// approves the one whose device shows it.
+func TestServerApproveCommand(t *testing.T) {
+	s, _ := cliServer(t)
+	withPairing(t, s, newTestClock())
+	s.lan.Store(true)
+	h := s.routes()
+	_, asked := askToConnect(t, h, lanLaptop, "PC-DOWNSTAIRS", "/")
+
+	code, out, _ := runCLI(t, RunServerCommand, "requests")
+	if code != 0 || !strings.Contains(out, "PC-DOWNSTAIRS") || !strings.Contains(out, "192.168.1.21") || strings.Contains(out, asked.Number) {
+		t.Errorf("server requests: exit %d\n%s\n(want the request, without its number %s)", code, out, asked.Number)
+	}
+	if code, _, errOut := runCLI(t, RunServerCommand, "approve", otherNumber(asked.Number)); code != 1 || errOut == "" {
+		t.Errorf("approve with a number no device shows: exit %d, %q", code, errOut)
+	}
+	code, out, errOut := runCLI(t, RunServerCommand, "approve", asked.Number)
+	if code != 0 || !strings.Contains(out, "PC-DOWNSTAIRS") {
+		t.Fatalf("server approve: exit %d, %q %q", code, out, errOut)
+	}
+	if _, st := pollRequest(t, h, lanLaptop, asked.ID, asked.Secret); st.State != "approved" {
+		t.Errorf("after server approve: %+v", st)
+	}
+	if code, out, _ := runCLI(t, RunServerCommand, "requests"); code != 0 || !strings.Contains(out, "No device is asking") {
+		t.Errorf("server requests with none: exit %d, %q", code, out)
+	}
+}

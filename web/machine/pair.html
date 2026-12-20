@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="{{.HTMLLang}}"{{if .UILocale}} data-ui-locale="{{.UILocale}}"{{end}}>
+<head>
+    <meta charset="UTF-8">
+    {{if .UICatalog}}<!-- The UI language's catalogue, read by sdk/lib/i18n.js when it loads
+         (with data-ui-locale above). Data, not script: it never runs. -->
+    <script type="application/json" id="juggler-ui-catalog">{{.UICatalog}}</script>{{end}}
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="dark light">
+    <meta name="referrer" content="no-referrer">
+    <title>Juggler</title>
+    {{template "window-shell-head" .}}
+    <link rel="stylesheet" href="{{.AssetBase}}/css/patterns/fields.css">
+    <link rel="stylesheet" href="{{.AssetBase}}/css/patterns/buttons.css">
+    <link rel="stylesheet" href="{{.AssetBase}}/machine/pair.css">
+
+    <!-- What the page's script needs from the server (pair-view.js). Data,
+         not script: it never runs. -->
+    <script type="application/json" id="pair-config">{{.Config}}</script>
+    <script type="module" src="{{.AssetBase}}/machine/pair.js"></script>
+</head>
+<body>
+    <main id="pair-root" class="pair-page"></main>
+</body>
+</html>

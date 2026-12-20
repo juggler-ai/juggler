@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -133,6 +134,21 @@ type windowView struct {
 	// server by URL (windowBySecret). Minted with secret, for the same page
 	// load.
 	frameSecret string
+	// framedPairs is whether the framed server pairs devices. The page it
+	// frames, and a session opened from it, are then loaded on a ticket
+	// (frameTicket), minted with the credential the app keeps under
+	// framedMachine, the machine id it answered with (paired_servers.go). A
+	// server that has paired nothing yet may name no machine id: framedMachine
+	// is then empty until the app pairs with it, and the page asks for a code.
+	framedPairs   bool
+	framedMachine string
+	// asking is the request to connect this window's page made of the framed
+	// server (pair-request), until it is answered or withdrawn; nil for none.
+	asking *serverAsk
+	// returnTo is the page on the framed server a whole window was going to
+	// when it landed on that server's pairing page (pair-window): once this
+	// app pairs, the window goes back to it, on a ticket. "" for none.
+	returnTo string
 }
 
 // remotePage is whether v's page is served by a server by URL — another
@@ -1254,7 +1270,22 @@ func (a *appState) pageOf(id string, v windowView, opts windowOpts) (pageURL, ti
 	if v.framed != "" {
 		opts.server, opts.serverName, opts.frameCtl = v.framed, v.framedName, a.controlBase(id, v.frameSecret)
 	}
-	return windowPageURL(v.serverURL, a.controlBase(id, v.secret), opts), a.tr(appWindowTitle)
+	page := windowPageURL(v.serverURL, a.controlBase(id, v.secret), opts)
+	if opts.enterTicket != "" {
+		page = enterPageURL(page, opts.enterTicket)
+	}
+	return page, a.tr(appWindowTitle)
+}
+
+// enterPageURL is page, a page of a server by URL, reached on ticket: by that
+// server's /pair/enter, which spends the ticket, gives the window the device's
+// cookie, and goes on to page's path and query.
+func enterPageURL(page, ticket string) string {
+	u, err := url.Parse(page)
+	if err != nil {
+		return page
+	}
+	return u.Scheme + "://" + u.Host + "/pair/enter?ticket=" + url.QueryEscape(ticket) + "&next=" + url.QueryEscape(u.RequestURI())
 }
 
 // buildWindow constructs a WebviewWindow showing view, and registers it,

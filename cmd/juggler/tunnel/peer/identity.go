@@ -8,8 +8,10 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -46,6 +48,69 @@ func fingerprint(cert *webrtc.Certificate) string {
 		return ""
 	}
 	return fps[0].Value
+}
+
+// IdentityFingerprint is the fingerprint of the identity kept at path, as SDP
+// spells it: the one every answer presents. With mint, an identity is made
+// when there is none (loadOrCreateCertificate); without, a machine that has
+// none answers "" and makes nothing.
+func IdentityFingerprint(path string, mint bool) (string, error) {
+	if !mint {
+		cert, _ := loadCertificate(path)
+		return fingerprint(cert), nil
+	}
+	cert, err := loadOrCreateCertificate(path)
+	if err != nil {
+		return "", err
+	}
+	return fingerprint(cert), nil
+}
+
+// ErrNoIdentity is SignWithIdentity on a machine that has no identity yet.
+var ErrNoIdentity = errors.New("this machine has no peer identity yet")
+
+// SignWithIdentity signs message with the key of the identity kept at path:
+// the identity's certificate (DER, whose SHA-256 is the fingerprint) and an
+// ASN.1 ECDSA signature over message's SHA-256. It makes no identity:
+// ErrNoIdentity when there is none.
+func SignWithIdentity(path string, message []byte) (certDER, sig []byte, err error) {
+	cert, ok := loadCertificate(path)
+	if !ok {
+		return nil, nil, ErrNoIdentity
+	}
+	pemData, err := cert.PEM()
+	if err != nil {
+		return nil, nil, err
+	}
+	var key *ecdsa.PrivateKey
+	for rest := []byte(pemData); ; {
+		var block *pem.Block
+		block, rest = pem.Decode(rest)
+		if block == nil {
+			break
+		}
+		switch block.Type {
+		case "CERTIFICATE":
+			certDER = block.Bytes
+		case "PRIVATE KEY":
+			parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+			if err != nil {
+				return nil, nil, err
+			}
+			if k, ok := parsed.(*ecdsa.PrivateKey); ok {
+				key = k
+			}
+		}
+	}
+	if certDER == nil || key == nil {
+		return nil, nil, fmt.Errorf("the identity at %s has no ECDSA key and certificate", path)
+	}
+	digest := sha256.Sum256(message)
+	sig, err = ecdsa.SignASN1(rand.Reader, key, digest[:])
+	if err != nil {
+		return nil, nil, err
+	}
+	return certDER, sig, nil
 }
 
 // loadOrCreateCertificate returns the persistent identity at path, minting and

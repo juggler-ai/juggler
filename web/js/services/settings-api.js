@@ -16,7 +16,7 @@
  */
 
 import { fetchJson } from './http.js';
-import { apiUrl } from '../utils/api-url.js';
+import { apiUrl, machinePath } from '../utils/api-url.js';
 import { settingsUrl, settingsHeaders } from './settings-endpoint.js';
 
 /**
@@ -437,6 +437,130 @@ export function getLaunch() {
  */
 export function setLaunch(change) {
   return fetchJson(apiUrl('/connectivity/launch'), { method: 'PUT', body: change });
+}
+
+// ── Who can connect ────────────────────────────────────────────────────────
+
+/**
+ * @typedef {import('../components/connectivity/exposure-view.js').MintedCode} MintedCode
+ * @typedef {import('../components/connectivity/exposure-view.js').PairedDevice} PairedDevice
+ * @typedef {import('../components/connectivity/exposure-view.js').TailscaleState} TailscaleState
+ */
+
+/**
+ * POST /api/connectivity/pairing: a pairing code from this machine, for a
+ * device that goes on to next once paired.
+ * @param {string} next - Where the device goes, below the machine server.
+ * @returns {Promise<MintedCode>} The code and the links to it.
+ */
+export function mintPairing(next) {
+  return fetchJson(apiUrl('/connectivity/pairing'), { method: 'POST', body: { next } });
+}
+
+/**
+ * POST /pair/new on the machine server: a pairing code minted on this
+ * viewer's own credential, for a viewer off this machine (Pair a device).
+ * @param {string} next - Where the device goes, below the machine server.
+ * @returns {Promise<MintedCode>} The code and the links to it.
+ */
+export function mintOwnPairing(next) {
+  return fetchJson(machinePath('/pair/new'), { method: 'POST', body: { next } });
+}
+
+/**
+ * POST /pair/forget on the machine server: this device unpairs itself.
+ * @returns {Promise<void>} Resolves once forgotten.
+ */
+export async function forgetThisDevice() {
+  await fetchJson(machinePath('/pair/forget'), { method: 'POST' });
+}
+
+/**
+ * The devices asking to connect, and answering them: through the session's
+ * relay for a viewer on this machine (local), on its own credential at the
+ * machine server's /pair/requests for a paired device off it. A device is let
+ * in on the number its own screen shows; the server declines it for a wrong
+ * one.
+ * @param {boolean} local - The viewer is on this machine.
+ * @returns {{
+ *   list: () => Promise<{id: string, name: string, addr: string, via: string, expiresAt?: string}[]>,
+ *   approve: (id: string, number: string) => Promise<void>,
+ *   decline: (id: string) => Promise<void>,
+ * }} The calls.
+ */
+export function pairRequestsApi(local) {
+  const at = (/** @type {string} */ path) => (local ? apiUrl(`/connectivity/pair-requests${path}`) : machinePath(`/pair/requests${path}`));
+  return {
+    list: async () => {
+      const got = await fetchJson(at(''));
+      return Array.isArray(got?.requests) ? got.requests : [];
+    },
+    approve: async (id, number) => { await fetchJson(at('/approve'), { method: 'POST', body: { id, number } }); },
+    decline: async (id) => { await fetchJson(at('/decline'), { method: 'POST', body: { id } }); },
+  };
+}
+
+/**
+ * GET /api/connectivity/devices: the paired devices.
+ * @returns {Promise<PairedDevice[]>} Them.
+ */
+export async function listDevices() {
+  const got = await fetchJson(apiUrl('/connectivity/devices'));
+  return Array.isArray(got?.devices) ? got.devices : [];
+}
+
+/**
+ * PUT /api/connectivity/devices/{id}: name a paired device anew.
+ * @param {string} id
+ * @param {string} name
+ * @returns {Promise<void>} Resolves once renamed.
+ */
+export async function renameDevice(id, name) {
+  await fetchJson(apiUrl(`/connectivity/devices/${encodeURIComponent(id)}`), { method: 'PUT', body: { name } });
+}
+
+/**
+ * DELETE /api/connectivity/devices/{id}: unpair a device.
+ * @param {string} id
+ * @returns {Promise<void>} Resolves once removed.
+ */
+export async function removeDevice(id) {
+  await fetchJson(apiUrl(`/connectivity/devices/${encodeURIComponent(id)}`), { method: 'DELETE' });
+}
+
+/**
+ * DELETE /api/connectivity/devices: unpair every device.
+ * @returns {Promise<void>} Resolves once removed.
+ */
+export async function removeAllDevices() {
+  await fetchJson(apiUrl('/connectivity/devices'), { method: 'DELETE' });
+}
+
+/**
+ * GET /api/connectivity/tailscale: this machine's Tailscale, as its CLI says.
+ * @returns {Promise<TailscaleState>} It.
+ */
+export function getTailscale() {
+  return fetchJson(apiUrl('/connectivity/tailscale'));
+}
+
+/**
+ * PUT /api/connectivity/tailscale: whether the owner's own Tailscale devices
+ * come in without pairing.
+ * @param {boolean} owner
+ * @returns {Promise<TailscaleState>} Tailscale as it now stands.
+ */
+export function setTailscaleOwner(owner) {
+  return fetchJson(apiUrl('/connectivity/tailscale'), { method: 'PUT', body: { owner } });
+}
+
+/**
+ * POST /api/connectivity/tailscale/serve: run `tailscale serve` for this
+ * server's port.
+ * @returns {Promise<TailscaleState>} Tailscale as it now stands.
+ */
+export function runTailscaleServe() {
+  return fetchJson(apiUrl('/connectivity/tailscale/serve'), { method: 'POST' });
 }
 
 // ── Updates ────────────────────────────────────────────────────────────────

@@ -98,6 +98,9 @@
  * @property {string} [installedBuild] - The build installed in the server's
  *   place, which it opens no session from until it is relaunched; '' or absent
  *   while it is the server's own.
+ * @property {{id: string, name: string, addr: string, via: string, expiresAt?: string}[]} [pairRequests] -
+ *   The devices asking to connect, sent to the owner's stream alone (an empty
+ *   list for none); absent for anyone else.
  */
 
 /** What reading a stream to its end answers when the server ended it to relaunch. */
@@ -128,11 +131,12 @@ export function asRecents(raw) {
  * @returns {Snapshot} The snapshot.
  */
 export function asSnapshot(raw) {
-  const body = /** @type {{sessions?: unknown, recents?: unknown, installedBuild?: unknown}|null} */ (raw);
+  const body = /** @type {{sessions?: unknown, recents?: unknown, installedBuild?: unknown, pairRequests?: unknown}|null} */ (raw);
   return {
     sessions: Array.isArray(body?.sessions) ? body.sessions : [],
     recents: asRecents(body?.recents),
     installedBuild: typeof body?.installedBuild === 'string' ? body.installedBuild : '',
+    ...(Array.isArray(body?.pairRequests) ? { pairRequests: body.pairRequests } : {}),
   };
 }
 

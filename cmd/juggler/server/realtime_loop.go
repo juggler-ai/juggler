@@ -22,7 +22,7 @@ import (
 type ClientInfo struct {
 	Origin      string // "local" (same machine), "lan", or "remote"
 	Detail      string // LAN IP, or the remote transport label; empty for local
-	Name        string // who a remote caller is, as its transport named it; usually empty
+	Name        string // who a remote caller is: its credential's name, else its transport's; empty for local
 	UserAgent   string // raw User-Agent, when the transport carried one
 	ConnectedAt int64  // connection time, unix milliseconds
 	Owner       string // viewer id of the window a detached pinboard belongs to; empty for a window of its own

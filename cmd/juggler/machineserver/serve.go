@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -23,6 +24,7 @@ import (
 	"juggler/cmd/juggler/core"
 	"juggler/cmd/juggler/parentwatch"
 	"juggler/cmd/juggler/tunnel"
+	"juggler/cmd/juggler/tunnel/peer"
 	"juggler/internal/binwatch"
 	"juggler/internal/jlog"
 	"juggler/internal/portbind"
@@ -127,8 +129,8 @@ func RunCommand(args []string, assets fs.FS, peer Peer, extra ExtraRoutes, start
 	testChildren := fs.Bool("test", false, "Test harness only: spawn session children as test servers driven through this server's proxy")
 	exitWithParent := fs.Bool("exit-with-parent", false, "Stop, with every session, when the process that started this one exits (for a supervisor or test harness that owns the server)")
 	dev := fs.Bool("dev", false, "Enable dev mode in every session: the web inspector and full right-click menu")
-	lan := fs.Bool("lan", false, "Start with LAN access on: other devices on this network can use the server, with no password. Off unless this or Settings → Connectivity says to start it; this machine can switch it at any time (juggler server lan, the sessions page, or Settings → Connectivity)")
-	openTunnel := fs.String("tunnel", "", "Start with a tunnel open in `mode`: anyone with its link can use the server, with no password. Over any tunnel Settings → Connectivity names; none unless one of them does. This machine can open or close one at any time (juggler server tunnel, the sessions page, or Settings → Connectivity)")
+	lan := fs.Bool("lan", false, "Start with LAN access on: other devices on this network reach the server, and each pairs once (asking to connect, or with a code) before it can use it. Off unless this or Settings → Connectivity says to start it; this machine can switch it at any time (juggler server lan, the sessions page, or Settings → Connectivity)")
+	openTunnel := fs.String("tunnel", "", "Start with a tunnel open in `mode`: anyone with its link reaches the server, and each device pairs once (asking to connect, or with a code) before it can use it. Over any tunnel Settings → Connectivity names; none unless one of them does. This machine can open or close one at any time (juggler server tunnel, the sessions page, or Settings → Connectivity)")
 	assetsFromDisk := fs.Bool("assets-from-disk", false, "Developer flag: every session serves web assets from the on-disk web/ tree (requires a source checkout); implies --dev")
 	var allowHosts []string
 	fs.Func("allow-host", "Also accept requests for `name`: the name a reverse proxy on this machine (tailscale serve, caddy) serves Juggler under. Its callers count as remote. Repeatable; only name a host whose DNS you control", func(v string) error {
@@ -395,6 +397,14 @@ func Serve(opts ServeOptions) error {
 		build:               ownBuild(),
 		peer:                opts.Peer,
 		extraRoutes:         opts.ExtraRoutes,
+		tailscale:           launchTailscale(opts.TestChildren),
+		devices:             newDeviceStore(filepath.Join(userpaths.ConfigDir(), "devices.json"), nil),
+		identity: func(mint bool) (string, error) {
+			return peer.IdentityFingerprint(peer.IdentityPath(), mint)
+		},
+		prover: func(message []byte) ([]byte, []byte, error) {
+			return peer.SignWithIdentity(peer.IdentityPath(), message)
+		},
 	}
 
 	s.rememberLeaving()
@@ -489,6 +499,7 @@ func Serve(opts ServeOptions) error {
 
 	serveListening(s)
 	go s.watchInstalledBuild()
+	go s.watchTailscale()
 	go s.autoRelaunch()
 
 	beats := time.NewTicker(attachCheckEvery)

@@ -7,12 +7,14 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
 
 	"juggler/cmd/juggler/core"
+	"juggler/cmd/juggler/msg"
 	"juggler/internal/lanfind"
 )
 
@@ -53,14 +55,17 @@ var embedProbeHTTP = &http.Client{
 
 // serverInfo is what a server by URL says of itself in GET /api/version
 // (machineserver's versionResponse): its version, the name it gives its
-// machine, the embedded sessions page it serves, and the window-control
-// protocol of its pages (serverFit).
+// machine, the embedded sessions page it serves, the window-control protocol
+// of its pages (serverFit), and whether it pairs devices, with the machine id
+// a credential for it is kept under (paired_servers.go).
 type serverInfo struct {
 	Version              string `json:"version"`
 	Name                 string `json:"name"`
 	EmbedVersion         int    `json:"embedVersion"`
 	WindowProtocol       int    `json:"windowProtocol"`
 	MinAppWindowProtocol int    `json:"minAppWindowProtocol"`
+	Pairing              bool   `json:"pairing"`
+	MachineID            string `json:"machineId"`
 }
 
 // probeServer asks the server at root for GET /api/version, and reports
@@ -161,7 +166,319 @@ func (a *appState) framedPageView(spec windowSpec, fullURL string, start bool) w
 		return full
 	}
 	a.finder.remember(root, info.Name)
-	return windowView{spec: spec, serverURL: "http://" + c.Addr(), server: procOf(c), framed: root, framedName: info.Name}
+	v := windowView{spec: spec, serverURL: "http://" + c.Addr(), server: procOf(c), framed: root, framedName: info.Name}
+	if info.Pairing {
+		v.framedPairs, v.framedMachine = true, info.MachineID
+	}
+	return v
+}
+
+// pairServerNoCode is pair-server asked with no code.
+var pairServerNoCode = msg.New("Enter the pairing code.")
+
+// pairServerUnreachable is why a framed server could not be asked for a
+// ticket or paired with: it did not answer as one that pairs does.
+func pairServerUnreachable(serverURL string) msg.Message {
+	return msg.New("Juggler could not reach {url} to pair with it.", "url", serverURL)
+}
+
+// controlFrameTicket answers the outer sessions page of a framed window with
+// what to load the framed server's page on: {"ticket": …}, minted with the
+// credential kept for it (mintTicket); {"pair": true} when it lets this app in
+// on no credential held here, which the page then asks the user for a code
+// for (controlPairServer); or {} for a server that does not pair, framed with
+// no ticket. A fresh ticket for every frame loaded: each works once.
+//
+// Only the outer page may ask (windowActions), and only in a framed window
+// (409 otherwise).
+func (a *appState) controlFrameTicket(w http.ResponseWriter, r *http.Request, e *winEntry) {
+	v := a.viewOf(e)
+	if v.framed == "" {
+		w.WriteHeader(http.StatusConflict)
+		return
+	}
+	if !v.framedPairs {
+		writeJSON(w, http.StatusOK, map[string]any{})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), remoteReachBudget)
+	defer cancel()
+	ticket, err := mintTicket(ctx, v.framed, v.framedMachine)
+	switch {
+	case errors.Is(err, errNotPaired):
+		writeJSON(w, http.StatusOK, map[string]any{"pair": true})
+	case err != nil:
+		writeServerTrouble(w, e, v.framed, err)
+	default:
+		writeJSON(w, http.StatusOK, map[string]any{"ticket": ticket})
+	}
+}
+
+// pairServerUnproven is why the app sent a server nothing: it claimed to be a
+// machine this app is paired with, and could not prove it.
+func pairServerUnproven(serverURL string) msg.Message {
+	return msg.New("Juggler could not confirm that {url} is the computer it paired with, so it sent nothing to it.", "url", serverURL)
+}
+
+// writeServerTrouble answers a page whose server could not be asked, or did
+// not prove itself (errUnproven), with why: 502, never a cue to ask for a
+// code or to load the page with no ticket.
+func writeServerTrouble(w http.ResponseWriter, e *winEntry, root string, err error) {
+	logf("window %s: %s: %v", e.id, root, err)
+	m := pairServerUnreachable(root)
+	if errors.Is(err, errUnproven) {
+		m = pairServerUnproven(root)
+	}
+	writeJSON(w, http.StatusBadGateway, map[string]any{"error": m.English(), "message": m})
+}
+
+// controlPairServer pairs this app with the framed server on ?code=, the
+// code the user typed into the outer sessions page, and keeps the credential
+// it is handed (pairedServers) under the machine id the server answered with.
+// A code the server refuses is answered as the server answered, saying why.
+//
+// Only the outer page may ask (windowActions), and only in a framed window
+// (409 otherwise).
+func (a *appState) controlPairServer(w http.ResponseWriter, r *http.Request, e *winEntry) {
+	v := a.viewOf(e)
+	if v.framed == "" {
+		w.WriteHeader(http.StatusConflict)
+		return
+	}
+	code := strings.TrimSpace(r.URL.Query().Get("code"))
+	if code == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": pairServerNoCode.English(), "message": pairServerNoCode})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), remoteReachBudget)
+	defer cancel()
+	cred, machine, err := redeemCode(ctx, v.framed, code)
+	var refused *pairRefusal
+	switch {
+	case errors.As(err, &refused):
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(refused.status)
+		if len(refused.body) > 0 {
+			_, _ = w.Write(refused.body)
+		}
+		return
+	case err != nil:
+		logf("window %s: pairing with %s: %v", e.id, v.framed, err)
+		m := pairServerUnreachable(v.framed)
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": m.English(), "message": m})
+		return
+	}
+	if err := a.keepPairing(r.Context(), e, v, cred, machine); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// keepPairing keeps the credential the framed server of v handed this app,
+// under the machine id it answered with, and goes on: to the page the window
+// was going to when it landed on the pairing page (windowView.returnTo), on
+// a ticket, else to the framed page, which its page reloads.
+func (a *appState) keepPairing(ctx context.Context, e *winEntry, v windowView, cred, machine string) error {
+	if err := newPairedServers().save(machine, pairedServer{Credential: cred, LastURL: v.framed, Name: v.framedName}); err != nil {
+		logf("window %s: keeping the credential for %s: %v", e.id, v.framed, err)
+		return err
+	}
+	a.reg(func(*regState) {
+		if e.view.framed == v.framed {
+			e.view.framedMachine, e.view.asking = machine, nil
+		}
+	})
+	logf("window %s: paired with %s (machine %s)", e.id, v.framed, machine)
+	if v.returnTo != "" {
+		a.enterWhole(ctx, e, v, v.framed, v.returnTo, machine)
+	}
+	return nil
+}
+
+// enterWhole shows path on the server at root in e, whole, entered on a
+// fresh ticket (enterPageURL) — the window's cookie for that server comes
+// with it — in place of what v shows. A ticket that cannot be had leaves the
+// window as it is, reporting whether it went.
+func (a *appState) enterWhole(ctx context.Context, e *winEntry, v windowView, root, path, machine string) bool {
+	tctx, cancel := context.WithTimeout(ctx, remoteReachBudget)
+	ticket, err := mintTicket(tctx, root, machine)
+	cancel()
+	if err != nil {
+		logf("window %s: no ticket to go back to %s%s on: %v", e.id, root, path, err)
+		return false
+	}
+	next := windowView{spec: v.spec, serverURL: root + strings.TrimSuffix(path, "/")}
+	return a.showView(e, showing(v), next, windowOpts{enterTicket: ticket}) != ""
+}
+
+// controlPairRequest asks the framed server to let this computer in
+// (askToConnect), for the outer sessions page to show the number its owner
+// approves it with: {"number": "47", "expiresAt": …}. The request is the
+// window's (windowView.asking) until answered or withdrawn; a new one
+// replaces it. A server's refusal (too many asking) is answered as it said.
+//
+// Only the outer page may ask (windowActions), and only in a framed window
+// (409 otherwise).
+func (a *appState) controlPairRequest(w http.ResponseWriter, r *http.Request, e *winEntry) {
+	v := a.viewOf(e)
+	if v.framed == "" {
+		w.WriteHeader(http.StatusConflict)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), remoteReachBudget)
+	defer cancel()
+	ask, number, err := askToConnect(ctx, v.framed)
+	var refused *pairRefusal
+	switch {
+	case errors.As(err, &refused):
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(refused.status)
+		if len(refused.body) > 0 {
+			_, _ = w.Write(refused.body)
+		}
+		return
+	case err != nil:
+		writeServerTrouble(w, e, v.framed, err)
+		return
+	}
+	a.reg(func(*regState) {
+		if e.view.framed == v.framed {
+			e.view.asking = ask
+		}
+	})
+	logf("window %s: asked %s to let this computer in", e.id, v.framed)
+	writeJSON(w, http.StatusOK, number)
+}
+
+// controlPairRequestWait waits for the framed server to answer the window's
+// request (awaitAnswer), and says how it went: {"state": "pending"} when the
+// server's wait ran out first, which the page asks again on; "approved" once
+// this app has paired on the code it was given (keepPairing, which goes on
+// to the page the window was going to, if any); "declined" or "expired",
+// which end the request. 409 with no request.
+//
+// Only the outer page may ask (windowActions).
+func (a *appState) controlPairRequestWait(w http.ResponseWriter, r *http.Request, e *winEntry) {
+	v := a.viewOf(e)
+	if v.framed == "" || v.asking == nil || v.asking.root != v.framed {
+		w.WriteHeader(http.StatusConflict)
+		return
+	}
+	state, code, err := awaitAnswer(r.Context(), v.asking)
+	if err != nil {
+		writeServerTrouble(w, e, v.framed, err)
+		return
+	}
+	if state == askApproved {
+		ctx, cancel := context.WithTimeout(r.Context(), remoteReachBudget)
+		cred, machine, err := redeemCode(ctx, v.framed, code)
+		cancel()
+		if err == nil {
+			err = a.keepPairing(r.Context(), e, v, cred, machine)
+		}
+		if err != nil {
+			logf("window %s: pairing on the approved code from %s: %v", e.id, v.framed, err)
+			state = askExpired
+		}
+	}
+	if state != askPending {
+		a.reg(func(*regState) {
+			if e.view.asking == v.asking {
+				e.view.asking = nil
+			}
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"state": state})
+}
+
+// controlPairRequestCancel withdraws the window's request, telling the server
+// as far as it can be reached.
+//
+// Only the outer page may ask (windowActions).
+func (a *appState) controlPairRequestCancel(w http.ResponseWriter, r *http.Request, e *winEntry) {
+	v := a.viewOf(e)
+	if v.asking == nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	a.reg(func(*regState) {
+		if e.view.asking == v.asking {
+			e.view.asking = nil
+		}
+	})
+	ctx, cancel := context.WithTimeout(r.Context(), remoteReachBudget)
+	defer cancel()
+	withdrawAsk(ctx, v.asking)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// pairWindowFromBoard is why a board on the pairing page is not paired from
+// there: a board shows a conversation, and has no sessions page to ask in.
+var pairWindowFromBoard = msg.New("Pair this computer from a Juggler window on that server, then open this again.")
+
+// controlPairWindow takes pairing over from a whole window on a server by URL
+// whose page landed on that server's pairing page: the server's own page
+// would pair only that window's webview, by cookie, and is written for a
+// phone. ?next= is the page the window was going to (its path is kept). With
+// a credential the server takes, the window goes there at once, on a ticket
+// (enterWhole). With none, a main window shows the server framed
+// (framedPageView), whose page asks to connect, and goes back to next once
+// this app has paired (windowView.returnTo); a board is told to pair from a
+// main window (409). A server that cannot be reached or does not prove itself
+// is 502, saying why.
+//
+// Any window may ask, a remote one included (windowActions): it moves only
+// itself, and only to its own server.
+func (a *appState) controlPairWindow(w http.ResponseWriter, r *http.Request, e *winEntry) {
+	v := a.viewOf(e)
+	if v.framed != "" || !v.spec.isURL() || v.serverURL == "" {
+		w.WriteHeader(http.StatusConflict)
+		return
+	}
+	root := originOf(v.serverURL)
+	path := "/"
+	if u, err := url.Parse(r.URL.Query().Get("next")); err == nil && strings.HasPrefix(u.Path, "/") && !strings.HasPrefix(u.Path, "//") && !strings.Contains(u.Path, `\`) {
+		path = u.Path
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), remoteReachBudget)
+	info, answered := probeServer(ctx, root)
+	cancel()
+	if !answered {
+		writeServerTrouble(w, e, root, errors.New("no answer to GET /api/version"))
+		return
+	}
+	if !info.Pairing {
+		w.WriteHeader(http.StatusConflict)
+		return
+	}
+	tctx, tcancel := context.WithTimeout(r.Context(), remoteReachBudget)
+	ticket, err := mintTicket(tctx, root, info.MachineID)
+	tcancel()
+	switch {
+	case err == nil:
+		next := windowView{spec: v.spec, serverURL: root + strings.TrimSuffix(path, "/")}
+		a.showView(e, showing(v), next, windowOpts{enterTicket: ticket})
+		w.WriteHeader(http.StatusNoContent)
+		return
+	case !errors.Is(err, errNotPaired):
+		writeServerTrouble(w, e, root, err)
+		return
+	case e.role != roleMain:
+		writeJSON(w, http.StatusConflict, map[string]any{"error": pairWindowFromBoard.English(), "message": pairWindowFromBoard})
+		return
+	}
+	framed := a.framedPageView(v.spec, root, true)
+	if framed.framed == "" {
+		writeServerTrouble(w, e, root, errors.New("no server on this computer to frame it in"))
+		return
+	}
+	if path != "/" {
+		framed.returnTo = path
+	}
+	logf("window %s: %s asks this computer to pair; showing it framed, to go back to %s", e.id, root, path)
+	a.showView(e, showing(v), framed, windowOpts{})
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // controlSwitchServer is the outer sessions page's server chooser: the window

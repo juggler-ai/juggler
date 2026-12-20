@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +21,10 @@ import (
 	"juggler/cmd/juggler/machineserver"
 	"juggler/internal/apipaths"
 )
+
+// deviceCredentialPattern is a paired device's credential as
+// `juggler server devices add` prints it.
+var deviceCredentialPattern = regexp.MustCompile(`jdv1_\S+`)
 
 // lanIP is an address of this machine's that is not loopback, which a request
 // from this test arrives from as a caller off loopback would: a second machine
@@ -39,8 +44,9 @@ func lanIP(t *testing.T) string {
 }
 
 // lanCall sends one request to base+path, with the control-API token for a
-// /api/server path, and returns the status and body.
-func lanCall(t *testing.T, ms *machineServer, method, base, path string, body any) (int, string) {
+// /api/server path, and a paired device's credential as a Bearer token when
+// given, and returns the status and body.
+func lanCall(t *testing.T, ms *machineServer, method, base, path string, body any, credential ...string) (int, string) {
 	t.Helper()
 	var r io.Reader
 	if body != nil {
@@ -54,6 +60,9 @@ func lanCall(t *testing.T, ms *machineServer, method, base, path string, body an
 	if strings.HasPrefix(path, "/api/server/") {
 		req.Header.Set(machineserver.TokenHeader, ms.Token)
 	}
+	for _, c := range credential {
+		req.Header.Set("Authorization", "Bearer "+c)
+	}
 	resp, err := (&http.Client{Timeout: sessionOpenTimeout}).Do(req)
 	if err != nil {
 		t.Fatalf("%s %s%s: %v", method, base, path, err)
@@ -64,8 +73,9 @@ func lanCall(t *testing.T, ms *machineServer, method, base, path string, body an
 }
 
 // sessionCall sends one request to a session's API at u, with the session's
-// API token, JSON-encoding body when given, and returns the status and body.
-func sessionCall(t *testing.T, method, u, token string, body any) (int, string) {
+// API token, and a paired device's credential as a Bearer token when given,
+// JSON-encoding body when given, and returns the status and body.
+func sessionCall(t *testing.T, method, u, token string, body any, credential ...string) (int, string) {
 	t.Helper()
 	var r io.Reader
 	if body != nil {
@@ -77,6 +87,9 @@ func sessionCall(t *testing.T, method, u, token string, body any) (int, string) 
 		t.Fatal(err)
 	}
 	req.Header.Set("X-Juggler-Token", token)
+	for _, c := range credential {
+		req.Header.Set("Authorization", "Bearer "+c)
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -92,7 +105,8 @@ func sessionCall(t *testing.T, method, u, token string, body any) (int, string) 
 // TestMachineServerOnTheLAN is M4's exit, on the real binary, from this
 // machine's own LAN address — a caller off loopback, as a second machine's
 // browser or desktop app is. While LAN access is off it is refused everything.
-// Turned on from this machine, it gets the sessions page, launches and lists a
+// Turned on from this machine, it is still refused until it pairs; paired
+// (`juggler server devices add`), it gets the sessions page, launches and lists a
 // session, loads it through the link the session's Settings → Connectivity
 // shares for that address, and joins it as a viewer; it cannot take the engine slot, switch LAN access or
 // stop the server, nor through the session's own switch. Turned off again —
@@ -121,13 +135,22 @@ func TestMachineServerOnTheLAN(t *testing.T) {
 		t.Fatalf("juggler server lan on: exit %d, stdout %q, stderr %q; want 0, naming %s/", code, out, errOut, lan)
 	}
 
-	code, page := lanCall(t, ms, http.MethodGet, lan, "/", nil)
+	if code, _ := lanCall(t, ms, http.MethodGet, lan, "/api/server/sessions", nil); code != http.StatusUnauthorized {
+		t.Fatalf("LAN on, unpaired: GET sessions from the LAN with the token: status %d, want 401", code)
+	}
+	code, out, errOut := ms.cli("server", "devices", "add", "laptop")
+	cred := deviceCredentialPattern.FindString(out)
+	if code != 0 || cred == "" {
+		t.Fatalf("juggler server devices add laptop: exit %d, stdout %q, stderr %q; want a credential", code, out, errOut)
+	}
+
+	code, page := lanCall(t, ms, http.MethodGet, lan, "/", nil, cred)
 	if code != http.StatusOK || !strings.Contains(page, `id="machine-config"`) {
 		t.Fatalf("LAN on: GET / from the LAN: status %d; want the sessions page", code)
 	}
 
 	project := newProjectDir(t)
-	code, body := lanCall(t, ms, http.MethodPost, lan, "/api/server/sessions", map[string]string{"project": project})
+	code, body := lanCall(t, ms, http.MethodPost, lan, "/api/server/sessions", map[string]string{"project": project}, cred)
 	if code != http.StatusCreated {
 		t.Fatalf("LAN on: launch from the LAN: status %d (%s), want 201", code, body)
 	}
@@ -136,7 +159,7 @@ func TestMachineServerOnTheLAN(t *testing.T) {
 		t.Fatalf("decode session %s: %v", body, err)
 	}
 	ms.noteChild(sess)
-	if code, list := lanCall(t, ms, http.MethodGet, lan, "/api/server/sessions", nil); code != http.StatusOK || !strings.Contains(list, sess.ID) {
+	if code, list := lanCall(t, ms, http.MethodGet, lan, "/api/server/sessions", nil, cred); code != http.StatusOK || !strings.Contains(list, sess.ID) {
 		t.Fatalf("LAN on: list from the LAN: status %d, %s; want the session it launched", code, list)
 	}
 
@@ -176,7 +199,7 @@ func TestMachineServerOnTheLAN(t *testing.T) {
 	if link != lan+sess.Link {
 		t.Fatalf("the session's LAN links %s: want %s, with its QR, for %s/", shared, lan+sess.Link, lan)
 	}
-	code, sessionPage := lanCall(t, ms, http.MethodGet, link, "", nil)
+	code, sessionPage := lanCall(t, ms, http.MethodGet, link, "", nil, cred)
 	m = apiTokenPattern.FindStringSubmatch(sessionPage)
 	if code != http.StatusOK || m == nil {
 		t.Fatalf("LAN on: the session's link from the LAN: status %d, token found %v", code, m != nil)
@@ -184,7 +207,7 @@ func TestMachineServerOnTheLAN(t *testing.T) {
 	token := m[1]
 
 	wsBase := "ws://" + net.JoinHostPort(ip, port) + prefix + apipaths.WebSocket
-	header := http.Header{"Origin": []string{lan}}
+	header := http.Header{"Origin": []string{lan}, "Authorization": []string{"Bearer " + cred}}
 	viewer, resp, err := websocket.DefaultDialer.Dial(wsBase+"?role=viewer&token="+url.QueryEscape(token), header)
 	if resp != nil && resp.Body != nil {
 		_ = resp.Body.Close()
@@ -208,7 +231,7 @@ func TestMachineServerOnTheLAN(t *testing.T) {
 		{http.MethodPut, "/api/server/lan", map[string]bool{"enabled": false}},
 		{http.MethodPost, "/api/server/shutdown", nil},
 	} {
-		if code, _ := lanCall(t, ms, c.method, lan, c.path, c.body); code != http.StatusForbidden {
+		if code, _ := lanCall(t, ms, c.method, lan, c.path, c.body, cred); code != http.StatusForbidden {
 			t.Errorf("LAN on: %s %s from the LAN: status %d, want 403", c.method, c.path, code)
 		}
 	}
@@ -227,11 +250,11 @@ func TestMachineServerOnTheLAN(t *testing.T) {
 		{http.MethodGet, apipaths.HealthActive},
 		{http.MethodGet, apipaths.Health},
 	} {
-		if code, body := lanCall(t, ms, c.method, lan, prefix+c.path, nil); code < 400 {
+		if code, body := lanCall(t, ms, c.method, lan, prefix+c.path, nil, cred); code < 400 {
 			t.Errorf("LAN on: tokenless %s %s%s from the LAN: status %d (%s), want refused", c.method, prefix, c.path, code, body)
 		}
 	}
-	if code, body := sessionCall(t, http.MethodGet, lan+prefix+apipaths.HealthInstance, token, nil); code != http.StatusOK || !strings.Contains(body, `"pid":`) {
+	if code, body := sessionCall(t, http.MethodGet, lan+prefix+apipaths.HealthInstance, token, nil, cred); code != http.StatusOK || !strings.Contains(body, `"pid":`) {
 		t.Fatalf("LAN on: the session's instance with its token, after the tokenless calls: status %d (%s), want it still serving", code, body)
 	}
 
@@ -239,13 +262,13 @@ func TestMachineServerOnTheLAN(t *testing.T) {
 	// through the session's own route: refused to its viewer on the LAN, and
 	// done for its viewer on this machine.
 	switchOff := map[string]bool{"enabled": false}
-	if code, body := sessionCall(t, http.MethodPut, lan+prefix+"/api/connectivity/lan", token, switchOff); code != http.StatusForbidden {
+	if code, body := sessionCall(t, http.MethodPut, lan+prefix+"/api/connectivity/lan", token, switchOff, cred); code != http.StatusForbidden {
 		t.Errorf("LAN on: the session's LAN switch from the LAN: status %d (%s), want 403", code, body)
 	}
 	if code, body := sessionCall(t, http.MethodPut, local+prefix+"/api/connectivity/lan", token, switchOff); code != http.StatusOK || !strings.Contains(body, `"enabled":false`) {
 		t.Fatalf("the session's LAN switch from this machine: status %d (%s), want LAN access off", code, body)
 	}
-	if code, _ := lanCall(t, ms, http.MethodGet, lan, "/", nil); code != http.StatusForbidden {
+	if code, _ := lanCall(t, ms, http.MethodGet, lan, "/", nil, cred); code != http.StatusForbidden {
 		t.Fatalf("LAN off again: GET / from the LAN: status %d, want 403", code)
 	}
 }

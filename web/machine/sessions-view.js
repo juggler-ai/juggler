@@ -68,8 +68,11 @@
  * whether the desktop app or a terminal started it — and the machine's ways in:
  * LAN access and each tunnel mode, with Start and Stop, the address cards and
  * whether each opens whenever Juggler starts — drawn by the same ExposureView
- * as a session's Settings → Connectivity, through the control API. A viewer
- * off this machine gets none of it, since only this machine may switch them.
+ * as a session's Settings → Connectivity, through the control API — and Who
+ * can connect: the paired devices and Tailscale, with Pair a device on each
+ * address card. A viewer off this machine gets none of it, since only this
+ * machine may switch them; a paired one gets its own row, with Pair a device
+ * and Forget this device (ExposureView.showYou).
  *
  * Every page of this server is addressed through {@link pageURL}, so a page
  * that came over a rendezvous link opens its sessions through the link.
@@ -83,6 +86,7 @@ import { extractErrorMessage, errorText } from '../sdk/lib/error-utils.js';
 import { ControlApiError } from './control-api.js';
 import { pageURL } from '../js/utils/page-url.js';
 import { ExposureView } from '../js/components/connectivity/exposure-view.js';
+import { PairRequestsView } from '../js/components/connectivity/pair-requests-view.js';
 import { presentPopup, POPUP_REVEALED_EVENT } from '../js/utils/popup-surface.js';
 import { createCopyButton } from '../sdk/lib/copy-button.js';
 import { followSessionsFeed } from '../js/services/sessions-feed.js';
@@ -116,6 +120,17 @@ import { markDialog } from '../js/utils/dialog-a11y.js';
  *   relaunch?: (options?: {quiet?: boolean}) => Promise<void>,
  *   events?: (onSnapshot: (snapshot: import('./control-api.js').Snapshot) => void, signal: AbortSignal) => Promise<'relaunching'|void>,
  *   request?: (method: string, path: string, body?: unknown) => Promise<unknown>,
+ *   mintPairing?: (next: string) => Promise<import('./control-api.js').MintedCode>,
+ *   listDevices?: () => Promise<import('./control-api.js').PairedDevice[]>,
+ *   renameDevice?: (id: string, name: string) => Promise<void>,
+ *   removeDevice?: (id: string) => Promise<void>,
+ *   removeAllDevices?: () => Promise<void>,
+ *   getTailscale?: () => Promise<import('./control-api.js').TailscaleState>,
+ *   setTailscaleOwner?: (owner: boolean) => Promise<import('./control-api.js').TailscaleState>,
+ *   runTailscaleServe?: () => Promise<import('./control-api.js').TailscaleState>,
+ *   forget?: () => Promise<void>,
+ *   approvePairRequest?: (id: string, number: string) => Promise<void>,
+ *   declinePairRequest?: (id: string) => Promise<void>,
  * }} ControlApi
  * @typedef {{
  *   attach: (id: string, project: string, link: string, conversation?: string) => Promise<void>,
@@ -126,6 +141,11 @@ import { markDialog } from '../js/utils/dialog-a11y.js';
  *   discover?: () => Promise<Discovered>,
  *   openURL?: (url: string) => void,
  *   reopen?: () => Promise<string>,
+ *   frameTicket?: () => Promise<FrameTicket>,
+ *   pairServer?: (code: string) => Promise<void>,
+ *   pairRequest?: () => Promise<{number: string, expiresAt?: string}>,
+ *   pairRequestWait?: () => Promise<{state: string}>,
+ *   pairRequestCancel?: () => Promise<void>,
  * }} NativeHost
  *   The desktop app (native-host.js). attach is told the session's project too,
  *   which the app keeps for the window, and may name one of the session's
@@ -137,7 +157,19 @@ import { markDialog } from '../js/utils/dialog-a11y.js';
  *   switchServer has the app show, in this window, the sessions page of the
  *   server at an address ('' for this machine's), and rejects with why it will
  *   not. openURL opens an address in the system browser, which a click on a
- *   link to it in the window's WebView would not.
+ *   link to it in the window's WebView would not. frameTicket and pairServer
+ *   are a framing page's: what to load the framed server's page on, asked
+ *   afresh for every load, and pairing the app with that server on a code
+ *   the user typed, which rejects with why the server refused it. The
+ *   pairRequest actions are a framing page's too: asking that server to let
+ *   this computer in, which answers the number its owner approves it with;
+ *   waiting for the answer ("pending" when the wait ran out first, then
+ *   "approved" once the app has paired, or "declined" or "expired"); and
+ *   withdrawing the request.
+ * @typedef {{ticket?: string, pair?: boolean}} FrameTicket
+ *   What the framed server's page is loaded on: a ticket, which it is let in
+ *   on once; or pair, when the server lets the app in on nothing it holds, and
+ *   the user is asked for a code; or neither, for a server that does not pair.
  * @typedef {{name: string, url: string, urls?: string[], version?: string}} FoundServer
  *   A server another computer announces on the network, as the app found it:
  *   the name it announced, and the address it answered at, which is what
@@ -147,14 +179,14 @@ import { markDialog } from '../js/utils/dialog-a11y.js';
  *   What the app has found on the network: the servers, and firewall when the
  *   app has heard no computer but this one on a system (Linux) whose host
  *   firewall may be dropping the others' answers unseen.
- * @typedef {{server: string, frameCtl: string, name?: string, theme?: string, mode?: string, zoom?: number}} FramedServer
+ * @typedef {{server: string, frameCtl: string, name?: string, theme?: string, mode?: string, zoom?: number, ticket?: string}} FramedServer
  *   Another computer's server, which a desktop window on it shows framed in
  *   this machine's page: its address (an http(s) origin), the control address
  *   the app made for the page framed (frameCtl, which reaches only what a
  *   window on a server by URL may ask), the name the server gave its machine
  *   when the app asked it, which the page shows it by, and the theme, mode
  *   and zoom (a root font-size percentage) this page was opened with, which the
- *   framed page is handed too.
+ *   framed page is handed too; and, as it is loaded, the ticket it is let in on.
  */
 
 /**
@@ -239,6 +271,51 @@ function controlExposureApi(api) {
     getLaunch: () => asExposure(() => api.getLaunch()),
     saveLaunch: (change) => asExposure(() => api.setLaunch(change)),
   };
+}
+
+/**
+ * How this page pairs devices and manages who can connect (AccessApi): all of
+ * it for a viewer on this machine; for one off it, pairing another device on
+ * its own credential, and forgetting itself. Each refusal is read as
+ * ExposureView reads one. Null where the control API pairs nothing.
+ * @param {ControlApi} api - The control API.
+ * @param {boolean} local - The viewer is on this machine.
+ * @returns {import('../js/components/connectivity/exposure-view.js').AccessApi|null} The calls.
+ */
+function controlAccessApi(api, local) {
+  const { mintPairing } = api;
+  if (!mintPairing) return null;
+  /**
+   * @template T
+   * @param {(() => Promise<T>)|undefined} call
+   * @returns {(() => Promise<T>)|undefined} It, its refusal re-read.
+   */
+  const wrap = (call) => call && (async () => {
+    try {
+      return await call();
+    } catch (err) {
+      throw exposureFailure(err);
+    }
+  });
+  /** @type {import('../js/components/connectivity/exposure-view.js').AccessApi} */
+  const access = {
+    mint: (next) => /** @type {() => Promise<import('./control-api.js').MintedCode>} */ (wrap(() => mintPairing(next)))(),
+    next: '/',
+  };
+  if (!local) {
+    const { forget } = api;
+    if (forget) access.forget = wrap(() => forget());
+    return access;
+  }
+  const { listDevices, renameDevice, removeDevice, removeAllDevices, getTailscale, setTailscaleOwner, runTailscaleServe } = api;
+  if (listDevices) access.listDevices = wrap(() => listDevices());
+  if (renameDevice) access.renameDevice = (id, name) => /** @type {() => Promise<void>} */ (wrap(() => renameDevice(id, name)))();
+  if (removeDevice) access.removeDevice = (id) => /** @type {() => Promise<void>} */ (wrap(() => removeDevice(id)))();
+  if (removeAllDevices) access.removeAllDevices = wrap(() => removeAllDevices());
+  if (getTailscale) access.getTailscale = wrap(() => getTailscale());
+  if (setTailscaleOwner) access.setTailscaleOwner = (owner) => /** @type {() => Promise<import('./control-api.js').TailscaleState>} */ (wrap(() => setTailscaleOwner(owner)))();
+  if (runTailscaleServe) access.runTailscaleServe = wrap(() => runTailscaleServe());
+  return access;
 }
 
 /**
@@ -369,15 +446,22 @@ export function paintedTheme(dataset) {
  * @param {FramedServer} framed - The server framed.
  * @returns {string} Its address.
  */
-function framedPageURL({ server, frameCtl, theme = '', mode = '', zoom = 0 }) {
+function framedPageURL({ server, frameCtl, theme = '', mode = '', zoom = 0, ticket = '' }) {
   let url = `${new URL(server).origin}/?embed=1&external=1&nativeCtl=${encodeURIComponent(frameCtl)}`;
   if (hostWindowProtocol()) url += `&ctlProtocol=${hostWindowProtocol()}`;
   if (hostAppVersion()) url += `&appVersion=${encodeURIComponent(hostAppVersion())}`;
   if (theme) url += `&theme=${encodeURIComponent(theme)}`;
   if (mode) url += `&mode=${encodeURIComponent(mode)}`;
   if (zoom > 0) url += `&zoom=${Math.round(zoom)}`;
+  if (ticket) url += `&ticket=${encodeURIComponent(ticket)}`;
   return url;
 }
+
+/**
+ * The message a framed page loaded on a ticket posts its framer to be loaded
+ * again, on a fresh one: the one it was loaded on is spent.
+ */
+export const RELOAD_FRAME = 'juggler:reload-frame';
 
 /**
  * What a framed window passes on to the page it frames: the app's menu
@@ -764,9 +848,13 @@ export function mountSessionsPage(root, {
   const serverBox = el('div', { className: 'ms-exposure-way' });
   const lanBox = el('div', { className: 'ms-exposure-way' });
   const tunnelBox = el('div', { className: 'ms-exposure-way' });
+  // Who can connect: the paired devices and Tailscale for a viewer on this
+  // machine; for one off it, its own row (ExposureView.showYou).
+  const accessBox = el('div', { className: 'ms-exposure-way' });
   serverBox.hidden = true;
   lanBox.hidden = true;
   tunnelBox.hidden = true;
+  accessBox.hidden = true;
   const exposure = config.local && api.getLAN && !framed
     ? new ExposureView({
       serverSection: api.getStatus ? serverBox : undefined,
@@ -775,14 +863,46 @@ export function mountSessionsPage(root, {
       api: controlExposureApi(api0),
       chrome: { row: exposureRow, button: exposureButton },
       openAddress: host?.openURL,
+      accessSection: accessBox,
+      access: controlAccessApi(api, true),
     })
     : null;
-  const exposureSection = exposure
+  // A viewer off this machine sees only its own row, drawn once: who it is
+  // does not change while the page is up.
+  const yours = !config.local && config.you && !framed
+    ? new ExposureView({
+      lanSection: el('div'),
+      tunnelSection: el('div'),
+      api: controlExposureApi(api0),
+      chrome: { row: exposureRow, button: exposureButton },
+      openAddress: host?.openURL,
+      accessSection: accessBox,
+      access: controlAccessApi(api, false),
+    })
+    : null;
+  yours?.showYou(config.you);
+  // Devices asking to connect, first in the section, for the owner — this
+  // machine's viewer, or a paired device's — to let in on the number each
+  // shows (the events stream lists them for the owner alone).
+  const requestsBox = el('div', { className: 'ms-exposure-way' });
+  const { approvePairRequest, declinePairRequest } = api;
+  const requests = (exposure || yours) && approvePairRequest && declinePairRequest
+    ? new PairRequestsView({
+      section: requestsBox,
+      api: {
+        approve: (id, number) => approvePairRequest(id, number),
+        decline: (id) => declinePairRequest(id),
+      },
+    })
+    : null;
+  const exposureSection = exposure || yours
     ? el('section', { className: 'ms-section ms-exposure' }, [
       el('h2', { className: 'caps-label', text: t('Connectivity') }),
+      requestsBox,
       serverBox,
       lanBox,
       tunnelBox,
+      accessBox,
     ])
     : null;
   const mainColumn = el('div', { className: 'ms-column ms-main' });
@@ -791,15 +911,22 @@ export function mountSessionsPage(root, {
   /** @type {HTMLIFrameElement|null} */
   let frame = null;
   const frameOrigin = framed ? new URL(framed.server).origin : '';
+  // Pairing, in the frame's place, with a framed server the app is not paired
+  // with (askToConnect), or why it cannot be reached (showTrouble).
+  const codePanel = el('div', { className: 'ms-frame-pair' });
+  codePanel.hidden = true;
+  /** The request to connect under way (askToConnect): each one asked stops any older wait. */
+  let asking = 0;
   if (framed) {
     // The framed server's page is the body, and nothing of this server's.
     const where = framedName(framed);
     frame = /** @type {HTMLIFrameElement} */ (el('iframe', {
       className: 'ms-frame',
-      attrs: { src: framedPageURL(framed), title: t('Sessions on {host}', { host: where }) },
+      attrs: { title: t('Sessions on {host}', { host: where }) },
     }));
     if (notice) root.append(el('p', { className: 'ms-launch-error ms-frame-notice', attrs: { role: 'alert' }, text: notice }));
-    root.append(frame);
+    root.append(frame, codePanel);
+    void loadFrame();
   } else {
     // Two columns, which a wide window sets side by side (sessions.css): the
     // switcher — the sessions and every way of opening one — and the machine's
@@ -910,6 +1037,245 @@ export function mountSessionsPage(root, {
   });
 
   const toFrame = postToFrame || ((message, origin) => { frame?.contentWindow?.postMessage(message, origin); });
+
+  /**
+   * Load the framed server's page in the frame, on a ticket the app mints for
+   * this load (host.frameTicket) — or, for a server that lets the app in on
+   * nothing it holds, ask it to let this computer in instead (askToConnect).
+   * A server the app could not ask, or that did not prove it is the computer
+   * the app paired with, is said to be so (showTrouble), never framed with no
+   * ticket. An app too old to mint tickets (a bare 404), or a server that does
+   * not pair, frames the page as it is.
+   * @returns {Promise<void>} Resolves once the frame is loading, or the panel shown.
+   */
+  async function loadFrame() {
+    if (!framed || !frame) return;
+    /** @type {FrameTicket} */
+    let answer = {};
+    if (host?.frameTicket) {
+      try {
+        answer = await host.frameTicket();
+      } catch (err) {
+        if (disposed) return;
+        if (!(err instanceof ControlApiError && err.status === 404 && !err.serverMessage)) {
+          showTrouble(err instanceof ControlApiError ? errorText(err) : t('Could not connect to that server.'));
+          return;
+        }
+      }
+    }
+    if (disposed) return;
+    if (answer.pair) {
+      askToConnect();
+      return;
+    }
+    asking++;
+    codePanel.hidden = true;
+    frame.hidden = false;
+    frame.src = framedPageURL({ ...framed, ticket: answer.ticket || '' });
+  }
+
+  /**
+   * Show parts in the frame's place.
+   * @param {HTMLElement[]} parts
+   */
+  function showPanel(parts) {
+    if (!frame) return;
+    codePanel.replaceChildren(...parts);
+    frame.hidden = true;
+    frame.removeAttribute('src');
+    codePanel.hidden = false;
+  }
+
+  /**
+   * Say, in the frame's place, why the framed server's page cannot be shown,
+   * with Try again.
+   * @param {string} text
+   */
+  function showTrouble(text) {
+    if (!framed) return;
+    asking++;
+    const retry = /** @type {HTMLButtonElement} */ (el('button', { className: 'btn btn-sm btn-primary', text: t('Try again'), attrs: { type: 'button' } }));
+    retry.addEventListener('click', () => { void loadFrame(); });
+    showPanel([
+      el('h2', { className: 'ms-frame-pair-title', text: t('Can’t connect to {host}', { host: framedName(framed) }) }),
+      el('p', { className: 'ms-lan-note', text }),
+      el('p', { className: 'ms-lan-note', text: t('Check that Juggler is running there, or choose another server at the top of this window.') }),
+      el('div', { className: 'ms-frame-pair-actions' }, [retry]),
+    ]);
+  }
+
+  /**
+   * Ask the framed server to let this computer in (host.pairRequest), and
+   * show, in the frame's place, the number its owner types there to do so,
+   * waiting for the answer (host.pairRequestWait): once let in, the page is
+   * framed; turned away, or out of time, the panel says so, with Ask again.
+   * The code box stays under it all. An app that cannot ask shows the code
+   * box alone.
+   */
+  function askToConnect() {
+    if (!framed) return;
+    const { pairRequest, pairRequestWait, pairRequestCancel } = host || {};
+    const mine = ++asking;
+    if (!pairRequest || !pairRequestWait) {
+      drawPairing({ state: 'code' });
+      return;
+    }
+    drawPairing({ state: 'asking' });
+    pairRequest().then(async ({ number, expiresAt }) => {
+      if (disposed || mine !== asking) return;
+      drawPairing({ state: 'waiting', number, expiresAt, cancel: pairRequestCancel });
+      for (;;) {
+        /** @type {string} */
+        let state;
+        try {
+          ({ state } = await pairRequestWait());
+        } catch (err) {
+          if (!disposed && mine === asking) showTrouble(err instanceof ControlApiError ? errorText(err) : t('Could not connect to that server.'));
+          return;
+        }
+        if (disposed || mine !== asking) return;
+        if (state === 'pending') continue;
+        if (state === 'approved') {
+          void loadFrame();
+          return;
+        }
+        drawPairing({ state: state === 'declined' ? 'declined' : 'expired' });
+        return;
+      }
+    }, (/** @type {unknown} */ err) => {
+      if (disposed || mine !== asking) return;
+      drawPairing({ state: 'refused', error: err instanceof ControlApiError ? errorText(err) : t('Could not connect to that server.') });
+    });
+  }
+
+  /**
+   * Draw the pairing panel in a state: asking; waiting on the owner, with the
+   * number to type there and Cancel; declined, expired, withdrawn or refused,
+   * with Ask again; or the code box alone (code). The code box is under every
+   * one, for a code from the server instead.
+   * @param {{state: string, number?: string, expiresAt?: string, error?: string, cancel?: () => Promise<void>}} what
+   */
+  function drawPairing({ state, number = '', expiresAt = '', error: why = '', cancel }) {
+    if (!framed || !frame) return;
+    const where = framedName(framed);
+    /** @type {HTMLElement[]} */
+    const parts = [el('h2', { className: 'ms-frame-pair-title', text: t('Connect this computer to {host}', { host: where }) })];
+    const askAgain = () => {
+      const again = /** @type {HTMLButtonElement} */ (el('button', { className: 'btn btn-sm btn-primary', text: t('Ask again'), attrs: { type: 'button' } }));
+      again.addEventListener('click', () => { askToConnect(); });
+      return el('div', { className: 'ms-frame-pair-actions' }, [again]);
+    };
+    switch (state) {
+      case 'asking':
+        parts.push(el('p', { className: 'ms-lan-note', text: t('Asking {host} to let this computer in…', { host: where }) }));
+        break;
+      case 'waiting': {
+        const until = expiresAt ? new Date(expiresAt) : null;
+        const waiting = until && !Number.isNaN(until.getTime())
+          ? t('Waiting to be let in, until {time}.', { time: until.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) })
+          : t('Waiting to be let in.');
+        /** @type {HTMLElement[]} */
+        const row = [el('span', { className: 'ms-frame-pair-waiting', text: waiting })];
+        if (cancel) {
+          const stop = /** @type {HTMLButtonElement} */ (el('button', { className: 'btn btn-sm btn-ghost', text: t('Cancel'), attrs: { type: 'button' } }));
+          stop.addEventListener('click', () => {
+            asking++;
+            void cancel().catch(() => {});
+            drawPairing({ state: 'cancelled' });
+          });
+          row.push(stop);
+        }
+        parts.push(
+          el('p', { className: 'ms-lan-note', text: t('{host} asks each computer to be let in once. On {host}, or on a phone or computer already paired with it, open Juggler’s sessions page and type this number where it shows this computer asking to connect:', { host: where }) }),
+          // A tile a digit; read whole, its text is the number.
+          el('div', { className: 'ms-frame-pair-number' }, [...number].map((digit) => el('span', { className: 'ms-frame-pair-digit', text: digit }))),
+          el('div', { className: 'ms-frame-pair-actions ms-frame-pair-status' }, row),
+          el('p', { className: 'ms-lan-note ms-frame-pair-aside', text: t('On a computer with no screen, run juggler server approve {number} in its terminal.', { number }) }),
+        );
+        break;
+      }
+      case 'declined':
+        parts.push(el('p', { className: 'ms-lan-note', text: t('{host} turned this computer away.', { host: where }) }), askAgain());
+        break;
+      case 'expired':
+        parts.push(el('p', { className: 'ms-lan-note', text: t('No one let this computer in before the request ran out.') }), askAgain());
+        break;
+      case 'cancelled':
+        parts.push(el('p', { className: 'ms-lan-note', text: t('You withdrew the request.') }), askAgain());
+        break;
+      case 'refused':
+        parts.push(el('p', { className: 'ms-lan-note', text: why }), askAgain());
+        break;
+      default:
+        parts.push(el('p', { className: 'ms-lan-note', text: t('{host} lets in only the devices paired with it. Enter a pairing code from it: choose Pair a device in its Connectivity, or on a device already paired with it, and type the code shown with the QR code.', { host: where }) }));
+    }
+    parts.push(...codeBox(where, state !== 'code'));
+    showPanel(parts);
+    if (state === 'code') /** @type {HTMLInputElement|null} */ (codePanel.querySelector('input'))?.focus();
+  }
+
+  /**
+   * The box for a pairing code from the framed server, which the app pairs on
+   * (host.pairServer) before loading its page; nothing for an app that cannot.
+   * @param {string} where - The framed server's name.
+   * @param {boolean} aside - Under a request to connect: introduced as the other way.
+   * @returns {HTMLElement[]} Its parts.
+   */
+  function codeBox(where, aside) {
+    if (!host?.pairServer) return [];
+    const pairServer = host.pairServer;
+    const input = /** @type {HTMLInputElement} */ (el('input', {
+      className: 'field-input ms-launch-input ms-frame-pair-code',
+      attrs: {
+        type: 'text', name: 'code', autocomplete: 'one-time-code', spellcheck: 'false', autocapitalize: 'characters',
+        'aria-label': t('Pairing code'),
+        // i18n-ignore: a code's shape, which no locale translates
+        placeholder: 'K7QM-2XPA',
+      },
+    }));
+    const submit = /** @type {HTMLButtonElement} */ (el('button', { className: aside ? 'btn btn-sm btn-neutral' : 'btn btn-sm btn-primary', text: t('Pair'), attrs: { type: 'submit' } }));
+    const error = el('p', { className: 'ms-launch-error', attrs: { role: 'alert' } });
+    error.hidden = true;
+    const form = /** @type {HTMLFormElement} */ (el('form', { className: 'ms-launch ms-connect' }, [input, submit]));
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const code = input.value.trim();
+      if (!code) {
+        input.focus();
+        return;
+      }
+      submit.disabled = true;
+      error.hidden = true;
+      pairServer(code).then(() => {
+        if (!disposed) void loadFrame();
+      }, (/** @type {unknown} */ err) => {
+        if (disposed) return;
+        submit.disabled = false;
+        error.textContent = err instanceof ControlApiError ? errorText(err) : t('Could not connect to that server.');
+        error.hidden = false;
+        input.select();
+      });
+    });
+    return [
+      ...(aside
+        ? [
+          el('div', { className: 'ms-frame-pair-divider', attrs: { role: 'separator' } }, [el('span', { text: t('or') })]),
+          el('p', { className: 'ms-lan-note ms-frame-pair-label', text: t('Have a pairing code from {host}? Type it here:', { host: where }) }),
+        ]
+        : []),
+      form,
+      error,
+    ];
+  }
+
+  // The framed page loaded on a ticket asks to be loaded again on a fresh one
+  // (RELOAD_FRAME): only from the frame, at its server's origin.
+  const onFrameMessage = (/** @type {MessageEvent} */ event) => {
+    if (!frame || event.source !== frame.contentWindow || event.origin !== frameOrigin) return;
+    const data = /** @type {{type?: unknown}|null} */ (event.data);
+    if (data && typeof data === 'object' && data.type === RELOAD_FRAME) void loadFrame();
+  };
+  if (framed) window.addEventListener('message', onFrameMessage);
 
   /**
    * Show why the app would not switch servers, or clear it.
@@ -1437,7 +1803,7 @@ export function mountSessionsPage(root, {
             ? t('This page belongs to a Juggler server that has since restarted. Reload it to continue.')
             : t('Can’t reach Juggler on this machine. Trying again…'),
         }),
-        outOfDate ? button(t('Reload'), 'btn-secondary', () => window.location.reload()) : null,
+        outOfDate ? button(t('Reload'), 'btn-secondary', () => reload()) : null,
       ]));
     } else if (installedBuild || refusedForRelaunch || sessions.some((s) => s.relaunchNeeded)) {
       banner.replaceChildren(relaunchBanner());
@@ -1488,12 +1854,13 @@ export function mountSessionsPage(root, {
   /**
    * Show the sessions and recents of a snapshot, as asked for or as the
    * events stream pushed it.
-   * @param {{sessions?: Session[]|null, recents?: Partial<import('./control-api.js').Recents>|null, installedBuild?: string}} snapshot
+   * @param {{sessions?: Session[]|null, recents?: Partial<import('./control-api.js').Recents>|null, installedBuild?: string, pairRequests?: import('../js/components/connectivity/pair-requests-view.js').PairRequest[]}} snapshot
    */
   function takeSnapshot(snapshot) {
     sessions = snapshot.sessions || [];
     // Only the stream says these; a snapshot asked for leaves them as said.
     if (typeof snapshot.installedBuild === 'string') installedBuild = snapshot.installedBuild;
+    if (Array.isArray(snapshot.pairRequests)) requests?.show(snapshot.pairRequests);
     recents = {
       paths: snapshot.recents?.paths || [],
       links: snapshot.recents?.links || {},
@@ -1640,7 +2007,7 @@ export function mountSessionsPage(root, {
   return {
     refresh,
     get pending() {
-      return exposure?.pending ?? Promise.resolve();
+      return (exposure || yours)?.pending ?? Promise.resolve();
     },
     dispose() {
       disposed = true;
@@ -1651,6 +2018,7 @@ export function mountSessionsPage(root, {
       document.removeEventListener('keydown', onSwitcherKey);
       switcher?.destroy();
       window.removeEventListener('pageshow', onPageShow);
+      window.removeEventListener('message', onFrameMessage);
       window.removeEventListener('juggler:folder-dropped', onFolderDropped);
       window.removeEventListener('juggler:window-close-requested', onCloseRequested);
       for (const type of PAGE_COMMANDS) window.removeEventListener(type, onPageCommand);

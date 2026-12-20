@@ -495,6 +495,24 @@ launchctl setenv or start from a terminal):
 
 docs/network.md covers TLS-intercepting and credential-injecting proxies.
 
+**Reaching Juggler from another device.** The server accepts only this machine until LAN
+access is turned on (sessions page, Settings → Connectivity, juggler server lan on, or
+juggler serve --lan). Every other device — on the LAN, through a reverse proxy or a tunnel
+— pairs once before it can use the server, one of two ways. It can ask to connect: the
+pairing page's Ask to connect (the desktop app asks by itself) shows a two-digit number,
+and the request appears under Who can connect on the server's machine and on every device
+already paired with it, where typing that number lets it in (juggler server approve
+<number> does the same in a terminal, and juggler server requests lists who is asking).
+Or it can use a code: Pair a device, in place of each address's QR, shows a one-time code
+and the QR to scan, good for five minutes (juggler server pair prints one too), and does
+the same on a device already paired. Who can connect, in Settings → Connectivity and on the
+sessions page, lists the paired devices to rename or remove (or juggler server devices).
+With Tailscale, tailscale serve --bg 3939 (the Tailscale row runs it) lets the owner's own
+Tailscale devices in at the machine's ts.net address without pairing; everyone else pairs.
+The desktop app pairs once per server, for all its windows, and sends its credential only
+to a server that proves it is the machine it paired with. LAN access is plain HTTP.
+SECURITY.md has the full rules.
+
 ## Troubleshooting
 
 - **Logs** — not in ~/.juggler; on this platform they are written to

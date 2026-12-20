@@ -20,7 +20,7 @@ loads it, so any process on the machine — under your account or another one �
 can connect and drive the agent as you. Don't run Juggler on a machine you
 share with users you don't trust.
 
-### LAN access (opt-in, no authentication)
+### LAN access (opt-in, paired devices)
 
 LAN exposure is never a silent default. You turn it on explicitly — Start LAN
 access on the sessions page or in a session's Settings → Connectivity,
@@ -38,12 +38,43 @@ Connectivity show each address with a scannable QR code.
 
 In LAN mode:
 
-- **Any device on the network can use the agent.** There is no password, and
-  the address is no secret: it is this machine's IP and port (3939 by
-  default), which any device on the network can find. Anyone who reaches it
-  can list, open, run and stop sessions, open new ones in any folder your user
-  can read, and create folders. LAN access is machine-wide: it exposes every
-  session on the machine, not one project.
+- **Every device off this machine pairs once.** The address is no secret: it
+  is this machine's IP and port (3939 by default), which any device on the
+  network can find. A device that reaches it unpaired gets only the pairing
+  page, which pairs it one of two ways:
+  - **A one-time code** shown on this machine (Pair a device, or `juggler
+    server pair`) or on a device already paired with it (Pair a device). A
+    code is eight characters, works once, and expires after five minutes;
+    redeeming is limited to a few tries a minute.
+  - **Asking to connect.** The device shows a two-digit number, and its
+    request appears under Who can connect on this machine and on every
+    device paired with it (and in `juggler server requests`). It is let in
+    only when someone types that number there, or runs `juggler server
+    approve <number>`; the number is shown nowhere but on the device
+    itself, so approving means looking at it. A wrong number declines the
+    request. Requests last five minutes; one waits per address, eight in
+    all, and an address may ask five times a minute. Approving is open to
+    the same callers as minting a code, and mints one that only the device
+    holding the request's secret receives.
+
+  Either way, pairing gives the device its own credential, kept in an
+  HttpOnly cookie a page's script cannot read, which it presents on every
+  request from then on.
+- **A paired device can use the agent.** It can list, open, run and stop
+  sessions, open new ones in any folder your user can read, and create
+  folders. Pairing is machine-wide: a device is paired with every session on
+  the machine, not one project. A paired device can also pair further devices.
+- **Devices are listed and removed** under Who can connect in Settings →
+  Connectivity, on the sessions page, or with `juggler server devices`. The
+  list shows when each was last seen and which device added it. Removing a
+  device ends its open connections at once, and its next request is refused.
+  A device unused for 180 days is removed by itself. A remote viewer can
+  Forget this device, which unpairs only itself. Credentials are kept in
+  `~/.juggler/devices.json` (mode 0600) as hashes only.
+- **LAN access is plain HTTP.** Pairing stops people walking in; it does not
+  encrypt. Anyone who can read the network's traffic can read what a session
+  shows and replay a device's cookie. Reaching the machine over Tailscale
+  (below) is encrypted.
 - A LAN caller is always a **remote** viewer: it cannot take the in-process
   engine slot, rearrange this machine's windows (a session's stored UI
   preferences), switch LAN access, tunnels or what opens at start, or stop the
@@ -59,27 +90,59 @@ In LAN mode:
 - Shell execution, file writes, and other side-effecting tools go through the
   **UI approval flow** (see "Shell execution" below for what runs without a
   prompt). A prompt waits for a click in a connected window or browser, and
-  every connected client sees and can answer it — so anyone you give the URL
-  to can approve tool calls.
+  every connected client sees and can answer it — so every device you pair
+  can approve tool calls.
 
 ### Behind a reverse proxy (opt-in, by name)
 
 The server refuses requests whose `Host` is a public DNS name. That stops
 DNS rebinding, where a page on a domain the attacker controls points that
-domain at your machine. A reverse proxy on the same machine, such as
-`tailscale serve` or caddy, forwards its own public name as `Host`, so you
-name it explicitly: `--allow-host <name>` (repeatable), or
+domain at your machine. A reverse proxy on the same machine, such as caddy,
+forwards its own public name as `Host`, so you name it explicitly (this
+machine's own Tailscale name is the exception, below): `--allow-host <name>` (repeatable), or
 `connectivity.allowedHosts` in `~/.juggler/settings.json`. Only exact names
 are accepted, never wildcards. Name only a host whose DNS you control.
 
 The proxy connects over loopback, but a request arriving that way under an
 allowed name is treated as a **remote** viewer, with a LAN caller's limits
-(above). Like any caller, it is handed the control token with the sessions
-page and a session's API token with that session's page: the tokens stop
-drive-by pages, not someone who can reach the proxy. LAN access is still
-opt-in: the name only lets requests through the proxy itself, not a LAN client
-that sends it. Anyone who can reach the proxy can drive the agent, so its
-access control (your tailnet, for example) is the access control.
+(above), and pairs like one: each device that reaches the server through the
+proxy pairs once, with a code or by asking to connect. The server cannot tell whether a proxy strips
+identity headers a client forged, so it believes none, except `tailscale
+serve`'s under the exact conditions below. The proxy's own access control is
+an extra layer, not the only one. LAN access is still opt-in: the name only
+lets requests through the proxy itself, not a LAN client that sends it.
+
+A remote caller's sessions page never carries the machine's control token:
+it carries a grant, minted for that page load and bound to the device that
+loaded it, which stops working when the device is removed.
+
+### Tailscale
+
+While Tailscale is running on this machine, its own MagicDNS name
+(`<machine>.<tailnet>.ts.net`) is allowed as a host without `--allow-host`;
+no other tailnet name is. `tailscale serve --bg 3939`, which Settings →
+Connectivity and the sessions page offer to run, then publishes the server on
+your tailnet over HTTPS without opening it to the physical network.
+
+- **Your own devices connect without pairing** through serve: a request whose
+  `Tailscale-User-Login` header is the login this machine is signed in to
+  Tailscale with (read from `tailscale status --json` every minute) is let in
+  as you. The header is believed only when the request arrived on loopback,
+  under this machine's own MagicDNS name, and is not a Funnel request. Serve
+  removes any copy a client sent before setting its own, and only a process
+  on this machine can make a loopback request, which can read the control
+  token anyway.
+- **Everyone else pairs:** people the machine is shared with (their own
+  login), tagged devices, Funnel callers, every caller on a machine that is
+  itself tagged, and anyone using the machine's tailnet address
+  (`100.x.y.z:3939` or its MagicDNS name on the server's port) with LAN access
+  on, who is an ordinary LAN caller.
+- **"Let my own Tailscale devices in without pairing"** in Settings →
+  Connectivity turns this off, so serve's callers pair too; it is changed
+  from this machine only. Serve names the login, not the device, so a lost
+  device is removed in Tailscale's admin console. Turning the switch off, or
+  the machine's Tailscale login changing, ends the connections let in that
+  way.
 
 ### WAN access (not in this build)
 
@@ -89,9 +152,10 @@ expose a tunnel-mode registry seam through which a wrapping distribution can
 register WAN transports (the official binaries do). A tunnel is opened only from
 this machine, one at a time. None is open when the server starts unless
 `--tunnel` names one, or a mode is saved to start with it
-(`connectivity.wanOnLaunch`, chosen from this machine only). Like LAN access, a
-tunnel has no password: its link is the grant, and anyone who has it can use
-every session on the machine, so share it as you would a password. Anything
+(`connectivity.wanOnLaunch`, chosen from this machine only). A tunnel's link
+alone grants nothing: like a LAN caller, every device that arrives through one
+pairs once before it can use the server, and a removed device is
+refused there too. Anything
 arriving through one is subject to the same invariants this codebase enforces
 for every remote caller: it is tagged as remote ingress, admitted only while
 that tunnel is open, reaches sessions only as a viewer, and is refused the
@@ -123,6 +187,22 @@ page be framed only by a page on the viewer's own loopback, and this machine's
 page frames only the server the window is on. A server too old to be framed is
 shown in the whole window instead, with the same limits.
 
+A server that asks devices to pair is paired with once per server: this
+machine's sessions page asks that server to let this computer in, showing
+the number to type there, or takes a code from it, and the app keeps the
+credential it gets in `~/.juggler/paired-servers.json` (mode 0600), never
+handing it to a page. The framed page and every window on that server are
+let in on a one-time ticket the app asks the server for, good for 60
+seconds. A window that lands on the server's own pairing page hands pairing
+to the app, so the computer is paired once rather than per window.
+
+The app keeps each credential under the other server's machine id, which
+any host on the network can claim. So before it sends a credential, the app
+has the server prove the id: the server signs a fresh nonce, bound to the
+address the app dialled, with the identity key whose certificate's SHA-256 is
+the id. A server that cannot prove it is sent nothing, and the window says
+so.
+
 The servers Change server lists as found on your network are the ones
 announcing themselves there (a server does while its LAN access is on), and
 anyone on the network can make such an announcement. So the app lists a server
@@ -132,8 +212,9 @@ its name, and connects to it only when you choose it.
 ### Sessions share one origin (by design)
 
 Every session's UI is served from the server's own address, under its
-project's link `/p/<key>/`, and the sessions page at `/` carries the server's control token
-for whoever may load it — on the LAN, through a proxy or a tunnel too. To the
+project's link `/p/<key>/`, and the sessions page at `/` carries the server's
+control token for a viewer on this machine, or a grant tied to the device for
+one elsewhere (a paired device, or your own Tailscale login). To the
 browser they are all one origin. So script
 running in any session's page — for example an extension you installed in
 `~/.juggler/extensions` — can read the sessions page and other sessions'
@@ -149,6 +230,13 @@ previews (and any project file opened from its URL), and the frame that runs
 untrusted JavaScript for the agent, load sandboxed without same-origin access,
 so they do not share the origin. A preview can still read the session token in
 its own URL and carry it off in a URL it loads an image or script from.
+
+A web preview (a dev server a session shows through `/p/<key>/preview/`) is
+framed sandboxed, so its requests carry no device cookie. The server admits
+them on the preview secret in their address alone, which only someone who
+could open the session ever sees, and which reaches the previewed dev server,
+not the agent. So a removed device that kept a preview's address can still
+reach that preview until the session restarts.
 
 ## What the agent can do
 
@@ -194,12 +282,17 @@ extension's hook can allow one.
 The agent can do anything your user can do on this machine, and widening the
 server's network exposure is one of those things. The server lets any caller
 on this machine turn LAN access or a tunnel on, choose what opens when it
-starts, and shut it down, provided it presents the control token. That token
+starts, mint pairing codes, approve a device asking to connect (`juggler
+server approve`, given the number the device shows), pair a device outright
+(`juggler server devices add`, which prints its credential), and shut it
+down, provided it presents
+the control token. That token
 is in `~/.juggler/server.json`, readable only by your user — which includes
 every command the agent runs — and in the sessions page the server hands any
 caller on this machine. So an agent turn, for example one steered by a
 prompt injection in content it reads, can turn on LAN access or a tunnel,
-exposing every session on the machine, and read back the link.
+exposing every session on the machine, read back the link, and pair a device
+of its own choosing. Every device it pairs appears under Who can connect.
 
 What stands in the way:
 

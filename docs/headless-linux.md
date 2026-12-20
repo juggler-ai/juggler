@@ -61,8 +61,23 @@ instead, for a reverse proxy or firewall rule that names the port.
 Without it the server accepts connections from this machine only. LAN access is
 off whenever the server starts, unless `--lan` or the saved
 `connectivity.lanOnLaunch` in `~/.juggler/settings.json` turns it on, and
-`juggler server lan on|off` switches it while it runs. There is no password: anyone who can reach the address can use
-the server, so turn it on only on networks you trust. While LAN access is on,
+`juggler server lan on|off` switches it while it runs. Each device pairs once
+before it can use the server, one of two ways:
+
+- **It asks to connect.** A browser's pairing page has **Ask to connect**, and
+  the desktop app asks by itself. The device then shows a two-digit number,
+  and the server's log names the request. Run `juggler server approve
+  <number>` with the number the device shows (`juggler server requests` lists
+  who is asking), or type it under Who can connect on any device already
+  paired with the server. Once one device is paired, the rest can be let in
+  from it, with no terminal.
+- **It uses a code.** `juggler server pair` prints a one-time code, good for
+  five minutes, with the addresses to use it at and a QR code of the first.
+
+`juggler server devices` lists the paired devices and removes them
+(`juggler server devices add <name>` pairs a script, printing a credential it
+sends as `Authorization: Bearer …`). LAN access is plain HTTP, so turn it on
+only on networks you trust. While LAN access is on,
 the server also announces itself on the network (as `_juggler._tcp`, under this
 machine's name), so the desktop app on another computer lists it to connect to.
 
@@ -97,7 +112,12 @@ If the server isn't answering when the app starts, the window says so and
 offers **Try again** or **Cancel**; Cancel shows this computer's own page
 instead, and stops the app reopening that server. The server must have LAN access on (see
 above), and an address it doesn't recognise as local, such as a public DNS
-name, must be listed under `connectivity.allowedHosts` in its settings.
+name, must be listed under `connectivity.allowedHosts` in its settings. The
+first time the app connects to it, the window asks the server to let this
+computer in and shows a number: run `juggler server approve <number>` on the
+server, or type the number under Who can connect on a device already paired
+with it. A code from `juggler server pair` works too, typed into the box
+below. The app keeps the pairing from then on.
 
 `juggler-app --url <address>` opens a one-off window onto a server, which the
 app doesn't reopen next time.
@@ -196,4 +216,7 @@ docker run -it -p 3939:3939 -v "$PWD:/work" -w /work juggler
 The image runs `juggler serve --lan`: the port mapping reaches the server from
 outside the container, which it counts as the LAN. The container boundary takes
 the place of the localhost-only default, so don't publish the port beyond
-networks you trust.
+networks you trust. Your browser pairs once: choose **Ask to connect** on the
+pairing page, then run `docker exec <container> juggler server approve
+<number>` with the number it shows (or `docker exec <container> juggler server
+pair` for a code).

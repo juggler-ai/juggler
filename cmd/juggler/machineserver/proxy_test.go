@@ -88,10 +88,16 @@ func TestSessionProxyKeepsALinksQuery(t *testing.T) {
 
 // asCaller serves h as if every request came from addr. A test server listens
 // on loopback, so this is the only way a test can put a caller off loopback in
-// front of the proxy.
+// front of the proxy. The caller is a paired one: a request with no
+// Authorization of its own presents pairedCaller's, which a caller on this
+// machine is never asked for. (The gate's own tests send exactly what they
+// mean to, through gateCall.)
 func asCaller(addr string, h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.RemoteAddr = addr
+		if r.Header.Get("Authorization") == "" {
+			r.Header.Set("Authorization", pairedCaller.Get("Authorization"))
+		}
 		h.ServeHTTP(w, r)
 	})
 }

@@ -5,6 +5,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"juggler/cmd/juggler/core"
+	"juggler/cmd/juggler/remoteauth"
 	"juggler/cmd/juggler/tunnel"
 	"juggler/internal/ingress"
 )
@@ -84,11 +86,14 @@ const supervisorIngressKind = "machine-server"
 // can read the secret back.
 //
 // Alongside the secret, the supervisor says how the caller reached it
-// (ingress.KindHeader), from where (ingress.AddrHeader), and who its transport
-// says it is (ingress.UserHeader). Those are believed only with the secret,
-// and only for display: a LAN caller is listed by its address and a tunnel's
-// by its name (see clientInfoFromRequest), while the request stays remote
-// ingress. Nothing is granted on a name.
+// (ingress.KindHeader), from where (ingress.AddrHeader), and who it is
+// (ingress.UserHeader, remoteauth.Forwarded): the caller its credential proved
+// to the supervisor, and who its transport says it is. Those are believed
+// only with the secret, which already vouches for the supervisor, and the
+// caller is trusted as the supervisor's word (RemoteCaller). A LAN caller is
+// listed by its address, and every caller by its credential's name or else
+// its transport's (see clientInfoFromRequest), while the request stays remote
+// ingress whoever the caller is.
 func (s *Server) supervisorIngressMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got := r.Header.Get(ingress.Header)
@@ -105,7 +110,11 @@ func (s *Server) supervisorIngressMiddleware(next http.Handler) http.Handler {
 			if ip := supervisedLANCallerIP(kind, addr); ip != "" {
 				r = r.WithContext(context.WithValue(r.Context(), supervisedLANCallerKey{}, ip))
 			}
-			if name := supervisedCallerName(user); name != "" {
+			who := supervisedCaller(user)
+			if who.Caller != nil {
+				r = remoteauth.WithCaller(r, *who.Caller)
+			}
+			if name := cmp.Or(callerName(who.Caller), who.Name); name != "" {
 				r = r.WithContext(context.WithValue(r.Context(), supervisedCallerNameKey{}, name))
 			}
 		}
@@ -129,21 +138,41 @@ func supervisedIngressKind(kind string) string {
 }
 
 // supervisedCallerNameKey carries, on a request the supervisor vouched for,
-// the caller's name as its transport gave it. Read by clientInfoFromRequest.
+// the caller's name: its credential's, else its transport's. Read by
+// clientInfoFromRequest.
 type supervisedCallerNameKey struct{}
 
-// supervisedCallerName returns the display name in a vouched-for caller's
-// identity (tunnel.CallerIdentity, as JSON), or "" for none or one that does
-// not parse.
-func supervisedCallerName(user string) string {
-	if user == "" {
+// supervisedCaller returns what the supervisor said of a vouched-for caller
+// (remoteauth.Forwarded, as JSON): nothing for none or one that does not
+// parse, and no caller for one that is not Valid.
+func supervisedCaller(user string) remoteauth.Forwarded {
+	var who remoteauth.Forwarded
+	if user == "" || json.Unmarshal([]byte(user), &who) != nil {
+		return remoteauth.Forwarded{}
+	}
+	if who.Caller != nil && !who.Caller.Valid() {
+		who.Caller = nil
+	}
+	return who
+}
+
+// callerName is how a recognised caller is shown, or "" for none.
+func callerName(c *remoteauth.Caller) string {
+	if c == nil {
 		return ""
 	}
-	var who tunnel.CallerIdentity
-	if err := json.Unmarshal([]byte(user), &who); err != nil {
-		return ""
+	return c.Name()
+}
+
+// RemoteCaller returns who a remote caller is, as the machine server that
+// vouched for it recognised it: the principal it acts as and the credential
+// that proved it. A request the machine server did not vouch for — a local
+// one, a session with no machine server — has none.
+func RemoteCaller(r *http.Request) (remoteauth.Caller, bool) {
+	if !isRemoteIngress(r) {
+		return remoteauth.Caller{}, false
 	}
-	return who.Name
+	return remoteauth.CallerOf(r)
 }
 
 // supervisedLANCallerKey carries, on a request the supervisor vouched for, the
@@ -211,6 +240,7 @@ func isRemotePeer(r *http.Request) bool {
 // connect time. Presentational only.
 func clientInfoFromRequest(r *http.Request) ClientInfo {
 	info := ClientInfo{UserAgent: r.UserAgent(), ConnectedAt: time.Now().UnixMilli()}
+	info.Name, _ = r.Context().Value(supervisedCallerNameKey{}).(string)
 	if ip, ok := r.Context().Value(supervisedLANCallerKey{}).(string); ok {
 		info.Origin = "lan"
 		info.Detail = ip
@@ -219,7 +249,11 @@ func clientInfoFromRequest(r *http.Request) ClientInfo {
 	if kind := RemoteIngressKind(r); kind != "" {
 		info.Origin = "remote"
 		info.Detail = remoteTransportLabel(kind)
-		info.Name, _ = r.Context().Value(supervisedCallerNameKey{}).(string)
+		// The owner's own Tailscale login, through tailscale serve, is the
+		// one proxy the machine server believes about who is calling.
+		if caller, ok := remoteauth.CallerOf(r); ok && caller.Credential.Kind == remoteauth.Tailscale {
+			info.Detail = "Tailscale"
+		}
 		return info
 	}
 	if isLoopbackAddr(r.RemoteAddr) {

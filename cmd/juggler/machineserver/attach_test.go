@@ -208,7 +208,8 @@ func TestAClientThatStopsBeatingSeesItsAttachmentEnd(t *testing.T) {
 	waitAttached(t, s, 1)
 }
 
-// TestRemoteCallersCannotAttach checks both direct LAN and allowed-host ingress.
+// TestRemoteCallersCannotAttach checks both direct LAN and allowed-host
+// ingress, for a caller that is paired.
 func TestRemoteCallersCannotAttach(t *testing.T) {
 	allowed, err := hostcheck.NewAllowList([]string{"box.tailnet.ts.net"})
 	if err != nil {
@@ -224,6 +225,7 @@ func TestRemoteCallersCannotAttach(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "http://"+c.host+"/api/server/attach", nil)
 			req.RemoteAddr = c.addr
 			req.Header.Set(TokenHeader, testToken)
+			req.Header.Set("Authorization", pairedCaller.Get("Authorization"))
 			ctx, cancel := context.WithCancel(req.Context())
 			cancel() // A wrongly admitted held route must not wedge this assertion.
 			w := httptest.NewRecorder()

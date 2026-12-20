@@ -267,8 +267,9 @@ func (b *bridge) dispatch(chunks *reassembler, data []byte) {
 		data = whole
 	}
 	var head struct {
-		Type string `json:"type"`
-		Path string `json:"path"`
+		Type    string            `json:"type"`
+		Path    string            `json:"path"`
+		Headers map[string]string `json:"headers"`
 	}
 	_ = json.Unmarshal(data, &head)
 	switch head.Type {
@@ -290,16 +291,23 @@ func (b *bridge) dispatch(chunks *reassembler, data []byte) {
 			jlog.Info("WebRTC: ignoring a second WebSocket on one link")
 			return
 		}
-		go b.runWebSocket(head.Path)
+		go b.runWebSocket(head.Path, head.Headers)
 	default:
 		b.queueForWS(message{data: data})
 	}
 }
 
-// runWebSocket opens the link's WebSocket at path and pipes it to the channel
-// both ways until either end goes, which ends the link: the page recovers by
-// connecting afresh.
-func (b *bridge) runWebSocket(path string) {
+// wsForwarded are the headers an open frame may pass on to the WebSocket's
+// opening request: the credential a server that admits paired devices only
+// asks for, which the guest's page cannot set on a socket itself. Nothing
+// else: the request names the link's own Host and Origin, and carries no
+// cookie, as an HTTP request over the link never does either.
+var wsForwarded = map[string]bool{"Authorization": true}
+
+// runWebSocket opens the link's WebSocket at path, with what of headers
+// wsForwarded admits, and pipes it to the channel both ways until either end
+// goes, which ends the link: the page recovers by connecting afresh.
+func (b *bridge) runWebSocket(path string, headers map[string]string) {
 	defer b.close()
 	defer b.survive("the WebSocket")
 	if !strings.HasPrefix(path, "/") {
@@ -311,6 +319,11 @@ func (b *bridge) runWebSocket(path string) {
 		HandshakeTimeout: 30 * time.Second,
 	}
 	header := http.Header{"Origin": {"http://" + b.to.host}}
+	for k, v := range headers {
+		if k = http.CanonicalHeaderKey(k); wsForwarded[k] {
+			header.Set(k, v)
+		}
+	}
 	conn, resp, err := dialer.DialContext(b.ctx, "ws://"+b.to.host+path, header)
 	if resp != nil && resp.Body != nil {
 		_ = resp.Body.Close()

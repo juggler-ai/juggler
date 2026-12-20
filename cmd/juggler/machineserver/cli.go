@@ -5,21 +5,24 @@
 package machineserver
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"text/tabwriter"
 	"time"
 
+	"juggler/internal/qrsvg"
 	"juggler/internal/userpaths"
 )
 
 // The command line's view of the machine server: `juggler server
-// status|sessions|stop|lan|tunnel` and `juggler open <project>`. Each finds the running
+// status|sessions|stop|relaunch|lan|tunnel|pair|requests|approve|devices` and `juggler open <project>`. Each finds the running
 // server the way any client on this machine does (Connect) and drives the
 // control API. None starts a server.
 
@@ -46,14 +49,31 @@ Commands:
   relaunch               Stop the server and every session, and start it again
                          from the build installed now, as it was run.
   lan [on|off]           Show LAN access, or switch it. While it is on, other
-                         devices on this network can use the server, with no
-                         password. A server starts with it off, unless serve
-                         --lan or Settings → Connectivity says to start it.
+                         devices on this network reach the server, and each
+                         pairs once (server pair, or server approve when it
+                         asks) before it can use it. A server starts with it
+                         off, unless serve --lan or Settings → Connectivity
+                         says to start it.
   tunnel [<mode>|off]    Show the tunnel and the modes this build has, or open
                          one in a mode, or close it. While one is open, anyone
-                         with its link can use the server, with no password.
-                         A server starts with none open, unless serve --tunnel
-                         or Settings → Connectivity names one.
+                         with its link reaches the server, and each device
+                         pairs once before it can use it. A server starts
+                         with none open, unless serve --tunnel or Settings →
+                         Connectivity names one.
+  pair [--next <path>]   Print a code that pairs another device with this
+                         server, good once for five minutes, with the
+                         addresses to use it at and a QR code of the first.
+                         Once paired, the device opens <path> (default /).
+  requests               List the devices asking to connect.
+  approve <number>       Let in the device asking to connect whose screen
+                         shows <number>.
+  devices [list]         List the devices paired with this server.
+  devices add <name>     Pair a device with no code, and print its credential
+                         once, for a script to send as a Bearer token.
+  devices rename <id> <name>
+                         Rename a paired device.
+  devices remove <id>|--all
+                         Unpair one device, or every one.
 `
 
 // RunServerCommand runs `juggler server <verb>` and returns its exit code.
@@ -101,6 +121,28 @@ func RunServerCommand(args []string, env CLIEnv) int {
 			return 2
 		}
 		return cliTunnel(env, rest)
+	case "pair":
+		fs := flag.NewFlagSet("server pair", flag.ContinueOnError)
+		fs.SetOutput(env.Stderr)
+		next := fs.String("next", "/", "The path the paired device opens")
+		if err := fs.Parse(rest); err != nil || fs.NArg() > 0 {
+			return 2
+		}
+		return cliPair(env, *next)
+	case "devices":
+		return cliDevices(env, rest)
+	case "requests":
+		if len(rest) > 0 {
+			fmt.Fprint(env.Stderr, serverUsage)
+			return 2
+		}
+		return cliRequests(env)
+	case "approve":
+		if len(rest) != 1 {
+			fmt.Fprint(env.Stderr, serverUsage)
+			return 2
+		}
+		return cliApprove(env, rest[0])
 	default:
 		fmt.Fprintf(env.Stderr, "juggler server: unknown command %q\n\n%s", verb, serverUsage)
 		return 2
@@ -315,7 +357,7 @@ func cliLAN(env CLIEnv, args []string) int {
 		fmt.Fprintln(env.Stdout, "LAN access is off: the server accepts connections from this machine only.")
 		return 0
 	}
-	fmt.Fprintln(env.Stdout, "LAN access is on, with no password: anyone on this network can use the server.")
+	fmt.Fprintln(env.Stdout, "LAN access is on: devices on this network reach the server, and each pairs once: it asks to connect (juggler server approve), or uses a code (juggler server pair).")
 	if len(st.URLs) == 0 {
 		fmt.Fprintln(env.Stdout, "This machine has no LAN address right now.")
 	}
@@ -347,7 +389,7 @@ func cliTunnel(env CLIEnv, args []string) int {
 	if st.Running == nil {
 		fmt.Fprintln(env.Stdout, "The tunnel is off.")
 	} else {
-		fmt.Fprintln(env.Stdout, "A tunnel is open, with no password: anyone with its link can use the server.")
+		fmt.Fprintln(env.Stdout, "A tunnel is open: anyone with its link reaches the server, and each device pairs once: it asks to connect (juggler server approve), or uses a code (juggler server pair).")
 		fmt.Fprintf(env.Stdout, "  %s\n", st.Running.URL)
 	}
 	if len(args) > 0 {
@@ -368,6 +410,173 @@ func cliTunnel(env CLIEnv, args []string) int {
 	}
 	if err := tw.Flush(); err != nil {
 		return cliFail(env, "server tunnel", err)
+	}
+	return 0
+}
+
+// cliPair mints a pairing code that sends its device on to next, and prints
+// it, each address to use it at, and a QR code of the first.
+func cliPair(env CLIEnv, next string) int {
+	c, err := Connect(ConnectOptions{})
+	if err != nil {
+		return cliFail(env, "server pair", err)
+	}
+	var code mintedCodeResponse
+	if err := c.do(http.MethodPost, "/pairing", map[string]string{"next": next}, &code); err != nil {
+		return cliFail(env, "server pair", err)
+	}
+	fmt.Fprintf(env.Stdout, "Pairing code: %s  (works once, until %s)\n", code.Display, code.ExpiresAt.Local().Format(time.Kitchen))
+	if len(code.Links) == 0 {
+		fmt.Fprintln(env.Stdout, "No other device can reach this server yet: LAN access is off and no tunnel is open.\n"+
+			"Turn one on (juggler server lan on, or juggler server tunnel <mode>), then run this again.")
+		return 0
+	}
+	fmt.Fprintln(env.Stdout, "On the other device, open:")
+	for _, l := range code.Links {
+		via := l.Via
+		if l.Interface != "" {
+			via += ", " + l.Interface
+		}
+		fmt.Fprintf(env.Stdout, "  %s  (%s)\n", l.URL, via)
+	}
+	if qr, err := qrsvg.Text(code.Links[0].URL); err == nil {
+		fmt.Fprintf(env.Stdout, "\nOr scan the first with its camera:\n\n%s", qr)
+	}
+	var asking requestsResponse
+	if err := c.do(http.MethodGet, "/pair-requests", nil, &asking); err == nil && len(asking.Requests) > 0 {
+		fmt.Fprintln(env.Stdout, "\nAlready asking to connect:")
+		printRequests(env.Stdout, asking.Requests)
+	}
+	return 0
+}
+
+// cliRequests lists the devices asking to connect, never their numbers: the
+// number to approve one with is the one its own screen shows.
+func cliRequests(env CLIEnv) int {
+	c, err := Connect(ConnectOptions{})
+	if err != nil {
+		return cliFail(env, "server requests", err)
+	}
+	var asking requestsResponse
+	if err := c.do(http.MethodGet, "/pair-requests", nil, &asking); err != nil {
+		return cliFail(env, "server requests", err)
+	}
+	if len(asking.Requests) == 0 {
+		fmt.Fprintln(env.Stdout, "No device is asking to connect.")
+		return 0
+	}
+	printRequests(env.Stdout, asking.Requests)
+	return 0
+}
+
+// printRequests writes the requests, a line each, and how to let one in.
+func printRequests(out io.Writer, list []pairRequestView) {
+	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "DEVICE\tADDRESS\tVIA\tASKED")
+	for _, q := range list {
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s ago\n", q.Name, q.Addr, viaName(q.Via), time.Since(q.CreatedAt).Round(time.Second))
+	}
+	_ = tw.Flush()
+	fmt.Fprintln(out, "To let one in, run juggler server approve <number>, with the number its screen shows.")
+}
+
+// cliApprove lets in the device asking to connect whose screen shows number.
+func cliApprove(env CLIEnv, number string) int {
+	c, err := Connect(ConnectOptions{})
+	if err != nil {
+		return cliFail(env, "server approve", err)
+	}
+	var let pairedDevice
+	if err := c.do(http.MethodPost, "/pair-requests/approve", map[string]string{"number": number}, &let); err != nil {
+		return cliFail(env, "server approve", err)
+	}
+	fmt.Fprintf(env.Stdout, "Let in %s: it pairs now, and connects.\n", let.Name)
+	return 0
+}
+
+// cliDevices lists, adds, renames or removes paired devices.
+func cliDevices(env CLIEnv, args []string) int {
+	verb := "list"
+	if len(args) > 0 {
+		verb, args = args[0], args[1:]
+	}
+	var method, path string
+	var body any
+	switch {
+	case verb == "list" && len(args) == 0:
+		method, path = http.MethodGet, "/devices"
+	case verb == "add" && len(args) == 1:
+		method, path, body = http.MethodPost, "/devices", map[string]string{"name": args[0]}
+	case verb == "rename" && len(args) == 2:
+		method, path, body = http.MethodPut, "/devices/"+url.PathEscape(args[0]), map[string]string{"name": args[1]}
+	case verb == "remove" && len(args) == 1 && args[0] == "--all":
+		method, path = http.MethodDelete, "/devices"
+	case verb == "remove" && len(args) == 1:
+		method, path = http.MethodDelete, "/devices/"+url.PathEscape(args[0])
+	default:
+		fmt.Fprint(env.Stderr, serverUsage)
+		return 2
+	}
+	c, err := Connect(ConnectOptions{})
+	if err != nil {
+		return cliFail(env, "server devices", err)
+	}
+	switch verb {
+	case "list":
+		var list devicesResponse
+		if err := c.do(method, path, nil, &list); err != nil {
+			return cliFail(env, "server devices", err)
+		}
+		return printDevices(env, list.Devices)
+	case "add":
+		var added addedDeviceResponse
+		if err := c.do(method, path, body, &added); err != nil {
+			return cliFail(env, "server devices", err)
+		}
+		fmt.Fprintf(env.Stdout, "Paired %q (%s). Its credential, shown this once — send it as \"Authorization: Bearer <credential>\":\n%s\n",
+			added.Device.Name, added.Device.ID, added.Credential)
+	case "rename":
+		if err := c.do(method, path, body, nil); err != nil {
+			return cliFail(env, "server devices", err)
+		}
+		fmt.Fprintf(env.Stdout, "Renamed %s to %q.\n", args[0], args[1])
+	default:
+		var removed struct {
+			Removed int `json:"removed"`
+		}
+		if err := c.do(method, path, nil, &removed); err != nil {
+			return cliFail(env, "server devices", err)
+		}
+		if args[0] == "--all" {
+			fmt.Fprintf(env.Stdout, "Removed %d paired devices.\n", removed.Removed)
+		} else {
+			fmt.Fprintf(env.Stdout, "Removed %s.\n", args[0])
+		}
+	}
+	return 0
+}
+
+// printDevices prints the paired devices as a table.
+func printDevices(env CLIEnv, list []deviceView) int {
+	if len(list) == 0 {
+		fmt.Fprintln(env.Stdout, "No devices are paired with this server (juggler server pair pairs one).")
+		return 0
+	}
+	tw := tabwriter.NewWriter(env.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "ID\tNAME\tLAST SEEN\tADDED FROM\tREMOVED IF UNUSED BY")
+	for _, d := range list {
+		seen := "never"
+		if d.LastSeenAt != nil {
+			seen = time.Since(*d.LastSeenAt).Round(time.Minute).String() + " ago"
+			if d.LastSeenVia != "" {
+				seen += " (" + d.LastSeenVia + ")"
+			}
+		}
+		from := cmp.Or(d.AddedByName, "this computer")
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", d.ID, d.Name, seen, from, d.ExpiresAt.Local().Format(time.DateOnly))
+	}
+	if err := tw.Flush(); err != nil {
+		return cliFail(env, "server devices", err)
 	}
 	return 0
 }

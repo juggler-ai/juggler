@@ -15,6 +15,7 @@ import (
 
 	"github.com/gorilla/mux"
 
+	"juggler/cmd/juggler/remoteauth"
 	"juggler/internal/basepath"
 	"juggler/internal/ingress"
 )
@@ -89,6 +90,20 @@ func TestSessionExposureIsTheMachineServers(t *testing.T) {
 		{http.MethodPut, "/api/connectivity/launch", `{"lanOnLaunch":true}`, "/api/server/launch"},
 		// Who started the machine server, which the tab says beside them.
 		{http.MethodGet, "/api/connectivity/server", "", "/api/server/status"},
+		// Who can connect: pairing a device, the paired devices, and the
+		// owner's own Tailscale.
+		{http.MethodPost, "/api/connectivity/pairing", `{"next":"/p/k/"}`, "/api/server/pairing"},
+		{http.MethodGet, "/api/connectivity/devices", "", "/api/server/devices"},
+		{http.MethodDelete, "/api/connectivity/devices", "", "/api/server/devices"},
+		{http.MethodPut, "/api/connectivity/devices/d1", `{"name":"Phone"}`, "/api/server/devices/d1"},
+		{http.MethodDelete, "/api/connectivity/devices/d1", "", "/api/server/devices/d1"},
+		{http.MethodGet, "/api/connectivity/tailscale", "", "/api/server/tailscale"},
+		{http.MethodPut, "/api/connectivity/tailscale", `{"owner":false}`, "/api/server/tailscale"},
+		{http.MethodPost, "/api/connectivity/tailscale/serve", "", "/api/server/tailscale/serve"},
+		// Devices asking to connect, and answering them.
+		{http.MethodGet, "/api/connectivity/pair-requests", "", "/api/server/pair-requests"},
+		{http.MethodPost, "/api/connectivity/pair-requests/approve", `{"id":"r1","number":"47"}`, "/api/server/pair-requests/approve"},
+		{http.MethodPost, "/api/connectivity/pair-requests/decline", `{"id":"r1"}`, "/api/server/pair-requests/decline"},
 	} {
 		*calls = nil
 		rec := httptest.NewRecorder()
@@ -211,5 +226,35 @@ func TestWayInIsTheViewersOwn(t *testing.T) {
 	running = "other"
 	if got, body := wayIn(MarkRemoteIngress(localRequest(http.MethodGet, "/api/connectivity/ways-in", ""), testTunnelMode)); len(got) != 0 {
 		t.Errorf("a viewer of a closed tunnel was told another's link: %s", body)
+	}
+}
+
+// TestConnectivityNamesTheRemoteViewer: a viewer off this machine is told who
+// the machine server recognised it as — its credential's kind, id and name —
+// so its Settings can show it its own row: Forget this device for a paired
+// device, the login for the owner's Tailscale. A viewer here is told nothing.
+func TestConnectivityNamesTheRemoteViewer(t *testing.T) {
+	addr, _ := standInSupervisor(t)
+	s := connectivityServer(t, addr)
+	you := func(r *http.Request) map[string]any {
+		rec := httptest.NewRecorder()
+		s.router.ServeHTTP(rec, r)
+		var got map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); rec.Code != http.StatusOK || err != nil {
+			t.Fatalf("GET /api/connectivity: %d %s", rec.Code, rec.Body)
+		}
+		v, _ := got["you"].(map[string]any)
+		return v
+	}
+	phone := remoteauth.Caller{
+		Principal:  remoteauth.Principal{ID: "owner-1", Kind: remoteauth.Owner},
+		Credential: remoteauth.Credential{ID: "d1", Kind: remoteauth.Device, Name: "iPhone · Safari"},
+	}
+	got := you(remoteauth.WithCaller(remoteRequest(http.MethodGet, "/api/connectivity", ""), phone))
+	if got["kind"] != "device" || got["id"] != "d1" || got["name"] != "iPhone · Safari" {
+		t.Errorf("a paired phone is told %v; want its device, id and name", got)
+	}
+	if got := you(localRequest(http.MethodGet, "/api/connectivity", "")); got != nil {
+		t.Errorf("a viewer on this machine is told %v", got)
 	}
 }

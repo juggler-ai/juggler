@@ -35,7 +35,6 @@ const QR = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 21 21"><g fill=
 
 /** The QR of a session's own link, told apart from the machine's by its size. */
 const SESSION_QR = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 25 25"><g fill="currentColor"><rect x="1" y="1" width="5" height="1"/></g></svg>';
-const SESSION_QR_BOX = '0 0 25 25';
 
 /**
  * Which drawing a QR box holds: its SVG's viewBox.
@@ -54,10 +53,11 @@ const lanURL = (root) => ({ url: root, interface: 'en0', qr: QR, session: { url:
 
 /**
  * A stand-in for the session's connectivity routes, recording each call.
- * @param {{exposure: boolean, clients?: any[], wayIn?: any, machine?: string, server?: any, lan?: any, tunnel?: any, launch?: any, holdLaunchRead?: Promise<void>, onLaunchRead?: (v?: any) => void, fail?: string}} state -
+ * @param {{exposure: boolean, clients?: any[], wayIn?: any, machine?: string, server?: any, lan?: any, tunnel?: any, launch?: any, holdLaunchRead?: Promise<void>, onLaunchRead?: (v?: any) => void, fail?: string, you?: any, minted?: any, devices?: any[], tailscale?: any}} state -
  *   What the routes answer; `clients` is the viewer list, `wayIn` a remote viewer's own way in, `machine`
  *   the server's computer's name, `fail` names a path whose PUT fails, `holdLaunchRead` holds each launch
- *   read's answer, and `onLaunchRead` is told when one is asked.
+ *   read's answer, and `onLaunchRead` is told when one is asked. `you` is who a remote viewer is,
+ *   `minted` what a pairing code's mint answers, `devices` the paired devices and `tailscale` Tailscale.
  * @returns {{restore: () => void, calls: {method: string, url: string, body: any}[], state: any}} Handle.
  */
 function installConnectivityFetch(state) {
@@ -79,7 +79,7 @@ function installConnectivityFetch(state) {
     }
     if (u === '/api/connectivity') {
       const clients = state.clients || [];
-      return ok({ clientCount: clients.length || 1, clients, exposure: state.exposure });
+      return ok({ clientCount: clients.length || 1, clients, exposure: state.exposure, ...(state.you ? { you: state.you } : {}) });
     }
     if (u === '/api/connectivity/ways-in') {
       return ok(state.wayIn || {});
@@ -119,6 +119,26 @@ function installConnectivityFetch(state) {
         };
       }
       return ok(state.tunnel);
+    }
+    if (u === '/api/connectivity/pairing' || u === '/pair/new') {
+      return ok(state.minted);
+    }
+    if (u === '/api/connectivity/devices') {
+      if (method === 'DELETE') state.devices = [];
+      return ok({ devices: state.devices || [] });
+    }
+    if (u.startsWith('/api/connectivity/devices/')) {
+      const id = decodeURIComponent(u.slice('/api/connectivity/devices/'.length));
+      if (method === 'DELETE') state.devices = (state.devices || []).filter((/** @type {any} */ d) => d.id !== id);
+      if (method === 'PUT') state.devices = (state.devices || []).map((/** @type {any} */ d) => (d.id === id ? { ...d, name: body.name } : d));
+      return ok({ id });
+    }
+    if (u === '/api/connectivity/tailscale') {
+      if (method === 'PUT') state.tailscale = { ...state.tailscale, owner: body.owner };
+      return ok(state.tailscale || { installed: false, running: false, port: 3939, command: 'tailscale serve --bg 3939', owner: true });
+    }
+    if (u === '/pair/forget') {
+      return { ok: true, status: 204, json: async () => null };
     }
     return { ok: false, status: 404, statusText: 'Not Found', text: async () => '', json: async () => ({}) };
   });
@@ -237,20 +257,15 @@ export async function runTests(_ctx) {
 
         const cards = [...el.querySelectorAll('#connectivity-lan-section .connectivity-address')];
         assert(cards.length === 2, `${cards.length} address cards, want 2`);
-        // What a phone scans is this session; the machine's sessions page is
-        // the second link, for a device that wants the others too.
-        const links = /** @type {HTMLAnchorElement[]} */ ([...cards[0].querySelectorAll('a')]);
-        assert(JSON.stringify(links.map((a) => a.getAttribute('href'))) === JSON.stringify(['http://192.168.1.4:3939/s/abc123/', 'http://192.168.1.4:3939/']),
-          `card links ${JSON.stringify(links.map((a) => a.getAttribute('href')))}, want this session then the machine`);
-        assert(links.every((a) => a.target === '_blank' && a.textContent === a.getAttribute('href')), 'an address is not a link that opens apart');
-        assert(cards[0].querySelectorAll('.copy-button').length === 2, 'each address on the card does not have its copy button');
-        const qrs = cards[0].querySelectorAll('.connectivity-qr');
-        assert(qrs.length === 1 && qrOf(qrs[0]) === SESSION_QR_BOX, 'the card\'s one QR is not this session\'s link');
-        const labels = [...cards[0].querySelectorAll('.connectivity-address-label')].map((l) => l.textContent);
-        assert(JSON.stringify(labels) === JSON.stringify(['This session', 'All sessions on this machine']), `card labels ${JSON.stringify(labels)}`);
+        // At rest a card says where it is and what can be done, and shows no
+        // QR and no link until one is asked for. With nothing paired yet,
+        // the one thing to do is pair.
+        assert(!cards[0].querySelector('a') && !cards[0].querySelector('.copy-button'), `a card at rest shows a link: ${cards[0].textContent}`);
+        assert(!cards[0].querySelector('.connectivity-qr svg'), 'the card shows a QR no one asked for');
+        assert(!!button(cards[0], 'Pair a device') && !button(cards[0], 'Open on a paired device'), 'the card does not offer just Pair a device');
+        assert((cards[0].querySelector('.connectivity-where')?.textContent || '') === '192.168.1.4:3939', `the card does not say where it is: ${cards[0].textContent}`);
         assert(!(cards[0].textContent || '').includes('en0'), `the card shows its interface name: ${cards[0].textContent}`);
-        assert((cards[0].textContent || '').includes('same network') && (cards[0].textContent || '').includes('this session'),
-          `the card does not say how to use it: ${cards[0].textContent}`);
+        assert((cards[0].textContent || '').includes('same network'), `the card does not say who it is for: ${cards[0].textContent}`);
 
         const stop = button(el.querySelector('#connectivity-lan-section'), 'Stop LAN access');
         assert(!!stop, 'no Stop LAN access button once it is on');
@@ -293,10 +308,12 @@ export async function runTests(_ctx) {
   });
 
   await run('an address the machine server names no session at is a card for the machine alone', async () => {
-    await withRoutes({ exposure: true, lan: { enabled: true, urls: [{ url: 'http://192.168.1.4:3939/', interface: 'en0', qr: QR }] }, tunnel: { modes: [], running: null } }, async () => {
+    const paired = { id: 'd1', name: 'iPhone · Safari', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 86_400_000).toISOString() };
+    await withRoutes({ exposure: true, lan: { enabled: true, urls: [{ url: 'http://192.168.1.4:3939/', interface: 'en0', qr: QR }] }, tunnel: { modes: [], running: null }, devices: [paired] }, async () => {
       const { el } = await mountWith({ clientCount: 1, clients: [], exposure: true });
       try {
         const card = el.querySelector('#connectivity-lan-section .connectivity-address');
+        /** @type {HTMLButtonElement} */ (button(card, 'Open on a paired device')).click();
         const hrefs = [...(card?.querySelectorAll('a') || [])].map((a) => a.getAttribute('href'));
         assert(JSON.stringify(hrefs) === '["http://192.168.1.4:3939/"]', `card links ${JSON.stringify(hrefs)}`);
         assert(qrOf(card?.querySelector('.connectivity-qr')) === '0 0 21 21', 'the card does not draw the machine\'s address');
@@ -549,8 +566,8 @@ export async function runTests(_ctx) {
         }
         assert(!section.querySelector('.settings-section-heading'), 'the modes sit under a heading of their own');
         const rows = [...section.querySelectorAll('.provider-field')];
-        assert(rows.length === 3 && rows.every((r) => (r.querySelector('.provider-info')?.textContent || '').includes('no password')),
-          'a mode row does not warn, in its own words, that the link has no password');
+        assert(rows.length === 3 && rows.every((r) => (r.querySelector('.provider-info')?.textContent || '').includes('pairs once with a code')),
+          'a mode row does not say, in its own words, that each device pairs with a code');
         const start = [...section.querySelectorAll('button')].find((b) => b.textContent === 'Start relay');
         assert(!!start, 'no Start relay button');
         /** @type {HTMLButtonElement} */ (start).click();
@@ -559,11 +576,11 @@ export async function runTests(_ctx) {
         assert(put?.url === '/api/connectivity/tunnel' && put.body.mode === 'cloudflared', `start sent ${JSON.stringify(put)}`);
 
         const card = section.querySelector('.connectivity-address');
-        const hrefs = [...(card?.querySelectorAll('a') || [])].map((a) => a.getAttribute('href'));
-        assert(JSON.stringify(hrefs) === JSON.stringify(['https://quiet-fox.trycloudflare.com/s/abc123/', 'https://quiet-fox.trycloudflare.com/']),
-          `tunnel card links ${JSON.stringify(hrefs)}, want this session then the machine`);
-        assert(card?.querySelectorAll('.copy-button').length === 2, 'tunnel card lacks a copy button');
-        assert(qrOf(card?.querySelector('.connectivity-qr')) === SESSION_QR_BOX, 'the tunnel card\'s QR is not this session\'s link');
+        // The tunnel's bare link leads an unpaired device to a pairing page
+        // with no code on any screen, so at rest the card offers neither it
+        // nor its QR: only Pair a device.
+        assert(!card?.querySelector('a') && !card?.querySelector('.connectivity-qr svg'), `the tunnel card at rest shows a link or QR: ${card?.textContent}`);
+        assert(!!button(card || null, 'Pair a device'), 'the tunnel card does not offer Pair a device');
         assert((section.textContent || '').includes('Traffic is relayed through Cloudflare.'), 'no relay note');
         assert(![...section.querySelectorAll('button')].some((b) => b.textContent === 'Start Direct P2P'),
           'another mode offers Start while a tunnel is open');
@@ -683,7 +700,7 @@ export async function runTests(_ctx) {
         el.classList.add('is-open');
         el.switchTab('connectivity');
         const rows = [...el.querySelectorAll('#connectivity-form .provider-field')];
-        assert(rows.length === 6, `${rows.length} rows, want the server, clients, LAN and 3 modes`);
+        assert(rows.length === 7, `${rows.length} rows, want the server, clients, LAN, 3 modes and who can connect`);
         assert(rows[0]?.classList.contains('connectivity-server'), `the first row is ${rows[0]?.textContent}, want the server`);
         assert(rows[1]?.id === 'connectivity-clients-section', `the second row is ${rows[1]?.id || rows[1]?.textContent}`);
         const headings = [...el.querySelectorAll('#connectivity-form .settings-section-heading')]
@@ -918,6 +935,269 @@ export async function runTests(_ctx) {
           assert(!!box?.querySelector('.connectivity-clients-empty'), 'no "none connected" line');
           assertPseudoLocalized(/** @type {Element} */ (box), { atLeast: 2, where: 'the clients box' });
           assertPseudoLocalized(/** @type {Element} */ (el.querySelector('#connectivity-server-section')), { atLeast: 2, where: 'the server status' });
+        } finally {
+          el.remove();
+        }
+      });
+    });
+  });
+
+  /** The QR of a pairing link, told apart from the others by its size. */
+  const PAIR_QR = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 29 29"><g fill="currentColor"><rect x="2" y="2" width="5" height="1"/></g></svg>';
+  /**
+   * A pairing code as the machine server mints one for a LAN address.
+   * @param {string} root - The LAN address.
+   * @returns {any} The mint's answer.
+   */
+  const mintedAt = (root) => ({
+    code: 'K7QM2XPA', display: 'K7QM-2XPA', expiresAt: new Date(Date.now() + 600_000).toISOString(), next: '/',
+    path: '/pair#code=K7QM2XPA&next=%2F',
+    links: [{ url: `${root}pair#code=K7QM2XPA&next=%2F`, qr: PAIR_QR, via: 'lan', interface: 'en0' }],
+  });
+  const phone = {
+    id: 'd1', name: 'iPhone · Safari', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 90 * 86_400_000).toISOString(),
+  };
+
+  await run('Pair a device on an address card shows its code, then the device it paired', async () => {
+    const root = 'http://192.168.1.4:3939/';
+    const state = { exposure: true, lan: { enabled: true, urls: [lanURL(root)] }, tunnel: { modes: [], running: null }, minted: mintedAt(root), devices: /** @type {any[]} */ ([]) };
+    await withRoutes(state, async (api) => {
+      const { el, tab } = await mountWith({ clientCount: 1, clients: [], exposure: true });
+      try {
+        const card = el.querySelector('#connectivity-lan-section .connectivity-address');
+        const connect = button(card, 'Pair a device');
+        assert(!!connect, 'no Pair a device on the card');
+        // With nothing paired yet there is no one to open the address for.
+        assert(!button(card, 'Open on a paired device'), 'offers to open on a paired device with none paired');
+        /** @type {HTMLButtonElement} */ (connect).click();
+        await tab.pending;
+        const mint = api.calls.find((c) => c.url === '/api/connectivity/pairing');
+        assert(mint?.method === 'POST' && mint.body?.next === '/', `minted ${JSON.stringify(mint)}`);
+        assert(qrOf(card?.querySelector('.connectivity-qr')) === '0 0 29 29', `the card's QR is ${qrOf(card?.querySelector('.connectivity-qr'))}, not the pairing link's`);
+        assert((card?.querySelector('.connectivity-qr-label')?.textContent || '') === 'Scan with the new device', 'the pairing QR does not say what it is for');
+        // One QR, and beside it the one link it holds.
+        const hrefs = [...(card?.querySelectorAll('a') || [])].map((a) => a.getAttribute('href'));
+        assert(JSON.stringify(hrefs) === JSON.stringify([`${root}pair#code=K7QM2XPA&next=%2F`]), `links beside the pairing QR: ${JSON.stringify(hrefs)}`);
+        const text = card?.textContent || '';
+        assert(text.includes('K7QM-2XPA'), `no code to type: ${text}`);
+        assert(!!card?.querySelector('[aria-label="Copy link"]'), 'no Copy link');
+
+        state.devices = [phone];
+        await tab.refreshConnectivity();
+        const now = el.querySelector('#connectivity-lan-section .connectivity-address');
+        assert((now?.textContent || '').includes('Paired: iPhone · Safari'), `not shown as paired: ${now?.textContent}`);
+        assert(!now?.querySelector('.connectivity-qr svg'), 'the card kept the spent code\'s QR');
+        assert(!!button(now || null, 'Rename') && !!button(now || null, 'Pair another'), 'no Rename or Pair another');
+        /** @type {HTMLButtonElement} */ (button(now || null, 'Done')).click();
+        // A device is paired now, so the card offers both ways, and no QR.
+        const done = el.querySelector('#connectivity-lan-section .connectivity-address');
+        assert(!!button(done, 'Pair a device') && !!button(done, 'Open on a paired device') && !done?.querySelector('.connectivity-qr svg'),
+          `Done does not offer both ways: ${done?.textContent}`);
+      } finally {
+        el.remove();
+      }
+    });
+  });
+
+  await run('a code that has expired leaves no QR on its card', async () => {
+    const root = 'http://192.168.1.4:3939/';
+    const minted = { ...mintedAt(root), expiresAt: new Date(Date.now() - 1000).toISOString() };
+    const state = { exposure: true, lan: { enabled: true, urls: [lanURL(root)] }, tunnel: { modes: [], running: null }, minted, devices: /** @type {any[]} */ ([]) };
+    await withRoutes(state, async () => {
+      const { el, tab } = await mountWith({ clientCount: 1, clients: [], exposure: true });
+      try {
+        const card = el.querySelector('#connectivity-lan-section .connectivity-address');
+        /** @type {HTMLButtonElement} */ (button(card, 'Pair a device')).click();
+        await tab.pending;
+        assert((card?.textContent || '').includes('This code has expired.'), `not said to have expired: ${card?.textContent}`);
+        assert(!card?.querySelector('.connectivity-qr svg'), `the card shows the expired code's QR (${qrOf(card?.querySelector('.connectivity-qr'))})`);
+        assert(!!button(card, 'Pair a device'), 'the card does not offer Pair a device again');
+      } finally {
+        el.remove();
+      }
+    });
+  });
+
+  await run('with a device paired, Open on a paired device shows the address\'s QR and makes no code', async () => {
+    const root = 'http://192.168.1.4:3939/';
+    const state = { exposure: true, lan: { enabled: true, urls: [lanURL(root)] }, tunnel: { modes: [], running: null }, minted: mintedAt(root), devices: [phone] };
+    await withRoutes(state, async (api) => {
+      const { el, tab } = await mountWith({ clientCount: 1, clients: [], exposure: true });
+      try {
+        const card = el.querySelector('#connectivity-lan-section .connectivity-address');
+        assert(!card?.querySelector('.connectivity-qr svg'), 'a QR shows before anyone asked for one');
+        assert(!!button(card, 'Pair a device'), 'no Pair a device');
+        const open = button(card, 'Open on a paired device');
+        assert(!!open, 'no Open on a paired device');
+        /** @type {HTMLButtonElement} */ (open).click();
+        await tab.pending;
+        // In a session's Settings what a paired phone opens is this session.
+        assert(qrOf(card?.querySelector('.connectivity-qr')) === '0 0 25 25', `the card's QR is ${qrOf(card?.querySelector('.connectivity-qr'))}, not this session's link`);
+        assert((card?.querySelector('.connectivity-qr-label')?.textContent || '') === 'Scan with a paired device', 'the address QR does not say what it is for');
+        const hrefs = [...(card?.querySelectorAll('a') || [])].map((a) => a.getAttribute('href'));
+        assert(JSON.stringify(hrefs) === JSON.stringify([`${root}s/abc123/`]), `links beside the address QR: ${JSON.stringify(hrefs)}`);
+        assert(!api.calls.some((c) => c.url === '/api/connectivity/pairing'), 'opening made a pairing code');
+        /** @type {HTMLButtonElement} */ (button(card, 'Back')).click();
+        assert(!card?.querySelector('.connectivity-qr svg') && !!button(card, 'Open on a paired device'), 'Back does not return to the choice');
+      } finally {
+        el.remove();
+      }
+    });
+  });
+
+  await run('removing the last device takes Open on a paired device off the cards, and a double click makes one code', async () => {
+    const root = 'http://192.168.1.4:3939/';
+    const state = { exposure: true, lan: { enabled: true, urls: [lanURL(root)] }, tunnel: { modes: [], running: null }, minted: mintedAt(root), devices: [phone] };
+    await withRoutes(state, async (api) => {
+      const { el, tab } = await mountWith({ clientCount: 1, clients: [], exposure: true });
+      try {
+        const card = el.querySelector('#connectivity-lan-section .connectivity-address');
+        assert(!!button(card, 'Open on a paired device'), 'no Open on a paired device with one paired');
+        const section = el.querySelector('#connectivity-access-section');
+        /** @type {HTMLButtonElement} */ (button(section?.querySelector('[data-device="d1"]') || null, 'Remove')).click();
+        await tab.pending;
+        assert(!button(card, 'Open on a paired device') && !!button(card, 'Pair a device'),
+          `with nothing paired the card still offers to open on a paired device: ${card?.textContent}`);
+
+        const add = /** @type {HTMLButtonElement} */ (button(section, 'Pair a device'));
+        add.click();
+        const first = tab.pending;
+        add.click();
+        await Promise.all([first, tab.pending]);
+        const mints = api.calls.filter((c) => c.url === '/api/connectivity/pairing').length;
+        assert(mints === 1, `two clicks on Pair a device made ${mints} codes`);
+      } finally {
+        el.remove();
+      }
+    });
+  });
+
+  await run('the Tailscale serve card keeps its QR: the owner\'s devices need no code', async () => {
+    const tailscale = {
+      installed: true, running: true, login: 'owner@example.com', name: 'mac.tail1234.ts.net', port: 3939,
+      command: 'tailscale serve --bg 3939', owner: true, serving: 'https://mac.tail1234.ts.net/', servingQR: QR,
+    };
+    await withRoutes({ exposure: true, lan: { enabled: false, urls: [] }, tunnel: { modes: [], running: null }, devices: [], tailscale }, async () => {
+      const { el } = await mountWith({ clientCount: 1, clients: [], exposure: true });
+      try {
+        const card = el.querySelector('#connectivity-access-section .connectivity-tailscale .connectivity-address');
+        assert(qrOf(card?.querySelector('.connectivity-qr')) === '0 0 21 21', 'the serve card lost its QR');
+        assert(!button(card || null, 'Pair a device'), 'the serve card asks to pair');
+      } finally {
+        el.remove();
+      }
+    });
+  });
+
+  await run('Who can connect lists the paired devices and this machine\'s Tailscale', async () => {
+    const tailscale = {
+      installed: true, running: true, login: 'owner@example.com', name: 'mac.tail1234.ts.net', port: 4000,
+      command: 'tailscale serve --bg 4000', owner: true,
+    };
+    const laptop = { ...phone, id: 'd2', name: 'Work laptop', addedBy: 'd1', addedByName: 'iPhone · Safari', lastSeenAt: new Date().toISOString(), lastSeenVia: 'lan', lastAddr: '192.168.1.21:5000' };
+    const state = { exposure: true, lan: { enabled: false, urls: [] }, tunnel: { modes: [], running: null }, devices: [phone, laptop], tailscale };
+    await withRoutes(state, async (api) => {
+      const { el, tab } = await mountWith({ clientCount: 1, clients: [], exposure: true });
+      try {
+        const section = /** @type {HTMLElement} */ (el.querySelector('#connectivity-access-section'));
+        assert(!!section && !section.hidden, 'no Who can connect');
+        const text = section.textContent || '';
+        for (const want of ['Who can connect', 'iPhone · Safari', 'Work laptop', 'Added from this computer', 'Added from iPhone · Safari', 'Not used yet', '192.168.1.21']) {
+          assert(text.includes(want), `"${want}" missing: ${text}`);
+        }
+        assert(!text.includes('192.168.1.21:5000'), 'the last address keeps its port');
+        assert(text.includes('owner@example.com') && text.includes('https://mac.tail1234.ts.net'), `no Tailscale login and name: ${text}`);
+        assert(text.includes('tailscale serve --bg 4000') && text.includes('port 4000'), `no serve command or port warning: ${text}`);
+
+        const laptopItem = section.querySelector('[data-device="d2"]');
+        /** @type {HTMLButtonElement} */ (button(laptopItem, 'Remove')).click();
+        await tab.pending;
+        assert(api.calls.some((c) => c.method === 'DELETE' && c.url === '/api/connectivity/devices/d2'), 'the laptop was not removed');
+        assert(!(section.textContent || '').includes('Work laptop'), 'the removed laptop is still listed');
+
+        const owner = /** @type {HTMLInputElement} */ (section.querySelector('.connectivity-tailscale-owner input'));
+        assert(owner?.checked === true, 'the Tailscale switch is not on');
+        owner.click();
+        await tab.pending;
+        const put = api.calls.find((c) => c.method === 'PUT' && c.url === '/api/connectivity/tailscale');
+        assert(put?.body?.owner === false, `switch saved ${JSON.stringify(put)}`);
+      } finally {
+        el.remove();
+      }
+    });
+  });
+
+  await run('A paired device off this machine sees its own row, and forgets itself', async () => {
+    const you = { kind: 'device', id: 'd1', name: 'Jules’s iPhone' };
+    const state = {
+      exposure: false, you, minted: mintedAt('http://192.168.1.4:3939/'),
+      clients: [{ id: wsService.clientId || 'self-client', origin: 'lan', detail: '192.168.1.20', name: 'Jules’s iPhone', userAgent: '', connectedAt: now }],
+    };
+    await withRoutes(state, async (api) => {
+      const { el, tab } = await mountWith({ clientCount: 1, clients: state.clients, exposure: false, you });
+      try {
+        const section = /** @type {HTMLElement} */ (el.querySelector('#connectivity-access-section'));
+        assert(!!section && !section.hidden, 'no row of its own');
+        assert((section.textContent || '').includes('This device: Jules’s iPhone'), `row says: ${section.textContent}`);
+        assert(!api.calls.some((c) => c.url === '/api/connectivity/devices'), 'a remote viewer read the device list');
+        /** @type {HTMLButtonElement} */ (button(section, 'Pair a device')).click();
+        await tab.pending;
+        assert(api.calls.some((c) => c.method === 'POST' && c.url === '/pair/new'), 'Pair a device did not mint on its own credential');
+        assert((section.textContent || '').includes('K7QM-2XPA'), `no code shown: ${section.textContent}`);
+
+        let forgot = false;
+        tab._exposure._onForgotten = () => { forgot = true; };
+        /** @type {HTMLButtonElement} */ (button(section, 'Forget this device')).click();
+        await tab.pending;
+        assert(api.calls.some((c) => c.method === 'POST' && c.url === '/pair/forget'), 'Forget this device sent nothing');
+        assert(forgot, 'the page was not told the device forgot itself');
+      } finally {
+        el.remove();
+      }
+    });
+  });
+
+  await run('A viewer in through its own Tailscale is told so', async () => {
+    const you = { kind: 'tailscale', id: 'ts1', name: 'owner@example.com' };
+    const clients = [{ id: wsService.clientId || 'self-client', origin: 'remote', detail: 'Tailscale', name: 'owner@example.com', userAgent: '', connectedAt: now }];
+    await withRoutes({ exposure: false, you, clients }, async () => {
+      const { el } = await mountWith({ clientCount: 1, clients, exposure: false, you });
+      try {
+        const section = /** @type {HTMLElement} */ (el.querySelector('#connectivity-access-section'));
+        assert((section?.textContent || '').includes('Connected as owner@example.com through Tailscale'), `row says: ${section?.textContent}`);
+        assert(!button(section, 'Forget this device'), 'a Tailscale viewer is offered Forget this device');
+      } finally {
+        el.remove();
+      }
+    });
+  });
+
+  await run('A paired device on the LAN is listed by its name', async () => {
+    const clients = [
+      { id: wsService.clientId || 'self-client', origin: 'local', detail: '', userAgent: '', connectedAt: now - 60_000 },
+      { id: 'c-phone', origin: 'lan', detail: '192.168.1.20', name: 'Jules’s iPhone', userAgent: '', connectedAt: now },
+    ];
+    await withRoutes({ exposure: false, clients }, async () => {
+      const { el } = await mountWith({ clientCount: 2, clients, exposure: false });
+      try {
+        const text = el.querySelector('#connectivity-clients-section')?.textContent || '';
+        assert(text.includes('Jules’s iPhone · LAN'), `listed as: ${text}`);
+      } finally {
+        el.remove();
+      }
+    });
+  });
+
+  await run('en-XA: who can connect', async () => {
+    await underPseudoLocale('connectivity-test', async () => {
+      // Not running: its row's words carry no login or address, which no
+      // pseudo-locale changes.
+      const tailscale = { installed: true, running: false, port: 3939, command: 'tailscale serve --bg 3939', owner: true };
+      await withRoutes({ exposure: true, lan: { enabled: false, urls: [] }, tunnel: { modes: [], running: null }, devices: [phone], tailscale }, async () => {
+        const { el } = await mountWith({ clientCount: 1, clients: [], exposure: true });
+        try {
+          const section = /** @type {Element} */ (el.querySelector('#connectivity-access-section'));
+          assertPseudoLocalized(section, { skip: '.connectivity-device-name', atLeast: 6, where: 'who can connect' });
         } finally {
           el.remove();
         }

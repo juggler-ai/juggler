@@ -491,6 +491,7 @@ import { runTests as runWorkspaceDialogsTests } from '../unit-tests/workspace-di
 import { runTests as runContextItemBaseTests } from '../unit-tests/context-item-base-test.js';
 import { runTests as runCapabilityNameReadersTests } from '../unit-tests/capability-name-readers-test.js';
 import { runTests as runConnectivityTests } from '../unit-tests/connectivity-test.js';
+import { runTests as runPairPageTests } from '../unit-tests/pair-page-test.js';
 import { runTests as runLogsTests } from '../unit-tests/logs-test.js';
 import { runTests as runUpdatesSettingsTests } from '../unit-tests/updates-settings-test.js';
 import { runTests as runSettingsFirstLoadTests } from '../unit-tests/settings-first-load-test.js';
@@ -1147,6 +1148,7 @@ const UNIT_TEST_SUITES = [
   { name: 'unit:context-item-base', run: runContextItemBaseTests },
   { name: 'unit:capability-name-readers', run: runCapabilityNameReadersTests },
   { name: 'unit:connectivity', run: runConnectivityTests },
+  { name: 'unit:pair-page', run: runPairPageTests },
   { name: 'unit:logs', run: runLogsTests },
   { name: 'unit:updates-settings', run: runUpdatesSettingsTests },
   { name: 'unit:settings-first-load', run: runSettingsFirstLoadTests },

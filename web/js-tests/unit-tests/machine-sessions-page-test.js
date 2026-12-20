@@ -1430,7 +1430,8 @@ export async function runTests() {
       const start = buttonIn(section, 'Start LAN access');
       assert(!!start, 'no Start LAN access');
       assert(!section?.querySelector('.connectivity-address'), 'addresses shown while LAN access is off');
-      assert((section?.textContent || '').includes('no password'), 'LAN access does not warn that there is no password');
+      assert((section?.textContent || '').includes('pairs once with a code') && (section?.textContent || '').includes('not encrypted'),
+        'LAN access does not say that each device pairs, and that the network is not encrypted');
       /** @type {HTMLButtonElement} */ (start).click();
       await m.page.pending;
       assert(api.calls.some((c) => c[0] === 'setLAN' && c[1] === true), 'Start did not turn LAN access on');
@@ -1551,6 +1552,126 @@ export async function runTests() {
     try {
       assert(!m.root.querySelector('.ms-exposure'), 'switches offered to a viewer off this machine');
       assert(!api.calls.some((c) => ['getLAN', 'getTunnel', 'getLaunch', 'getStatus'].includes(c[0])), `asked for what it may not switch: ${JSON.stringify(api.calls)}`);
+    } finally {
+      m.dispose();
+    }
+  });
+
+  /**
+   * Give a stand-in control API pairing: minting a code, the paired devices,
+   * and Tailscale, recording each call.
+   * @param {any} api - From withExposure.
+   * @returns {any} The same stand-in, with `devices`.
+   */
+  const withPairing = (api) => Object.assign(api, {
+    devices: /** @type {any[]} */ ([]),
+    mintPairing: async (/** @type {string} */ next) => {
+      api.calls.push(['mintPairing', next]);
+      return {
+        code: 'K7QM2XPA', display: 'K7QM-2XPA', expiresAt: new Date(Date.now() + 600_000).toISOString(), next,
+        path: '/pair#code=K7QM2XPA&next=%2F', links: [{ url: 'http://192.168.1.4:3939/pair#code=K7QM2XPA&next=%2F', qr: QR, via: 'lan' }],
+      };
+    },
+    listDevices: async () => { api.calls.push(['listDevices']); return api.devices; },
+    removeDevice: async (/** @type {string} */ id) => { api.calls.push(['removeDevice', id]); },
+    getTailscale: async () => ({ installed: false, running: false, port: 3939, command: 'tailscale serve --bg 3939', owner: true }),
+    forget: async () => { api.calls.push(['forget']); },
+  });
+
+  await test('a viewer on this machine pairs a phone from an address card, and sees who can connect', async () => {
+    const api = withPairing(withExposure(stubApi([])));
+    api.lan = { enabled: true, urls: [{ url: 'http://192.168.1.4:3939/', interface: 'en0', qr: QR }] };
+    const m = await mountLocal(api);
+    try {
+      const who = [...m.root.querySelectorAll('.ms-exposure-row')].find((r) => (r.textContent || '').includes('Who can connect'));
+      assert(!!who && (who.textContent || '').includes('No devices are paired yet.'), `who can connect: ${who?.textContent}`);
+      const card = m.root.querySelector('.ms-exposure .connectivity-address');
+      assert(!card?.querySelector('.connectivity-qr svg'), 'the card shows a QR no one asked a code for');
+      buttonIn(card, 'Pair a device')?.click();
+      await m.page.pending;
+      assert(api.calls.some((c) => c[0] === 'mintPairing' && c[1] === '/'), `minted ${JSON.stringify(api.calls)}`);
+      assert((card?.textContent || '').includes('K7QM-2XPA'), `no code on the card: ${card?.textContent}`);
+      api.devices = [{ id: 'd1', name: 'iPhone · Safari', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 86_400_000).toISOString() }];
+      await m.page.refresh();
+      const now = m.root.querySelector('.ms-exposure .connectivity-address');
+      assert((now?.textContent || '').includes('Paired: iPhone · Safari'), `not shown as paired: ${now?.textContent}`);
+      assert((m.root.querySelector('.ms-exposure')?.textContent || '').includes('Added from this computer'), 'the new device is not listed');
+      buttonIn(now, 'Done')?.click();
+      const mints = api.calls.filter((c) => c[0] === 'mintPairing').length;
+      buttonIn(now, 'Open on a paired device')?.click();
+      await m.page.pending;
+      assert(!!now?.querySelector('.connectivity-qr svg'), `Open on a paired device shows no QR: ${now?.textContent}`);
+      assert(api.calls.filter((c) => c[0] === 'mintPairing').length === mints, 'opening made a pairing code');
+    } finally {
+      m.dispose();
+    }
+  });
+
+  await test('a paired device off this machine sees its own row, and nothing it may not switch', async () => {
+    const api = withPairing(withExposure(stubApi([])));
+    const m = await mount(api, { config: { token: 't', version: 'v1.2.3', host: 'studio', you: { kind: 'device', id: 'd1', name: 'Jules’s iPhone' } } });
+    try {
+      const section = m.root.querySelector('.ms-exposure');
+      assert((section?.textContent || '').includes('This device: Jules’s iPhone'), `row says: ${section?.textContent}`);
+      assert(!api.calls.some((c) => ['getLAN', 'getTunnel', 'listDevices'].includes(c[0])), `asked for what is not its own: ${JSON.stringify(api.calls)}`);
+      buttonIn(section, 'Pair a device')?.click();
+      await m.page.pending;
+      assert((section?.textContent || '').includes('K7QM-2XPA'), `no code: ${section?.textContent}`);
+    } finally {
+      m.dispose();
+    }
+  });
+
+  // A device asking to connect is listed for the owner as the events stream
+  // says, never with its number: it is let in on the number typed, a wrong
+  // one is said to be refused (and stays said, though the stream drops the
+  // request), and a request that has gone is taken off.
+  await test('a device asking to connect is let in on the number its screen shows', async () => {
+    const api = withPairing(withExposure(stubApi([])));
+    /** @type {((snap: any) => void)|null} */
+    let following = null;
+    api.events = async (/** @type {(snap: any) => void} */ onSnapshot, /** @type {AbortSignal} */ signal) => {
+      following = onSnapshot;
+      await new Promise((resolve) => { signal.addEventListener('abort', resolve); });
+    };
+    const push = (/** @type {any} */ snap) => { /** @type {(snap: any) => void} */ (following)(snap); };
+    /** @type {string[][]} */
+    const answered = [];
+    api.approvePairRequest = async (/** @type {string} */ id, /** @type {string} */ number) => {
+      answered.push([id, number]);
+      if (number !== '47') throw new ControlApiError(400, 'wrong-number', { key: 'That is not the number {name} shows, so its request was declined. It can ask again.', params: { name: 'PC-DOWNSTAIRS' } });
+    };
+    api.declinePairRequest = async (/** @type {string} */ id) => { answered.push([id, 'declined']); };
+    const m = await mountLocal(api);
+    try {
+      const snap = (/** @type {any[]} */ pairRequests) => ({ sessions: [], recents: { paths: [], links: {}, waiting: {} }, pairRequests });
+      await waitFor(() => !!following, { description: 'the events stream followed' });
+      push(snap([{ id: 'r1', name: 'PC-DOWNSTAIRS', addr: '192.168.1.21', via: 'lan' }, { id: 'r2', name: 'Tablet', addr: '192.168.1.40', via: 'lan' }]));
+      const cards = () => /** @type {HTMLElement[]} */ ([...m.root.querySelectorAll('.connectivity-request')]);
+      await waitFor(() => cards().length === 2, { description: 'both requests listed' });
+      const first = cards()[0];
+      assert((first.textContent || '').includes('PC-DOWNSTAIRS wants to connect') && (first.textContent || '').includes('192.168.1.21'), `the card says ${first.textContent}`);
+      assert(!(first.textContent || '').includes('47'), 'the card gives the number away');
+
+      const input = /** @type {HTMLInputElement} */ (first.querySelector('input'));
+      input.value = '12';
+      /** @type {HTMLFormElement} */ (first.querySelector('form')).requestSubmit();
+      await waitFor(() => !!first.querySelector('[role="alert"]:not([hidden])'), { description: 'the wrong number refused' });
+      assert((first.textContent || '').includes('That is not the number PC-DOWNSTAIRS shows'), `the refusal reads ${first.textContent}`);
+      push(snap([{ id: 'r2', name: 'Tablet', addr: '192.168.1.40', via: 'lan' }]));
+      await nextTask();
+      assert(first.isConnected, 'the refusal went with the request before it could be read');
+
+      const second = cards()[1];
+      /** @type {HTMLInputElement} */ (second.querySelector('input')).value = '47';
+      /** @type {HTMLFormElement} */ (second.querySelector('form')).requestSubmit();
+      await waitFor(() => !second.isConnected, { description: 'the card taken off once let in' });
+      assert(JSON.stringify(answered) === '[["r1","12"],["r2","47"]]', `answered ${JSON.stringify(answered)}`);
+      buttonIn(first, 'OK')?.click();
+      assert(!first.isConnected, 'the refusal stays after OK');
+      push(snap([]));
+      await nextTask();
+      assert(/** @type {HTMLElement} */ (m.root.querySelector('.connectivity-requests')).hidden, 'the requests section shows with none waiting');
     } finally {
       m.dispose();
     }
@@ -2186,6 +2307,125 @@ export async function runTests() {
       const name = first?.querySelector('.ms-recent-name')?.textContent;
       assert(name === 'devbox', `the server shown, not found this time, is called ${name}`);
       assert(label() === 'devbox', `the header reads ${label()} once the server is not found`);
+    } finally {
+      m.dispose();
+    }
+  });
+
+  // A framed server that pairs devices is framed on a ticket the app mints
+  // for each load. One the app is not paired with is asked for a code in the
+  // frame's place: a code it refuses says why, and one it takes loads the
+  // page. The framed page asking to be loaded again gets a fresh ticket.
+  await test('a framed server is loaded on a ticket, and asks for a code first when the app is not paired with it', async () => {
+    const host = stubHost();
+    host.switchServer = async () => {};
+    /** @type {Array<{ticket?: string, pair?: boolean}>} */
+    const answers = [{ pair: true }, { ticket: 'tk-1' }, { ticket: 'tk-2' }];
+    let asked = 0;
+    host.frameTicket = async () => answers[asked++] || {};
+    /** @type {string[]} */
+    const codes = [];
+    host.pairServer = async (/** @type {string} */ code) => {
+      codes.push(code);
+      if (code !== 'K7QM-2XPA') throw new ControlApiError(400, 'bad-code', { key: 'That code has expired or has been used. Ask for a new one.' });
+    };
+    const m = await mount(stubApi([]), { host, framed: { server: 'http://devbox.invalid:3939', frameCtl: 'http://127.0.0.1:5555/x/win/w1', name: 'Mac' } });
+    try {
+      const frame = /** @type {HTMLIFrameElement} */ (m.root.querySelector('iframe'));
+      const panel = /** @type {HTMLElement} */ (m.root.querySelector('.ms-frame-pair'));
+      await waitFor(() => !panel.hidden, { description: 'the code asked for' });
+      assert(frame.hidden && !frame.getAttribute('src'), `the frame shows ${frame.getAttribute('src')} while a code is asked for`);
+      assert((panel.textContent || '').includes('Mac'), `the code is asked for as ${panel.textContent}`);
+      const input = /** @type {HTMLInputElement} */ (panel.querySelector('input'));
+      const form = /** @type {HTMLFormElement} */ (panel.querySelector('form'));
+      input.value = 'WRONG';
+      form.requestSubmit();
+      const error = /** @type {HTMLElement} */ (panel.querySelector('[role="alert"]'));
+      await waitFor(() => !error.hidden, { description: 'the refusal shown' });
+      assert(error.textContent === 'That code has expired or has been used. Ask for a new one.', `the refusal reads ${error.textContent}`);
+      input.value = ' K7QM-2XPA ';
+      form.requestSubmit();
+      await waitFor(() => !frame.hidden, { description: 'the page framed, once paired' });
+      assert(JSON.stringify(codes) === '["WRONG","K7QM-2XPA"]', `the app was handed ${JSON.stringify(codes)}`);
+      assert(panel.hidden, 'the code is still asked for once paired');
+      assert(new URL(frame.src).searchParams.get('ticket') === 'tk-1', `the frame shows ${frame.src}`);
+
+      window.dispatchEvent(new MessageEvent('message', { data: { type: 'juggler:reload-frame' }, source: frame.contentWindow, origin: 'http://elsewhere.invalid' }));
+      await nextTask();
+      assert(asked === 2, 'a page at another origin had the frame loaded again');
+      window.dispatchEvent(new MessageEvent('message', { data: { type: 'juggler:reload-frame' }, source: frame.contentWindow, origin: 'http://devbox.invalid:3939' }));
+      await waitFor(() => new URL(frame.src).searchParams.get('ticket') === 'tk-2', { description: 'the frame loaded again on a fresh ticket' });
+    } finally {
+      m.dispose();
+    }
+  });
+
+  // A framed server the app is not paired with is asked, at once, to let this
+  // computer in: the panel names the server and shows the number to type
+  // there, and how to on a computer with no screen; once let in, the page is
+  // framed on a ticket. Turned away, it says so, and Ask again asks afresh.
+  await test('an unpaired framed server is asked to let this computer in, by the number shown', async () => {
+    const host = stubHost();
+    host.switchServer = async () => {};
+    const answers = [{ pair: true }, { ticket: 'tk-1' }];
+    let asked = 0;
+    host.frameTicket = async () => answers[asked++] || {};
+    let requests = 0;
+    host.pairRequest = async () => { requests++; return { number: '47', expiresAt: new Date(Date.now() + 300_000).toISOString() }; };
+    /** @type {Array<(answer: {state: string}) => void>} */
+    const waits = [];
+    host.pairRequestWait = () => new Promise((resolve) => { waits.push(resolve); });
+    host.pairRequestCancel = async () => {};
+    host.pairServer = async () => {};
+    const m = await mount(stubApi([]), { host, framed: { server: 'http://devbox.invalid:3939', frameCtl: 'http://127.0.0.1:5555/x/win/w1', name: 'Mac' } });
+    try {
+      const frame = /** @type {HTMLIFrameElement} */ (m.root.querySelector('iframe'));
+      const panel = /** @type {HTMLElement} */ (m.root.querySelector('.ms-frame-pair'));
+      await waitFor(() => waits.length === 1, { description: 'the request sent, and its answer awaited' });
+      const text = panel.textContent || '';
+      assert(text.includes('Connect this computer to Mac'), `the panel is titled ${text}`);
+      assert(panel.querySelector('.ms-frame-pair-number')?.textContent === '47', `the number shown: ${panel.querySelector('.ms-frame-pair-number')?.textContent}`);
+      assert(text.includes('juggler server approve 47'), `says nothing of a computer with no screen: ${text}`);
+      assert(!!panel.querySelector('form'), 'the code box went');
+      assert(frame.hidden && !frame.getAttribute('src'), 'the frame loaded while asking');
+
+      waits[0]({ state: 'pending' });
+      await waitFor(() => waits.length === 2, { description: 'waiting again after a pending answer' });
+      waits[1]({ state: 'declined' });
+      await waitFor(() => (panel.textContent || '').includes('Mac turned this computer away.'), { description: 'the refusal said' });
+      buttonIn(panel, 'Ask again')?.click();
+      await waitFor(() => waits.length === 3, { description: 'a fresh request' });
+      assert(requests === 2, `asked ${requests} times`);
+      waits[2]({ state: 'approved' });
+      await waitFor(() => !frame.hidden, { description: 'the page framed once let in' });
+      assert(new URL(frame.src).searchParams.get('ticket') === 'tk-1', `the frame shows ${frame.src}`);
+      assert(panel.hidden, 'the panel still shows once let in');
+    } finally {
+      m.dispose();
+    }
+  });
+
+  // A server the app could not ask for a ticket — gone, or not the computer
+  // it paired with — is said to be so, with Try again: never framed with no
+  // ticket, which would only land on its pairing page.
+  await test('a framed server the app cannot reach says so, and is never framed with no ticket', async () => {
+    const host = stubHost();
+    host.switchServer = async () => {};
+    let asked = 0;
+    host.frameTicket = async () => {
+      if (asked++ === 0) throw new ControlApiError(502, 'unreachable', { key: 'Juggler could not reach {url} to pair with it.', params: { url: 'http://devbox.invalid:3939' } });
+      return { ticket: 'tk-1' };
+    };
+    const m = await mount(stubApi([]), { host, framed: { server: 'http://devbox.invalid:3939', frameCtl: 'http://127.0.0.1:5555/x/win/w1', name: 'Mac' } });
+    try {
+      const frame = /** @type {HTMLIFrameElement} */ (m.root.querySelector('iframe'));
+      const panel = /** @type {HTMLElement} */ (m.root.querySelector('.ms-frame-pair'));
+      await waitFor(() => !panel.hidden, { description: 'why it cannot be shown' });
+      assert((panel.textContent || '').includes('Juggler could not reach http://devbox.invalid:3939'), `the panel says ${panel.textContent}`);
+      assert(!frame.getAttribute('src'), `framed with no ticket: ${frame.getAttribute('src')}`);
+      buttonIn(panel, 'Try again')?.click();
+      await waitFor(() => !frame.hidden, { description: 'framed on trying again' });
+      assert(new URL(frame.src).searchParams.get('ticket') === 'tk-1', `the frame shows ${frame.src}`);
     } finally {
       m.dispose();
     }

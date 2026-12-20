@@ -757,7 +757,7 @@ function productionSources(root) {
     }
   }
   sources.prism = walk(vendor, (n) => /^prism-[\w-]+\.js$/.test(n));
-  for (const rel of ['web/index.html', 'web/engine.html', 'web/sandbox.html', 'web/machine/index.html', 'web/shell/window-shell.html', 'web/shell/stand-in.html']) {
+  for (const rel of ['web/index.html', 'web/engine.html', 'web/sandbox.html', 'web/machine/index.html', 'web/machine/pair.html', 'web/shell/window-shell.html', 'web/shell/stand-in.html']) {
     sources.html.push(path.join(root, rel));
   }
   return sources;

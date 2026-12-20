@@ -208,8 +208,19 @@ export async function runTests() {
             - label.getBoundingClientRect().left;
           const fullWidth = naturalWidth(button, full);
           if (shown(fullEl)) {
-            assert(fullWidth <= room + 0.5,
-              `${full} at ${rem}rem: the full words (${fullWidth}px) are shown in ${room}px and cut off — the short form should be showing`);
+            if (fullWidth > room + 0.5) {
+              // What the room was made of, read only on failure: which part
+              // shrank is what tells a layout fault from the lane's own.
+              const strip = /** @type {HTMLElement|undefined} */ ([...bar.querySelectorAll('*')]
+                .find((e) => getComputedStyle(e).containerName.includes('tab-strip')));
+              const measured = {
+                viewport: window.innerWidth, bar: bar.getBoundingClientRect().width, strip: strip?.clientWidth,
+                button: button.getBoundingClientRect().width, padding: [cs.paddingLeft, cs.paddingRight],
+                labelAt: label.getBoundingClientRect().left - button.getBoundingClientRect().left,
+                font: `${getComputedStyle(label).fontWeight} ${getComputedStyle(label).fontSize} ${getComputedStyle(label).fontFamily}`,
+              };
+              assert(false, `${full} at ${rem}rem: the full words (${fullWidth}px) are shown in ${room}px and cut off — the short form should be showing (${JSON.stringify(measured)})`);
+            }
           } else {
             assert(fullWidth > room - remPx,
               `${full} at ${rem}rem: the short form shows with ${room}px of room for ${fullWidth}px of full words`);

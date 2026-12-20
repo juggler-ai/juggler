@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"juggler/cmd/juggler/msg"
+	"juggler/cmd/juggler/remoteauth"
 	"juggler/cmd/juggler/tunnel"
 	"juggler/internal/ingress"
 	"juggler/internal/userpaths"
@@ -87,6 +88,7 @@ func TestMain(m *testing.M) {
 			return &fakeResumable{fakeOffers: fakeOffers{host: h, done: make(chan struct{})}}
 		},
 	})
+	extraCheckers = []remoteauth.Checker{registeredChecker}
 	tunnel.RegisterLANAnnouncer(tunnel.LANAnnouncerSpec{
 		Name:        "fake finder",
 		Label:       msg.New("Fake findable"),
@@ -177,8 +179,15 @@ func (p *fakePeer) Accept(_, life context.Context, offer tunnel.SessionDescripti
 	return tunnel.SessionDescription{Type: "answer", SDP: "answer to " + offer.SDP}, nil
 }
 
-// tunnelCall sends one request to base with the control token and returns
-// the status and body.
+// pairedCaller is the credential of a remote caller that is let in: the one
+// registeredChecker recognises, which a server with no checkers of its own
+// asks (callerCheckers, extraCheckers).
+var pairedCaller = http.Header{"Authorization": {"Bearer reg_ok"}}
+
+// tunnelCall sends one request to base with the control token, as a paired
+// caller (pairedCaller) unless header carries Authorization of its own, and
+// returns the status and body. A caller on this machine is never asked for
+// the credential.
 func tunnelCall(t *testing.T, c *http.Client, method, url, host, body string, header http.Header) (int, string) {
 	t.Helper()
 	req, err := http.NewRequest(method, url, strings.NewReader(body))
@@ -188,6 +197,7 @@ func tunnelCall(t *testing.T, c *http.Client, method, url, host, body string, he
 	if host != "" {
 		req.Host = host
 	}
+	req.Header.Set("Authorization", pairedCaller.Get("Authorization"))
 	for k, v := range header {
 		req.Header[k] = v
 	}
@@ -419,8 +429,9 @@ func TestTunnelCallersAreGatedByTheirTunnel(t *testing.T) {
 
 // TestTunnelCallersReachSessionsAsTheirMode: the proxy vouches for a tunnel's
 // caller with the child's secret and names the mode as its kind — and only the
-// proxy speaks for one: a client's own identity header never reaches a child.
-// (A caller its transport names is TestDataChannelIngressIsTheTunnels'.)
+// proxy speaks for one: a client's own identity header never reaches a child,
+// which hears of the caller its credential proved and nothing else. (A caller
+// its transport names is TestDataChannelIngressIsTheTunnels'.)
 func TestTunnelCallersReachSessionsAsTheirMode(t *testing.T) {
 	s, local := tunnelServer(t, nil)
 	headerEcho(t, s)
@@ -441,9 +452,11 @@ func TestTunnelCallersReachSessionsAsTheirMode(t *testing.T) {
 	}
 	forged := http.Header{ingress.UserHeader: {`{"name":"mallory"}`}}
 
-	if got := seen(via, fwdHost, forged); got["user"] != "" || got["secret"] != "child-secret" ||
-		got["kind"] != string(fwdMode) || got["addr"] != "" {
-		t.Errorf("a caller via the relay forging a name: the child saw %v; want the secret, kind %q, no name", got, fwdMode)
+	got := seen(via, fwdHost, forged)
+	var who remoteauth.Forwarded
+	if err := json.Unmarshal([]byte(got["user"]), &who); err != nil || who.Caller == nil || *who.Caller != registeredCaller ||
+		!who.CallerIdentity.IsZero() || got["secret"] != "child-secret" || got["kind"] != string(fwdMode) || got["addr"] != "" {
+		t.Errorf("a caller via the relay forging a name: the child saw %v; want the secret, kind %q, its credential's caller alone", got, fwdMode)
 	}
 	if got := seen(local, "", forged); got["user"] != "" || got["secret"] != "" {
 		t.Errorf("a local caller forging a name: the child saw %v; want nothing", got)

@@ -373,7 +373,7 @@ func (s *Server) setLAN(on bool) {
 		jlog.Info("🔒 LAN access off: this server accepts connections from this machine only")
 		return
 	}
-	jlog.Info("📡 LAN access on — no password: anyone on this network can use this server")
+	jlog.Info("📡 LAN access on — devices on this network pair once (asking to connect, or with a code) before they can use this server")
 	for _, u := range s.lanState("").URLs {
 		jlog.Info("   %s (%s)", u.URL, u.Interface)
 	}

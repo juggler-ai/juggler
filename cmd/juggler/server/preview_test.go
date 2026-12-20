@@ -173,6 +173,45 @@ func TestPreviewForwardsOnlyOpenedPortsUnderTheSecret(t *testing.T) {
 	}
 }
 
+// TestAPreviewPathWithoutItsSecretGetsNothing: the machine server lets a
+// preview's requests from a remote caller through with no credential, cookie-
+// less as a sandboxed frame's are, so the preview's secret is all that stands
+// before the app. A caller the supervisor vouches for as remote, named by no
+// credential, reaches an opened port under the secret and nothing else: under
+// any other secret, or a port not opened, it is a 404 the app never sees.
+func TestAPreviewPathWithoutItsSecretGetsNothing(t *testing.T) {
+	s := newPreviewTestServer(t)
+	s.ingressSecret = "supervisor-secret"
+	s.router.Use(s.supervisorIngressMiddleware)
+	up := newPreviewUpstream(t, http.StatusOK, nil)
+	closed := newPreviewUpstream(t, http.StatusOK, nil)
+	openPreview(t, s, up.port)
+	// Opening probes the port; what counts is what reaches the app after.
+	probes := up.count() + closed.count()
+	remote := func(r *http.Request) {
+		r.RemoteAddr = "127.0.0.1:40000"
+		r.Header.Set(ingress.Header, "supervisor-secret")
+		r.Header.Set(ingress.KindHeader, "lan")
+		r.Header.Set(ingress.AddrHeader, "192.168.1.20:54321")
+		r.Header.Set("Origin", "null")
+	}
+	for _, path := range []string{
+		previewRoute + "not-the-secret/" + strconv.Itoa(up.port) + "/x",
+		previewRoute + strconv.Itoa(up.port) + "/x",
+		previewPath(s, closed.port, "/x"),
+	} {
+		if rec := previewGet(s, path, remote); rec.Code != http.StatusNotFound {
+			t.Errorf("%s from a remote caller: %d, want 404", path, rec.Code)
+		}
+	}
+	if n := up.count() + closed.count() - probes; n != 0 {
+		t.Fatalf("a remote caller without the secret reached an app %d times", n)
+	}
+	if rec := previewGet(s, previewPath(s, up.port, "/x"), remote); rec.Code != http.StatusOK || rec.Body.String() != "app:/x" {
+		t.Errorf("under the secret, from a remote caller: %d %q; want the app's /x", rec.Code, rec.Body)
+	}
+}
+
 // Opening a preview is the token-gated half: a page without the token cannot
 // add a port to the forwarded set.
 func TestPreviewOpenNeedsTheToken(t *testing.T) {

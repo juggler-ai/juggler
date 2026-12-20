@@ -37,6 +37,9 @@ export const TOKEN_HEADER = 'X-Juggler-Token';
  * @property {string[]} [panels] - The URLs of a distribution's panel modules,
  *   which the page loads as it starts (sessions-page.js; sdk/lib/page-panels.js);
  *   absent for none.
+ * @property {import('../js/components/connectivity/exposure-view.js').Viewer|null} [you] -
+ *   Who loaded the page from off this machine, as the server recognised it;
+ *   null on this machine.
  */
 
 /**
@@ -51,6 +54,9 @@ export const TOKEN_HEADER = 'X-Juggler-Token';
  * @typedef {import('../js/components/connectivity/exposure-view.js').LANState} LANState
  * @typedef {import('../js/components/connectivity/exposure-view.js').TunnelState} TunnelState
  * @typedef {import('../js/components/connectivity/exposure-view.js').LaunchState} LaunchState
+ * @typedef {import('../js/components/connectivity/exposure-view.js').MintedCode} MintedCode
+ * @typedef {import('../js/components/connectivity/exposure-view.js').PairedDevice} PairedDevice
+ * @typedef {import('../js/components/connectivity/exposure-view.js').TailscaleState} TailscaleState
  */
 
 /**
@@ -72,6 +78,9 @@ export function readPageConfig(doc = document) {
     confirm: raw.confirm === true,
     base: typeof raw.base === 'string' ? raw.base : '',
     panels: Array.isArray(raw.panels) ? raw.panels.filter((u) => typeof u === 'string') : [],
+    you: raw.you && typeof raw.you === 'object' && typeof raw.you.kind === 'string'
+      ? { kind: raw.you.kind, id: typeof raw.you.id === 'string' ? raw.you.id : '', name: typeof raw.you.name === 'string' ? raw.you.name : '' }
+      : null,
   };
 }
 
@@ -83,6 +92,43 @@ export function readPageConfig(doc = document) {
  */
 export function controlApiRoot(base = '') {
   return `${base}/api/server`;
+}
+
+/**
+ * Where a pairing code is redeemed: /api/pair, below the path the server is
+ * mounted under. Open to a device not yet paired, and so outside the control
+ * API (web/machine/pair-view.js).
+ * @param {string} [base] - The mount path; '' at the root.
+ * @returns {string} The URL to POST a code to.
+ */
+export function pairingUrl(base = '') {
+  return `${base}/api/pair`;
+}
+
+/**
+ * Where a device not yet paired asks to connect (POST), and follows or
+ * withdraws its request (GET or DELETE, with the request's id): open to it,
+ * and so outside the control API.
+ * @param {string} [base] - The mount path; '' at the root.
+ * @param {string} [id] - The request, once made.
+ * @returns {string} The URL.
+ */
+export function pairRequestsUrl(base = '', id = '') {
+  return id ? `${base}/api/pair/requests/${encodeURIComponent(id)}` : `${base}/api/pair/requests`;
+}
+
+/** The header a request's secret travels in (machineserver requestSecretHeader). */
+export const REQUEST_SECRET_HEADER = 'X-Juggler-Request-Secret';
+
+/**
+ * Where a paired device forgets itself: /pair/forget, below the path the
+ * server is mounted under. Outside the control API: the device's own
+ * credential authenticates it.
+ * @param {string} [base] - The mount path; '' at the root.
+ * @returns {string} The URL to POST to.
+ */
+function forgetUrl(base = '') {
+  return `${base}/pair/forget`;
 }
 
 /** A control-API call the server refused or could not answer. */
@@ -139,6 +185,17 @@ export class ControlApiError extends Error {
  *   relaunch: (options?: {quiet?: boolean}) => Promise<void>,
  *   events: (onSnapshot: (snapshot: Snapshot) => void, signal: AbortSignal) => Promise<'relaunching'|void>,
  *   request: (method: string, path: string, body?: unknown) => Promise<unknown>,
+ *   mintPairing: (next: string) => Promise<MintedCode>,
+ *   listDevices: () => Promise<PairedDevice[]>,
+ *   renameDevice: (id: string, name: string) => Promise<void>,
+ *   removeDevice: (id: string) => Promise<void>,
+ *   removeAllDevices: () => Promise<void>,
+ *   getTailscale: () => Promise<TailscaleState>,
+ *   setTailscaleOwner: (owner: boolean) => Promise<TailscaleState>,
+ *   runTailscaleServe: () => Promise<TailscaleState>,
+ *   forget: () => Promise<void>,
+ *   approvePairRequest: (id: string, number: string) => Promise<void>,
+ *   declinePairRequest: (id: string) => Promise<void>,
  * }} The calls the sessions page makes, and request, any other call under
  *   /api/server — a distribution's own routes there (sdk/lib/page-panels.js).
  */
@@ -221,6 +278,36 @@ export function createControlApi({ token, base = '', fetchImpl = (input, init) =
     // session stopping with it; with quiet, only if no work runs in it, and
     // refused (409) otherwise with the work that runs (relaunch-server.js).
     relaunch: async ({ quiet = false } = {}) => { await request('POST', '/relaunch', quiet ? { quiet } : undefined); },
+    // Who can connect. A code is minted by this machine, or by a device
+    // paired with it (the server names the device that added each); the rest
+    // is this machine's alone.
+    mintPairing: async (next) => /** @type {MintedCode} */ (await request('POST', '/pairing', { next })),
+    listDevices: async () => {
+      const got = /** @type {{devices?: PairedDevice[]}|null} */ (await request('GET', '/devices'));
+      return got?.devices || [];
+    },
+    renameDevice: async (id, name) => { await request('PUT', `/devices/${encodeURIComponent(id)}`, { name }); },
+    removeDevice: async (id) => { await request('DELETE', `/devices/${encodeURIComponent(id)}`); },
+    removeAllDevices: async () => { await request('DELETE', '/devices'); },
+    getTailscale: async () => /** @type {TailscaleState} */ (await request('GET', '/tailscale')),
+    setTailscaleOwner: async (owner) => /** @type {TailscaleState} */ (await request('PUT', '/tailscale', { owner })),
+    runTailscaleServe: async () => /** @type {TailscaleState} */ (await request('POST', '/tailscale/serve')),
+    // Devices asking to connect, which the events stream lists for the
+    // owner: one is let in on the number its own screen shows, which the
+    // server declines it for getting wrong.
+    approvePairRequest: async (id, number) => { await request('POST', '/pair-requests/approve', { id, number }); },
+    declinePairRequest: async (id) => { await request('POST', '/pair-requests/decline', { id }); },
+    // This device unpairs itself, on its own credential rather than the
+    // page's grant.
+    forget: async () => {
+      let resp;
+      try {
+        resp = await fetchImpl(forgetUrl(base), { method: 'POST', credentials: 'same-origin', cache: 'no-store' });
+      } catch (err) {
+        throw new ControlApiError(0, extractErrorMessage(err));
+      }
+      if (!resp.ok) throw new ControlApiError(resp.status, resp.statusText);
+    },
     // Any other call: path under /api/server, answered with the decoded JSON
     // body (null for none), refused with a ControlApiError as the rest are.
     request,

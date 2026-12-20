@@ -149,7 +149,7 @@ func (s *Server) startTunnelFrom(mode tunnel.Mode, resume string) (tunnel.Info, 
 		}
 		t.info.Store(&info)
 		close(t.ready)
-		jlog.Info("🌍 %s open — no password: anyone with this link can use this server: %s", spec.Title.English(), info.URL)
+		jlog.Info("🌍 %s open — anyone with this link reaches this server, and pairs once (asking to connect, or with a code) before using it: %s", spec.Title.English(), info.URL)
 		// When the provider stops for good on its own (a helper exiting, a
 		// rendezvous refusing it), the tunnel is closed.
 		go func() {
@@ -516,4 +516,9 @@ type versionResponse struct {
 	WindowProtocol       int    `json:"windowProtocol"`
 	MinAppWindowProtocol int    `json:"minAppWindowProtocol"`
 	Name                 string `json:"name"`
+	// Pairing is a server that pairs devices (pairing.go), and MachineID the
+	// id a client keeps its credential for this machine under (machineID),
+	// once the machine has one.
+	Pairing   bool   `json:"pairing,omitempty"`
+	MachineID string `json:"machineId,omitempty"`
 }

@@ -15,6 +15,7 @@ import (
 
 	"github.com/gorilla/mux"
 
+	"juggler/cmd/juggler/remoteauth"
 	"juggler/internal/basepath"
 	"juggler/internal/ingress"
 )
@@ -37,8 +38,9 @@ import (
 // a caller off loopback is forwarded with the child's ingress secret
 // (internal/ingress), which the child turns into its remote-ingress tag — so
 // such a caller cannot take the engine slot or pass for a local viewer — and
-// with how it arrived, from where, and who a tunnel's transport says it is,
-// for the child's clients list.
+// with how it arrived, from where, who it is (the caller its credential
+// proved, authGate) and who a tunnel's transport says it is
+// (remoteauth.Forwarded).
 func (s *Server) handleProjectProxy(w http.ResponseWriter, r *http.Request) {
 	key := mux.Vars(r)["key"]
 	prefix := "/p/" + key
@@ -72,10 +74,18 @@ func (s *Server) handleProjectProxy(w http.ResponseWriter, r *http.Request) {
 	}
 	s.reg.renewUnviewed(id)
 
-	// Who a tunnel's transport says the caller is, passed on as it said it.
+	// Who the caller is: the caller a checker recognised (authGate), and who a
+	// tunnel's transport says it is, passed on as it said it.
 	var user string
-	if tag, ok := ingressOf(r); ok && !tag.caller.IsZero() {
-		if b, err := json.Marshal(tag.caller); err == nil {
+	var who remoteauth.Forwarded
+	if tag, ok := ingressOf(r); ok {
+		who.CallerIdentity = tag.caller
+	}
+	if caller, ok := remoteauth.CallerOf(r); ok {
+		who.Caller = &caller
+	}
+	if !who.IsZero() {
+		if b, err := json.Marshal(who); err == nil {
 			user = string(b)
 		}
 	}
@@ -188,7 +198,8 @@ func loadsAPage(r *http.Request) bool {
 //     rather than granting it.
 //   - a tunnel's mode: it came through that tunnel (ingressOf), whose
 //     forwarder or data channel reaches this server from inside the machine.
-//   - ingress.KindProxy: on loopback, but naming one of allowedHosts. That is a
+//   - ingress.KindProxy: on loopback, but naming an allowed host (hostAllowed:
+//     one of allowedHosts, or this machine's own tailnet name). That is a
 //     reverse proxy on this machine (tailscale serve) forwarding a caller from
 //     wherever it serves. Its socket is local and its caller is not. A local
 //     process that sends the name only demotes itself to remote.
@@ -203,7 +214,7 @@ func (s *Server) callerKind(r *http.Request) string {
 	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
 		return ingress.KindLAN
 	}
-	if s.allowedHosts.Has(r.Host) {
+	if s.hostAllowed(r.Host) {
 		return ingress.KindProxy
 	}
 	return ""

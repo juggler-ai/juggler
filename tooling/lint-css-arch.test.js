@@ -111,6 +111,7 @@ const CORPUS_TREE = {
   'web/engine.html': '<div class="engine-attr"></div>\n',
   'web/sandbox.html': '<div class="sandbox-attr"></div>\n',
   'web/machine/index.html': '<div class="machine-attr"></div>\n',
+  'web/machine/pair.html': '<div class="pair-attr"></div>\n',
   'web/shell/window-shell.html': '<div class="shell-attr"></div>\n',
   'web/shell/stand-in.html': '<div class="stand-in-attr"></div>\n',
   // Stylesheets outside web/css: an extension's and the machine page's are
@@ -132,7 +133,7 @@ const CORPUS_TREE = {
 const LIVE = [
   'live-literal', 'live-template', 'anim', 'anim2', 'nest-host', 'icon', 'html-attr', 'inline-script',
   'json-string', 'ext-live', 'sdk-live', 'machine-live', 'prismident', 'engine-attr', 'sandbox-attr',
-  'machine-attr',
+  'machine-attr', 'pair-attr',
 ];
 const DEAD = [
   'comment-only', 'block-comment-only', 'identonly', 'import-path-only', 'reexport-path-only',

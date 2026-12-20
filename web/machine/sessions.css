@@ -268,6 +268,19 @@ body {
     gap: 0;
 }
 
+/* The pairing card in the frame's place scrolls, in a window too short for
+   it, rather than being clipped. */
+.ms-scroll:has(> .ms-page > .ms-frame-pair:not([hidden])) {
+    overflow-y: auto;
+}
+
+.ms-page:has(> .ms-frame-pair:not([hidden])) {
+    box-sizing: border-box;
+    height: auto;
+    min-height: 100%;
+    padding-block: var(--space-24);
+}
+
 .ms-frame {
     flex: 1;
     min-height: 0;
@@ -292,6 +305,137 @@ body {
 
 .ms-frame-notice {
     padding: var(--space-8) var(--space-16);
+}
+
+/* Pairing with the framed server in the frame's place: a card centred in the
+   window, asking the server to let this computer in — the number its owner
+   types there, a tile a digit, and the request's status with Cancel — then,
+   under a rule labelled "or", the code box. Its look follows the server's own
+   pairing page (machine/pair.css). */
+.ms-frame-pair {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-16);
+    width: calc(100% - 2 * var(--space-16));
+    max-width: 30rem;
+    margin: auto;
+    padding: var(--space-24);
+    background: var(--bg-primary);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-xl);
+    box-shadow: var(--shadow-md);
+}
+
+.ms-frame-pair-title {
+    margin: 0;
+    font-size: var(--font-size-xl);
+    font-weight: var(--font-weight-semibold);
+    line-height: var(--leading-tight);
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+
+.ms-frame-pair .ms-lan-note {
+    margin: 0;
+    line-height: var(--leading-normal);
+}
+
+.ms-frame-pair-number {
+    display: flex;
+    justify-content: center;
+    gap: var(--space-8);
+    padding-block: var(--space-4);
+}
+
+.ms-frame-pair-digit {
+    display: grid;
+    place-items: center;
+    width: 3.5rem;
+    height: 4.25rem;
+    font-family: var(--font-mono);
+    font-size: var(--font-size-3xl);
+    font-weight: var(--font-weight-semibold);
+    color: var(--text-primary);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-lg);
+}
+
+.ms-frame-pair-actions {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-12);
+}
+
+.ms-frame-pair-status {
+    color: var(--text-secondary);
+    font-size: var(--font-size-sm);
+}
+
+/* Waiting on the owner: a dot that breathes while the request is open. */
+.ms-frame-pair-waiting {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-8);
+}
+
+.ms-frame-pair-waiting::before {
+    content: "";
+    flex: none;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background: var(--accent-blue);
+    animation: ms-frame-pair-breathe 1.6s ease-in-out infinite;
+}
+
+@keyframes ms-frame-pair-breathe {
+    0%,
+    100% {
+        opacity: 0.35;
+        transform: scale(0.8);
+    }
+
+    50% {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ms-frame-pair-waiting::before {
+        animation: none;
+    }
+}
+
+.ms-frame-pair .ms-frame-pair-aside {
+    color: var(--text-tertiary);
+    text-align: center;
+}
+
+/* The rule between asking and a code, "or" at its middle. */
+.ms-frame-pair-divider {
+    display: flex;
+    align-items: center;
+    gap: var(--space-12);
+    color: var(--text-tertiary);
+    font-size: var(--font-size-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+}
+
+.ms-frame-pair-divider::before,
+.ms-frame-pair-divider::after {
+    content: "";
+    flex: 1;
+    border-top: 1px solid var(--border-divider);
+}
+
+.ms-frame-pair .ms-frame-pair-label {
+    color: var(--text-primary);
+    font-weight: var(--font-weight-medium);
 }
 
 /* Sections */

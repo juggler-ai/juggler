@@ -12,6 +12,7 @@ the current release). The project follows semantic versioning.
 - Running tasks pin shows the machine's OS, CPU, memory, disk and network
 - Web preview pin: see a dev server's page live, even from another device
 - Search pin (⇧⌘F): find text in the project's files or across past conversations
+- LAN, tunnel and proxy access ask each new device to pair; your own Tailscale devices connect directly
 - Rename files and folders in the project files browser (F2 or right-click)
 - Fixed Claude Code sub-threads reporting a false "Compaction can't make room" error
 - Fixed Claude Code usage meters missing with Claude Code 2.1.352 and later

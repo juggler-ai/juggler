@@ -8,8 +8,9 @@
  *
  * On this machine's server the app shows a session in the window, has the
  * folder chooser, takes dropped folders and switches the window to another
- * server's sessions page, listing those it finds on the network. On a server
- * by URL (another computer's: `external`) — a window's own page there, or
+ * server's sessions page, listing those it finds on the network — framed on a
+ * ticket the app mints, once it is paired with that server where it must be.
+ * On a server by URL (another computer's: `external`) — a window's own page there, or
  * that server's page framed in this machine's — the page's folders are not
  * this machine's and the window may not be pointed at a third server, so the
  * app only shows a session there, answers a close, and says which project's
@@ -118,6 +119,55 @@ export function desktopHost({ external, movesNoWindow = hostMovesNoWindow(), go 
     takesDroppedFolders: true,
     switchServer: (address) => post('switch-server', `?url=${encodeURIComponent(address)}`),
     discover,
+    frameTicket,
+    pairServer: (code) => post('pair-server', `?code=${encodeURIComponent(code)}`),
+    pairRequest,
+    pairRequestWait,
+    pairRequestCancel: () => post('pair-request-cancel', ''),
+  };
+}
+
+/**
+ * Ask the framed server to let this computer in: the number its owner types
+ * there to approve it, and until when the request lasts.
+ * @returns {Promise<{number: string, expiresAt?: string}>} The app's answer.
+ */
+async function pairRequest() {
+  const resp = await request('pair-request', '');
+  /** @type {{number?: unknown, expiresAt?: unknown}|null} */
+  const body = resp ? await resp.json().catch(() => null) : null;
+  return {
+    number: typeof body?.number === 'string' ? body.number : '',
+    ...(typeof body?.expiresAt === 'string' ? { expiresAt: body.expiresAt } : {}),
+  };
+}
+
+/**
+ * Wait for the framed server's answer to this computer's request to connect:
+ * "pending" when the wait ran out first, else "approved" (the app has
+ * paired), "declined" or "expired".
+ * @returns {Promise<{state: string}>} The app's answer.
+ */
+async function pairRequestWait() {
+  const resp = await request('pair-request-wait', '');
+  /** @type {{state?: unknown}|null} */
+  const body = resp ? await resp.json().catch(() => null) : null;
+  return { state: typeof body?.state === 'string' ? body.state : 'expired' };
+}
+
+/**
+ * What a framing page loads the framed server's page on: a fresh ticket the
+ * app minted, or pair when the app must be paired with that server first, or
+ * neither for a server that does not pair.
+ * @returns {Promise<import('./sessions-view.js').FrameTicket>} The app's answer.
+ */
+async function frameTicket() {
+  const resp = await request('frame-ticket', '');
+  /** @type {{ticket?: unknown, pair?: unknown}|null} */
+  const body = resp ? await resp.json().catch(() => null) : null;
+  return {
+    ...(typeof body?.ticket === 'string' && body.ticket ? { ticket: body.ticket } : {}),
+    ...(body?.pair === true ? { pair: true } : {}),
   };
 }
 

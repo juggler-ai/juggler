@@ -18,8 +18,10 @@ import (
 	"strings"
 
 	"juggler/cmd/juggler/core"
+	"juggler/cmd/juggler/remoteauth"
 	"juggler/cmd/juggler/webui"
 	"juggler/internal/jlog"
+	"juggler/internal/lanfind"
 	"juggler/internal/pagetmpl"
 )
 
@@ -134,6 +136,9 @@ type pageConfig struct {
 	// Panels are the URLs of the panel modules the page loads as it starts
 	// (pagePanels), in name order; none in the stock tree.
 	Panels []string `json:"panels,omitempty"`
+	// You is the remote caller the page was loaded by, so it can show that
+	// device its own row; nil on this machine.
+	You *remoteauth.Viewer `json:"you,omitempty"`
 }
 
 // handlePage serves the sessions page. GET /.
@@ -142,15 +147,99 @@ func (s *Server) handlePage(w http.ResponseWriter, r *http.Request) {
 }
 
 // servePage serves the sessions page with status, its config carrying what
-// cfg sets of Open, OpenMissing and Confirm.
+// cfg sets of Open, OpenMissing and Confirm. Its control credential is the
+// machine's token for a caller on this machine, and for any other a grant of
+// its own (mintGrant), given under the credential that let it in — a
+// ticket's, for a page a desktop app frames (pageTicket), which names no
+// viewer: a grant alone cannot pair or forget a device.
 func (s *Server) servePage(w http.ResponseWriter, r *http.Request, status int, cfg pageConfig) {
+	base := s.requestBase(r)
+	var panels []string
+	if s.assets != nil {
+		for _, p := range pagePanels(s.assets) {
+			panels = append(panels, base+"/v"+assetVersion+"/"+p)
+		}
+	}
+	host, _ := os.Hostname()
+	local := s.callerKind(r) == ""
+	token := s.token
+	var you *remoteauth.Viewer
+	if !local {
+		token = ""
+		if cred, ok := ticketCredential(r); ok {
+			token = s.mintGrant(cred)
+		} else if caller, ok := remoteauth.CallerOf(r); ok {
+			token = s.mintGrant(caller.Credential.ID)
+			you = caller.Viewer()
+			s.refreshDeviceCookie(w, r, caller)
+		}
+	}
+	s.renderPage(w, r, status, pageTemplates, pageConfig{Token: token, Version: core.Version, Host: host, Local: local,
+		Open: cfg.Open, OpenMissing: cfg.OpenMissing, Confirm: cfg.Confirm, Base: base, Panels: panels, You: you})
+}
+
+// refreshDeviceCookie gives a paired browser its cookie again, for another
+// deviceCookieLife from now, when caller is the device the cookie proves.
+func (s *Server) refreshDeviceCookie(w http.ResponseWriter, r *http.Request, caller remoteauth.Caller) {
+	if caller.Credential.Kind != remoteauth.Device {
+		return
+	}
+	id, _ := s.machineID(false)
+	if id == "" {
+		return
+	}
+	if c, err := r.Cookie(deviceCookieName(id)); err == nil && strings.HasPrefix(c.Value, deviceCredentialPrefix+caller.Credential.ID+"_") {
+		s.setDeviceCookie(w, r, id, c.Value)
+	}
+}
+
+// pairPageTemplates are the pairing page's template in the web tree, and the
+// desktop window's shell whose head it wears.
+var pairPageTemplates = []string{"machine/pair.html", "shell/window-shell.html"}
+
+// pairPageConfig is what the pairing page hands its script, as JSON in the
+// #pair-config element (web/machine/pair-view.js).
+type pairPageConfig struct {
+	// Paired is whether the caller already holds a credential this server
+	// accepts, or is on this machine and needs none: the page then goes
+	// straight on, and leaves its code unused.
+	Paired bool `json:"paired"`
+	// Base is the path the page was reached under behind a reverse proxy
+	// (requestBase), which next and the pairing call go below.
+	Base    string `json:"base"`
+	Version string `json:"version"`
+	// Name is this machine's name, as LAN access announces it and
+	// /api/version answers anyone (lanfind.MachineName): the page says which
+	// computer to pair with, whatever site its address bar shows.
+	Name string `json:"name"`
+}
+
+// handlePairPage serves the pairing page, which redeems a code (from its
+// address, or typed) and goes on to next. GET /pair[?next=…][#code=…&next=…],
+// open to anyone the guards let through (isOpenPath).
+func (s *Server) handlePairPage(w http.ResponseWriter, r *http.Request) {
+	caller, paired := remoteauth.CallerOf(r)
+	if paired {
+		s.refreshDeviceCookie(w, r, caller)
+	}
+	s.renderPage(w, r, http.StatusOK, pairPageTemplates, pairPageConfig{
+		Paired:  paired || s.callerKind(r) == "",
+		Base:    s.requestBase(r),
+		Version: core.Version,
+		Name:    lanfind.MachineName(),
+	})
+}
+
+// renderPage serves one of the machine server's pages, from templates in the
+// web tree, with status and config as the JSON its script reads.
+func (s *Server) renderPage(w http.ResponseWriter, r *http.Request, status int, templates []string, config any) {
 	if s.assets == nil {
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
-	tmpl, err := pagetmpl.ParseFS(s.assets, pageTemplates...)
+	tmpl, err := pagetmpl.ParseFS(s.assets, templates...)
 	if err != nil {
-		jlog.Error("[machineserver] sessions page template: %v", err)
+		jlog.Error("[machineserver] page template %s: %v", templates[0], err)
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
@@ -165,7 +254,6 @@ func (s *Server) servePage(w http.ResponseWriter, r *http.Request, status int, c
 		lang = locale
 		catalog = webui.LoadCatalog(func(p string) ([]byte, error) { return fs.ReadFile(s.assets, p) }, locale)
 	}
-	host, _ := os.Hostname()
 	base := s.requestBase(r)
 
 	nonce := mintNonce()
@@ -185,10 +273,6 @@ func (s *Server) servePage(w http.ResponseWriter, r *http.Request, status int, c
 	}
 	embed := r.URL.Query().Get("embed") == "1"
 	assetBase := base + "/v" + assetVersion
-	var panels []string
-	for _, p := range pagePanels(s.assets) {
-		panels = append(panels, assetBase+"/"+p)
-	}
 	frameAncestors := "frame-ancestors 'none'"
 	if embed {
 		frameAncestors = embedFrameAncestors
@@ -222,7 +306,7 @@ func (s *Server) servePage(w http.ResponseWriter, r *http.Request, status int, c
 		HTMLLang  string
 		UILocale  string
 		UICatalog map[string]string
-		Config    pageConfig
+		Config    any
 	}{
 		AssetBase: assetBase,
 		IsWindow:  r.URL.Query().Has("window") && !embed,
@@ -234,12 +318,11 @@ func (s *Server) servePage(w http.ResponseWriter, r *http.Request, status int, c
 		HTMLLang:  lang,
 		UILocale:  locale,
 		UICatalog: catalog,
-		Config: pageConfig{Token: s.token, Version: core.Version, Host: host, Local: s.callerKind(r) == "",
-			Open: cfg.Open, OpenMissing: cfg.OpenMissing, Confirm: cfg.Confirm, Base: base, Panels: panels},
+		Config:    config,
 	}
 	w.WriteHeader(status)
 	if err := tmpl.Execute(w, data); err != nil {
-		jlog.Error("[machineserver] sessions page: %v", err)
+		jlog.Error("[machineserver] page %s: %v", templates[0], err)
 	}
 }
 

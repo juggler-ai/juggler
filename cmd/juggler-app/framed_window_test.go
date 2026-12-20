@@ -192,7 +192,8 @@ func TestAWindowOnAServerByURLIsFramedWhenTheServerEmbeds(t *testing.T) {
 // TestAFramedWindowsTwoSecretsReachWhatTheirPagesMay: the outer page is this
 // machine's server's sessions page, and its secret reaches what any of that
 // server's pages may; the framed page is the other server's, and its secret
-// is refused all a remote window is. Either may attach, which shows the
+// is refused all a remote window is — pairing with its own server, and the
+// tickets its frames load on, included. Either may attach, which shows the
 // session on the framed server; the framed page learns only the name a file
 // was saved under.
 func TestAFramedWindowsTwoSecretsReachWhatTheirPagesMay(t *testing.T) {
@@ -216,6 +217,7 @@ func TestAFramedWindowsTwoSecretsReachWhatTheirPagesMay(t *testing.T) {
 		"updater?op=state": http.StatusOK,
 		"zoom?zoom=0":      http.StatusNoContent,
 		"attach?session=":  http.StatusBadRequest, // reached attachRemote, which wants an id
+		"frame-ticket":     http.StatusOK,
 	} {
 		if rec := controlAs(a, "w1", "w1", action); rec.Code != want {
 			t.Errorf("the outer page's %s = %d, want %d", action, rec.Code, want)
@@ -239,6 +241,8 @@ func TestAFramedWindowsTwoSecretsReachWhatTheirPagesMay(t *testing.T) {
 		"pick-file",
 		"pick-directory",
 		"open-local",
+		"pair-server?code=K7QM-2XPA",
+		"frame-ticket",
 	} {
 		if rec := controlAsFrame(a, "w1", action); rec.Code != http.StatusForbidden {
 			t.Errorf("the framed page's %s = %d, want 403", action, rec.Code)

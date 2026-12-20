@@ -165,3 +165,10 @@ var updaterCancel = func() error { return nil }
 // error when no update is staged or the swap helper failed to spawn (the
 // control handler turns that into a 409/500 and un-authorises the pending quit).
 var updaterRestart = func() error { return errors.New("no in-app updater in this build") }
+
+// serverCredential is the credential this app holds for the machine whose id
+// is given (a server's machineId in GET /api/version), which it mints the
+// tickets its windows load that server's pages on with (paired_servers.go);
+// "" for none, when the server may still let the app in for itself. Default:
+// the credential kept in paired-servers.json from pairing with a code.
+var serverCredential = func(machineID string) string { return newPairedServers().credential(machineID) }

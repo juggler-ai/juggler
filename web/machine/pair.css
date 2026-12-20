@@ -1,0 +1,257 @@
+/*
+ *     ▄▄ ▄▄ ▄▄  ▄▄▄▄  ▄▄▄▄ ▄▄    ▄▄▄▄▄ ▄▄▄▄
+ *     ██ ██ ██ ██ ▄▄ ██ ▄▄ ██    ██▄▄  ██▄█▄   Copyright (c) 2026 Julian Storer
+ *   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   AGPL-3.0-or-later - see LICENSE
+ */
+
+/* The machine server's pairing page (web/machine/pair.html, pair-view.js). It
+   sits on the app's tokens and element defaults, as the sessions page does,
+   and every rule here is the page's own, under pair-.
+
+   The page is the wordmark over one card, centred in the window: the card
+   holds the title and the ways in — asking to connect first, then, under a
+   rule labelled "or", a code from Pair a device — and a footnote sits under
+   it. On a phone the card fills the width. */
+
+html,
+body {
+    min-height: 100%;
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+}
+
+body {
+    display: flex;
+    flex-direction: column;
+}
+
+.pair-page {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 30rem;
+    margin: auto;
+    padding: var(--space-32) var(--space-16);
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-20);
+}
+
+/* The wordmark, drawn in the text colour as the app's other logos are
+   (layout/app-shell.css): an <img> of the SVG would be black on a dark page. */
+.pair-logo {
+    align-self: center;
+    height: 2.5rem;
+    aspect-ratio: 79.433 / 31.038;
+    background-color: var(--text-primary);
+    mask-image: var(--logo-with-name-url);
+    mask-size: contain;
+    mask-repeat: no-repeat;
+    mask-position: center;
+    opacity: 0.85;
+}
+
+.pair-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-16);
+    padding: var(--space-24);
+    background: var(--bg-primary);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-xl);
+    box-shadow: var(--shadow-md);
+}
+
+@media (width < 36rem) {
+    .pair-page {
+        padding: var(--space-24) var(--space-12);
+    }
+
+    .pair-card {
+        padding: var(--space-20) var(--space-16);
+    }
+}
+
+.pair-title {
+    margin: 0;
+    font-size: var(--font-size-xl);
+    font-weight: var(--font-weight-semibold);
+    line-height: var(--leading-tight);
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+
+.pair-text {
+    margin: 0;
+    color: var(--text-secondary);
+    line-height: var(--leading-normal);
+}
+
+/* Secondary lines: how asking works, a headless computer's command, the
+   footnote under the card. */
+.pair-aside {
+    font-size: var(--font-size-sm);
+    color: var(--text-tertiary);
+}
+
+.pair-foot {
+    padding-inline: var(--space-8);
+    text-align: center;
+}
+
+/* What the code field is for, set as its label. */
+.pair-label {
+    color: var(--text-primary);
+    font-weight: var(--font-weight-medium);
+}
+
+.pair-error {
+    margin: 0;
+    color: var(--danger);
+    font-size: var(--font-size-sm);
+}
+
+/* Asking to connect: the main way in, its button the width of the card. Once
+   asked, the box holds the request: the number, its status, and how a
+   computer with no screen lets it in. */
+.pair-ask {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-12);
+}
+
+.pair-ask-button {
+    width: 100%;
+    justify-content: center;
+    padding-block: var(--space-10);
+    font-size: var(--font-size-md);
+}
+
+.pair-ask .pair-aside {
+    text-align: center;
+}
+
+/* The number, a tile a digit, the size a glance across a room can read. */
+.pair-number {
+    display: flex;
+    justify-content: center;
+    gap: var(--space-8);
+    padding-block: var(--space-4);
+}
+
+.pair-digit {
+    display: grid;
+    place-items: center;
+    width: 3.5rem;
+    height: 4.25rem;
+    font-family: var(--font-mono);
+    font-size: var(--font-size-3xl);
+    font-weight: var(--font-weight-semibold);
+    color: var(--text-primary);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-lg);
+}
+
+/* Waiting on the owner, with a dot that breathes while the request is open,
+   and Cancel beside it. */
+.pair-status {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-12);
+    color: var(--text-secondary);
+    font-size: var(--font-size-sm);
+}
+
+.pair-waiting {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-8);
+}
+
+.pair-waiting::before {
+    content: "";
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background: var(--accent-blue);
+    animation: pair-breathe 1.6s ease-in-out infinite;
+}
+
+@keyframes pair-breathe {
+    0%,
+    100% {
+        opacity: 0.35;
+        transform: scale(0.8);
+    }
+
+    50% {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .pair-waiting::before {
+        animation: none;
+    }
+}
+
+/* The rule between the ways in, "or" at its middle. */
+.pair-divider {
+    display: flex;
+    align-items: center;
+    gap: var(--space-12);
+    color: var(--text-tertiary);
+    font-size: var(--font-size-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+}
+
+.pair-divider::before,
+.pair-divider::after {
+    content: "";
+    flex: 1;
+    border-top: 1px solid var(--border-divider);
+}
+
+.pair-code-way {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-10);
+}
+
+.pair-form {
+    display: flex;
+    gap: var(--space-8);
+}
+
+.pair-code {
+    flex: 1;
+    min-width: 0;
+    font-family: var(--font-mono);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+}
+
+/* An older app's frame: the address to open in a browser, as a code box with
+   Copy at its end. */
+.pair-address {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    margin: 0;
+    padding: var(--space-6) var(--space-6) var(--space-6) var(--space-12);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-lg);
+    overflow-wrap: anywhere;
+}
+
+.pair-address code {
+    flex: 1;
+    min-width: 0;
+    font-family: var(--font-mono);
+    font-size: var(--font-size-sm);
+}

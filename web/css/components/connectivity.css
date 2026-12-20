@@ -169,6 +169,187 @@
     font-size: var(--font-size-sm);
 }
 
+/* Devices asking to connect: a card each, set apart from the rows, with the
+   box for the number its screen shows beside its answers. */
+.connectivity-requests {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+}
+
+.connectivity-request {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    padding: var(--space-8);
+    border: 1px solid var(--accent-blue);
+    border-radius: var(--radius-md);
+}
+
+.connectivity-request-title {
+    font-weight: var(--font-weight-semibold);
+    color: var(--text-primary);
+}
+
+.connectivity-request-ask {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+    color: var(--text-secondary);
+    font-size: var(--font-size-sm);
+}
+
+/* The field and both buttons share one height, the field's. */
+.connectivity-request-form {
+    display: flex;
+    align-items: stretch;
+    gap: var(--space-6);
+}
+
+/* A .field-input .field-input-sm. It is border-box, so its width is the two
+   digits it takes, and a third for the caret, plus its padding and border. */
+.connectivity-request-number {
+    width: calc(3ch + 2 * var(--field-pad-x) + 0.125rem);
+    text-align: center;
+    font-family: var(--font-mono);
+    font-weight: var(--font-weight-semibold);
+}
+
+/* An address card a viewer pairs from shows one thing at a time: at rest,
+   where it is and its choices; then one QR, labelled with who scans it,
+   beside the one link it holds. Pair a device in a row draws its pairing
+   the same, spanning its row. */
+.connectivity-qr-spot {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-6);
+}
+
+.connectivity-qr-label {
+    max-width: 9rem;
+    text-align: center;
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-semibold);
+    color: var(--text-primary);
+}
+
+/* The address a card at rest is for, as plain text. */
+.connectivity-where {
+    color: var(--text-primary);
+    font-weight: var(--font-weight-medium);
+}
+
+.connectivity-pair-slot {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-6);
+}
+
+.connectivity-pair-slot:empty {
+    display: none;
+}
+
+/* A pairing fills its slot, so its link has a width to be cut to. */
+.connectivity-pair {
+    display: flex;
+    align-self: stretch;
+    align-items: center;
+    gap: var(--space-16);
+    flex-wrap: wrap;
+    min-width: 0;
+}
+
+.connectivity-pair > .connectivity-address-details {
+    flex: 1 1 16rem;
+}
+
+/* The code a person types, the largest thing beside the QR. */
+.connectivity-code {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.connectivity-code-text {
+    color: var(--text-primary);
+    font-family: var(--font-mono);
+    font-size: var(--font-size-3xl);
+    font-weight: var(--font-weight-semibold);
+    letter-spacing: 0.08em;
+    user-select: all;
+}
+
+/* A pairing's link is long and for copying: one line, cut short. */
+.connectivity-pair .connectivity-address-link {
+    min-width: 0;
+    overflow: hidden;
+    font-size: var(--font-size-sm);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.connectivity-pair-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-6);
+}
+
+.connectivity-paired,
+.connectivity-device-name {
+    color: var(--text-primary);
+    font-weight: var(--font-weight-medium);
+}
+
+.connectivity-rename {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-6);
+}
+
+/* The paired devices, under Who can connect: each one's name and lines on
+   the left, Rename and Remove on the right. */
+.connectivity-devices {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.connectivity-device {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-12);
+    padding: var(--space-8) var(--space-12);
+    border-radius: var(--radius-lg);
+    background: var(--bg-primary);
+}
+
+.connectivity-device-info {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+}
+
+.connectivity-devices-empty,
+.connectivity-tailscale-command,
+.connectivity-serve-output {
+    grid-column: 1 / -1;
+}
+
+.connectivity-serve-output {
+    white-space: pre-wrap;
+}
+
 /* Too narrow for the QR and its address side by side. */
 @media (width <= 36rem) {
     .connectivity-address {

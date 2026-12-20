@@ -258,6 +258,20 @@ func testServer(t *testing.T) target {
 			}
 		}
 	})
+	// Says, as its one message, the headers its opening request carried.
+	mux.HandleFunc("/ws-headers", func(w http.ResponseWriter, r *http.Request) {
+		seen, _ := json.Marshal(map[string]string{
+			"host": r.Host, "origin": r.Header.Get("Origin"), "authorization": r.Header.Get("Authorization"),
+			"cookie": r.Header.Get("Cookie"), "x-test": r.Header.Get("X-Test"), "ingress": r.Header.Get("X-Juggler-Ingress"),
+		})
+		c, err := up.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer func() { _ = c.Close() }()
+		_ = c.WriteMessage(websocket.TextMessage, append([]byte("headers:"), seen...))
+		_, _, _ = c.ReadMessage()
+	})
 	// Every message comes back as it was sent: the same bytes, the same type.
 	mux.HandleFunc("/ws-mirror", func(w http.ResponseWriter, r *http.Request) {
 		c, err := up.Upgrade(w, r, nil)
@@ -355,6 +369,50 @@ func TestLinkCarriesOneWebSocket(t *testing.T) {
 	var back struct{ Text string }
 	if err := json.Unmarshal(g.next(echo)[len("echo:"):], &back); err != nil || back.Text != big {
 		t.Fatalf("the large message came back damaged (%v, %d bytes)", err, len(back.Text))
+	}
+}
+
+// wsHeaders opens the link's WebSocket at /ws-headers with headers on its open
+// frame, and returns the headers the server saw.
+func wsHeaders(t *testing.T, headers map[string]string) map[string]string {
+	t.Helper()
+	p := New(filepath.Join(t.TempDir(), identityFileName))
+	g := dialGuest(t, p, t.Context(), testServer(t))
+	g.send(map[string]any{"type": wsOpenType, "path": "/ws-headers", "headers": headers})
+	raw := g.next(func(raw []byte) bool { return strings.HasPrefix(string(raw), "headers:") })
+	var seen map[string]string
+	if raw == nil || json.Unmarshal(raw[len("headers:"):], &seen) != nil {
+		t.Fatalf("the WebSocket said %q; want the headers it saw", raw)
+	}
+	return seen
+}
+
+// TestBridgeWebSocketCarriesTheCredential: the open frame's Authorization goes
+// on the WebSocket's opening request, as the bootstrap's credential must reach
+// a server that admits paired devices only.
+func TestBridgeWebSocketCarriesTheCredential(t *testing.T) {
+	if seen := wsHeaders(t, map[string]string{"Authorization": "Bearer jdv1_device_secret"}); seen["authorization"] != "Bearer jdv1_device_secret" {
+		t.Errorf("the server saw %v; want the credential", seen)
+	}
+}
+
+// TestBridgeForwardsNoOtherWebSocketHeaders: Authorization is the one header
+// an open frame passes on. A cookie, the server's own ingress header, a Host
+// or Origin of the guest's choosing, anything else — none reach the server,
+// which sees the link's own Host and Origin.
+func TestBridgeForwardsNoOtherWebSocketHeaders(t *testing.T) {
+	seen := wsHeaders(t, map[string]string{
+		"authorization": "Bearer jdv1_device_secret", "Cookie": "c=1", "X-Test": "yes",
+		"X-Juggler-Ingress": "forged", "Origin": "https://elsewhere.example", "Host": "elsewhere.example",
+	})
+	want := map[string]string{
+		"host": "machine.test", "origin": "http://machine.test", "authorization": "Bearer jdv1_device_secret",
+		"cookie": "", "x-test": "", "ingress": "",
+	}
+	for k, v := range want {
+		if seen[k] != v {
+			t.Errorf("the server saw %s %q; want %q", k, seen[k], v)
+		}
 	}
 }
 

@@ -290,6 +290,17 @@ type ConnectivitySettings struct {
 	// PUT /api/server/lan {"findable"}, and read at every start but under
 	// --test, as LANOnLaunch is.
 	LANFindable bool `json:"lanFindable,omitempty"`
+	// TailscaleOwner lets requests through `tailscale serve` signed in as this
+	// machine's own Tailscale login in without pairing. Absent is on
+	// (TailscaleOwnerOn). Saved by PUT /api/server/tailscale {"owner"}, and
+	// read at every start but under --test.
+	TailscaleOwner *bool `json:"tailscaleOwner,omitempty"`
+}
+
+// TailscaleOwnerOn is whether the owner's own Tailscale login is let in
+// without pairing: on unless switched off.
+func (c ConnectivitySettings) TailscaleOwnerOn() bool {
+	return c.TailscaleOwner == nil || *c.TailscaleOwner
 }
 
 // ProjectSettings holds preferences about how Juggler keeps each project's own

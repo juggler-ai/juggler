@@ -15,7 +15,7 @@ import './settings-route.js';
 import { hasNativeHost, reportFolderDropped } from '../sdk/lib/window-control.js';
 import { createControlApi, readPageConfig } from './control-api.js';
 import { desktopHost, olderAppNotice } from './native-host.js';
-import { mountSessionsPage, pageTitle, paintedTheme, relayFramerEvents } from './sessions-view.js';
+import { mountSessionsPage, pageTitle, paintedTheme, RELOAD_FRAME, relayFramerEvents } from './sessions-view.js';
 import { APPEARANCE_EVENT, followFramerAppearance, mountHeaderButtons } from './header-buttons.js';
 import { noteFramedServer } from '../js/services/settings-endpoint.js';
 import { reportFault } from '../js/utils/fault-report.js';
@@ -120,8 +120,14 @@ function start() {
   const root = document.getElementById('sessions-root');
   // A page framing another server shows none of this server's panels.
   if (!framed) loadPanels(config.panels || []);
+  // A page framed on a ticket is loaded again by its framer, on a fresh one:
+  // the ticket in its address is spent.
+  const reload = embedded && window.parent !== window && query.has('ticket')
+    ? () => { window.parent.postMessage({ type: RELOAD_FRAME }, '*'); }
+    : undefined;
   if (root) {
     mountSessionsPage(root, {
+      reload,
       api: createControlApi({ token: config.token, base: config.base }),
       config,
       host,

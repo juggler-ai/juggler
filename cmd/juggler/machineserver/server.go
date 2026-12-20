@@ -26,6 +26,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -34,6 +35,7 @@ import (
 
 	"juggler/cmd/juggler/core"
 	"juggler/cmd/juggler/msg"
+	"juggler/cmd/juggler/remoteauth"
 	"juggler/cmd/juggler/tunnel"
 	"juggler/cmd/juggler/webui"
 	"juggler/internal/attention"
@@ -164,6 +166,35 @@ type Server struct {
 	// extraRoutes registers a distribution's routes on the control API
 	// (ServeOptions.ExtraRoutes); nil registers none.
 	extraRoutes ExtraRoutes
+	// checkers recognise a remote caller's credential, in the order asked
+	// (see authGate); nil asks callerCheckers'.
+	checkers []remoteauth.Checker
+	// now is the server's clock (clock); nil is the wall clock.
+	now func() time.Time
+	// devices are the paired devices (devices.go); nil pairs none.
+	devices *deviceStore
+	// identity is the fingerprint of this machine's peer identity, made first
+	// with mint, else "" while there is none (peer.IdentityFingerprint); nil
+	// is a server with none, which cannot pair. knownMachineID is the machine
+	// id made of it, once known (machineID).
+	identity       func(mint bool) (string, error)
+	knownMachineID atomic.Pointer[string]
+	// prover signs a message with that identity's key, answering its
+	// certificate and the signature (peer.SignWithIdentity), to prove the
+	// machine id (handleProveMachine); nil is a server that cannot.
+	prover func(message []byte) (certDER, sig []byte, err error)
+	// pairing is the pairing codes outstanding and the limits on them, made on
+	// first use (pairingState).
+	pairingOnce sync.Once
+	pairing     *pairingState
+	// held is the grants and open requests remote callers hold under their
+	// credentials, made on first use (holdings; grants.go).
+	holdingsOnce sync.Once
+	held         *holdings
+	// tailscale is this machine's Tailscale as its CLI reports it
+	// (tailscale.go); nil is a server that never asks, which lets no one in
+	// by Tailscale and allows no tailnet name.
+	tailscale *tailscale
 	// handlerOnce builds rootHandler, the one handler every listener serves
 	// (handler).
 	handlerOnce sync.Once
@@ -273,11 +304,13 @@ func (s *Server) handler() http.Handler {
 // routes builds the machine server's handler: the sessions page at / and the
 // assets it loads, the control API under /api/server, and each project's link,
 // /p/<key>/, where its session is served. Everything is wrapped in the
-// tunnel gate, the LAN gate, then the host guard, then the origin guard, so no
-// caller gets in through a tunnel that has closed, none off loopback while LAN
-// access is off, and neither a DNS-rebinding page nor a drive-by page on
-// another origin can drive the control API or ride the proxy. The control API alone also takes the token (tokenGuard); a session's
-// routes are guarded by its child, with the child's own token.
+// tunnel gate, the LAN gate, then the host guard, then the origin guard, then
+// the auth gate, so no caller gets in through a tunnel that has closed, none
+// off loopback while LAN access is off, neither a DNS-rebinding page nor a
+// drive-by page on another origin can drive the control API or ride the proxy,
+// and a remote caller is named by its credential (authGate) only once those
+// have passed. The control API alone also takes the token (tokenGuard); a
+// session's routes are guarded by its child, with the child's own token.
 func (s *Server) routes() http.Handler {
 	r := mux.NewRouter()
 	api := r.PathPrefix("/api/server").Subrouter()
@@ -307,6 +340,21 @@ func (s *Server) routes() http.Handler {
 	// (settings.go).
 	api.HandleFunc("/settings", s.localOnly(s.handleGetSettings)).Methods("GET")
 	api.HandleFunc("/settings", s.localOnly(s.handlePutSettings)).Methods("PUT")
+	// Pairing a device is the owner's: this machine, or a device already
+	// paired (handleMintPairing). The list of them is this machine's alone.
+	api.HandleFunc("/pairing", s.handleMintPairing).Methods("POST")
+	// So is answering a device that asks to connect (pair_requests.go).
+	api.HandleFunc("/pair-requests", s.handleListRequests).Methods("GET")
+	api.HandleFunc("/pair-requests/approve", s.handleApproveRequest).Methods("POST")
+	api.HandleFunc("/pair-requests/decline", s.handleDeclineRequest).Methods("POST")
+	api.HandleFunc("/tailscale", s.localOnly(s.handleGetTailscale)).Methods("GET")
+	api.HandleFunc("/tailscale", s.localOnly(s.handleSetTailscale)).Methods("PUT")
+	api.HandleFunc("/tailscale/serve", s.localOnly(s.handleRunTailscaleServe)).Methods("POST")
+	api.HandleFunc("/devices", s.localOnly(s.handleListDevices)).Methods("GET")
+	api.HandleFunc("/devices", s.localOnly(s.handleAddDevice)).Methods("POST")
+	api.HandleFunc("/devices", s.localOnly(s.handleRemoveAllDevices)).Methods("DELETE")
+	api.HandleFunc("/devices/{id}", s.localOnly(s.handleRenameDevice)).Methods("PUT")
+	api.HandleFunc("/devices/{id}", s.localOnly(s.handleRemoveDevice)).Methods("DELETE")
 	api.HandleFunc("/i18n/locales", s.handleLocales).Methods("GET")
 	api.HandleFunc("/attach", s.handleAttach).Methods("POST")
 	api.HandleFunc("/attach/{id}/beat", s.handleBeat).Methods("POST")
@@ -317,6 +365,19 @@ func (s *Server) routes() http.Handler {
 		s.extraRoutes(api, serverHost{s})
 	}
 	r.HandleFunc("/api/version", s.handleVersion).Methods("GET")
+	r.HandleFunc("/api/pair", s.handlePair).Methods("POST")
+	r.HandleFunc("/pair", s.handlePairPage).Methods("GET")
+	r.HandleFunc("/pair/forget", s.handleForget).Methods("POST")
+	r.HandleFunc("/pair/new", s.handleMintOnCredential).Methods("POST")
+	r.HandleFunc("/pair/requests", s.onCredential(s.handleListRequests)).Methods("GET")
+	r.HandleFunc("/pair/requests/approve", s.onCredential(s.handleApproveRequest)).Methods("POST")
+	r.HandleFunc("/pair/requests/decline", s.onCredential(s.handleDeclineRequest)).Methods("POST")
+	r.HandleFunc("/api/pair/prove", s.handleProveMachine).Methods("POST")
+	r.HandleFunc("/api/pair/requests", s.handleAskToConnect).Methods("POST")
+	r.HandleFunc("/api/pair/requests/{id}", s.handlePollRequest).Methods("GET")
+	r.HandleFunc("/api/pair/requests/{id}", s.handleCancelRequest).Methods("DELETE")
+	r.HandleFunc("/api/pair/ticket", s.handleMintTicket).Methods("POST")
+	r.HandleFunc("/pair/enter", s.handlePairEnter).Methods("GET")
 	r.HandleFunc("/p/{key}", s.redirectProjectLink)
 	r.PathPrefix("/p/{key}/").HandlerFunc(s.handleProjectProxy)
 	r.HandleFunc("/", s.handlePage).Methods("GET")
@@ -324,7 +385,7 @@ func (s *Server) routes() http.Handler {
 	// What a desktop window showing the page drags by (page.go, IsWindow).
 	r.HandleFunc("/wails/runtime.js", webui.ServeWailsRuntime).Methods("GET")
 	r.HandleFunc("/wails/custom.js", webui.ServeWailsCustomJS).Methods("GET", "HEAD")
-	return s.tunnelGate(s.lanGate(s.hostGuard(originGuard(r))))
+	return s.tunnelGate(s.lanGate(s.hostGuard(originGuard(s.authGate(r)))))
 }
 
 // mintToken returns a fresh random control-API token.
@@ -347,10 +408,28 @@ func mintToken() string {
 // and Origin guards. A custom header also forces a CORS preflight on any
 // cross-origin fetch, which the origin guard then refuses. A server with no
 // token refuses everyone; an empty header never matches.
+//
+// That token is this machine's alone: a caller off it never holds it, and is
+// refused it. A remote caller's sessions page carries a grant instead
+// (mintGrant), which stands in TokenHeader for the page's own calls, and is
+// taken back with its credential (revoke). A remote caller a checker
+// recognised that carries a Bearer credential in Authorization (a script, the
+// desktop app) needs no grant: that header is one a page on another site
+// cannot send either. A cookie alone never passes, being sent by the browser
+// whoever asks.
 func (s *Server) tokenGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got := r.Header.Get(TokenHeader)
-		if s.token == "" || subtle.ConstantTimeCompare([]byte(got), []byte(s.token)) != 1 {
+		var ok bool
+		if s.callerKind(r) == "" {
+			ok = s.token != "" && subtle.ConstantTimeCompare([]byte(got), []byte(s.token)) == 1
+		} else {
+			_, ok = s.grantCredential(got)
+			if _, named := remoteauth.CallerOf(r); named && strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+				ok = true
+			}
+		}
+		if !ok {
 			http.Error(w, "Unauthorized: missing or invalid server token", http.StatusUnauthorized)
 			return
 		}
@@ -384,11 +463,12 @@ func (s *Server) lanGate(next http.Handler) http.Handler {
 // which skips its own Host check and its viewer-socket token. So the check is
 // made here, once, before anything is forwarded. The user's allowed hosts
 // pass too: a name they list is one whose DNS they control, which is what a
-// rebinding page lacks. So does a tunnel's caller naming the tunnel's own
-// public host (tunnelHostAllowed).
+// rebinding page lacks. This machine's own tailnet name passes while
+// Tailscale runs (hostAllowed), and so does a tunnel's caller naming the
+// tunnel's own public host (tunnelHostAllowed).
 func (s *Server) hostGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !hostcheck.NamesThisMachine(r.Host) && !s.allowedHosts.Has(r.Host) && !tunnelHostAllowed(r) {
+		if !hostcheck.NamesThisMachine(r.Host) && !s.hostAllowed(r.Host) && !tunnelHostAllowed(r) {
 			http.Error(w, hostcheck.Refusal(r.Host), http.StatusForbidden)
 			return
 		}
@@ -498,8 +578,16 @@ func (s *Server) status() statusResponse {
 
 // handleVersion serves the version and rendezvous protocol, with no token: a
 // rendezvous bootstrap checks it before it loads the page. GET /api/version.
+// It says whether the server pairs devices, and names the machine once it has
+// an identity, which it never makes to answer.
 func (s *Server) handleVersion(w http.ResponseWriter, _ *http.Request) {
+	var id string
+	if s.devices != nil {
+		id, _ = s.machineID(false)
+	}
 	writeJSON(w, http.StatusOK, versionResponse{
+		Pairing:              s.devices != nil,
+		MachineID:            id,
 		Version:              core.Version,
 		ProtocolVersion:      tunnel.RendezvousProtocolVersion,
 		EmbedVersion:         embedVersion,

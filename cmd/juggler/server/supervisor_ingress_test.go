@@ -5,6 +5,7 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +15,7 @@ import (
 
 	"juggler/cmd/juggler/gitaskpass"
 	"juggler/cmd/juggler/msg"
+	"juggler/cmd/juggler/remoteauth"
 	"juggler/cmd/juggler/tunnel"
 	"juggler/internal/ingress"
 )
@@ -102,6 +104,12 @@ func TestSupervisorIngressNamesTheTransport(t *testing.T) {
 		{"a LAN caller", "right", ingress.KindLAN, "192.168.1.20:54321", "", "lan", "192.168.1.20", "", true},
 		{"an IPv6 LAN caller", "right", ingress.KindLAN, "[fe80::1]:54321", "", "lan", "fe80::1", "", true},
 		{"a caller through the user's reverse proxy", "right", ingress.KindProxy, "", "", "remote", "Via reverse proxy", "", true},
+		{"the owner through tailscale serve", "right", ingress.KindProxy, "",
+			`{"caller":{"principal":{"id":"o1","kind":"owner"},"credential":{"id":"ts1","kind":"tailscale","name":"jules@example.com"}}}`,
+			"remote", "Tailscale", "jules@example.com", true},
+		{"a paired device on the LAN", "right", ingress.KindLAN, "192.168.1.20:54321",
+			`{"caller":{"principal":{"id":"o1","kind":"owner"},"credential":{"id":"d1","kind":"device","name":"Jules's iPhone"}}}`,
+			"lan", "192.168.1.20", "Jules's iPhone", true},
 		{"no transport named", "right", "", "", "", "remote", "Via machine server", "", true},
 		{"a transport it does not know", "right", "carrier-pigeon", "192.168.1.20:54321", "", "remote", "Via machine server", "", true},
 		{"a LAN caller with no usable address", "right", ingress.KindLAN, "nonsense", "", "remote", "Via machine server", "", true},
@@ -146,6 +154,61 @@ func TestSupervisorIngressNamesTheTransport(t *testing.T) {
 				t.Errorf("handler saw %v, want every ingress header stripped", leaked)
 			}
 		})
+	}
+}
+
+// TestTheChildKnowsWhoTheCallerIs: the caller the machine server recognised
+// reaches the child beside its secret, and the child trusts it — handlers read
+// it with RemoteCaller, and the clients list names the caller by its
+// credential, ahead of any name the transport gave. Without the secret, or
+// from a caller whose request carries the header itself, it is nobody's.
+func TestTheChildKnowsWhoTheCallerIs(t *testing.T) {
+	phone := remoteauth.Caller{
+		Principal:  remoteauth.Principal{ID: "owner-1", Kind: remoteauth.Owner, DisplayName: "Owner"},
+		Credential: remoteauth.Credential{ID: "dev-1", Kind: remoteauth.Device, Name: "iPhone · Safari"},
+	}
+	vouched, _ := json.Marshal(remoteauth.Forwarded{Caller: &phone, CallerIdentity: tunnel.CallerIdentity{Name: "bob"}})
+	cases := []struct {
+		name, secret, kind string
+		wantCaller         bool
+		wantName           string
+	}{
+		{"vouched for over the LAN", "right", ingress.KindLAN, true, "iPhone · Safari"},
+		{"vouched for through a tunnel", "right", testTunnelMode, true, "iPhone · Safari"},
+		{"without the secret", "wrong", ingress.KindLAN, false, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var got remoteauth.Caller
+			var ok bool
+			var info ClientInfo
+			s := &Server{router: mux.NewRouter(), ingressSecret: "right"}
+			s.router.Use(s.supervisorIngressMiddleware)
+			s.router.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+				got, ok = RemoteCaller(r)
+				info = clientInfoFromRequest(r)
+			})
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req.RemoteAddr = "127.0.0.1:5000"
+			req.Header.Set(ingress.Header, c.secret)
+			req.Header.Set(ingress.KindHeader, c.kind)
+			req.Header.Set(ingress.AddrHeader, "192.168.1.20:54321")
+			req.Header.Set(ingress.UserHeader, string(vouched))
+			s.router.ServeHTTP(httptest.NewRecorder(), req)
+			if ok != c.wantCaller || (c.wantCaller && got != phone) {
+				t.Errorf("RemoteCaller = %+v, %v; want %v", got, ok, c.wantCaller)
+			}
+			if info.Name != c.wantName {
+				t.Errorf("client name = %q, want %q", info.Name, c.wantName)
+			}
+		})
+	}
+
+	// A local request carries no caller, whatever it sends.
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.RemoteAddr = "127.0.0.1:5000"
+	if _, ok := RemoteCaller(r); ok {
+		t.Error("a local request carries a remote caller")
 	}
 }
 

@@ -15,7 +15,9 @@ import { ProxySettings } from './proxy-settings.js';
 import * as settingsApi from '../../services/settings-api.js';
 import { t } from '../../../sdk/lib/i18n.js';
 import { ExposureView } from '../connectivity/exposure-view.js';
+import { PairRequestsView } from '../connectivity/pair-requests-view.js';
 import { appendNumberField } from './number-field.js';
+import { sessionPathOnMachine } from '../../utils/api-url.js';
 
 /** Polling interval (ms) for refreshing the Connectivity tab while it's open. */
 const CONNECTIVITY_POLL_MS = 2000;
@@ -27,7 +29,7 @@ const CONNECTIVITY_POLL_MS = 2000;
  * @property {string} id - Server-assigned client id
  * @property {string} origin - "local" (the server's own computer), "lan", or "remote"
  * @property {string} detail - LAN IP, or remote transport label; "" for local
- * @property {string} [name] - Who a remote client is, as its transport named it
+ * @property {string} [name] - Who a client off this machine is: its paired device's name, its Tailscale login, or what its transport named it
  * @property {string} userAgent - Raw User-Agent, when the transport had one
  * @property {number} connectedAt - Connect time, unix milliseconds
  */
@@ -60,7 +62,9 @@ function clientOriginLabel(c, place) {
       if (place.origin === 'local') return t('This computer');
       return t('{named, select, yes {The server’s computer, {machine}} other {The server’s computer}}',
         { named: place.machine ? 'yes' : 'no', machine: place.machine });
-    case 'lan': return c.detail ? t('LAN · {address}', { address: c.detail }) : t('LAN');
+    case 'lan':
+      if (c.name) return t('{name} · LAN', { name: c.name });
+      return c.detail ? t('LAN · {address}', { address: c.detail }) : t('LAN');
     case 'remote': {
       const transport = c.detail || t('Remote');
       return c.name ? t('{name} · {transport}', { name: c.name, transport }) : transport;
@@ -204,6 +208,33 @@ const sessionExposureApi = {
 };
 
 /**
+ * How this tab pairs devices and manages who can connect (AccessApi): through
+ * the session's routes for a viewer on this machine, which may do all of it;
+ * on its own credential at the machine server for one off it, which may pair
+ * another device and forget itself. A device paired from here goes on to this
+ * session.
+ * @param {boolean} local - The viewer is on this machine.
+ * @returns {import('../connectivity/exposure-view.js').AccessApi} The calls.
+ */
+function sessionAccessApi(local) {
+  const next = sessionPathOnMachine();
+  if (!local) {
+    return { mint: (path) => settingsApi.mintOwnPairing(path), next, forget: () => settingsApi.forgetThisDevice() };
+  }
+  return {
+    mint: (path) => settingsApi.mintPairing(path),
+    next,
+    listDevices: () => settingsApi.listDevices(),
+    renameDevice: (id, name) => settingsApi.renameDevice(id, name),
+    removeDevice: (id) => settingsApi.removeDevice(id),
+    removeAllDevices: () => settingsApi.removeAllDevices(),
+    getTailscale: () => settingsApi.getTailscale(),
+    setTailscaleOwner: (owner) => settingsApi.setTailscaleOwner(owner),
+    runTailscaleServe: () => settingsApi.runTailscaleServe(),
+  };
+}
+
+/**
  * Draw the stream idle timeout: the window a streaming provider waits for the
  * next event before declaring the connection dead ("stream stalled: no data
  * for 3m0s"). Raising it helps gateways whose cold starts exceed the 180s
@@ -252,7 +283,11 @@ export function renderStreamIdleTimeoutField(container, config) {
  * with ExposureView — and chooses which opens whenever Juggler starts, which
  * the machine server saves. Each way in, once open, shows its addresses as cards to
  * scan, click or copy, each leading to this session. A viewer off the machine
- * is shown the cards of the way it came in by, and no wider one, to read only. Seeded from the shared
+ * is shown the cards of the way it came in by, and no wider one, to read only.
+ * Who can connect is drawn by the same view: the paired devices and Tailscale
+ * for a viewer on this machine, through this session; for a paired viewer off
+ * it, its own row, which pairs another device and forgets itself on its own
+ * credential at the machine server. Seeded from the shared
  * loadConfig() fetch, then kept current by its own 2 s poll while visible and
  * by the `clients-changed` ws event even between polls.
  */
@@ -288,6 +323,12 @@ export class ConnectivityTab {
      * @type {ExposureView|null} @private
      */
     this._exposure = null;
+    /** @type {boolean} @private - Whether the view was made for a viewer that may switch the ways in. */
+    this._exposureLocal = false;
+    /** @type {ReturnType<typeof settingsApi.pairRequestsApi>|null} @private - How this viewer answers devices asking to connect; null where it may not. */
+    this._requestsApi = null;
+    /** @type {PairRequestsView|null} @private - The devices asking to connect, as the last render drew them. */
+    this._requests = null;
     /**
      * The machine server's status, as last read; only a window on its
      * computer may read it, and null until it has.
@@ -424,7 +465,7 @@ export class ConnectivityTab {
       if (!next) return;
       this.connectivity = next;
       this._refreshClientsSection();
-      await Promise.all([this._refreshPlace(), this._refreshExposure()]);
+      await Promise.all([this._refreshPlace(), this._refreshExposure(), this._refreshRequests()]);
     } catch (e) {
       console.error('Failed to refresh connectivity:', e);
     }
@@ -542,17 +583,50 @@ export class ConnectivityTab {
     tunnelSection.className = 'connectivity-section';
     tunnelSection.hidden = true;
     container.appendChild(tunnelSection);
+
+    const exposure = !!(/** @type {any} */ (this.connectivity)).exposure;
+    // Devices asking to connect, for the owner — a viewer on this machine, or
+    // a paired device — to let in on the number each shows; read on each tick
+    // (refreshConnectivity).
+    const requestsSection = document.createElement('div');
+    requestsSection.id = 'connectivity-requests-section';
+    container.appendChild(requestsSection);
+    const owner = exposure || (/** @type {any} */ (this.connectivity)).you?.kind === 'device';
+    this._requestsApi = owner ? settingsApi.pairRequestsApi(exposure) : null;
+    this._requests = this._requestsApi ? new PairRequestsView({ section: requestsSection, api: this._requestsApi }) : null;
+
+    const accessSection = document.createElement('div');
+    accessSection.id = 'connectivity-access-section';
+    accessSection.className = 'connectivity-section';
+    accessSection.hidden = true;
+    container.appendChild(accessSection);
     this._exposure = new ExposureView({
       lanSection,
       tunnelSection,
       api: sessionExposureApi,
       chrome: { row: fieldRow, button: settingsButton },
       launch: this._exposure?.launch,
+      accessSection,
+      access: exposure || (/** @type {any} */ (this.connectivity)).you ? sessionAccessApi(exposure) : null,
     });
+    this._exposureLocal = exposure;
 
     this._refreshStatusSection();
     this._refreshClientsSection();
     void this._refreshExposure();
+    void this._refreshRequests();
+  }
+
+  /**
+   * Fetch and show the devices asking to connect, where this viewer may let
+   * them in; a fetch that fails leaves them as shown.
+   * @private
+   * @returns {Promise<void>} Resolves once shown.
+   */
+  async _refreshRequests() {
+    if (!this._requestsApi || !this._requests) return;
+    const list = await this._requestsApi.list().catch(() => null);
+    if (list) this._requests.show(list);
   }
 
   /**
@@ -564,12 +638,20 @@ export class ConnectivityTab {
    * @returns {Promise<void>} Resolves once shown.
    */
   async _refreshExposure() {
+    const connectivity = /** @type {any} */ (this.connectivity);
+    // The view is made for one kind of viewer: on this machine, or off it, and
+    // who it is. A state that says otherwise draws it afresh.
+    if (this._exposure && (!!connectivity.exposure !== this._exposureLocal || (!this._exposureLocal && !!connectivity.you !== !!this._exposure.hasAccess))) {
+      this.renderConnectivityFields();
+      return;
+    }
     const view = this._exposure;
     if (!view) return;
     const origin = this._place().origin;
-    if ((/** @type {any} */ (this.connectivity)).exposure) {
+    if (connectivity.exposure) {
       await view.refresh();
     } else if (origin === 'lan' || origin === 'remote') {
+      view.showYou(connectivity.you);
       const wayIn = await settingsApi.getWayIn().catch(() => null);
       if (wayIn) view.showWayIn(wayIn);
     } else {
@@ -589,7 +671,7 @@ export class ConnectivityTab {
       const s = /** @type {HTMLElement|null} */ (this.host.querySelector(id));
       return !!s && !s.hidden;
     };
-    heading.hidden = !shown('#connectivity-lan-section') && !shown('#connectivity-tunnel-section');
+    heading.hidden = !shown('#connectivity-lan-section') && !shown('#connectivity-tunnel-section') && !shown('#connectivity-access-section');
   }
 
   /**

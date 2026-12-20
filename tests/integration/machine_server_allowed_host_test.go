@@ -19,8 +19,9 @@ import (
 
 // TestMachineServerAdmitsAllowedHostAsRemote stands in for a reverse proxy on
 // this machine (tailscale serve) in front of a real `serve --allow-host`. It
-// connects over loopback and forwards its public name as Host. A session's page
-// and API work under that name while LAN access is off. The real child behind
+// connects over loopback and forwards its public name as Host. Its callers
+// pair like any remote caller: unpaired, a session's page is refused; paired,
+// the page and API work under that name while LAN access is off. The real child behind
 // the proxy treats the caller as remote: it cannot write this machine's UI
 // preferences or take the engine slot. A name not on the list is still
 // refused.
@@ -31,6 +32,7 @@ func TestMachineServerAdmitsAllowedHostAsRemote(t *testing.T) {
 	sess := ms.openSession(newProjectDir(t), http.StatusCreated)
 	prefix := strings.TrimSuffix(sess.Link, "/")
 
+	cred := ""
 	do := func(method, path, host, token, body string) (int, string) {
 		t.Helper()
 		req, err := http.NewRequest(method, ms.url(path), strings.NewReader(body))
@@ -39,6 +41,9 @@ func TestMachineServerAdmitsAllowedHostAsRemote(t *testing.T) {
 		}
 		req.Host = host
 		req.Header.Set("Origin", "https://"+host)
+		if cred != "" {
+			req.Header.Set("Authorization", "Bearer "+cred)
+		}
 		if token != "" {
 			req.Header.Set("X-Juggler-Token", token)
 			req.Header.Set("Content-Type", "application/json")
@@ -50,6 +55,15 @@ func TestMachineServerAdmitsAllowedHostAsRemote(t *testing.T) {
 		defer resp.Body.Close()
 		b, _ := io.ReadAll(resp.Body)
 		return resp.StatusCode, string(b)
+	}
+
+	if code, _ := do(http.MethodGet, prefix+"/", allowed, "", ""); code != http.StatusUnauthorized {
+		t.Fatalf("GET %s/ with Host %s, unpaired: status %d, want 401", prefix, allowed, code)
+	}
+	code, out, errOut := ms.cli("server", "devices", "add", "phone")
+	cred = deviceCredentialPattern.FindString(out)
+	if code != 0 || cred == "" {
+		t.Fatalf("juggler server devices add phone: exit %d, stdout %q, stderr %q; want a credential", code, out, errOut)
 	}
 
 	code, page := do(http.MethodGet, prefix+"/", allowed, "", "")
@@ -75,7 +89,7 @@ func TestMachineServerAdmitsAllowedHostAsRemote(t *testing.T) {
 	dialer := websocket.Dialer{
 		NetDial: func(network, _ string) (net.Conn, error) { return net.Dial(network, addr) },
 	}
-	header := http.Header{"Origin": []string{"https://" + allowed}}
+	header := http.Header{"Origin": []string{"https://" + allowed}, "Authorization": []string{"Bearer " + cred}}
 	conn, resp, err := dialer.Dial("ws://"+allowed+prefix+apipaths.WebSocket+"?role=engine&token="+url.QueryEscape(token), header)
 	assertEngineSlotRefused(t, conn, resp, err, "a caller through the proxy")
 }

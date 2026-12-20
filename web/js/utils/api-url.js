@@ -52,6 +52,32 @@ export function serverPath(path) {
 }
 
 /**
+ * The URL of a path on the machine server this session is reached through:
+ * the base path without its project's /p/<key>. For what a viewer does on its
+ * own credential there, such as pairing another device, which carries no
+ * token of this session's.
+ * @param {string} path - The machine server's path, with its leading slash.
+ * @returns {string} A server-relative URL, e.g. '/pair/new'.
+ */
+export function machinePath(path) {
+  const base = basePath();
+  const at = base.lastIndexOf('/p/');
+  return `${at >= 0 ? base.slice(0, at) : base}${path}`;
+}
+
+/**
+ * The path of this session's project on the machine server it is reached
+ * through, /p/<key>/, where a device paired from here goes on to; '/' for a
+ * server reached directly.
+ * @returns {string} The path, below the machine server's.
+ */
+export function sessionPathOnMachine() {
+  const base = basePath();
+  const at = base.lastIndexOf('/p/');
+  return at >= 0 ? `${base.slice(at)}/` : '/';
+}
+
+/**
  * Whether a URL targets this client's /api surface — the test the token fetch
  * shims apply before attaching the per-instance token.
  * @param {string} url - A server-relative or absolute URL.

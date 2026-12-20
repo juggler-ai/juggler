@@ -321,6 +321,9 @@ func anyRequest(*http.Request) bool { return true }
 //   - save-file: what a browser download is — the user picks where in the
 //     Save dialog, and the page learns only whether it was saved
 //     (controlSaveFile).
+//   - pair-window: its page landing on its own server's pairing page, which
+//     hands pairing to the app; the window moves only to its own server
+//     (controlPairWindow).
 //   - quit: the Exit its header menu offers on Windows and Linux, as in any
 //     other window. It goes no further than the window's own close does when
 //     it is the last one: busy sessions are confirmed first (confirmThenQuit),
@@ -330,7 +333,10 @@ func anyRequest(*http.Request) bool { return true }
 // language and menus), zoom (the next window's zoom), folder-dropped,
 // pick-directory and pick-file (they answer with a local path), updater and
 // relaunch (they quit the app), switch-server and discover (choosing another
-// server to show), and the stand-in actions retry-server, check-server,
+// server to show), frame-ticket, pair-server and the pair-request actions (the
+// credential this app keeps for the server framed, and its request to
+// connect, which are the outer page's to use), and the stand-in
+// actions retry-server, check-server,
 // start-server, restart-server, open-local, open-in-browser and download-app,
 // which no page of another server shows.
 var windowActions = map[string]controlAction{
@@ -355,19 +361,25 @@ var windowActions = map[string]controlAction{
 	"pick-file": {handle: func(a *appState, w http.ResponseWriter, r *http.Request, e *winEntry) {
 		a.controlPickPath(w, r, e, "pick-file")
 	}},
-	"updater":         {handle: (*appState).handleUpdaterControl},
-	"relaunch":        {handle: (*appState).controlRelaunch},
-	"switch-server":   {handle: (*appState).controlSwitchServer, refusal: &connectFromURLWindowRefusal},
-	"discover":        {handle: (*appState).controlDiscover, refusal: &connectFromURLWindowRefusal},
-	"quit":            {handle: (*appState).controlQuit, remote: anyRequest},
-	"retry-server":    {handle: (*appState).controlRetryServer},
-	"check-server":    {handle: (*appState).controlCheckServer},
-	"start-server":    {handle: (*appState).controlStartServer},
-	"restart-server":  {handle: (*appState).controlRestartServer},
-	"relaunch-server": {handle: (*appState).controlRelaunchServer},
-	"open-local":      {handle: (*appState).controlOpenLocal},
-	"open-in-browser": {handle: (*appState).controlOpenInBrowser},
-	"download-app":    {handle: (*appState).controlDownloadApp},
+	"updater":             {handle: (*appState).handleUpdaterControl},
+	"relaunch":            {handle: (*appState).controlRelaunch},
+	"switch-server":       {handle: (*appState).controlSwitchServer, refusal: &connectFromURLWindowRefusal},
+	"discover":            {handle: (*appState).controlDiscover, refusal: &connectFromURLWindowRefusal},
+	"frame-ticket":        {handle: (*appState).controlFrameTicket},
+	"pair-server":         {handle: (*appState).controlPairServer},
+	"pair-request":        {handle: (*appState).controlPairRequest},
+	"pair-request-wait":   {handle: (*appState).controlPairRequestWait},
+	"pair-request-cancel": {handle: (*appState).controlPairRequestCancel},
+	"pair-window":         {handle: (*appState).controlPairWindow, remote: anyRequest},
+	"quit":                {handle: (*appState).controlQuit, remote: anyRequest},
+	"retry-server":        {handle: (*appState).controlRetryServer},
+	"check-server":        {handle: (*appState).controlCheckServer},
+	"start-server":        {handle: (*appState).controlStartServer},
+	"restart-server":      {handle: (*appState).controlRestartServer},
+	"relaunch-server":     {handle: (*appState).controlRelaunchServer},
+	"open-local":          {handle: (*appState).controlOpenLocal},
+	"open-in-browser":     {handle: (*appState).controlOpenInBrowser},
+	"download-app":        {handle: (*appState).controlDownloadApp},
 }
 
 // controlNewWindow opens another window, carrying whatever the caller handed
@@ -620,11 +632,16 @@ func (a *appState) raiseWindowNumber(n int) bool {
 
 // attachRemote shows the session the window's server by URL serves at
 // ?link= in the window: its page has opened the session through that server's
-// own control API, which this app holds no credential for, so the app only
-// moves the window to the session's link there (remoteSessionPath). The window
-// stays that server's, filed with the session's ?project=
-// (windowSpec.remoteProject) so a next launch can open that project's session
-// there again.
+// own control API, so the app only moves the window to the session's link
+// there (remoteSessionPath). The window stays that server's, filed with the
+// session's ?project= (windowSpec.remoteProject) so a next launch can open
+// that project's session there again.
+//
+// A framed window's server that pairs devices let the framed page in on a
+// ticket, which a whole window's page cannot reuse: the session's page is
+// loaded by /pair/enter on a ticket of its own (windowOpts.enterTicket),
+// which gives the window the device's cookie on the way. One that cannot be
+// had leaves the page to the server, which asks for a code.
 func (a *appState) attachRemote(w http.ResponseWriter, r *http.Request, e *winEntry, v windowView) {
 	path, ok := remoteSessionPath(r.URL.Query())
 	if !ok {
@@ -633,7 +650,17 @@ func (a *appState) attachRemote(w http.ResponseWriter, r *http.Request, e *winEn
 	}
 	spec := v.spec
 	spec.remoteProject = strings.TrimSpace(r.URL.Query().Get("project"))
-	a.showView(e, showing(v), windowView{spec: spec, serverURL: strings.TrimRight(spec.url, "/") + path}, linkedOpts(r))
+	opts := linkedOpts(r)
+	if v.framed != "" && v.framedPairs {
+		ctx, cancel := context.WithTimeout(r.Context(), remoteReachBudget)
+		ticket, err := mintTicket(ctx, v.framed, v.framedMachine)
+		cancel()
+		if err != nil {
+			logf("window %s: no ticket to open %s%s on: %v", e.id, v.framed, path, err)
+		}
+		opts.enterTicket = ticket
+	}
+	a.showView(e, showing(v), windowView{spec: spec, serverURL: strings.TrimRight(spec.url, "/") + path}, opts)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -773,7 +800,7 @@ func (a *appState) showView(e *winEntry, from func(windowView) bool, next window
 		e.view, shown = next, true
 		e.restoredAtLaunch = false
 		boards = markBoardsClosingWith(st, e)
-		opts = windowOpts{theme: e.currentTheme, zoom: st.lastZoom, notice: opts.notice, linkedConversation: opts.linkedConversation}
+		opts = windowOpts{theme: e.currentTheme, zoom: st.lastZoom, notice: opts.notice, linkedConversation: opts.linkedConversation, enterTicket: opts.enterTicket}
 	})
 	if !shown {
 		return ""

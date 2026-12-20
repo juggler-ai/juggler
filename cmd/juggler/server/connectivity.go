@@ -58,6 +58,21 @@ func (s *Server) setupConnectivityRoutes() {
 	api.Handle("/connectivity/tunnel", s.exposureRoute("/api/server/tunnel")).Methods("GET", "PUT")
 	api.Handle("/connectivity/launch", s.exposureRoute("/api/server/launch")).Methods("GET", "PUT")
 	api.Handle("/connectivity/server", s.exposureRoute("/api/server/status")).Methods("GET")
+	// Who can connect: pairing a device, the devices asking to connect, the
+	// paired devices, and the owner's own Tailscale, all this machine's to
+	// manage. A viewer off it pairs another device, and answers those asking,
+	// on its own credential, at the machine server's /pair/new and
+	// /pair/requests, which it reaches directly.
+	api.Handle("/connectivity/pairing", s.exposureRoute("/api/server/pairing")).Methods("POST")
+	api.Handle("/connectivity/pair-requests", s.exposureRoute("/api/server/pair-requests")).Methods("GET")
+	api.Handle("/connectivity/pair-requests/approve", s.exposureRoute("/api/server/pair-requests/approve")).Methods("POST")
+	api.Handle("/connectivity/pair-requests/decline", s.exposureRoute("/api/server/pair-requests/decline")).Methods("POST")
+	api.Handle("/connectivity/devices", s.exposureRoute("/api/server/devices")).Methods("GET", "DELETE")
+	api.Handle("/connectivity/devices/{id}", s.exposureRouteFor(func(r *http.Request) string {
+		return "/api/server/devices/" + url.PathEscape(mux.Vars(r)["id"])
+	})).Methods("PUT", "DELETE")
+	api.Handle("/connectivity/tailscale", s.exposureRoute("/api/server/tailscale")).Methods("GET", "PUT")
+	api.Handle("/connectivity/tailscale/serve", s.exposureRoute("/api/server/tailscale/serve")).Methods("POST")
 	api.HandleFunc("/connectivity/ways-in", s.handleGetWayIn).Methods("GET")
 	api.Handle("/machine/sessions", s.machineRoute(func(*http.Request) string { return "/api/server/sessions" })).Methods("POST")
 	api.Handle("/machine/sessions/{id}", s.machineStopRoute()).Methods("DELETE")
@@ -154,13 +169,19 @@ func (s *Server) handleGetConnectivity(w http.ResponseWriter, r *http.Request) {
 	// One descriptor per connected viewer (this client included). The UI excludes
 	// itself by id to show how many OTHER clients share the session.
 	clients := s.hub.viewerClients()
-	handlers.WriteJSON(w, r, 0, map[string]any{
+	out := map[string]any{
 		"clientCount": len(clients),
 		"clients":     clients,
 		// exposure: this viewer may switch LAN access and tunnels here, and
 		// choose which opens at start.
 		"exposure": s.supervisor.Addr != "" && isLocalDirect(r),
-	})
+	}
+	// you: who the machine server recognised a viewer off this machine as,
+	// so it can be shown its own row (Forget this device, or its login).
+	if caller, ok := RemoteCaller(r); ok {
+		out["you"] = caller.Viewer()
+	}
+	handlers.WriteJSON(w, r, 0, out)
 }
 
 // handleGetWayIn serves a viewer off this machine the way in it came by, and
@@ -252,6 +273,11 @@ func (s *Server) readSupervisor(ctx context.Context, path string, v any) bool {
 // apart once they arrive from here); a session with no machine server has no
 // such route.
 func (s *Server) exposureRoute(path string) http.Handler {
+	return s.exposureRouteFor(func(*http.Request) string { return path })
+}
+
+// exposureRouteFor is exposureRoute to the machine server's route at path(r).
+func (s *Server) exposureRouteFor(path func(*http.Request) string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.supervisor.Addr == "" {
 			http.NotFound(w, r)
@@ -261,7 +287,7 @@ func (s *Server) exposureRoute(path string) http.Handler {
 			http.Error(w, "Only this machine can do that.", http.StatusForbidden)
 			return
 		}
-		target := "http://" + s.supervisor.Addr + path
+		target := "http://" + s.supervisor.Addr + path(r)
 		if s.supervisor.Session != "" {
 			target += "?session=" + url.QueryEscape(s.supervisor.Session)
 		}

@@ -141,6 +141,12 @@ type windowOpts struct {
 	serverName string
 	frameCtl   string
 
+	// enterTicket is a ticket the page of a server by URL is loaded on: the
+	// page is then reached by that server's /pair/enter, which spends it and
+	// goes on to the page (enterPageURL). Set by attachRemote, never off the
+	// wire.
+	enterTicket string
+
 	// noStart opens a local window only on a server already running: none
 	// found is the stand-in for a server run elsewhere again, never one this
 	// app starts. The Try again of that stand-in (standIn.startedElsewhere).

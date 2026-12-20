@@ -65,6 +65,14 @@ injectStylesOnce('terminal-pin-styles', `
   touch-action: none;
 }
 
+/* xterm.css gives .xterm the native i-beam, which WebView2 on Windows draws
+   against the wrong layer (see --cursor-text in tokens/scale.css); the token
+   swaps in the SVG i-beam there and is plain \`text\` elsewhere. The states
+   where xterm shows another cursor keep theirs. */
+.terminal-pin .xterm:not(.enable-mouse-events, .xterm-cursor-pointer, .column-select.focus) {
+  cursor: var(--cursor-text);
+}
+
 .terminal-pin__banner {
   display: flex;
   flex: none;

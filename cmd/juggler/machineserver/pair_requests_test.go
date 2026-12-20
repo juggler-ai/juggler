@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -353,7 +354,9 @@ func TestServerApproveCommand(t *testing.T) {
 	_, asked := askToConnect(t, h, lanLaptop, "PC-DOWNSTAIRS", "/")
 
 	code, out, _ := runCLI(t, RunServerCommand, "requests")
-	if code != 0 || !strings.Contains(out, "PC-DOWNSTAIRS") || !strings.Contains(out, "192.168.1.21") || strings.Contains(out, asked.Number) {
+	// The number is two digits, which the address and the age may contain, so
+	// it is looked for as a field of its own.
+	if code != 0 || !strings.Contains(out, "PC-DOWNSTAIRS") || !strings.Contains(out, "192.168.1.21") || slices.Contains(strings.Fields(out), asked.Number) {
 		t.Errorf("server requests: exit %d\n%s\n(want the request, without its number %s)", code, out, asked.Number)
 	}
 	if code, _, errOut := runCLI(t, RunServerCommand, "approve", otherNumber(asked.Number)); code != 1 || errOut == "" {

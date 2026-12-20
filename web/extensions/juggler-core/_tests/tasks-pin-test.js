@@ -489,18 +489,26 @@ export async function runTests(_ctx) {
   // --- previews ---------------------------------------------------------------
 
   await test('a port a background task listens on is a way to preview it', async () => {
+    // A visible window, which is the only kind that reads ports: a lane's own
+    // visibility is not this case's to rely on (a WebKitGTK lane is never
+    // visible). The own property shadows Document.prototype's getter.
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
     const m = mount([task('npm run dev', { taskId: 'bg-dev' }), task('sleep 60', { taskId: 'bg-sleep' })],
       { ports: { 'bg-dev': [5173, 24678] } });
-    await waitFor(() => m.previewButtons().length === 2, 'the ports to be read');
-    const devRow = /** @type {HTMLElement} */ (m.rows().find((/** @type {HTMLElement} */ row) => row.textContent?.includes('npm run dev')));
-    assert(devRow.querySelectorAll('.tasks-pin__preview').length === 2, 'both ports belong to the task listening on them');
-    assert(m.previewButtons().map((/** @type {HTMLButtonElement} */ b) => b.textContent).join(' ') === ':5173 :24678',
-      `expected the ports in order, got ${m.previewButtons().map((/** @type {HTMLButtonElement} */ b) => b.textContent)}`);
-    m.previewButtons()[0].click();
-    await waitFor(() => m.opened.length > 0, 'the preview to be pinned');
-    assert(m.opened[0].type === 'web-preview' && m.opened[0].config.port === 5173,
-      `expected a web-preview of 5173, got ${JSON.stringify(m.opened)}`);
-    m.teardown();
+    try {
+      await waitFor(() => m.previewButtons().length === 2, 'the ports to be read');
+      const devRow = /** @type {HTMLElement} */ (m.rows().find((/** @type {HTMLElement} */ row) => row.textContent?.includes('npm run dev')));
+      assert(devRow.querySelectorAll('.tasks-pin__preview').length === 2, 'both ports belong to the task listening on them');
+      assert(m.previewButtons().map((/** @type {HTMLButtonElement} */ b) => b.textContent).join(' ') === ':5173 :24678',
+        `expected the ports in order, got ${m.previewButtons().map((/** @type {HTMLButtonElement} */ b) => b.textContent)}`);
+      m.previewButtons()[0].click();
+      await waitFor(() => m.opened.length > 0, 'the preview to be pinned');
+      assert(m.opened[0].type === 'web-preview' && m.opened[0].config.port === 5173,
+        `expected a web-preview of 5173, got ${JSON.stringify(m.opened)}`);
+    } finally {
+      m.teardown();
+      delete (/** @type {any} */ (document)).hidden;
+    }
   });
 
   await test('nothing that could listen, nothing asked', async () => {

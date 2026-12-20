@@ -540,10 +540,14 @@ export async function runTests() {
   // so what it must not do is asserted here, against a stand-in for the op.
 
   /**
-   * Swap the reader's op for one the case answers by hand.
+   * Swap the reader's op for one the case answers by hand, in a document whose
+   * visibility the case sets: a lane's own is not the case's to rely on (a
+   * WebKitGTK lane is never visible, so the reader there rightly reads nothing).
+   * @param {{hidden?: boolean}} [opts] - Whether the document is hidden; visible by default.
    * @returns {{calls: number, answer: (value: any) => void, restore: () => void}} The levers.
    */
-  const stubMachine = () => {
+  const stubMachine = ({ hidden = false } = {}) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
     const original = machineReader.read;
     /** @type {((value: any) => void)[]} */
     const pending = [];
@@ -551,7 +555,12 @@ export async function runTests() {
       calls: 0,
       /** @param {any} value - Settle the oldest outstanding read with this. */
       answer: (value) => { pending.shift()?.(value); },
-      restore: () => { machineReader.read = original; },
+      restore: () => {
+        machineReader.read = original;
+        // The own property shadows Document.prototype's getter; removing it
+        // puts the real one back.
+        delete (/** @type {any} */ (document)).hidden;
+      },
     };
     machineReader.read = () => {
       lever.calls++;
@@ -613,17 +622,13 @@ export async function runTests() {
   });
 
   await run('a hidden window does not read the machine', () => {
-    const op = stubMachine();
-    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    const op = stubMachine({ hidden: true });
     let unwatch = () => {};
     try {
       unwatch = machineReader.watch(() => {});
       assert(op.calls === 0, `a hidden window read the machine ${op.calls} time(s)`);
     } finally {
       unwatch();
-      // The own property shadows Document.prototype's getter; removing it
-      // puts the real one back.
-      delete (/** @type {any} */ (document)).hidden;
       op.restore();
     }
   });

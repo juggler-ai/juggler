@@ -433,7 +433,7 @@ conversation-bar .conversation-box-new-label-short {
    that has already shortened the longer one. The onboarding unit test sweeps
    the strip's widths and fails if either breakpoint lets full words be cut or
    drops them with a rem of room still to spare. */
-@container tab-strip (width < 11.5rem) {
+@container tab-strip (width < 12rem) {
     conversation-bar .conversation-add .conversation-box-new-label-full {
         display: none;
     }

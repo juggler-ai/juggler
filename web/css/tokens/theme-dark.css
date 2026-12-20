@@ -197,10 +197,10 @@
     --ansi-bg-default: var(--bg-primary);
 
     /* Message bubble colors (subtle grey, semi-transparent for selection to show through) */
-    --bubble-user-bg: rgb(58 60 68 / 70%);
+    --bubble-user-bg: rgb(64 66 75 / 75%);
 
     /* The same material undimmed, for a bubble-shaped thing under the pointer. */
-    --bubble-user-bg-hover: rgb(58 60 68);
+    --bubble-user-bg-hover: rgb(64 66 75);
     --bubble-user-text: #ececef;
     --bubble-assistant-text: #ececef;
 

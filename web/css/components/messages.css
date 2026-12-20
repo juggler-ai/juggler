@@ -656,12 +656,20 @@ conversation-footer token-display {
    renders into, and the workspace banner.
    ============================================================================ */
 
+/* A user message opens a turn, and two things say so in a transcript set in
+   one typeface: a step more space above it than separates the items of a
+   turn, and a half-step larger size than the assistant's text. The space is a
+   margin, outside the row, so a selected row's highlight stays its own size. */
+user-message.conversation-item {
+    margin-top: var(--space-12);
+}
+
 user-message article.user {
     background: var(--bubble-user-bg);
     color: var(--bubble-user-text);
     padding: var(--space-12) var(--space-16);
     border-radius: var(--radius-bubble);
-    font-size: var(--font-size-md);
+    font-size: var(--font-size-body-lg);
     overflow-wrap: break-word;
     position: relative;
     margin-left: auto;

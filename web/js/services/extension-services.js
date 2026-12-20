@@ -49,6 +49,8 @@ import { openSettings } from './settings-launcher.js';
 import { spotlight } from './spotlight.js';
 import { draftInto, draftInNewConversation, savedDraftIsEmpty } from './composer-draft.js';
 import pinboardView from './pinboard-view.js';
+
+/** @typedef {import('../protocol/server-wire-types.gen.js').FileChangeEvent} FileChangeEvent */
 import pinboardStore from './pinboard-store.js';
 
 /** @typedef {import('juggler/services').Services} Services */
@@ -606,7 +608,7 @@ export function createExtensionServices(host) {
         if (signal.aborted) return () => {};
         const tell = (/** @type {string} */ event) => notify(listener, [{ path, event }], 'a file change');
         const stop = subscribeTopic('file', path,
-          (event) => tell(String(/** @type {any} */ (event)?.event || 'write')),
+          (event) => tell(String(/** @type {FileChangeEvent|undefined} */ (event)?.event || 'write')),
           { onResync: () => tell('write') });
         return tiedTo(signal, stop);
       },

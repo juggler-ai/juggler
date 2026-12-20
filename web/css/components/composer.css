@@ -56,7 +56,9 @@ composer-box textarea:not(.field-input) {
     outline: none;
     color: var(--bubble-user-text);
     padding: 0;
-    font-size: var(--font-size-md);
+
+    /* The size the sent message is drawn at in its bubble (messages.css). */
+    font-size: var(--font-size-body-lg);
     line-height: var(--leading-normal);
     resize: none;
     min-height: 0;
@@ -102,7 +104,7 @@ reply-suggestions .reply-suggestion {
     border: none;
     color: var(--bubble-user-text);
     font: inherit;
-    font-size: var(--font-size-md);
+    font-size: var(--font-size-body-lg);
     line-height: var(--leading-normal);
     padding: var(--space-4) var(--space-14);
     text-align: left;

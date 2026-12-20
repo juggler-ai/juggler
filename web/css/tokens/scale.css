@@ -254,7 +254,7 @@
     --font-size-sm: 0.75rem;     /* 12px */
     --font-size-base: 0.8438rem; /* 13.5px */
     --font-size-md: 0.875rem;    /* 14px */
-    --font-size-body-lg: 0.9375rem; /* 15px: body text of notices, onboarding and modals */
+    --font-size-body-lg: 0.9375rem; /* 15px: body text of notices, onboarding, modals and user messages */
     --font-size-lg: 1rem;        /* 16px */
     --font-size-xl: 1.125rem;    /* 18px */
     --font-size-2xl: 1.25rem;    /* 20px: headings */

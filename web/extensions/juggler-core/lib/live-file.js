@@ -231,7 +231,7 @@ function lineFeedsIn(text, end = text.length) {
  * every line. The read op hands a viewer up to 10 MB of a file whole, so a
  * file read whole is cut only once it has grown well past that.
  */
-export const FOLLOW_LIMITS = Object.freeze({ maxChars: 12 << 20, keepChars: 8 << 20 });
+const FOLLOW_LIMITS = Object.freeze({ maxChars: 12 << 20, keepChars: 8 << 20 });
 
 /**
  * A followed file with text added to its end: `result` grown by `text`, and

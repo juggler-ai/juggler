@@ -152,8 +152,8 @@
     --ansi-bg-default: var(--bg-primary);
 
     /* Message bubble colors (subtle grey, semi-transparent for selection to show through) */
-    --bubble-user-bg: rgb(232 232 237 / 80%);
-    --bubble-user-bg-hover: rgb(226 226 232);
+    --bubble-user-bg: rgb(226 226 232 / 85%);
+    --bubble-user-bg-hover: rgb(219 219 226);
     --bubble-user-text: #18181b;
     --bubble-assistant-text: #18181b;
 

@@ -15,6 +15,7 @@
  *          .btn .btn-icon              (a square holding one glyph; with
  *                                       .btn-icon-lg)
  *   role   .btn-primary  .btn-neutral  .btn-secondary  .btn-danger  .btn-ghost
+ *          (secondary is a faint hairline, ghost none until hovered)
  *   extra  .btn-danger-quiet           (turns red on hover: delete, remove)
  *
  * e.g. `btn btn-sm btn-neutral`, `btn btn-icon btn-secondary`,
@@ -198,15 +199,18 @@ a.btn:where(:hover) {
     background: var(--bg-tertiary);
 }
 
+/* Secondary is the quiet frame: a hairline at the strength of a wash rather
+   than a border colour, so a row of them reads as actions on offer, not a
+   row of boxes. The hover fills it with a wash and firms the hairline. */
 .btn-secondary {
     background: transparent;
-    border: 0.0625rem solid var(--border-color);
+    border: 0.0625rem solid var(--border-subtle);
     color: var(--text-secondary);
 }
 
 .btn-secondary:where(:hover:not(:disabled)) {
-    background: var(--bg-raised);
-    border-color: var(--text-tertiary);
+    background: var(--wash-2);
+    border-color: var(--wash-3);
     color: var(--text-primary);
 }
 

@@ -98,7 +98,9 @@ export async function runTests(_ctx) {
     assert(entry(switcher, '/tmp/proj').querySelector('.git-switcher__mark')?.textContent === '', 'a clean tree carries no mark');
     assert(entry(switcher, '/tmp/proj').getAttribute('aria-current') === 'true', 'the viewed tree is marked');
     const plainText = entry(switcher, '/tmp/wt-plain').textContent || '';
-    assert(plainText.includes('wt-plain') && plainText.includes('abcdef0 detached') && plainText.includes('●3'), `plain: ${plainText}`);
+    assert(plainText.includes('wt-plain') && plainText.includes('abcdef0 detached'), `plain: ${plainText}`);
+    const dirty = entry(switcher, '/tmp/wt-plain').querySelector('.git-switcher__mark');
+    assert(dirty?.textContent === '3' && dirty.classList.contains('git-switcher__mark--dirty'), `a tree with changes counts them by its dot: ${dirty?.outerHTML}`);
     const wsText = entry(switcher, '/tmp/wt-ws').textContent || '';
     assert(wsText.includes('feat') && wsText.includes('?') && wsText.includes('Tunnels'), `workspace tree: ${wsText}`);
     const acts = [...switcher.querySelectorAll('.git-switcher__act')].map((a) => a.getAttribute('data-act'));

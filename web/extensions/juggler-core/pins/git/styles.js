@@ -2705,7 +2705,8 @@ export function injectGitClientStyles() {
   gap: var(--space-2);
 }
 
-/* Its caption, and the spinner beside it while the trees are read again. */
+/* Its caption (the app's plain menu header), and the spinner beside it while
+   the trees are read again. */
 .git-switcher__title {
   display: flex;
   align-items: center;
@@ -2730,9 +2731,22 @@ export function injectGitClientStyles() {
   gap: var(--space-2);
 }
 
+/* The commands, quieter than the trees they act on until a pointer or the
+   keys reach one, and set off from them by a gap rather than a rule. */
 .git-switcher__act {
   align-items: center;
   gap: var(--space-6);
+  padding-block: var(--space-6);
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+}
+
+.git-switcher__act > .git-pin__icon {
+  color: var(--text-tertiary);
+}
+
+.git-switcher__tree + .git-switcher__act {
+  margin-top: var(--space-8);
 }
 
 .git-switcher__tree:hover,
@@ -2740,6 +2754,26 @@ export function injectGitClientStyles() {
 .git-switcher__tree:focus-visible,
 .git-switcher__act:focus-visible {
   background: var(--wash-1);
+}
+
+.git-switcher__act:hover,
+.git-switcher__act:focus-visible {
+  color: var(--text-primary);
+}
+
+/* Follow is a setting, not a command: the menu's foot, a faint band out to
+   its edges (through the menu's own padding), as the session switcher's key
+   hints are. */
+.git-switcher__follow {
+  margin: var(--space-8) calc(-1 * var(--menu-padding)) calc(-1 * var(--menu-padding));
+  padding: var(--space-8) calc(var(--menu-padding) + var(--menu-item-padding-inline));
+  border-radius: 0;
+  background: var(--wash-1);
+}
+
+.git-switcher__follow:hover,
+.git-switcher__follow:focus-visible {
+  background: var(--wash-2);
 }
 
 /* The tree in view, filled as every picker's chosen row is (patterns/menus.css
@@ -2769,12 +2803,30 @@ export function injectGitClientStyles() {
 .git-switcher__name {
   flex: 1;
   min-width: 0;
+  font-weight: var(--font-weight-medium);
 }
 
+/* A tree's changes: the dot is the signal, in the colour of unsaved work,
+   and the count beside it is detail, in the row's quiet grey. */
 .git-switcher__mark {
-  font-family: var(--font-mono);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
   font-size: var(--font-size-xs);
-  color: var(--accent-yellow);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-tertiary);
+}
+
+.git-switcher__mark--dirty::before {
+  content: "";
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 50%;
+  background: var(--warning);
+}
+
+.git-switcher__tree[aria-current="true"] .git-switcher__mark--dirty::before {
+  background: var(--text-on-accent);
 }
 
 .git-switcher__sub {
@@ -2802,11 +2854,6 @@ export function injectGitClientStyles() {
   display: inline-flex;
   flex: none;
   width: 1em;
-}
-
-.git-switcher__sep {
-  margin: var(--space-2) 0;
-  border-top: 1px solid var(--border-divider);
 }
 `);
 }

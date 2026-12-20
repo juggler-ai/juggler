@@ -411,7 +411,7 @@ class SystemPromptContextItem extends ContextItem {
    */
   static MANIFEST = {
     id: 'system-prompt',
-    name: 'System Prompt',
+    name: 'System prompt',
     version: '1.0.0',
     description: 'Base system instructions for the LLM',
     author: 'Juggler Team',
@@ -427,7 +427,7 @@ class SystemPromptContextItem extends ContextItem {
 
   /** @returns {import('juggler/context-item').ResultStatusMessage} Status UI config */
   getStatusUI() {
-    return { typeName: t('System Prompt'), summary: this.getTitle() };
+    return { typeName: t('System prompt'), summary: this.getTitle() };
   }
 
   /**
@@ -512,7 +512,7 @@ class SystemPromptContextItem extends ContextItem {
     if (this.data.isModified) {
       return t('System Prompt (Custom)');
     }
-    return t('System Prompt');
+    return t('System prompt');
   }
 
   /**

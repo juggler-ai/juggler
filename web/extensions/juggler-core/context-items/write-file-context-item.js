@@ -47,7 +47,7 @@ const LANG_MAP = {
 class WriteFileContextItem extends EditBase {
   static MANIFEST = {
     id: 'write-file',
-    name: 'Write File',
+    name: 'Write file',
     version: '1.0.0',
     description: 'Create or overwrite files with new content',
     author: 'Juggler Team',

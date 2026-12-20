@@ -688,8 +688,8 @@ user-message .user-message-text {
     overflow-wrap: break-word;
 }
 
-/* Plain (non-Markdown) user text: significant whitespace via pre-wrap, mono
-   font inherited from the conversation area (not overridden here). Only the
+/* Plain (non-Markdown) user text: significant whitespace via pre-wrap, in the
+   UI font inherited from the conversation area. Only the
    `.plain` variant gets pre-wrap — a Markdown-rendered bubble must not, or the
    newlines the renderer emits between block tags render as blank lines.
    user-message.js adds `.plain` only when the source has no Markdown. */

@@ -7,7 +7,10 @@
 @layer components {
 /* The popover the footer meter opens (components/context-breakdown-popover.js):
    where a request's tokens went, by source. Its bar's segments are the shared
-   token-seg pattern (patterns/token-segments.css). */
+   token-seg pattern (patterns/token-segments.css). Its card is the popup
+   family's (patterns/popup-surface.css), so it takes the family's inset too:
+   a full --popup-padding-inline at the sides, clear of the corner's curve,
+   and tight above; the foot closes it off below. */
 .context-breakdown {
     position: fixed;
     z-index: var(--z-dropdown);
@@ -16,13 +19,14 @@
     width: var(--context-breakdown-width, 26rem);
     max-height: var(--context-breakdown-max-height, none);
     overflow-y: auto;
-    padding: var(--space-12) var(--space-14) var(--space-10);
-    background: var(--bg-secondary);
-    border: 0.0625rem solid var(--border-color);
-    border-radius: var(--radius-popup);
-    box-shadow: var(--shadow-lg);
+    padding: var(--space-16) var(--popup-padding-inline) 0;
     color: var(--text-primary);
     font-size: var(--font-size-sm);
+}
+
+/* With nothing to say in the foot there is none, and the card closes itself. */
+.context-breakdown:not(:has(> .context-breakdown-foot)) {
+    padding-bottom: var(--space-16);
 }
 
 .context-breakdown-head {
@@ -50,11 +54,15 @@
     background: var(--border-color);
 }
 
+/* A group's heading is the plain menu header (patterns/menus.css), with its
+   total at the end; the groups are told apart by the gap above each, not the
+   header's hairline, and the rows below have no inset for it to line up to. */
 .context-breakdown-group {
     display: flex;
     justify-content: space-between;
-    margin: var(--space-10) 0 var(--space-4);
-    color: var(--text-tertiary);
+    margin: var(--space-14) 0 var(--space-4);
+    padding: 0;
+    border-top: 0;
 }
 
 .context-breakdown-row {
@@ -99,14 +107,16 @@
     color: var(--text-tertiary);
 }
 
+/* The foot: a faint band out to the card's edges rather than a rule, as the
+   session switcher's key hints are. */
 .context-breakdown-foot {
     display: flex;
     justify-content: space-between;
     align-items: center;
     gap: var(--space-8);
-    margin-top: var(--space-10);
-    padding-top: var(--space-8);
-    border-top: 0.0625rem solid var(--border-color);
+    margin: var(--space-16) calc(-1 * var(--popup-padding-inline)) 0;
+    padding: var(--space-8) var(--popup-padding-inline);
+    background: var(--wash-1);
     color: var(--text-tertiary);
 }
 }

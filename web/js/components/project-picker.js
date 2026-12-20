@@ -105,7 +105,7 @@ export function buildPickerPanel({
     }
     recentsEl.removeAttribute('hidden');
     const label = document.createElement('div');
-    label.className = 'project-picker-recents-label caps-label';
+    label.className = 'menu-header menu-header-plain caps-label project-picker-recents-label';
     label.textContent = t('Recent sessions');
     recentsEl.appendChild(label);
     for (const path of filtered) {

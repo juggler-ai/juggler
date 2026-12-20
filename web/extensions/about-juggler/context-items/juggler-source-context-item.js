@@ -75,7 +75,7 @@ class JugglerSourceContextItem extends ContextItem {
 
   static MANIFEST = {
     id: 'juggler-source',
-    name: 'Read Juggler Source',
+    name: 'Read Juggler source',
     version: '1.0.0',
     description: 'Read Juggler SDK base classes and example-extension source',
     author: 'Juggler Team',
@@ -84,7 +84,7 @@ class JugglerSourceContextItem extends ContextItem {
 
   /** @returns {string} Short type label shown on the item card and its details popup */
   static getTypeName() {
-    return markForTranslation('Juggler Source');
+    return markForTranslation('Juggler source');
   }
 
   /**

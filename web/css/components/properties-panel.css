@@ -8,8 +8,7 @@
 properties-panel {
     display: flex;
     flex-direction: column;
-    background: var(--bg-secondary);
-    border-left: 1px solid var(--border-divider);
+    background: var(--properties-bg);
     overflow: hidden;
     position: relative;
 

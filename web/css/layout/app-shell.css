@@ -302,7 +302,7 @@ app-container {
     display: flex;
     flex-direction: row;
     position: relative;
-    font-family: var(--font-mono);
+    font-family: var(--font-ui);
     background: var(--bg-secondary);
 }
 
@@ -596,7 +596,7 @@ conversation-area {
     flex: 1;
     overflow: hidden;
     min-width: 0;
-    font-family: var(--font-mono);
+    font-family: var(--font-ui);
     position: relative;
 }
 

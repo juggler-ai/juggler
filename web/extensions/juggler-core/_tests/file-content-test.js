@@ -22,7 +22,7 @@ import FileContentContextItem from '../context-items/file-content-context-item.j
 
 /** juggler-core's English for this plugin, standing in for its catalogue. */
 const CORE_TEXT = [
-  'File Content', 'Folder', 'No file', 'No file selected', 'Empty file content',
+  'File content', 'Folder', 'No file', 'No file selected', 'Empty file content',
   'Directory listing: {path}', 'Loading…', 'Failed to load: {path}',
   'Add File Content', 'File path…', 'Add',
   'Added at the start of this conversation. It is frozen as it stands when the first message is sent.',

@@ -775,23 +775,18 @@ action-confirmation:focus {
    call). Use this class anywhere such text appears in a tile so the
    styling is consistent across item types. Carries only typographic
    properties — layout (overflow/ellipsis, sizing) is the caller's
-   responsibility. */
+   responsibility. Quiet text, in the UI face beneath a mono line: it says
+   what the line is for, and the line itself is what is being done. */
 .llm-description {
     font-family: var(--font-sans);
     font-size: var(--font-size-md);
-    color: var(--accent-orange);
-    font-style: italic;
-
-    /* Italic glyphs overhang the right edge of their box; reserve a sliver
-       of inline-end padding so ascenders/descenders aren't clipped by a
-       parent with `overflow: hidden`. */
-    padding-inline-end: 0.15em;
+    color: var(--text-tertiary);
 }
 
 /* Subtitle slot in a two-line summary (e.g. bash command + description).
    The subtitle line sits beneath a mono-font command, so we render it
    slightly smaller than the main row. Pair with `.llm-description` for
-   the shared italic-accent styling of LLM-provided descriptions. */
+   the shared styling of LLM-provided descriptions. */
 .summary-with-subtitle-sub {
     font-size: var(--font-size-md);
     min-width: 0;

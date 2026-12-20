@@ -148,9 +148,9 @@ never as a literal; `scale-literal` fails one written out.
 - **Font size, radius** — `--font-size-*`, `--radius-*`. Type has roles too:
   `--font-size-title`, `--font-size-body`, `--font-size-meta`.
 - **Font weight** — the roles `--font-weight-normal`, `-medium`, `-semibold`,
-  `-bold`. Each theme sets its own (dark a step lighter, because light text on
-  a dark ground reads heavier), so a weight written as a number is the one
-  weight in the app that doesn't follow the theme.
+  `-bold`. Each theme sets its own (dark's bold a touch lighter, because light
+  text on a dark ground reads heavier), so a weight written as a number is the
+  one weight in the app that doesn't follow the theme.
 - **Line height** — `--leading-snug`, `-tight`, `-normal`, `-relaxed`: one-line
   labels, dense UI text, running text, long prose.
 - **Motion** — a transition takes its duration from `--duration-fast`, `-base`,

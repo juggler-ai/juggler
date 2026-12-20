@@ -22,17 +22,20 @@ strategy-selector {
 }
 
 /* Strategy item - richer than standard menu-item: two lines and a colour bar,
-   so taller, but its text keeps a menu row's inset from the bar. */
+   so taller, but its text keeps a menu row's inset from the bar. The rows are
+   one kind of thing, so they are told apart by a hair of space and each one's
+   own bar, not by rules between them: the bar is inset from the row's top and
+   bottom, so neighbours' bars never run together into one stripe. */
 .strategy-dropdown .strategy-item {
     padding: var(--space-12) calc(var(--menu-item-padding-inline) + var(--space-4));
+    border-radius: var(--radius-menu-item);
     cursor: pointer;
     transition: background var(--transition-base);
-    border-bottom: 0.0625rem solid var(--border-divider);
     position: relative;
 }
 
-.strategy-dropdown .strategy-item:last-child {
-    border-bottom: none;
+.strategy-dropdown .strategy-item + .strategy-item {
+    margin-top: var(--space-2);
 }
 
 .strategy-dropdown .strategy-item:hover {
@@ -42,10 +45,11 @@ strategy-selector {
 .strategy-dropdown .strategy-item::before {
     content: '';
     position: absolute;
-    top: 0;
-    bottom: 0;
+    top: var(--space-12);
+    bottom: var(--space-12);
     left: 0;
     width: 0.1875rem;
+    border-radius: var(--radius-pill);
     background: var(--strategy-color, var(--text-tertiary));
 }
 
@@ -54,8 +58,7 @@ strategy-selector {
 }
 
 .strategy-dropdown .strategy-item.is-active::before {
-    left: -0.125rem;
-    width: 0.3125rem;
+    width: 0.25rem;
 }
 
 .strategy-dropdown .strategy-item.is-unavailable {

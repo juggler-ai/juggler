@@ -1041,25 +1041,36 @@ pinboard-content:focus {
 }
 
 /* A singleton already on the board, at the foot of its card, so every one sits
-   in the same place and none crowds the name. */
+   in the same place and none crowds the name. A fact, not a warning, so it
+   wears no status colour. */
 .pinboard-add-picker__on-board {
     margin-top: auto;
     padding-top: var(--space-4);
-    color: var(--accent-green);
+    color: var(--text-secondary);
     font-size: var(--font-size-2xs);
     font-weight: var(--font-weight-medium);
 }
 
-/* The keys that do what no button on the board does. */
+/* The keys that do what no button on the board does. In the popup they are
+   its foot, a faint band out to its edges rather than a rule, as the session
+   switcher's key hints are; drawn in the page, they are only a gap below. */
 .pinboard-add-picker__hints {
     display: grid;
     gap: var(--space-4);
     margin-top: var(--space-12);
-    padding-top: var(--space-10);
-    border-top: 0.0625rem solid var(--border-divider);
     color: var(--text-tertiary);
     font-family: var(--font-ui);
     font-size: var(--font-size-sm);
+}
+
+.pinboard-add-picker > .pinboard-add-picker__body > .pinboard-add-picker__hints {
+    margin: var(--space-12) calc(-1 * var(--space-10)) calc(-1 * var(--space-10));
+    padding: var(--space-8) var(--space-10);
+    background: var(--wash-1);
+}
+
+.pinboard-add-picker__hints:empty {
+    display: none;
 }
 
 .pinboard-add-picker__hint kbd {

@@ -91,7 +91,7 @@ class MemoryContextItem extends ContextItem {
   /** @type {import('juggler/context-item').ContextItemManifest} */
   static MANIFEST = {
     id: 'memory',
-    name: 'Project Memory',
+    name: 'Project memory',
     version: '1.0.0',
     description: 'Durable, user-visible project memory the assistant maintains across conversations',
     author: 'Juggler Team',
@@ -206,7 +206,7 @@ class MemoryContextItem extends ContextItem {
 
   /** @returns {string} Item title */
   getTitle() {
-    return t('Project Memory');
+    return t('Project memory');
   }
 
   /**
@@ -503,10 +503,10 @@ class MemoryContextItem extends ContextItem {
     // Standing store card: state, not an event. Names what it is and that it
     // reaches the model, so it never reads as a duplicate of the action below.
     if (!actionStatus) {
-      return { typeName: t('Project Memory'), summary: t('Durable facts — in context since this conversation began') };
+      return { typeName: t('Project memory'), summary: t('Durable facts — in context since this conversation began') };
     }
     // Tool-action row: the write event. A verb typeName ('Remember'/'Forget')
-    // plus the edit badge distinguishes it from the 'Project Memory' store.
+    // plus the edit badge distinguishes it from the 'Project memory' store.
     // Built from the structured `result` (what `execute` returned, as stored),
     // never from `content`, which is the model's English. Storage keeps a
     // `removed` list of more than five as `removedCount` alone.
@@ -537,7 +537,7 @@ class MemoryContextItem extends ContextItem {
    * Properties panel for a remember/forget tool-ACTION (the write event).
    * Renders a purpose-built view of what was remembered/forgotten — never the
    * raw JSON request that the default `renderToolActionDetails` dumps, and
-   * never the current-memory list (that lives on the standing 'Project Memory'
+   * never the current-memory list (that lives on the standing 'Project memory'
    * store card). Owns its whole display, so the generic Result section is
    * suppressed.
    * @override

@@ -81,9 +81,11 @@
     overflow-y: auto;
 }
 
+/* The plain menu header (patterns/menus.css), on the same text line as the
+   paths under it: their inline padding, not a menu row's. */
 .project-picker-recents-label {
-    color: var(--text-secondary);
-    padding: var(--space-4) var(--space-2);
+    margin: 0;
+    padding: var(--space-4) var(--space-8);
 }
 
 .project-picker-recent-item {

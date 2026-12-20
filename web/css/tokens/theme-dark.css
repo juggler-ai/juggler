@@ -15,30 +15,31 @@
     color-scheme: dark;
 
     /* Font weights, by role. Every weight in the app is one of these
-       (scale-literal holds them to it). Each role is a step lighter here than
-       in the light theme, because light text on a dark ground reads heavier
-       than the same weight the other way round. */
-    --font-weight-normal: 200;
-    --font-weight-medium: 400;
-    --font-weight-semibold: 500;
-    --font-weight-bold: 600;
+       (scale-literal holds them to it). Bold is a touch lighter here than in
+       the light theme, because light text on a dark ground reads heavier than
+       the same weight the other way round; body text is not, because a light
+       stroke at UI sizes reads as faint rather than refined. */
+    --font-weight-normal: 400;
+    --font-weight-medium: 500;
+    --font-weight-semibold: 600;
+    --font-weight-bold: 650;
 
     /* Background colors */
-    --bg-primary: #0d1117;
-    --bg-secondary: #161b22;
-    --bg-raised: #1f2428;
-    --border-color: #30363d;        /* Base: inline element borders (inputs, buttons, cards, code) */
-    --border-divider: #30363d;      /* Separators/dividers between regions on a solid surface */
+    --bg-primary: #121316;
+    --bg-secondary: #18191c;
+    --bg-raised: #232428;
+    --border-color: #2e2f34;        /* Base: inline element borders (inputs, buttons, cards, code) */
+    --border-divider: #26272b;      /* Separators/dividers between regions on a solid surface */
     --border-floating: #a7b0bb;     /* Outline of floating surfaces (menus, dropdowns, modal windows) — stronger so edges read in dark mode */
-    --resize-handle-bg: var(--border-color);
+    --resize-handle-bg: var(--wash-1);
 
     /* Text colors */
-    --text-primary: #e6edf3;
-    --text-secondary: #c1cad4;
-    --text-tertiary: #acb4be;
-    --text-placeholder: #646b74; /* input hint text — well below tertiary so it never reads as typed text */
+    --text-primary: #ececef;
+    --text-secondary: #b4b4bc;
+    --text-tertiary: #8e8e97;
+    --text-placeholder: #5f5f68; /* input hint text — well below tertiary so it never reads as typed text */
     --text-on-accent: #fff; /* on an accent fill: primary buttons, active segments, badges */
-    --line-number-text: #5c636c; /* code gutters: faint enough not to compete with the code beside them */
+    --line-number-text: #56565e; /* code gutters: faint enough not to compete with the code beside them */
 
     /* Accent colors */
     --accent-blue: #58a6ff;
@@ -99,8 +100,8 @@
        box drawn from the ramp is a near-invisible rectangle full of shapes the
        colour of the page behind it. The fill has to clear the page it sits on
        AND the tabs it holds, and only a value chosen for that job does both. */
-    --workspace-box-bg: #202935;
-    --workspace-box-border: #404b5a;
+    --workspace-box-bg: #222327;
+    --workspace-box-border: #3a3b41;
 
     /* What tells one box from another at a glance. A workspace picks a slot by
        hashing its id (utils/workspace-colour.js), and each slot is one of the
@@ -157,13 +158,21 @@
 
     /* How strongly the line pattern behind the header and sidebar is inked
        (layout/app-shell.css). Per theme because light lines on dark and dark
-       lines on light don't read at the same opacity. */
-    --chrome-pattern-strength: 0.06;
+       lines on light don't read at the same opacity. Zero in both: the chrome
+       is flat, and the pattern is kept only as a knob. */
+    --chrome-pattern-strength: 0;
 
     /* How strongly the dot grid behind the properties panel is inked
        (components/properties-panel.css). Dots cover less ground than lines, so
-       they take more ink to read as faintly. */
-    --properties-pattern-strength: 0.07;
+       they take more ink to read as faintly. Zero, as the chrome pattern is:
+       the panel is told apart by its own shade, --properties-bg. */
+    --properties-pattern-strength: 0;
+
+    /* The properties panel's ground: a step off the conversation columns'
+       --bg-secondary, which is what tells it from them with no border between,
+       and clear of --bg-primary, which the code and output blocks inside it
+       are drawn on. */
+    --properties-bg: #1d1e22;
 
     /* ANSI foreground palette (dark) — used by utils/ansi.js to colour bash
        output text in the properties panel. Tuned to read well on --bg-primary.
@@ -188,12 +197,12 @@
     --ansi-bg-default: var(--bg-primary);
 
     /* Message bubble colors (subtle grey, semi-transparent for selection to show through) */
-    --bubble-user-bg: rgb(71 83 100 / 70%);
+    --bubble-user-bg: rgb(58 60 68 / 70%);
 
     /* The same material undimmed, for a bubble-shaped thing under the pointer. */
-    --bubble-user-bg-hover: rgb(71 83 100);
-    --bubble-user-text: #e6edf3;
-    --bubble-assistant-text: #e6edf3;
+    --bubble-user-bg-hover: rgb(58 60 68);
+    --bubble-user-text: #ececef;
+    --bubble-assistant-text: #ececef;
 
     /* --- PLUGIN TIER variables below ---
        --ci-* variables are consumed by context-items.css and plugin-catalog.css,
@@ -268,7 +277,7 @@
     --text-code: #e0e0e0;
 
     /* Additional background/border colors */
-    --bg-tertiary: #282e33;           /* Between secondary and raised */
+    --bg-tertiary: #2a2b30;           /* Between secondary and raised */
     --border-subtle: rgb(255 255 255 / 8%); /* Very subtle borders */
 
     /* A QR code is dark on light in every theme: scanners read an inverted one badly. */
@@ -298,18 +307,18 @@
 
     /* Selected conversation item — stronger than the generic overlay so the
        highlight reads clearly against the dark background. */
-    --item-selected-bg: rgb(255 255 255 / 18%);
+    --item-selected-bg: rgb(255 255 255 / 10%);
 
     /* The chosen tab in the sidebar: the same neutral wash, in a stronger
        measure, because a strip of tabs is read at a glance from across the
        window where an item row is read up close. */
-    --item-selected-strong-bg: rgb(255 255 255 / 26%);
+    --item-selected-strong-bg: rgb(255 255 255 / 16%);
 
     /* Tooltips — a small, borderless surface (see components.css ▸ TOOLTIP).
        A raised solid fill that sits above the chrome, separated by a strong drop
        shadow alone. Theme-aware: a lifted dark surface here, a clean light one
        in tokens/theme-light.css. */
-    --tooltip-bg: #2b333d;
+    --tooltip-bg: #2a2b30;
     --tooltip-text: var(--text-primary);
     --tooltip-shadow: 0 0.5rem 1.25rem rgb(0 0 0 / 45%);
 

@@ -10,10 +10,12 @@
 @layer tokens, base, layout, patterns, components, vendor, utilities;
 
 @layer base {
-/* Inter is served from its ExtraLight subsets at every declared weight, so
- * the UI keeps one uniform stroke and the browser never synthesises a heavier
- * one. The repeated src is the intent, not an oversight — the heavier Inter
- * files are deliberately not vendored.
+/* The inter-200-* files are Inter's variable font (a wght axis), named for
+ * the lightest weight a theme asks of it. Every declared weight points at the
+ * same file, which draws that weight from the axis, so the browser never
+ * synthesises one. The repeated src is the intent, not an oversight.
+ *
+ * JetBrains Mono, the code face (--font-mono), is static: a regular and a bold.
  *
  * url()s resolve against this sheet's own directory, not the document's, so
  * they climb out of web/css/base/. scripts/lint-css-arch (asset-url) checks
@@ -21,81 +23,81 @@
 
 /* cyrillic */
 @font-face {
-  font-family: Cousine;
+  font-family: 'JetBrains Mono';
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url("../../resources/fonts/cousine-400-normal-cyrillic.woff2") format('woff2');
+  src: url("../../resources/fonts/jetbrains-mono-400-normal-cyrillic.woff2") format('woff2');
   unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
 }
 
 /* greek */
 @font-face {
-  font-family: Cousine;
+  font-family: 'JetBrains Mono';
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url("../../resources/fonts/cousine-400-normal-greek.woff2") format('woff2');
+  src: url("../../resources/fonts/jetbrains-mono-400-normal-greek.woff2") format('woff2');
   unicode-range: U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
 }
 
 /* latin-ext */
 @font-face {
-  font-family: Cousine;
+  font-family: 'JetBrains Mono';
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url("../../resources/fonts/cousine-400-normal-latin-ext.woff2") format('woff2');
+  src: url("../../resources/fonts/jetbrains-mono-400-normal-latin-ext.woff2") format('woff2');
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 
 /* latin */
 @font-face {
-  font-family: Cousine;
+  font-family: 'JetBrains Mono';
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url("../../resources/fonts/cousine-400-normal-latin.woff2") format('woff2');
+  src: url("../../resources/fonts/jetbrains-mono-400-normal-latin.woff2") format('woff2');
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
 /* cyrillic */
 @font-face {
-  font-family: Cousine;
+  font-family: 'JetBrains Mono';
   font-style: normal;
   font-weight: 700;
   font-display: swap;
-  src: url("../../resources/fonts/cousine-700-normal-cyrillic.woff2") format('woff2');
+  src: url("../../resources/fonts/jetbrains-mono-700-normal-cyrillic.woff2") format('woff2');
   unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
 }
 
 /* greek */
 @font-face {
-  font-family: Cousine;
+  font-family: 'JetBrains Mono';
   font-style: normal;
   font-weight: 700;
   font-display: swap;
-  src: url("../../resources/fonts/cousine-700-normal-greek.woff2") format('woff2');
+  src: url("../../resources/fonts/jetbrains-mono-700-normal-greek.woff2") format('woff2');
   unicode-range: U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
 }
 
 /* latin-ext */
 @font-face {
-  font-family: Cousine;
+  font-family: 'JetBrains Mono';
   font-style: normal;
   font-weight: 700;
   font-display: swap;
-  src: url("../../resources/fonts/cousine-700-normal-latin-ext.woff2") format('woff2');
+  src: url("../../resources/fonts/jetbrains-mono-700-normal-latin-ext.woff2") format('woff2');
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 
 /* latin */
 @font-face {
-  font-family: Cousine;
+  font-family: 'JetBrains Mono';
   font-style: normal;
   font-weight: 700;
   font-display: swap;
-  src: url("../../resources/fonts/cousine-700-normal-latin.woff2") format('woff2');
+  src: url("../../resources/fonts/jetbrains-mono-700-normal-latin.woff2") format('woff2');
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 

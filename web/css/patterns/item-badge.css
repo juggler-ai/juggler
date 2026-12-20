@@ -8,9 +8,9 @@
 /* The badge language: three devices, one meaning each.
 
    - The circle says what KIND of thing a row is: a preset fill and a white
-     glyph.
+     glyph — in an item row, the lozenge's own softened fill.
    - The circle pulsing (--item-badge-pulse, tokens/scale.css) says it is BUSY.
-   - The lozenge NAMES a category, white on the same fill.
+   - The lozenge NAMES a category, white on the preset fill, softened.
 
    Each shape has two names, and they are not interchangeable. The
    .message-icon-box and .context-item-type-badge classes are also how the
@@ -54,18 +54,20 @@
     background: var(--color-preset-badge-bg, var(--color-preset-bg));
 }
 
-/* The lozenge. */
+/* The lozenge: a step smaller than the line it labels, so it names the row
+   without competing with it, and in sentence case, which holds up at that
+   size only at semibold. Its fill is the preset with its chroma turned down
+   (--badge-chroma, tokens/scale.css): the hue is what tells one family from
+   another, and at full strength a column of them shouts. */
 .context-item-type-badge,
 .item-lozenge {
     display: inline-block;
-    font-size: var(--font-size-xs);
+    font-size: var(--font-size-2xs);
     font-weight: var(--font-weight-semibold);
     line-height: 1;
-    text-transform: uppercase;
-    letter-spacing: var(--tracking-caps);
     color: var(--text-on-accent);
-    background: var(--color-preset-badge-bg, var(--color-preset-bg, var(--bg-primary)));
-    padding: var(--space-4) var(--space-8) var(--space-2);
+    background: oklch(from var(--color-preset-badge-bg, var(--color-preset-bg, var(--bg-primary))) l calc(c * var(--badge-chroma)) h);
+    padding: var(--space-4) var(--space-6);
     border-radius: var(--radius-md);
 }
 
@@ -223,13 +225,15 @@
     --color-preset-badge-bg: var(--ci-family-badge-thread, var(--ci-family-thread));
 }
 
-/* A coloured icon box is filled from its preset, an accent fill, so its glyph
-   is the on-accent colour in both themes. Every glyph takes it from here: the
-   built-in SVGs fill with currentColor, and patterns/icons.css fills a mask
-   icon with currentcolor. */
+/* A coloured icon box wears exactly its lozenge's fill — the preset at
+   --badge-chroma — with an on-accent glyph, as the lozenge has on-accent
+   text, so icon and lozenge read as one pair. Keep the two fills the same
+   expression. Every glyph takes its colour from here: the built-in SVGs fill
+   with currentColor, and patterns/icons.css fills a mask icon with
+   currentcolor. */
 .message-icon-box:where([class*="color-"]) {
     color: var(--text-on-accent);
-    background: var(--color-preset-badge-bg, var(--color-preset-bg));
+    background: oklch(from var(--color-preset-badge-bg, var(--color-preset-bg)) l calc(c * var(--badge-chroma)) h);
 }
 
 /* The busy pulse, which --item-badge-pulse names. Here rather than with the

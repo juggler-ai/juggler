@@ -192,7 +192,7 @@ export function restartApprovalSuggestions(server) {
 class McpServerRestartContextItem extends ContextItem {
   static MANIFEST = {
     id: ITEM_TYPE,
-    name: 'MCP Server Restart',
+    name: 'MCP server restart',
     version: '1.0.0',
     description: 'Lets the assistant restart an MCP server',
     author: 'Juggler Team',

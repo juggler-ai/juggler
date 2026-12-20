@@ -31,7 +31,7 @@ class DefineCommandContextItem extends ContextItem {
   /** @type {import('juggler/context-item').ContextItemManifest} */
   static MANIFEST = {
     id: 'define-command',
-    name: 'Define Command',
+    name: 'Define command',
     version: '1.0.0',
     description: 'Create a user-defined slash command',
     author: 'Juggler Team',

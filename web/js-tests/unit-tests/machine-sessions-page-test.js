@@ -386,7 +386,7 @@ export async function runTests() {
       assert(line?.textContent === '? 2 conversations were waiting on you when it closed', `waiting line ${JSON.stringify(line?.textContent)}`);
       assert(!!line?.classList.contains('session-switcher-tone-waiting'), 'the waiting line is not in the yellow of waiting');
       const quiet = recentRow(m.root, '/work/quiet').querySelector('.session-switcher-sub');
-      assert(quiet?.textContent === '/work/quiet' && !quiet.classList.contains('session-switcher-tone-waiting'), `a project with nothing waiting says ${JSON.stringify(quiet?.textContent)}`);
+      assert(!quiet, `a project with nothing waiting has no line under its name, got ${JSON.stringify(quiet?.textContent)}`);
     } finally {
       m.dispose();
     }

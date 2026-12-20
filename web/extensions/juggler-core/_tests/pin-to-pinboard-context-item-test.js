@@ -13,7 +13,7 @@ import { capabilityLabel } from '../../../js/utils/capability-label.js';
 
 /** juggler-core's English for this plugin, standing in for its catalogue. */
 const CORE_TEXT = [
-  'Pin to Pinboard', 'pinned', 'Pinning…', 'item', 'Could not pin that', 'Show on Pinboard',
+  'Pin to Pinboard', 'Pinned', 'Pinning…', 'item', 'Could not pin that', 'Show on Pinboard',
   'Type', 'unknown', 'Parameters', 'None.', 'Cancelled',
 ];
 

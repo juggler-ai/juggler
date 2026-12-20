@@ -164,7 +164,7 @@ class RunCodeContextItem extends QueryCodeContextItem {
     // Persisted in users' plugin lists, and the key the system-prompt section
     // gates on. Never change it.
     id: 'run-code',
-    name: 'Run Code',
+    name: 'Run code',
     version: '1.0.0',
     description: 'Run a JavaScript program that calls tools, so only its result enters context',
     author: 'Juggler Team',

@@ -28,8 +28,8 @@ const USER_MESSAGE_MAX_CHARS = 1000;
  * in utils/thread-display.js): links, emphasis, lists and code render as
  * formatted output, while any literal `<...>` is neutralised to inert text
  * rather than parsed as HTML / a custom element. Plain text is shown verbatim
- * via `textContent` (mono, whitespace-significant), so prose is never reflowed
- * into the sans font or reinterpreted as formatting. Either way the raw source
+ * via `textContent` (whitespace-significant), so its line breaks are kept and
+ * nothing in it is reinterpreted as formatting. Either way the raw source
  * is untouched: copy, rollback, branch and edit-into-composer all read
  * `this.content` / the data model, never this rendered DOM.
  */
@@ -67,7 +67,7 @@ class UserMessage extends BaseMessage {
         decorateCodeBlocks(text);
         void decorateFileRefs(text, this._fileRefContext());
       } else {
-        // Plain text: verbatim, whitespace-significant, mono. The `.plain` class
+        // Plain text: verbatim and whitespace-significant. The `.plain` class
         // supplies pre-wrap; stray `*`/`_`/`#` stay literal, no reflow. A path
         // typed here has no backticks around it, so the text is scanned for
         // bare ones.

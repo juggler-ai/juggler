@@ -39,13 +39,18 @@ const t = translator('@juggler/core');
  */
 
 /**
+ * A tree's changes: their count, beside a dot the stylesheet draws in the
+ * colour of unsaved work; ? when unknown; nothing when clean — a mark only on
+ * a tree that wants attention, as the head's count is.
  * @param {TreeView} v - A tree.
- * @returns {string} Its changes in a glyph: ●N, ? when unknown, nothing when
- *   clean — a mark only on a tree that wants attention, as the head's count is.
+ * @returns {HTMLElement} The mark.
  */
 function changesMark(v) {
-  if (v.tree.dirty === null) return '?';
-  return v.tree.dirty ? `●${v.tree.dirty}` : '';
+  if (v.tree.dirty === null) return createElement('span', 'git-switcher__mark', '?');
+  if (!v.tree.dirty) return createElement('span', 'git-switcher__mark');
+  const mark = createElement('span', 'git-switcher__mark git-switcher__mark--dirty', String(v.tree.dirty));
+  mark.title = t('Uncommitted changes');
+  return mark;
 }
 
 /**
@@ -73,7 +78,7 @@ export function openWorktreeSwitcher(anchor, fallback, host) {
   };
 
   const draw = () => {
-    const title = createElement('div', 'git-pop__title git-switcher__title', t('Worktrees'));
+    const title = createElement('div', 'menu-header menu-header-plain caps-label git-switcher__title', t('Worktrees'));
     if (host.reading()) title.append(spinner());
     /** @type {HTMLElement[]} */
     const children = [title];
@@ -83,8 +88,7 @@ export function openWorktreeSwitcher(anchor, fallback, host) {
       b.dataset.path = v.tree.path;
       if (v.tree.current) b.setAttribute('aria-current', 'true');
       const line = createElement('span', 'git-switcher__line');
-      line.append(icon(v.tree.main ? 'repo' : 'wt'), createElement('span', 'git-switcher__name text-truncate', v.name),
-        createElement('span', 'git-switcher__mark', changesMark(v)));
+      line.append(icon(v.tree.main ? 'repo' : 'wt'), createElement('span', 'git-switcher__name text-truncate', v.name), changesMark(v));
       const sub = createElement('span', 'git-switcher__sub text-truncate');
       sub.append(createElement('span', 'git-switcher__head',
         v.tree.branch && !v.tree.detached ? v.tree.branch : t('{sha} detached', { sha: v.tree.head.slice(0, 7) })));
@@ -101,7 +105,9 @@ export function openWorktreeSwitcher(anchor, fallback, host) {
       });
       children.push(b);
     }
-    children.push(createElement('div', 'git-switcher__sep'));
+    // The commands are set off from the trees by a gap, and Follow, a setting
+    // rather than a command, sits in the menu's foot: the stylesheet's, with
+    // no rules between them.
     const branch = button('git-switcher__act', 'branch');
     branch.append(icon('branch'), document.createTextNode(t('Switch branch here…')));
     branch.addEventListener('click', () => {
@@ -114,7 +120,7 @@ export function openWorktreeSwitcher(anchor, fallback, host) {
       closePopover();
       host.newWorktree();
     });
-    const follow = button('git-switcher__act', 'follow');
+    const follow = button('git-switcher__act git-switcher__follow', 'follow');
     follow.setAttribute('role', 'menuitemcheckbox');
     follow.setAttribute('aria-checked', String(host.following()));
     // The tick stands where the other actions' icons stand; a fixed-width
@@ -126,7 +132,7 @@ export function openWorktreeSwitcher(anchor, fallback, host) {
       closePopover();
       host.toggleFollow();
     });
-    children.push(branch, fresh, createElement('div', 'git-switcher__sep'), follow);
+    children.push(branch, fresh, follow);
     surface.replaceChildren(...children);
   };
 

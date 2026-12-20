@@ -21,7 +21,7 @@ import { markForTranslation, markUntranslated } from 'juggler/i18n';
 class FreshContextContextItem extends ContextItem {
   static MANIFEST = {
     id: 'fresh-context',
-    name: 'Fresh Context',
+    name: 'Fresh context',
     version: '1.0.0',
     description: 'Lets the model replace its context with a note to itself and carry on in the same conversation',
     author: 'Juggler',

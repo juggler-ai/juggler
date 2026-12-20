@@ -69,7 +69,7 @@ class ReadFileContextItem extends ContextItem {
 
   static MANIFEST = {
     id: 'read-file',
-    name: 'Read File',
+    name: 'Read file',
     version: '1.0.0',
     description: 'Read file content with support for full files, line ranges, tail/head modes',
     author: 'Juggler Team',

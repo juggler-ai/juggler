@@ -53,7 +53,7 @@ class WebSearchContextItem extends ContextItem {
 
   static MANIFEST = {
     id: 'web-search',
-    name: 'Web Search',
+    name: 'Web search',
     version: '3.0.0',
     description: 'Search the web with the services chosen in Settings → Web search',
     author: 'Juggler Team',
@@ -289,7 +289,7 @@ class WebSearchContextItem extends ContextItem {
     const displayQuery = query.length > 40 ? query.substring(0, 40) + '...' : query;
 
     return this.buildStatusUI(actionStatus, {
-      typeName: t('Web Search'),
+      typeName: t('Web search'),
       pending: t('Searching for "{query}"...', { query: displayQuery }),
       success: () => {
         const result = /** @type {WebSearchResult} */ (actionStatus?.result);

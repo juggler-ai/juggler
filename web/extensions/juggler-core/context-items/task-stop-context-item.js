@@ -23,7 +23,7 @@ const t = translator('@juggler/core');
 class TaskStopContextItem extends ContextItem {
   static MANIFEST = {
     id: 'task-stop',
-    name: 'Task Stop',
+    name: 'Task stop',
     version: '1.0.0',
     description: 'Stop a background task',
     author: 'Juggler Team',
@@ -37,7 +37,7 @@ class TaskStopContextItem extends ContextItem {
 
   /** @returns {string} Short type label */
   static getTypeName() {
-    return markForTranslation('TaskStop');
+    return markForTranslation('Task stop');
   }
 
   /**

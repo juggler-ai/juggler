@@ -20,7 +20,7 @@ import ReadFileContextItem from '../context-items/read-file-context-item.js';
 import FileContentContextItem from '../context-items/file-content-context-item.js';
 
 /** juggler-core's English for these rows, standing in for its catalogue. */
-const CORE_TEXT = ['Read', 'unknown', '{filename} (lines {start}-{end} of {total})', 'File Content'];
+const CORE_TEXT = ['Read', 'unknown', '{filename} (lines {start}-{end} of {total})', 'File content'];
 
 /**
  * @param {unknown} summary - A row's summary.

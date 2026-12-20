@@ -20,9 +20,9 @@
  *                            (a picker's current value)
  *   .menu-item-danger        the action destroys something
  *   .menu-item-unavailable   shown for context, not choosable
- *   [aria-checked="true"]    a checkbox or radio row that is on: accent text,
- *                            for the tick it carries — style the attribute,
- *                            there is no class for it
+ *   [aria-checked="true"]    a checkbox or radio row that is on: its tick says
+ *                            so, and the row keeps the plain row colour —
+ *                            style the attribute, there is no class for it
  * Header: .menu-header is a filled caption bar; .menu-header-plain beside it
  * is an unfilled label that starts a section over a hairline (none above the
  * first).
@@ -114,12 +114,6 @@ body.hud-pointer-idle .dropdown-menu {
 
 .menu-item-unavailable:where(:hover) {
     background: transparent;
-}
-
-/* A checkbox or radio row that is on. The accent carries to the tick, which
-   paints in currentcolor. */
-.menu-item:where([aria-checked="true"]) {
-    color: var(--accent-green);
 }
 
 /* The chosen value of a picker, filled so the selection holds under the

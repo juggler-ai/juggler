@@ -35,6 +35,20 @@ function chord(key) {
 }
 
 /**
+ * The folder a project sits in, as a row shows it beside the project's name
+ * (which is the path's last part, so the row never says it twice).
+ * @param {string} path - The project's path.
+ * @returns {string} Its parent: `/code` for `/code/beta`, `C:\` for `C:\beta`.
+ */
+function parentPath(path) {
+  const trimmed = path.replace(/[/\\]+$/, '');
+  const idx = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'));
+  if (idx < 0) return '';
+  const parent = trimmed.slice(0, idx);
+  return parent && !/^[A-Za-z]:$/.test(parent) ? parent : parent + trimmed[idx];
+}
+
+/**
  * @typedef {import('../services/sessions-feed.js').Session} Session
  * @typedef {import('../services/sessions-feed.js').Recents} Recents
  * @typedef {{kind: 'session', key: string, session: Session, here: boolean, elsewhere: boolean}} SessionItem
@@ -221,14 +235,14 @@ export function statusParts(s) {
 
 /**
  * One part of a status line, in its colour, or shown to one kind of pointer
- * only. No part has both.
+ * only. No part has both. Only what needs the user is coloured: working is
+ * the tile's pulsing dot, so its words stay in the line's own colour.
  * @param {StatusPart} p - The part.
  * @returns {HTMLElement} Its span.
  */
 function statusSpan(p) {
   if (p.tone === 'waiting') return el('span', 'session-switcher-tone-waiting', p.text);
   if (p.tone === 'failed') return el('span', 'session-switcher-tone-failed', p.text);
-  if (p.tone === 'working') return el('span', 'session-switcher-tone-working', p.text);
   if (p.only === 'desk') return el('span', 'session-switcher-desk-only', p.text);
   if (p.only === 'touch') return el('span', 'session-switcher-touch-only', p.text);
   return el('span', '', p.text);
@@ -577,12 +591,11 @@ export class SessionSwitcher {
       const heading = it.kind === 'session' ? 'open' : it.kind === 'recent' ? 'recent' : 'action';
       if (heading !== section) {
         if (heading === 'action') {
+          // The gap above the first command is the stylesheet's, as the
+          // headings' are: no rule between the groups.
           if (this._query.trim() && !matched) {
             const empty = el('div', 'session-switcher-empty', t('No session matches “{query}”.', { query: this._query.trim() }));
             frag.append(empty);
-          } else if (i > 0) {
-            const rule = el('div', 'session-switcher-rule', [], { role: 'presentation' });
-            frag.append(rule);
           }
         } else {
           const title = el('div', 'menu-header menu-header-plain caps-label', heading === 'open' ? t('Active sessions') : t('Recent'), { role: 'presentation' });
@@ -655,7 +668,7 @@ export class SessionSwitcher {
     }
     const top = el('div', 'session-switcher-top');
     const label = el('span', 'session-switcher-name text-truncate', name);
-    const where = el('span', 'session-switcher-top-path text-truncate session-switcher-path', s.project, { title: s.project });
+    const where = el('span', 'session-switcher-top-path text-truncate session-switcher-path', parentPath(s.project), { title: s.project });
     top.append(label, where);
     if (it.here) {
       const here = el('span', 'session-switcher-tag session-switcher-tag-here', t('this window'));
@@ -711,8 +724,9 @@ export class SessionSwitcher {
   }
 
   /**
-   * A recent project's row: its dimmed tile, its name, its path — or, when
-   * its session ended with conversations waiting, how many — and its age.
+   * A recent project's row: its dimmed tile, its name and the folder it sits
+   * in, on one line — with, under them, how many conversations were waiting
+   * when its session ended, if any — and its age.
    * @param {RecentItem} it
    * @param {number} now - The time now, in ms.
    * @returns {HTMLElement} The row.
@@ -729,18 +743,17 @@ export class SessionSwitcher {
       const badge = el('span', 'session-switcher-badge session-switcher-badge-waiting', String(it.waiting));
       wrap.append(badge);
     }
-    /** @type {HTMLElement} */
-    let sub;
+    /** @type {HTMLElement|null} */
+    let sub = null;
     if (pending) {
       sub = el('div', 'session-switcher-sub text-truncate', t('Starting…'));
     } else if (it.waiting) {
-      sub = el('div', 'session-switcher-sub text-truncate session-switcher-tone-waiting', t('{count, plural, one {? # conversation was waiting on you when it closed} other {? # conversations were waiting on you when it closed}}', { count: it.waiting }), { title: it.path });
-    } else {
-      sub = el('div', 'session-switcher-sub text-truncate session-switcher-path', it.path);
+      sub = el('div', 'session-switcher-sub text-truncate session-switcher-tone-waiting', t('{count, plural, one {? # conversation was waiting on you when it closed} other {? # conversations were waiting on you when it closed}}', { count: it.waiting }));
     }
     const top = el('div', 'session-switcher-top');
     const label = el('span', 'session-switcher-name text-truncate', name);
-    top.append(label);
+    const where = el('span', 'session-switcher-top-path text-truncate session-switcher-path', parentPath(it.path), { title: it.path });
+    top.append(label, where);
     const at = Date.parse(it.used);
     const age = Number.isNaN(at) ? null : el('span', 'session-switcher-meta', relative(at - now));
     return this._row(wrap, top, sub, [age, !pending ? this._newWindowButton() : null]);

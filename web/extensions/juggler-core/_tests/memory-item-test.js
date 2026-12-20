@@ -32,7 +32,7 @@ import { isPseudoLocalized } from '../../../sdk/lib/i18n.js';
 
 /** juggler-core's English for this plugin, standing in for its catalogue. */
 const CORE_TEXT = [
-  'Project Memory', 'Durable facts — in context since this conversation began',
+  'Project memory', 'Durable facts — in context since this conversation began',
   'Remember', 'Forget', 'Memory', 'No match for “{match}”',
   'Removed {count, plural, one {# entry} other {# entries}} matching “{match}”.',
   'Cancelled', 'Memory update failed', 'No change', 'No memory entry matched “{match}”.',

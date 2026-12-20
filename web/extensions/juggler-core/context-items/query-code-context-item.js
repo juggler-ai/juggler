@@ -42,7 +42,7 @@ class QueryCodeContextItem extends ContextItem {
     // Changing it flips the plugin's enabled state for anyone whose plugin set
     // is not the default, and silently drops the tool's system-prompt section.
     id: 'explore-code',
-    name: 'Query Code',
+    name: 'Query code',
     version: '1.0.0',
     description: 'Run JavaScript against a read-only filesystem SDK to compute an answer in one call',
     author: 'Juggler Team',

@@ -20,7 +20,7 @@
 
 :root {
     /* Font families - single source of truth */
-    --font-mono: 'Cousine', 'Andale Mono', 'Courier New', monospace;
+    --font-mono: 'JetBrains Mono', 'Cascadia Mono', 'SF Mono', 'Consolas', monospace;
     --font-sans: 'Inter', 'Segoe UI', 'Roboto', sans-serif;
     --font-ui: var(--font-sans); /* Font for menus, settings panels, and UI elements */
 
@@ -45,6 +45,11 @@
        conversation rows, the properties-panel header, the sidebar tabs. The
        keyframes are in patterns/item-badge.css. */
     --item-badge-pulse: message-icon-box-pulse 0.8s ease-in-out infinite;
+
+    /* How much of its preset's chroma a lozenge's fill keeps
+       (patterns/item-badge.css): the hue still tells the families apart, at a
+       strength a column of them can sit in without shouting. */
+    --badge-chroma: 0.6;
 
     /* Z-Index Scale - use these instead of arbitrary values. Each rung is
        strictly above the one before it; a tie would leave DOM order to decide.
@@ -247,7 +252,7 @@
     --font-size-2xs: 0.625rem;   /* 10px */
     --font-size-xs: 0.6875rem;   /* 11px */
     --font-size-sm: 0.75rem;     /* 12px */
-    --font-size-base: 0.8125rem; /* 13px */
+    --font-size-base: 0.8438rem; /* 13.5px */
     --font-size-md: 0.875rem;    /* 14px */
     --font-size-body-lg: 0.9375rem; /* 15px: body text of notices, onboarding and modals */
     --font-size-lg: 1rem;        /* 16px */
@@ -265,12 +270,12 @@
     --font-size-meta: var(--font-size-sm);
 
     /* Border radius scale */
-    --radius-sm: 0.1875rem;  /* 3px */
-    --radius-md: 0.25rem;    /* 4px */
-    --radius-lg: 0.375rem;   /* 6px */
-    --radius-xl: 0.5rem;     /* 8px */
-    --radius-2xl: 0.75rem;   /* 12px: chips, cards and round close buttons */
-    --radius-bubble: 1.25rem; /* 20px: the user's bubble — the composer, its reply chips, a sent message */
+    --radius-sm: 0.25rem;    /* 4px */
+    --radius-md: 0.3125rem;  /* 5px */
+    --radius-lg: 0.5rem;     /* 8px: buttons, fields, rows */
+    --radius-xl: 0.625rem;   /* 10px: cards */
+    --radius-2xl: 0.75rem;   /* 12px: chips and round close buttons */
+    --radius-bubble: 0.875rem; /* 14px: the user's bubble — the composer, its reply chips, a sent message */
     --radius-pill: 999rem;   /* fully round ends, whatever the height */
 
     /* Popup / modal surface — the knobs every transient surface (pickers,

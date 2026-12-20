@@ -61,7 +61,7 @@ const t = translator('@juggler/core');
 class NewConversationContextItem extends ContextItem {
   static MANIFEST = {
     id: 'new-conversation',
-    name: 'New Conversation',
+    name: 'New conversation',
     version: '1.0.0',
     description: 'Create a new independent conversation seeded with an initial message',
     author: 'Juggler',
@@ -93,7 +93,7 @@ class NewConversationContextItem extends ContextItem {
 
   /** @returns {string} Short type label shown on the item badge and panel header */
   static getTypeName() {
-    return markForTranslation('created conversation');
+    return markForTranslation('Created conversation');
   }
 
   /**
@@ -287,7 +287,7 @@ class NewConversationContextItem extends ContextItem {
 
   /**
    * Status UI for the `new_conversation` tool-action row: the standard type
-   * badge ("created conversation") followed by the new conversation's name.
+   * badge ("Created conversation") followed by the new conversation's name.
    * @override
    * @param {import('../../../js/services/action-executor.js').ActionStatus|null} [actionStatus] - Execution status
    * @returns {import('juggler/context-item').ResultStatusMessage|null} Status message config

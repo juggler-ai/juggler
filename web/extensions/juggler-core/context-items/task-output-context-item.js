@@ -18,7 +18,7 @@ const t = translator('@juggler/core');
 class TaskOutputContextItem extends ContextItem {
   static MANIFEST = {
     id: 'task-output',
-    name: 'Task Output',
+    name: 'Task output',
     version: '1.0.0',
     description: 'Read output from a background task',
     author: 'Juggler Team',
@@ -32,7 +32,7 @@ class TaskOutputContextItem extends ContextItem {
 
   /** @returns {string} Short type label */
   static getTypeName() {
-    return markForTranslation('TaskOutput');
+    return markForTranslation('Task output');
   }
 
   /**

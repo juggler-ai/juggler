@@ -192,10 +192,13 @@ export async function runTests() {
         const buttons = [...row.querySelectorAll('button:not(.session-switcher-new-window)')];
         assert(buttons.length === 0, `${/** @type {HTMLElement} */ (row).dataset.key} has buttons at rest`);
       }
-      const betaPath = beta.querySelector('.session-switcher-top .session-switcher-path')?.textContent;
-      assert(betaPath === '/code/beta', `a session row shows its project's path beside its name — got ${betaPath}`);
+      const betaPath = beta.querySelector('.session-switcher-top .session-switcher-path');
+      assert(betaPath?.textContent === '/code' && betaPath.getAttribute('title') === '/code/beta',
+        `a session row shows the folder its project sits in beside its name, the whole path on hover — got ${betaPath?.textContent}`);
       const recent = rowOf(sw, 'r:/code/old1');
-      assert(recent.querySelector('.session-switcher-sub')?.textContent === '/code/old1', 'a recent row shows its path');
+      const recentPath = recent.querySelector('.session-switcher-top .session-switcher-path');
+      assert(recentPath?.textContent === '/code' && recentPath.getAttribute('title') === '/code/old1', 'so does a recent row');
+      assert(!recent.querySelector('.session-switcher-sub'), 'a recent row with nothing to say is one line');
       const age = recent.querySelector('.session-switcher-meta')?.textContent;
       assert(age === '2 hours ago', `and its age — got ${age}`);
       const headings = [...sw.el.querySelectorAll('.menu-header')].map((h) => h.textContent).join();

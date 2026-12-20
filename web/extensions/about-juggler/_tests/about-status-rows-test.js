@@ -18,7 +18,7 @@ import JugglerSourceContextItem from '../context-items/juggler-source-context-it
 /** This extension's English for these rows, standing in for its catalogue. */
 const ABOUT_TEXT = [
   'About Juggler', 'Looking up Juggler…', 'Failed',
-  'Juggler Source', 'Reading Juggler source…', 'Juggler source', 'Manual', 'Source',
+  'Juggler source', 'Reading Juggler source…', 'Juggler source', 'Manual', 'Source',
 ];
 
 /**

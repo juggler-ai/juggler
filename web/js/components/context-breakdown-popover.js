@@ -145,7 +145,7 @@ export function breakdownHTML(view) {
 
   const fixed = breakdown.parts.filter((p) => p.fixed);
   const conversation = breakdown.parts.filter((p) => !p.fixed);
-  const group = (/** @type {string} */ title, /** @type {number} */ tokens) => `<div class="context-breakdown-group caps-label">`
+  const group = (/** @type {string} */ title, /** @type {number} */ tokens) => `<div class="menu-header menu-header-plain caps-label context-breakdown-group">`
     + `<span>${escapeHtml(title)}</span><span>${approx}${escapeHtml(formatTokens(tokens))}</span></div>`;
 
   let note = '';
@@ -169,7 +169,7 @@ export function breakdownHTML(view) {
     + (breakdown.parts.length ? `<div class="context-breakdown-bar">${segmentsHTML(breakdown.parts, breakdown.total)}</div>` : '')
     + (fixed.length ? group(t('Initial context'), breakdown.fixed) + fixed.map(row).join('') : '')
     + (conversation.length ? group(t('This conversation'), breakdown.total - breakdown.fixed) + conversation.map(row).join('') : '')
-    + `<div class="context-breakdown-foot"><span class="context-breakdown-note">${escapeHtml(note)}</span>${link}</div>`;
+    + (note || link ? `<div class="context-breakdown-foot"><span class="context-breakdown-note">${escapeHtml(note)}</span>${link}</div>` : '');
 }
 
 /**

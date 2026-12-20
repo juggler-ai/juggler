@@ -28,11 +28,15 @@
     display: none;
 }
 
+/* Everything in the popover starts at one left edge, --popup-padding-inline:
+   the filter's glyph, the headings, the tiles and the footer's hints. The
+   list's rows bleed out from it by their own inline padding, so the lit row's
+   fill reaches nearer the sides than the content does. */
 .session-switcher-search {
     display: flex;
     align-items: center;
     gap: var(--space-10);
-    padding: var(--space-12) var(--space-20) var(--space-12);
+    padding: var(--space-14) var(--popup-padding-inline) var(--space-12);
     color: var(--text-tertiary);
 }
 
@@ -54,8 +58,9 @@
 
 /* The input draws no box of its own. In the popover it holds the keyboard for
    as long as the popover is open, so it needs no focus cue: the divider under
-   it is only a divider. On the page the row is a .field-input wrapper, focus
-   look and all. */
+   it is only a divider — the popover's one hairline, the seam the list
+   scrolls under. On the page the row is a .field-input wrapper, focus look
+   and all. */
 .session-switcher--popover .session-switcher-search {
     border-bottom: 1px solid var(--border-divider);
 }
@@ -87,7 +92,7 @@ body.hud-pointer-idle .session-switcher--gesture .session-switcher-list {
     --menu-header-pad-start: var(--space-12);
 
     overflow: auto;
-    padding: var(--space-6) var(--space-10) var(--space-10);
+    padding: var(--space-8) var(--space-12) var(--space-12);
     overscroll-behavior: contain;
 }
 
@@ -96,10 +101,21 @@ body.hud-pointer-idle .session-switcher--gesture .session-switcher-list {
     padding: 0;
 }
 
+/* The rows are all one kind of thing, so a group is told by its heading and
+   the gap above it, not by the plain header's hairline; the commands after
+   the last group get the same gap and no heading. */
+.session-switcher-list > .menu-header-plain {
+    margin-top: var(--section-gap);
+    padding-top: 0;
+    border-top: 0;
+}
 
-.session-switcher .session-switcher-list > .session-switcher-rule {
-    margin: var(--space-8) var(--space-12);
-    border-top: 1px solid var(--border-divider);
+.session-switcher-list > .menu-header-plain:first-child {
+    margin-top: var(--space-4);
+}
+
+.session-switcher-list > .session-switcher-row:not(.session-switcher-row-action) + .session-switcher-row-action {
+    margin-top: var(--section-gap);
 }
 
 .session-switcher-empty {
@@ -140,9 +156,18 @@ body.hud-pointer-idle .session-switcher--gesture .session-switcher-list {
     min-width: 0;
 }
 
-.session-switcher-name,
-.session-switcher-action-name {
+.session-switcher-name {
     font-weight: var(--font-weight-medium);
+}
+
+/* The commands are quieter than the projects they sit under, until lit. */
+.session-switcher-row-action {
+    padding-block: var(--space-4);
+    color: var(--text-secondary);
+}
+
+.session-switcher-row-action[aria-selected="true"] {
+    color: var(--text-primary);
 }
 
 .session-switcher-sub {
@@ -160,8 +185,8 @@ body.hud-pointer-idle .session-switcher--gesture .session-switcher-list {
     font-family: var(--font-mono);
 }
 
-/* An open session's path, beside its name: what gives way first when the row
-   is narrow, before the name and its tag. */
+/* The folder a project sits in, beside its name: what gives way first when
+   the row is narrow, before the name and its tag. */
 .session-switcher-top:has(.session-switcher-top-path) > .session-switcher-name {
     flex-shrink: 0;
     max-width: 60%;
@@ -182,25 +207,17 @@ body.hud-pointer-idle .session-switcher--gesture .session-switcher-list {
     color: var(--danger);
 }
 
-.session-switcher .session-switcher-tone-working {
-    color: var(--accent-green);
-}
-
 .session-switcher .session-switcher-touch-only {
     display: none;
 }
 
+/* "this window", "other window": labels, so plain text, never a pill that
+   reads as a button. */
 .session-switcher-tag {
     flex-shrink: 0;
-    padding: 0 var(--space-8);
-    border-radius: var(--radius-pill);
     color: var(--text-tertiary);
     font-size: var(--font-size-xs);
     white-space: nowrap;
-}
-
-.session-switcher-tag-here {
-    border: 1px solid var(--border-color);
 }
 
 .session-switcher-tag-other {
@@ -299,9 +316,12 @@ body.hud-pointer-idle .session-switcher--gesture .session-switcher-list {
     opacity: 0.7;
 }
 
+/* A command's glyph, with no box: it holds the tile's column, so the label
+   lines up with the names, but not the tile's height. */
 .session-switcher-tile-action {
-    background: var(--wash-2);
-    color: var(--text-secondary);
+    height: 1.25rem;
+    background: none;
+    color: var(--text-tertiary);
 }
 
 .session-switcher-badge {
@@ -398,12 +418,13 @@ body.hud-pointer-idle .session-switcher--gesture .session-switcher-list {
     font-family: var(--font-mono);
 }
 
+/* The key hints: chrome, set apart by a faint band rather than a rule. */
 .session-switcher-foot {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-4) var(--space-16);
-    padding: var(--space-8) var(--space-20);
-    border-top: 1px solid var(--border-divider);
+    padding: var(--space-8) var(--popup-padding-inline);
+    background: var(--wash-1);
     color: var(--text-tertiary);
     font-size: var(--font-size-sm);
 }
@@ -416,7 +437,7 @@ body.hud-pointer-idle .session-switcher--gesture .session-switcher-list {
 .session-switcher--page .session-switcher-foot {
     margin-top: var(--space-12);
     padding-inline: var(--space-12);
-    border-top: 0;
+    background: none;
 }
 
 /* The project chip in a project page's header, the popover's button: the

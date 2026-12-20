@@ -26,7 +26,7 @@ const t = translator('@juggler/core');
 class RestoreDroppedFileContextItem extends ContextItem {
   static MANIFEST = {
     id: 'restore-dropped-file',
-    name: 'Restore Dropped File',
+    name: 'Restore dropped file',
     version: '1.0.0',
     description: 'Return the content of a file the user dropped into the conversation',
     author: 'Juggler Team',

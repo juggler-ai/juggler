@@ -18,18 +18,18 @@
     --font-weight-bold: 700;
 
     /* Background colors */
-    --bg-primary: #f6f8fa;
+    --bg-primary: #f7f7f8;
     --bg-secondary: #fff;
-    --bg-raised: #e1e3e6;
-    --border-color: #d0d7de;        /* Base: inline element borders (inputs, buttons, cards, code) */
-    --border-divider: #d0d7de;      /* Separators/dividers between regions on a solid surface */
-    --border-floating: #d0d7de;     /* Outline of floating surfaces (menus, dropdowns, modal windows) — light borders already read well */
-    --resize-handle-bg: #e6ebf0;
+    --bg-raised: #ececef;
+    --border-color: #dcdce0;        /* Base: inline element borders (inputs, buttons, cards, code) */
+    --border-divider: #e4e4e7;      /* Separators/dividers between regions on a solid surface */
+    --border-floating: #dcdce0;     /* Outline of floating surfaces (menus, dropdowns, modal windows) — light borders already read well */
+    --resize-handle-bg: var(--wash-1);
 
     /* Text colors */
-    --text-primary: #1f2328;
-    --text-secondary: #656d76;
-    --text-tertiary: #8c959f;
+    --text-primary: #18181b;
+    --text-secondary: #5c5c66;
+    --text-tertiary: #8a8a93;
     --text-placeholder: #aab0b8; /* input hint text (see tokens/theme-dark.css) */
     --text-on-accent: #fff;
     --line-number-text: #c8ced5; /* code gutters (see tokens/theme-dark.css) */
@@ -83,7 +83,7 @@
        white tray on the grey strip already reads as a surface, so only the
        edge is firmed up, enough to tell two adjacent boxes apart. */
     --workspace-box-bg: #fff;
-    --workspace-box-border: #c2ccd6;
+    --workspace-box-border: #d4d4d9;
 
     /* The same eight presets as the dark theme (see there), at the saturated
        badge mid-tones this theme gives its lozenges and circles, so white reads
@@ -121,10 +121,13 @@
     --pin-colour-project-files: #8250df;
 
     /* The header/sidebar line pattern's strength (see tokens/theme-dark.css). */
-    --chrome-pattern-strength: 0.06;
+    --chrome-pattern-strength: 0;
 
     /* The properties panel's dot-grid strength (see tokens/theme-dark.css). */
-    --properties-pattern-strength: 0.07;
+    --properties-pattern-strength: 0;
+
+    /* The properties panel's ground (see tokens/theme-dark.css). */
+    --properties-bg: #fbfbfc;
 
     /* ANSI foreground palette (light) — tuned to read well on the light
        --bg-primary. Mirrors GitHub's light ANSI colours. Backgrounds use the
@@ -149,10 +152,10 @@
     --ansi-bg-default: var(--bg-primary);
 
     /* Message bubble colors (subtle grey, semi-transparent for selection to show through) */
-    --bubble-user-bg: rgb(232 236 240 / 70%);
-    --bubble-user-bg-hover: rgb(232 236 240);
-    --bubble-user-text: #1f2328;
-    --bubble-assistant-text: #1f2328;
+    --bubble-user-bg: rgb(232 232 237 / 80%);
+    --bubble-user-bg-hover: rgb(226 226 232);
+    --bubble-user-text: #18181b;
+    --bubble-assistant-text: #18181b;
 
     /* --- PLUGIN TIER variables below --- */
 
@@ -237,7 +240,7 @@
     --text-code: #1f2328;
 
     /* Additional background/border colors (light theme) */
-    --bg-tertiary: #eaeef2;
+    --bg-tertiary: #f0f0f2;
     --border-subtle: rgb(0 0 0 / 8%);
 
     /* A QR code is dark on light in every theme: scanners read an inverted one badly. */
@@ -252,8 +255,8 @@
     --wash-3: rgb(0 0 0 / 8%);
     --wash-4: rgb(0 0 0 / 12%);
     --wash-5: rgb(0 0 0 / 18%);
-    --item-selected-bg: rgb(0 0 0 / 8%);
-    --item-selected-strong-bg: rgb(0 0 0 / 15%);
+    --item-selected-bg: rgb(0 0 0 / 6%);
+    --item-selected-strong-bg: rgb(0 0 0 / 10%);
 
     /* Scrollbar colours for light theme. The metrics are in tokens/scale.css. */
     --scrollbar-track-bg: rgb(0 0 0 / 5%);

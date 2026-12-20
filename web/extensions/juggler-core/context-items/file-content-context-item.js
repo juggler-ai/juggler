@@ -142,7 +142,7 @@ class FileContentContextItem extends ContextItem {
   /** @type {import('juggler/context-item').ContextItemManifest} */
   static MANIFEST = {
     id: 'file-content',
-    name: 'File Content',
+    name: 'File content',
     version: '1.0.0',
     description: 'Add file content to context',
     author: 'Juggler Team',
@@ -185,13 +185,13 @@ class FileContentContextItem extends ContextItem {
    */
   getStatusUI() {
     if (!this.data.path) {
-      return { typeName: t('File Content'), summary: t('No file selected') };
+      return { typeName: t('File content'), summary: t('No file selected') };
     }
     const { name, link } = cardFile(this, this.data.path);
     if (this.data.isDirectory) {
       return { typeName: t('Folder'), summary: link(`${name}/`), status: 'success' };
     }
-    return { typeName: t('File Content'), summary: link(), status: 'success' };
+    return { typeName: t('File content'), summary: link(), status: 'success' };
   }
 
   /**
@@ -480,7 +480,7 @@ class FileContentContextItem extends ContextItem {
    */
   getTitle() {
     if (!this.data.path) {
-      return t('File Content');
+      return t('File content');
     }
     if (this.data.isDirectory) {
       return formatDisplayPath(this.data.path.replace(/\/+$/, '')) + '/';

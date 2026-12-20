@@ -28,6 +28,7 @@
    components/popup-sheet.css. */
 .dropdown-menu,
 .project-picker-panel,
+.context-breakdown,
 modal-panel {
     background: var(--bg-secondary);
     border: 0.0625rem solid var(--border-floating);

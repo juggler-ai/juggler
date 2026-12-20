@@ -61,7 +61,7 @@ const NOT_READ = 'NOT_READ';
 class ReplaceTextContextItem extends EditBase {
   static MANIFEST = {
     id: 'replace-text',
-    name: 'Replace Text',
+    name: 'Replace text',
     version: '1.0.0',
     description: 'Find and replace text in files',
     author: 'Juggler Team',

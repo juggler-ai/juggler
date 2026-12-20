@@ -51,7 +51,7 @@ class WebFetchContextItem extends ContextItem {
 
   static MANIFEST = {
     id: 'web-fetch',
-    name: 'Web Fetch',
+    name: 'Web fetch',
     version: '2.0.0',
     description: 'Fetch and process web content',
     author: 'Juggler Team',
@@ -309,7 +309,7 @@ class WebFetchContextItem extends ContextItem {
     const displayUrl = url.length > 60 ? url.substring(0, 60) + '...' : url;
 
     return this.buildStatusUI(actionStatus, {
-      typeName: t('Web Fetch'),
+      typeName: t('Web fetch'),
       pending: t('Fetching {url}...', { url: displayUrl }),
       success: () => {
         const result = /** @type {WebFetchResult} */ (actionStatus?.result);

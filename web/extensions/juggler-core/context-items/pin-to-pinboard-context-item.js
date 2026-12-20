@@ -163,7 +163,7 @@ class PinToPinboardContextItem extends ContextItem {
   }
 
   static getTypeName() {
-    return markForTranslation('pinned');
+    return markForTranslation('Pinned');
   }
 
   /**

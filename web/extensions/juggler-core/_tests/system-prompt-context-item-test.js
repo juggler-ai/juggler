@@ -33,7 +33,7 @@ const STANDIN_STRATEGY_NAME = 'Stand-in strategy';
 
 /** juggler-core's English for this item, standing in for its catalogue. */
 const CORE_TEXT = [
-  'System Prompt', 'System Prompt ({name})', 'System Prompt (Custom)',
+  'System prompt', 'System Prompt ({name})', 'System Prompt (Custom)',
   'Identity', 'Enter system prompt identity text...', 'Select a preset',
   'Environment info', 'Rules', 'Extension guidance', 'Loading…', 'Tools',
   "Couldn't read the tool list.\n\n{error}",

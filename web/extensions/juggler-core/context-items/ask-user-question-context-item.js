@@ -123,7 +123,7 @@ class AskUserQuestionContextItem extends ContextItem {
 
   static MANIFEST = {
     id: 'ask-user-question',
-    name: 'Ask User Question',
+    name: 'Ask user question',
     version: '1.0.0',
     description: 'Ask the user questions with structured options',
     author: 'Juggler Team',

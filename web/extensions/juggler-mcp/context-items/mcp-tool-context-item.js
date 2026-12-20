@@ -314,7 +314,7 @@ export async function storeMcpImages(blocks, { upload, conversationId, signal })
 class McpToolContextItem extends ContextItem {
   static MANIFEST = {
     id: ITEM_TYPE,
-    name: 'MCP Tools',
+    name: 'MCP tools',
     version: '1.0.0',
     description: 'Tools provided by connected MCP (Model Context Protocol) servers',
     author: 'Juggler Team',

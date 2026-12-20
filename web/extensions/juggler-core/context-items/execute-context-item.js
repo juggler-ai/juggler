@@ -209,7 +209,7 @@ function stripLeadingProjectCd(command, opts = {}) {
 class ExecuteContextItem extends ContextItem {
   static MANIFEST = {
     id: 'execute',
-    name: 'Execute Command',
+    name: 'Execute command',
     version: '1.0.0',
     description: 'Execute shell commands',
     author: 'Juggler Team',

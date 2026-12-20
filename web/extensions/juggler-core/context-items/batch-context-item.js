@@ -58,7 +58,7 @@ class BatchContextItem extends ContextItem {
 
   static MANIFEST = {
     id: 'batch',
-    name: 'Batch Operations',
+    name: 'Batch operations',
     version: '1.0.0',
     description: 'Batch read and grep operations for context efficiency',
     author: 'Juggler Team',

@@ -28,7 +28,7 @@ class ThreadContextItem extends ContextItem {
 
   static MANIFEST = {
     id: 'thread',
-    name: 'Create Thread',
+    name: 'Create thread',
     version: '1.0.0',
     description: 'Create a nested sub-conversation (thread)',
     author: 'Juggler',

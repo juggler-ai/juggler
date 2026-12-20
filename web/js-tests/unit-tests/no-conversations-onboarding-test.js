@@ -172,11 +172,9 @@ export async function runTests() {
     const tab = /** @type {HTMLElement|null} */ (bar.querySelector('.conversation-bar-tab'));
     const newWs = /** @type {HTMLElement|null} */ (bar.querySelector('.conversation-box-new-button'));
     assert(!!tab && !!newWs, 'no rendered tab and "New workspace or group" button to measure against');
-    const tabHeight = /** @type {HTMLElement} */ (tab).getBoundingClientRect().height;
     const near = (/** @type {number} */ x, /** @type {number} */ y) => Math.abs(x - y) < 0.5;
     const rows = /** @type {Array<[string, string, HTMLElement]>} */ (
       [['New conversation', 'Conversation', addAfter], ['New workspace or group', 'Workspace/Group', newWs]]);
-    const remPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
     const shown = (/** @type {Element|null} */ el) => !!el && getComputedStyle(el).display !== 'none';
     /**
      * Width of `text` set as the row's words are, on one line.
@@ -193,45 +191,63 @@ export async function runTests() {
       probe.remove();
       return w;
     };
+    // Measured in the face a user gets. A lane's first load of Inter can
+    // end in error, leaving the fallback face, which sets these words some 8%
+    // narrower; breakpoints tuned against it cut the words in Inter.
+    const face = getComputedStyle(/** @type {HTMLElement} */ (newWs)).fontFamily.split(',')[0].trim().replace(/^["']|["']$/g, '');
+    await document.fonts.load(`400 16px ${face}`, rows.map(([full]) => full).join(' '));
+    assert(document.fonts.check(`400 16px ${face}`, rows.map(([full]) => full).join(' ')),
+      `the label's face (${face}) did not load, so the sweep would measure a fallback`);
+    // At every zoom step the window offers (zoom-manager.js applies it as the
+    // root font-size): the words' set width does not scale exactly with the
+    // rem the breakpoints are written in, so one step proves nothing of another.
     const savedWidth = bar.style.width;
+    const savedZoom = document.documentElement.style.fontSize;
     try {
-      for (let rem = 8; rem <= 20; rem += 0.25) {
-        bar.style.width = `${rem}rem`;
-        for (const [full, short, button] of rows) {
-          const label = /** @type {HTMLElement} */ (button.querySelector('.conversation-box-new-label'));
-          const fullEl = button.querySelector('.conversation-box-new-label-full');
-          const shortEl = button.querySelector('.conversation-box-new-label-short');
-          assert((shortEl?.textContent || '') === short, `${full}: the short form reads "${shortEl?.textContent}", not "${short}"`);
-          assert(shown(fullEl) !== shown(shortEl), `${full} at ${rem}rem: shows ${shown(fullEl) ? 'both' : 'neither'} forms of its words`);
-          const cs = getComputedStyle(button);
-          const room = button.getBoundingClientRect().right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight)
-            - label.getBoundingClientRect().left;
-          const fullWidth = naturalWidth(button, full);
-          if (shown(fullEl)) {
-            if (fullWidth > room + 0.5) {
-              // What the room was made of, read only on failure: which part
-              // shrank is what tells a layout fault from the lane's own.
-              const strip = /** @type {HTMLElement|undefined} */ ([...bar.querySelectorAll('*')]
-                .find((e) => getComputedStyle(e).containerName.includes('tab-strip')));
-              const measured = {
-                viewport: window.innerWidth, bar: bar.getBoundingClientRect().width, strip: strip?.clientWidth,
-                button: button.getBoundingClientRect().width, padding: [cs.paddingLeft, cs.paddingRight],
-                labelAt: label.getBoundingClientRect().left - button.getBoundingClientRect().left,
-                font: `${getComputedStyle(label).fontWeight} ${getComputedStyle(label).fontSize} ${getComputedStyle(label).fontFamily}`,
-              };
-              assert(false, `${full} at ${rem}rem: the full words (${fullWidth}px) are shown in ${room}px and cut off — the short form should be showing (${JSON.stringify(measured)})`);
+      for (let zoom = 60; zoom <= 160; zoom += 10) {
+        document.documentElement.style.fontSize = `${zoom}%`;
+        const remPx = parseFloat(getComputedStyle(document.documentElement).fontSize);
+        bar.style.width = '';
+        const tabHeight = /** @type {HTMLElement} */ (tab).getBoundingClientRect().height;
+        for (let rem = 8; rem <= 20; rem += 0.25) {
+          bar.style.width = `${rem}rem`;
+          for (const [full, short, button] of rows) {
+            const label = /** @type {HTMLElement} */ (button.querySelector('.conversation-box-new-label'));
+            const fullEl = button.querySelector('.conversation-box-new-label-full');
+            const shortEl = button.querySelector('.conversation-box-new-label-short');
+            assert((shortEl?.textContent || '') === short, `${full}: the short form reads "${shortEl?.textContent}", not "${short}"`);
+            assert(shown(fullEl) !== shown(shortEl), `${full} at ${rem}rem, ${zoom}% zoom: shows ${shown(fullEl) ? 'both' : 'neither'} forms of its words`);
+            const cs = getComputedStyle(button);
+            const room = button.getBoundingClientRect().right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight)
+              - label.getBoundingClientRect().left;
+            const fullWidth = naturalWidth(button, full);
+            if (shown(fullEl)) {
+              if (fullWidth > room + 0.5) {
+                // What the room was made of, read only on failure: which part
+                // shrank is what tells a layout fault from the lane's own.
+                const strip = /** @type {HTMLElement|undefined} */ ([...bar.querySelectorAll('*')]
+                  .find((e) => getComputedStyle(e).containerName.includes('tab-strip')));
+                const measured = {
+                  viewport: window.innerWidth, bar: bar.getBoundingClientRect().width, strip: strip?.clientWidth,
+                  button: button.getBoundingClientRect().width, padding: [cs.paddingLeft, cs.paddingRight],
+                  labelAt: label.getBoundingClientRect().left - button.getBoundingClientRect().left,
+                  font: `${getComputedStyle(label).fontWeight} ${getComputedStyle(label).fontSize} ${getComputedStyle(label).fontFamily}`,
+                };
+                assert(false, `${full} at ${rem}rem, ${zoom}% zoom: the full words (${fullWidth}px) are shown in ${room}px and cut off — the short form should be showing (${JSON.stringify(measured)})`);
+              }
+            } else {
+              assert(fullWidth > room - remPx,
+                `${full} at ${rem}rem, ${zoom}% zoom: the short form shows with ${room}px of room for ${fullWidth}px of full words`);
             }
-          } else {
-            assert(fullWidth > room - remPx,
-              `${full} at ${rem}rem: the short form shows with ${room}px of room for ${fullWidth}px of full words`);
+            assert(near(button.getBoundingClientRect().height, tabHeight),
+              `${full} at ${rem}rem, ${zoom}% zoom: the row wrapped to ${button.getBoundingClientRect().height}px, a tab is ${tabHeight}px`);
+            const ls = getComputedStyle(label);
+            assert(ls.whiteSpace === 'nowrap' && ls.textOverflow === 'ellipsis' && ls.overflow === 'hidden',
+              `${full}: words that still do not fit are not ellipsised (white-space ${ls.whiteSpace}, text-overflow ${ls.textOverflow}, overflow ${ls.overflow})`);
           }
-          assert(near(button.getBoundingClientRect().height, tabHeight),
-            `${full} at ${rem}rem: the row wrapped to ${button.getBoundingClientRect().height}px, a tab is ${tabHeight}px`);
-          const ls = getComputedStyle(label);
-          assert(ls.whiteSpace === 'nowrap' && ls.textOverflow === 'ellipsis' && ls.overflow === 'hidden',
-            `${full}: words that still do not fit are not ellipsised (white-space ${ls.whiteSpace}, text-overflow ${ls.textOverflow}, overflow ${ls.overflow})`);
         }
       }
+      document.documentElement.style.fontSize = savedZoom;
       // A new window's strip is wide enough for both rows in full.
       bar.style.width = '';
       for (const [full, , button] of rows) {
@@ -240,6 +256,7 @@ export async function runTests() {
       }
     } finally {
       bar.style.width = savedWidth;
+      document.documentElement.style.fontSize = savedZoom;
     }
     passed++;
 

@@ -23,7 +23,7 @@ conversation-bar {
     display: flex;
     flex-direction: column;
     flex: 0 0 auto;
-    width: 15rem;
+    width: 15.5rem;
     min-width: 8rem;
     height: 100%;
     background: var(--bg-primary);
@@ -432,8 +432,10 @@ conversation-bar .conversation-box-new-label-short {
    row switches on its own, so "New conversation" keeps its words in a strip
    that has already shortened the longer one. The onboarding unit test sweeps
    the strip's widths and fails if either breakpoint lets full words be cut or
-   drops them with a rem of room still to spare. */
-@container tab-strip (width < 12rem) {
+   drops them with a rem of room still to spare, at every zoom step. Inter's
+   words take relatively more room at low zoom (about 12.07rem and 14.96rem at
+   60%), so each breakpoint sits a little above that. */
+@container tab-strip (width < 12.25rem) {
     conversation-bar .conversation-add .conversation-box-new-label-full {
         display: none;
     }
@@ -443,7 +445,7 @@ conversation-bar .conversation-box-new-label-short {
     }
 }
 
-@container tab-strip (width < 14.5rem) {
+@container tab-strip (width < 15.25rem) {
     conversation-bar .conversation-box-new-button .conversation-box-new-label-full {
         display: none;
     }
@@ -1471,10 +1473,10 @@ conversation-bar .conversation-bar-empty {
 
 /* ==========================================================================
    Phone: the sidebar becomes an off-canvas drawer
-   Rather than permanently stealing ~15rem of the width it slides in over the
+   Rather than permanently stealing ~15.5rem of the width it slides in over the
    conversation columns. .app-main is position:relative, so the absolute
    positioning below anchors to it. No `.app-main` prefix is needed to win
-   against the base `conversation-bar { position: relative; width: 15rem }`:
+   against the base `conversation-bar { position: relative; width: 15.5rem }`:
    that rule is in this file, above this one.
    ========================================================================== */
 @media (width <= 36rem) {
@@ -1482,7 +1484,7 @@ conversation-bar .conversation-bar-empty {
         position: absolute;
         inset: 0 auto 0 0;
         z-index: var(--z-dropdown);
-        width: min(15rem, 80vw);
+        width: min(15.5rem, 80vw);
 
         /* A cap, not just a default: the width above loses to the inline width
            the resize grip writes, and that width is shared with the desktop

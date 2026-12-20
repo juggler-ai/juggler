@@ -186,6 +186,11 @@ const DYNAMIC_IMPORTS = [
     why: 'the capability loader on a page: the manifests\' modules, already roots',
   },
   {
+    file: 'web/extensions/juggler-core/lib/terminal-xterm.js', expr: 'url',
+    targets: [], names: '*',
+    why: 'loadXterm\'s retry, at a fresh address after a failed load: the vendored xterm.js modules its literal imports load, outside this tree',
+  },
+  {
     file: 'web/js/engine-sandbox-worker.mjs', expr: 'url',
     targets: [], names: '*',
     why: 'the sandbox\'s import() of the user\'s own project files: never a module of this tree',

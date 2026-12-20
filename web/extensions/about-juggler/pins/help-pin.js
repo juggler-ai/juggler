@@ -68,8 +68,10 @@ injectStylesOnce('help-pin-styles', `
 }
 
 /* The head line stands in for the host's item toolbar: the pin's name, its
-   glyph in the type's colour, then back, forward and home as one tight group,
-   then the search taking the rest. */
+   glyph in the type's colour and the home glyph as one button home, in one
+   tight group with back and forward, then the search taking the rest. The
+   button's end padding matches the blank inside an arrow's square, so home
+   sits as far from back as back from forward. */
 .help-pin__head {
   display: flex;
   align-items: center;
@@ -77,15 +79,24 @@ injectStylesOnce('help-pin-styles', `
   max-width: var(--help-pin-measure);
 }
 
-.help-pin__name {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
+.help-pin__home.btn-icon {
   gap: var(--space-6);
+  width: auto;
+  padding-inline: var(--space-6);
+  margin-inline-start: calc(-1 * var(--space-6));
   font-size: var(--font-size-md);
   font-weight: var(--font-weight-semibold);
   color: var(--text-primary);
   white-space: nowrap;
+}
+
+.help-pin__home-glyph {
+  display: inline-flex;
+  color: var(--text-secondary);
+}
+
+.help-pin__home:hover .help-pin__home-glyph {
+  color: var(--text-primary);
 }
 
 .help-pin__name-glyph {
@@ -893,7 +904,6 @@ class HelpPin extends PinboardItemType {
     const head = createElement('div', 'help-pin__head');
     const backButton = iconButton('icon-arrow-back', () => step(-1), 'help-pin__step');
     const forwardButton = iconButton('icon-arrow-forward', () => step(1), 'help-pin__step');
-    const homeButton = iconButton('icon-home', () => go(''), 'help-pin__home');
     const search = /** @type {HTMLInputElement} */ (createElement('input', 'help-pin__search field-input field-input-sm'));
     search.type = 'search';
     search.value = query;
@@ -903,16 +913,21 @@ class HelpPin extends PinboardItemType {
       else render();
     });
     // The pin draws no host toolbar (MANIFEST.toolbar), so its own head line
-    // names it: the type's glyph and word, then the way around and the search.
-    const name = createElement('span', 'help-pin__name');
+    // names it: the type's glyph and word with the home glyph, all one button
+    // that goes home, then back, forward and the search. On home it stays
+    // enabled (going home there only redraws), so the name is never dimmed.
+    const homeButton = button('', () => go(''), 'btn-icon btn-icon-lg help-pin__home');
     const nameGlyph = createElement('span', 'help-pin__name-glyph');
     nameGlyph.setAttribute('aria-hidden', 'true');
     nameGlyph.append(createElement('span', 'icon-question'));
     const nameText = createElement('span', 'help-pin__name-text');
-    name.append(nameGlyph, nameText);
+    const homeGlyph = createElement('span', 'help-pin__home-glyph');
+    homeGlyph.setAttribute('aria-hidden', 'true');
+    homeGlyph.append(createElement('span', 'icon-home'));
+    homeButton.append(nameGlyph, nameText, homeGlyph);
     const nav = createElement('div', 'help-pin__nav');
-    nav.append(backButton, forwardButton, homeButton);
-    head.append(name, nav, search);
+    nav.append(homeButton, backButton, forwardButton);
+    head.append(nav, search);
     const notice = createElement('p', 'help-pin__notice');
     notice.setAttribute('role', 'status');
     notice.hidden = true;
@@ -1578,7 +1593,8 @@ class HelpPin extends PinboardItemType {
       const inputs = guide.inputs(conversationId());
       backButton.disabled = back.length === 0;
       forwardButton.disabled = forward.length === 0;
-      homeButton.disabled = at === '';
+      if (at === '') homeButton.setAttribute('aria-current', 'page');
+      else homeButton.removeAttribute('aria-current');
       root.dataset.page = at === '' ? 'home' : 'topic';
       const nodes = at === '' ? home(inputs) : topicPage(inputs);
       const holder = document.createElement('div');
@@ -1597,7 +1613,6 @@ class HelpPin extends PinboardItemType {
       backButton.title = t('Back');
       forwardButton.setAttribute('aria-label', t('Forward'));
       forwardButton.title = t('Forward');
-      homeButton.setAttribute('aria-label', t('Home'));
       homeButton.title = t('Home');
       search.placeholder = t('Search Help');
       search.setAttribute('aria-label', t('Search Help'));

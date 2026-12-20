@@ -58,9 +58,11 @@ func Release(dir string) (restore func()) {
 }
 
 // Within reports whether path is dir or lies under it, ignoring case where the
-// file system does (Windows and macOS by default).
+// file system does (Windows and macOS by default), and on Windows however
+// either is spelled: one may come through an 8.3 short name (C:\Users\RUNNER~1,
+// which TEMP often is) and the other through the long one.
 func Within(path, dir string) bool {
-	path, dir = filepath.Clean(path), filepath.Clean(dir)
+	path, dir = filepath.Clean(longPath(path)), filepath.Clean(longPath(dir))
 	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
 		path, dir = strings.ToLower(path), strings.ToLower(dir)
 	}

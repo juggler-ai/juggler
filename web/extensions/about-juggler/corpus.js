@@ -146,8 +146,11 @@ Pop out moves it into a window of its own. Built-in pins:
   and + adds another GitHub pin for another repository. Search (on Actions, a filter of
   the runs listed, by title, workflow or branch), expand one for its
   description, a pull request's checks or a run's jobs, and Open on GitHub, or press its
-  Ask an agent: Investigate or Fix an issue, Review a pull request, or Investigate CI
-  failure on a pull request whose checks failed or a run that failed, each saying what it does — only Fix changes files without being
+  Ask an agent: Investigate or Fix an issue, Review a pull request, Investigate CI
+  failure on a pull request whose checks failed, Investigate CI failure or Fix CI failure
+  on a run that failed, or Investigate a run that finished otherwise. An expanded run's
+  finished jobs each have an Ask an agent of their own, for that job alone. Each choice
+  says what it does — only Fix and Fix CI failure change files without being
   asked, and the menu names where. Choosing one starts a new conversation on it in that
   workspace and sends it at once. The message names the item and how to read
   it with gh, never its text: what strangers write in an issue reaches the agent as

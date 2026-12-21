@@ -16,6 +16,7 @@ const t = translator('@juggler/github');
 /** @typedef {import('../lib/handoff.js').GitHubEntry} GitHubEntry */
 /** @typedef {import('../lib/handoff.js').GitHubKind} GitHubKind */
 /** @typedef {import('../lib/handoff.js').GitHubVerb} GitHubVerb */
+/** @typedef {import('../lib/handoff.js').GitHubJob} GitHubJob */
 
 /**
  * One of a pull request's checks, or one of a run's jobs, as the github tool
@@ -25,6 +26,7 @@ const t = translator('@juggler/github');
  * @property {string} [workflow] - The workflow the job belongs to
  * @property {string} state - pass, fail, pending or skipped
  * @property {string} [url] - Its page
+ * @property {number} [job] - A run's job's id
  */
 
 /**
@@ -262,6 +264,7 @@ injectStylesOnce('github-pin-styles', `
 }
 
 .github-pin__ask,
+.github-pin__job-ask,
 .github-pin__row-action {
   flex-shrink: 0;
 }
@@ -330,6 +333,12 @@ injectStylesOnce('github-pin-styles', `
   display: flex;
   align-items: center;
   gap: var(--space-6);
+}
+
+/* The name takes the room, so a job's buttons line up at the end. */
+.github-pin__check-name {
+  flex: 1;
+  min-width: 0;
 }
 
 /* The Ask an agent menu: each choice says what it will do, under its name. */
@@ -487,7 +496,9 @@ function renderBody(text) {
  *
  * Each row's Ask an agent opens a menu of what an agent can do with the item,
  * each choice saying whether it changes files, and where (`VERB_INFO`). A row
- * with nothing to offer — a run that did not fail — has no such button.
+ * with nothing to offer — a run still in progress — has no such button. An
+ * open run lists its jobs, and each finished job has an Ask an agent of its
+ * own, for a conversation about that job alone.
  * Choosing one starts the conversation and sends its first message at once:
  * `lib/handoff.js`'s, the item's reference, never its text. Every row also
  * opens its item on GitHub, and a run's row deletes the run, once the user
@@ -862,16 +873,17 @@ class GitHubPin extends PinboardItemType {
      * Open the Ask an agent menu for an item: each verb the item offers, with
      * what it will do, then a line saying what choosing one does.
      * @param {GitHubEntry} item - The item.
-     * @param {HTMLButtonElement} anchor - Its row's button.
+     * @param {HTMLButtonElement} anchor - Its row's button, or its job's.
+     * @param {GitHubJob} [job] - One of a run's jobs, to ask about that alone.
      * @returns {void}
      */
-    const openAsk = (item, anchor) => {
+    const openAsk = (item, anchor, job) => {
       closeAsk();
       const surface = createElement('nav', 'dropdown-menu github-ask-menu is-open');
       const list = createElement('div', 'github-ask-menu__list');
       list.setAttribute('role', 'menu');
       list.setAttribute('aria-label', t('Ask an agent'));
-      for (const verb of verbsFor(kind, item)) {
+      for (const verb of verbsFor(kind, item, job)) {
         const info = VERB_INFO[verb];
         const choice = /** @type {HTMLButtonElement} */ (createElement('button', 'menu-item github-ask-menu__item'));
         choice.type = 'button';
@@ -903,7 +915,7 @@ class GitHubPin extends PinboardItemType {
         const verb = /** @type {GitHubVerb|undefined} */ (chosen?.dataset.verb);
         if (!verb) return;
         closeAsk();
-        void handOff(verb, item, anchor);
+        void handOff(verb, item, anchor, job);
       });
       attachMenuKeyboard(list, { close: closeAsk });
     };
@@ -913,10 +925,11 @@ class GitHubPin extends PinboardItemType {
      * @param {GitHubVerb} verb - What to ask.
      * @param {GitHubEntry} item - The item.
      * @param {HTMLButtonElement} [button] - The control that asked, held off meanwhile.
+     * @param {GitHubJob} [job] - One of a run's jobs, to ask about that alone.
      * @returns {Promise<void>}
      */
-    const handOff = async (verb, item, button) => {
-      const message = repo && handoffMessage({ kind, verb, repo, item });
+    const handOff = async (verb, item, button, job) => {
+      const message = repo && handoffMessage({ kind, verb, repo, item, ...(job ? { job } : {}) });
       if (!message) {
         notice = t('This item can\u2019t be handed to an agent: GitHub described it in a way Juggler doesn\u2019t recognise.');
         draw();
@@ -927,7 +940,7 @@ class GitHubPin extends PinboardItemType {
       try {
         await services.workspaces.startConversation({
           message: markUntranslated(message),
-          name: conversationName(kind, item),
+          name: conversationName(kind, item, job),
           workspace: listWorkspace,
         });
       } catch (err) {
@@ -1022,6 +1035,22 @@ class GitHubPin extends PinboardItemType {
     };
 
     /**
+     * An Ask an agent button.
+     * @param {string} className - Its own class, beside the shared ones.
+     * @param {() => void} onOpen - Opens its menu; it is handed the button.
+     * @returns {HTMLButtonElement} The button.
+     */
+    const askButton = (className, onOpen) => {
+      const ask = /** @type {HTMLButtonElement} */ (createElement('button', `btn btn-xs btn-neutral ${className}`));
+      ask.type = 'button';
+      ask.setAttribute('aria-haspopup', 'menu');
+      ask.setAttribute('aria-expanded', 'false');
+      ask.append(createElement('span', '', t('Ask an agent')), createElement('span', 'icon-chevron-down'));
+      ask.addEventListener('click', onOpen);
+      return ask;
+    };
+
+    /**
      * An item's detail, below its row.
      * @param {number} number - The item.
      * @returns {HTMLElement} The detail.
@@ -1054,13 +1083,20 @@ class GitHubPin extends PinboardItemType {
           const li = createElement('li', 'github-pin__check');
           const dot = createElement('span', 'github-pin__checks');
           dot.dataset.checks = check.state;
-          li.append(dot, createElement('span', 'text-truncate', check.workflow ? `${check.workflow} / ${check.name}` : check.name));
+          li.append(dot, createElement('span', 'github-pin__check-name text-truncate', check.workflow ? `${check.workflow} / ${check.name}` : check.name));
           if (isWebLink(check.url)) {
             const url = check.url;
             const link = /** @type {HTMLButtonElement} */ (createElement('button', 'btn btn-xs btn-ghost', t('Details')));
             link.type = 'button';
             link.addEventListener('click', () => openExternalURL(url));
             li.append(link);
+          }
+          // A run's job, named by its id, can be handed off alone.
+          const job = kind === 'runs' && typeof check.job === 'number' ? { job: check.job, name: check.name, state: check.state } : null;
+          if (job && verbsFor(kind, answer.item, job).length) {
+            const ask = askButton('github-pin__job-ask', () => openAsk(answer.item, ask, job));
+            ask.dataset.job = String(job.job);
+            li.append(ask);
           }
           list.append(li);
         }
@@ -1106,12 +1142,7 @@ class GitHubPin extends PinboardItemType {
         else draw();
       });
 
-      const ask = /** @type {HTMLButtonElement} */ (createElement('button', 'btn btn-xs btn-neutral github-pin__ask'));
-      ask.type = 'button';
-      ask.setAttribute('aria-haspopup', 'menu');
-      ask.setAttribute('aria-expanded', 'false');
-      ask.append(createElement('span', '', t('Ask an agent')), createElement('span', 'icon-chevron-down'));
-      ask.addEventListener('click', () => openAsk(item, ask));
+      const ask = askButton('github-pin__ask', () => openAsk(item, ask));
       line.append(toggle);
       if (verbsFor(kind, item).length) line.append(ask);
 

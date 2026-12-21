@@ -116,7 +116,11 @@ export async function runTests() {
             if (op === 'delete') return { deleted: params.number };
             if (params.kind === 'runs') {
               const item = RUNS.find((i) => i.number === params.number);
-              return { repo: ACME, item, body: '', state: 'completed', checks: [{ name: 'unit tests', state: 'fail', url: 'https://github.com/acme/widgets/actions/runs/1/job/2' }] };
+              return { repo: ACME, item, body: '', state: 'completed', checks: [
+                { name: 'unit tests', state: 'fail', url: 'https://github.com/acme/widgets/actions/runs/1/job/61', job: 61 },
+                { name: 'lint', state: 'pass', url: 'https://github.com/acme/widgets/actions/runs/1/job/62', job: 62 },
+                { name: 'deploy', state: 'pending', url: 'https://github.com/acme/widgets/actions/runs/1/job/63', job: 63 },
+              ] };
             }
             const item = [...ISSUES, ...PRS].find((i) => i.number === params.number);
             return { repo: ACME, item, body: bodies[params.number] ?? `Body of #${params.number}`, state: 'OPEN', checks: [] };
@@ -253,7 +257,7 @@ export async function runTests() {
     }
   });
 
-  await test('the Actions tab lists recent runs, a failed one handed to an agent by its id', async () => {
+  await test('the Actions tab lists recent runs, each handed to an agent by its id, and each finished job too', async () => {
     const m = mount();
     try {
       await rowFor(m.body, 12);
@@ -265,10 +269,12 @@ export async function runTests() {
       assert(failedRow.querySelector('.github-pin__number')?.textContent === '#745', `shown as ${failedRow.querySelector('.github-pin__number')?.textContent}`);
       assert(!!failedRow.querySelector('.github-pin__checks[data-checks="fail"]'), 'the failure is not shown');
       const passedRow = await rowFor(m.body, 50495308561);
-      assert(!passedRow.querySelector('.github-pin__ask'), 'a run that passed offers to ask an agent');
+      assert(!!passedRow.querySelector('.github-pin__ask'), 'a run that passed offers nothing to ask');
+      const passedMenu = await askMenu(m.body, 50495308561);
+      assert(JSON.stringify(verbsIn(passedMenu)) === JSON.stringify(['logs']), `a passed run offers ${verbsIn(passedMenu)}`);
 
       const menu = await askMenu(m.body, 50495514768);
-      assert(JSON.stringify(verbsIn(menu)) === JSON.stringify(['ci']), `a failed run offers ${verbsIn(menu)}`);
+      assert(JSON.stringify(verbsIn(menu)) === JSON.stringify(['ci', 'ci-fix']), `a failed run offers ${verbsIn(menu)}`);
       /** @type {HTMLElement|null} */ (menu.querySelector('[data-verb="ci"]'))?.click();
       await waitFor(() => m.started.length > 0, 'a conversation to be started');
       const want = handoffMessage({ kind: 'runs', verb: 'ci', repo: ACME, item: /** @type {any} */ (RUNS[0]) });
@@ -278,6 +284,20 @@ export async function runTests() {
       await waitFor(() => m.body.querySelector('.github-pin__detail[data-number="50495514768"]')?.textContent?.includes('unit tests'), 'the run opened on its jobs');
       assert(m.calls.some((/** @type {any} */ c) => c.op === 'item' && c.params.kind === 'runs' && c.params.number === 50495514768), `calls: ${JSON.stringify(m.calls)}`);
       assert(!m.body.querySelector('.github-pin__body'), 'a run was given a description');
+
+      const detail = /** @type {HTMLElement} */ (m.body.querySelector('.github-pin__detail[data-number="50495514768"]'));
+      assert(!detail.querySelector('.github-pin__job-ask[data-job="63"]'), 'a job still running offers to ask an agent');
+      const jobAsk = /** @type {HTMLButtonElement|null} */ (detail.querySelector('.github-pin__job-ask[data-job="61"]'));
+      assert(!!jobAsk, 'a failed job offers nothing to ask');
+      jobAsk?.click();
+      const jobMenu = /** @type {HTMLElement} */ (await waitFor(() => document.querySelector('.github-ask-menu'), 'the job\u2019s menu'));
+      assert(JSON.stringify(verbsIn(jobMenu)) === JSON.stringify(['ci', 'ci-fix']), `a failed job offers ${verbsIn(jobMenu)}`);
+      /** @type {HTMLElement|null} */ (jobMenu.querySelector('[data-verb="ci-fix"]'))?.click();
+      await waitFor(() => m.started.length > 1, 'a conversation about the job to be started');
+      const job = { job: 61, name: 'unit tests', state: 'fail' };
+      const wantJob = handoffMessage({ kind: 'runs', verb: 'ci-fix', repo: ACME, item: /** @type {any} */ (RUNS[0]), job });
+      assert(m.started[1].message === wantJob, `job message:\n${m.started[1].message}\nwant:\n${wantJob}`);
+      assert(m.started[1].name === 'CI #745 unit tests', `job conversation named ${m.started[1].name}`);
     } finally {
       m.teardown();
     }

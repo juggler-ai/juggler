@@ -221,12 +221,14 @@ type githubList struct {
 
 // githubCheck is one of a pull request's checks: a check run, named by its
 // workflow and job, or a commit status, named by its context — or one of a
-// run's jobs, named by the job.
+// run's jobs, named by the job, with its id (Job), which gh run view --job
+// names it by.
 type githubCheck struct {
 	Name     string `json:"name"`
 	Workflow string `json:"workflow,omitempty"`
 	State    string `json:"state"`
 	URL      string `json:"url,omitempty"`
+	Job      int    `json:"job,omitempty"`
 }
 
 // githubItem is an item's answer: the repository, the item as a list shows
@@ -361,6 +363,7 @@ type ghRun struct {
 
 // ghJob is one of a run's jobs as gh run view's --json writes it.
 type ghJob struct {
+	DatabaseID int    `json:"databaseId"`
 	Name       string `json:"name"`
 	Status     string `json:"status"`
 	Conclusion string `json:"conclusion"`
@@ -620,7 +623,7 @@ func (g githubCheckout) run(ctx context.Context, id int) (githubItem, error) {
 	}
 	answer := githubItem{Repo: repo, Item: raw.entry(), State: raw.Status}
 	for _, j := range raw.Jobs {
-		answer.Checks = append(answer.Checks, githubCheck{Name: j.Name, State: runState(j.Status, j.Conclusion), URL: j.URL})
+		answer.Checks = append(answer.Checks, githubCheck{Name: j.Name, State: runState(j.Status, j.Conclusion), URL: j.URL, Job: j.DatabaseID})
 	}
 	return answer, nil
 }

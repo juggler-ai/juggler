@@ -316,8 +316,8 @@ func TestGitHubToolRunItem(t *testing.T) {
 		"repo view": acmeRepo("github.com"),
 		"run view": {stdout: []byte(`{"databaseId":50495514768,"number":745,"displayTitle":"T","workflowName":"CI",
 			"status":"completed","conclusion":"failure","headBranch":"develop","event":"push","url":"u","updatedAt":"x",
-			"jobs":[{"name":"test","status":"completed","conclusion":"failure","url":"https://ci/job/1"},
-				{"name":"lint","status":"completed","conclusion":"success","url":"https://ci/job/2"}]}`)},
+			"jobs":[{"databaseId":61,"name":"test","status":"completed","conclusion":"failure","url":"https://ci/job/1"},
+				{"databaseId":62,"name":"lint","status":"completed","conclusion":"success","url":"https://ci/job/2"}]}`)},
 	}}
 	fake.install(t)
 	got := decodeAs[githubItem](t, askGitHub(t, newTestServerStateWithProject(t).newOpsAPI().HandleClientCall, "item",
@@ -328,8 +328,8 @@ func TestGitHubToolRunItem(t *testing.T) {
 		t.Errorf("gh ran %q, want the repository then %q", fake.calls, wantCall)
 	}
 	wantChecks := []githubCheck{
-		{Name: "test", State: githubChecksFail, URL: "https://ci/job/1"},
-		{Name: "lint", State: githubChecksPass, URL: "https://ci/job/2"},
+		{Name: "test", State: githubChecksFail, URL: "https://ci/job/1", Job: 61},
+		{Name: "lint", State: githubChecksPass, URL: "https://ci/job/2", Job: 62},
 	}
 	if got.State != "completed" || got.Item.Number != 50495514768 || got.Item.Checks != githubChecksFail ||
 		!reflect.DeepEqual(got.Checks, wantChecks) {

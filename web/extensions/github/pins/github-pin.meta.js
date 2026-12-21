@@ -56,7 +56,7 @@ function storedOf(config) {
  */
 export default {
   id: 'github',
-  description: 'The open GitHub issues and pull requests, and the recent GitHub Actions workflow runs, of a repository in the visible conversation\u2019s tree, read with the user\u2019s GitHub CLI. Each has a button that starts a new conversation about it (for a run, one that failed). Open it on one item to show the user that issue, pull request or run.',
+  description: 'The open GitHub issues and pull requests, and the recent GitHub Actions workflow runs, of a repository in the visible conversation\u2019s tree, read with the user\u2019s GitHub CLI. Each has a button that starts a new conversation about it (for a run, one that has finished; an expanded run offers one per finished job too). Open it on one item to show the user that issue, pull request or run.',
   parameters: {
     type: 'object',
     properties: {

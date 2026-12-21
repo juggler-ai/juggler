@@ -137,17 +137,52 @@ export function terminalOptions({ mac }) {
 /** @type {CanvasRenderingContext2D|null} */
 let colorContext = null;
 
+/** `rgb()`/`rgba()` as computed style writes them, legacy or space-separated. */
+const RGB = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:\s*[,/]\s*([\d.]+)(%?))?\s*\)$/;
+
 /**
- * A CSS colour as `[r, g, b, a]`, whatever syntax the theme wrote it in, by way
- * of a canvas, which reads every syntax the page does. A canvas the browser
- * could not give a buffer (WebKit then throws InvalidStateError) costs this
- * colour and is let go, so the next one is read on a fresh canvas: a terminal
- * drawn in xterm.js's own colours beats one that cannot start.
+ * A CSS colour as `[r, g, b, a]`, whatever syntax the theme wrote it in.
+ *
+ * Computed style is asked first: it turns hex, `rgb()`, `hsl()` and named
+ * colours into `rgb()` without drawing anything. Only what it leaves in a
+ * syntax of its own (`oklch()`, `color-mix()`) is painted on a canvas and
+ * read back — which WebKit can refuse, with InvalidStateError, when its GPU
+ * process will not hand the pixels back (seen on a saturated machine). That
+ * costs this colour, and the canvas is let go so the next is read on a fresh
+ * one: a terminal drawn in xterm.js's own colours beats one that cannot start.
  * @param {string} value - The colour.
  * @returns {[number, number, number, number]|null} Its channels, or null.
  */
 function channels(value) {
   if (!value) return null;
+  return computedChannels(value) ?? paintedChannels(value);
+}
+
+/**
+ * A colour's channels as computed style gives them, when it gives `rgb()`.
+ * @param {string} value - The colour.
+ * @returns {[number, number, number, number]|null} Its channels, or null.
+ */
+function computedChannels(value) {
+  const probe = document.createElement('span');
+  probe.style.color = value;
+  if (!probe.style.color) return null;
+  probe.style.display = 'none';
+  document.documentElement.append(probe);
+  const computed = getComputedStyle(probe).color;
+  probe.remove();
+  const m = RGB.exec(computed);
+  if (!m) return null;
+  const alpha = m[4] === undefined ? 1 : Number(m[4]) / (m[5] ? 100 : 1);
+  return [Number(m[1]), Number(m[2]), Number(m[3]), alpha];
+}
+
+/**
+ * A colour's channels as a canvas paints it, for syntaxes computed style keeps.
+ * @param {string} value - The colour.
+ * @returns {[number, number, number, number]|null} Its channels, or null.
+ */
+function paintedChannels(value) {
   if (!colorContext) {
     const canvas = document.createElement('canvas');
     canvas.width = 1;

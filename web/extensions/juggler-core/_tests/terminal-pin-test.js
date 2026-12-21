@@ -341,19 +341,18 @@ export async function runTests() {
     }
   });
 
-  await test('a canvas that cannot be read costs the theme, not the terminal, and only once', () => {
-    // WebKit throws InvalidStateError from a canvas whose buffer it could not
-    // allocate. The colours are read through one kept canvas, so a throw that
-    // escaped would leave every Terminal pin in the window unable to start.
+  await test('the theme is read without a canvas, and a canvas that cannot be read costs a colour, not the terminal', () => {
+    // WebKit can refuse to read a canvas back (InvalidStateError, seen on a
+    // saturated macOS runner, every time). A throw out of themeFrom would leave
+    // every Terminal pin in the window unable to start; and the theme's own
+    // colours, written as hex, need no canvas at all.
     const el = document.createElement('div');
-    el.style.cssText = '--bg-primary: rgb(10, 20, 30); --text-primary: rgb(200, 210, 220);';
+    el.style.cssText = '--bg-primary: #0a141e; --text-primary: hsl(0 100% 50%); --accent-blue: color-mix(in oklch, red 40%, blue);';
     document.body.appendChild(el);
     const proto = Object.getPrototypeOf(document.createElement('canvas').getContext('2d'));
     const real = proto.getImageData;
-    let broken = true;
-    proto.getImageData = /** @type {any} */ (function (/** @type {any[]} */ ...args) {
-      if (broken) throw new DOMException('The object is in an invalid state.', 'InvalidStateError');
-      return real.apply(this, /** @type {any} */ (args));
+    proto.getImageData = /** @type {any} */ (() => {
+      throw new DOMException('The object is in an invalid state.', 'InvalidStateError');
     });
     try {
       /** @type {any} */
@@ -363,23 +362,8 @@ export async function runTests() {
       } catch (/** @type {any} */ e) {
         assert(false, `an unreadable canvas threw out of themeFrom: ${e.message}`);
       }
-      assert(theme && typeof theme === 'object', 'the theme is still an object, if an empty one');
-      broken = false;
-      // Whether a canvas can be read here at all: on a saturated macOS runner
-      // WebKit gives none a buffer, and there the colours rightly stay unread.
-      const probe = document.createElement('canvas');
-      probe.width = 1;
-      probe.height = 1;
-      let readable = true;
-      try {
-        probe.getContext('2d')?.getImageData(0, 0, 1, 1);
-      } catch {
-        readable = false;
-      }
-      const after = themeFrom(el);
-      if (readable) {
-        assert(after.background === 'rgba(10, 20, 30, 1)', `once the canvas can be read, the colours are read again: ${JSON.stringify(after)}`);
-      }
+      assert(theme.background === 'rgba(10, 20, 30, 1)', `a hex colour is read without a canvas: ${JSON.stringify(theme)}`);
+      assert(theme.foreground === 'rgba(255, 0, 0, 1)', `an hsl() colour is read without a canvas: ${JSON.stringify(theme)}`);
     } finally {
       proto.getImageData = real;
       el.remove();

@@ -5,6 +5,7 @@
 package machineserver
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net"
@@ -74,11 +75,19 @@ func (t *runningTunnel) publicHost() string {
 	return u.Host
 }
 
-// ingressTag marks a request that arrived through a tunnel: which one, and
-// who its transport says the caller is.
+// ingressTag marks a request that arrived through a tunnel: which one, who its
+// transport says the caller is, and what tells its callers apart (callerAddr).
 type ingressTag struct {
 	tunnel *runningTunnel
 	caller tunnel.CallerIdentity
+	// peer names the data channel a request crossed, one per answered offer:
+	// every link reaches the same in-process listener, so no address tells
+	// their callers apart.
+	peer string
+	// forwarded marks a request through the tunnel's private ingress, which
+	// only its forwarder reaches, so the address the mode's forwarder names
+	// (tunnel.ModeSpec.CallerAddrHeader) is believed.
+	forwarded bool
 }
 
 type ingressKey struct{}
@@ -91,6 +100,38 @@ func withIngress(r *http.Request, tag ingressTag) *http.Request {
 func ingressOf(r *http.Request) (ingressTag, bool) {
 	tag, ok := r.Context().Value(ingressKey{}).(ingressTag)
 	return tag, ok
+}
+
+// callerAddr is where a caller is, as far as this server can tell its callers
+// apart: key is what the limits on pairing and a caller's waiting request to
+// connect are kept under, shown the address it is shown from ("" when it has
+// none worth showing). A caller through no tunnel is its own address. A data
+// channel's callers are told apart by their link, and have no address to show.
+// A forwarder's are the address it names in its mode's CallerAddrHeader, when
+// that is an IP address; failing that, a tunnel's callers share one key.
+func callerAddr(r *http.Request) (key, shown string) {
+	tag, ok := ingressOf(r)
+	if !ok {
+		addr := addrHost(r.RemoteAddr)
+		return addr, addr
+	}
+	if tag.peer != "" {
+		return "link:" + tag.peer, ""
+	}
+	if tag.forwarded {
+		if spec, found := tunnel.Find(tag.tunnel.mode); found && spec.CallerAddrHeader != "" {
+			if ip := net.ParseIP(strings.TrimSpace(r.Header.Get(spec.CallerAddrHeader))); ip != nil {
+				return "relay:" + ip.String(), ip.String()
+			}
+		}
+	}
+	return "tunnel", ""
+}
+
+// logAddr is where a caller is, for the log: its address, else its key.
+func logAddr(r *http.Request) string {
+	key, shown := callerAddr(r)
+	return cmp.Or(shown, key)
 }
 
 // startTunnel opens a tunnel in mode and returns its info once its public URL
@@ -273,7 +314,7 @@ func (h tunnelHost) AcceptWebRTCOffer(ctx context.Context, offer tunnel.SessionD
 	if h.s.peer == nil {
 		return tunnel.SessionDescription{}, msg.NewError("this server answers no WebRTC offers")
 	}
-	tag := ingressTag{tunnel: h.t, caller: opts.Caller}
+	tag := ingressTag{tunnel: h.t, caller: opts.Caller, peer: randomHex(8)}
 	dial := func(ctx context.Context) (net.Conn, error) { return h.s.dialIngress(ctx, tag) }
 	return h.s.peer.Accept(ctx, h.t.life, offer, opts.ICEServers, trickle, dial, h.s.addr)
 }
@@ -291,7 +332,7 @@ func (h tunnelHost) PeerFingerprint() string {
 
 func (h tunnelHost) NewIngressHTTPServer() *http.Server {
 	handler := h.s.handler()
-	tag := ingressTag{tunnel: h.t}
+	tag := ingressTag{tunnel: h.t, forwarded: true}
 	return &http.Server{
 		ReadHeaderTimeout: 10 * time.Second,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

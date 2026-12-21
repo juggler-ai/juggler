@@ -5,6 +5,7 @@
 package machineserver
 
 import (
+	"cmp"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/json"
@@ -72,9 +73,12 @@ const wrongNumberError = "wrong-number"
 // pairRequest is a device asking to connect: who it says it is, where it asked
 // from, and how it is answered. secretKey is the hash of the secret only the
 // requester holds; code is the pairing code minted for it once approved.
+// from is what tells the requester apart (callerAddr's key), addr where it is
+// shown to be.
 type pairRequest struct {
 	id, secretKey, number string
-	name, addr, via, ua   string
+	name, from, addr      string
+	via, ua               string
 	next                  string
 	created, expires      time.Time
 	state, code           string
@@ -94,6 +98,10 @@ type pairRequestView struct {
 func (q *pairRequest) view() pairRequestView {
 	return pairRequestView{ID: q.id, Name: q.name, Addr: q.addr, Via: q.via, UserAgent: q.ua, CreatedAt: q.created, ExpiresAt: q.expires}
 }
+
+// where is where the request came from, for the log: its address, else what
+// tells it apart.
+func (q *pairRequest) where() string { return cmp.Or(q.addr, q.from) }
 
 // dropExpiredRequests forgets every request past its life. Called with the
 // lock held.
@@ -197,26 +205,26 @@ func (s *Server) handleAskToConnect(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		name = deviceNameFromUA(ua)
 	}
-	addr := addrHost(r.RemoteAddr)
+	from, addr := callerAddr(r)
 	now := s.clock()
 	secret := mintToken()
 	q := &pairRequest{
 		id: mintToken()[:16], secretKey: grantKey(secret),
-		name: name, addr: addr, via: s.callerKind(r), ua: ua, next: localPath(req.Next),
+		name: name, from: from, addr: addr, via: s.callerKind(r), ua: ua, next: localPath(req.Next),
 		created: now, expires: now.Add(pairRequestLife), state: requestPending,
 	}
 	p := s.pairingState()
 	status := func() int {
 		defer p.hold()()
 		p.dropExpiredRequests(now)
-		if !p.asks.room(addr, now) {
+		if !p.asks.room(from, now) {
 			return http.StatusTooManyRequests
 		}
-		p.asks.hit(addr, now)
+		p.asks.hit(from, now)
 		taken := map[string]bool{}
 		pending := 0
 		for id, other := range p.requests {
-			if other.addr == addr && other.state == requestPending {
+			if other.from == from && other.state == requestPending {
 				delete(p.requests, id)
 				continue
 			}
@@ -243,7 +251,7 @@ func (s *Server) handleAskToConnect(w http.ResponseWriter, r *http.Request) {
 		writeMessageError(w, status, msg.New("Too many devices are asking to connect right now. Try again in a few minutes."))
 		return
 	}
-	jlog.Info("📲 %q asks to connect from %s (%s). To let it in, type the number its screen shows in Who can connect (here, or on a paired device), or run: juggler server approve <number>", name, addr, viaName(q.via))
+	jlog.Info("📲 %q asks to connect from %s (%s). To let it in, type the number its screen shows in Who can connect (here, or on a paired device), or run: juggler server approve <number>", name, logAddr(r), viaName(q.via))
 	writeJSON(w, http.StatusCreated, askedResponse{ID: q.id, Secret: secret, Number: q.number, ExpiresAt: q.expires})
 }
 
@@ -414,7 +422,7 @@ func (s *Server) handleApproveRequest(w http.ResponseWriter, r *http.Request) {
 			if subtle.ConstantTimeCompare([]byte(q.number), []byte(req.Number)) != 1 {
 				q.state = requestDeclined
 				p.requestsChanged()
-				jlog.Info("[machineserver] declined %q (%s): the number typed was not the one it shows", q.name, q.addr)
+				jlog.Info("[machineserver] declined %q (%s): the number typed was not the one it shows", q.name, q.where())
 				status, errKey = http.StatusBadRequest, wrongNumberError
 				m = msg.New("That is not the number {name} shows, so its request was declined. It can ask again.", "name", q.name)
 				return
@@ -440,7 +448,7 @@ func (s *Server) handleApproveRequest(w http.ResponseWriter, r *http.Request) {
 		q.state, q.code, q.expires = requestApproved, code, pc.expires
 		p.requestsChanged()
 		status, named, req.ID = http.StatusOK, q.name, q.id
-		jlog.Info("[machineserver] approved %q (%s), by %s", q.name, q.addr, approverName(caller, remote))
+		jlog.Info("[machineserver] approved %q (%s), by %s", q.name, q.where(), approverName(caller, remote))
 	}()
 	switch {
 	case status == http.StatusOK:

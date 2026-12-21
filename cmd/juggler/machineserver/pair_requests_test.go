@@ -5,8 +5,11 @@
 package machineserver
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -14,6 +17,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"juggler/cmd/juggler/tunnel"
 )
 
 // askedRequest is POST /api/pair/requests's answer.
@@ -300,6 +305,136 @@ func TestPairingRequestsAreLimitedAndExpire(t *testing.T) {
 	clock.advance(time.Second)
 	if code, _ := pollRequest(t, h, lanPhone, asked.ID, asked.Secret); code != http.StatusNotFound {
 		t.Errorf("an approved request past its code's end: %d; want 404", code)
+	}
+}
+
+// TestTunnelCallersAreLimitedOnTheirOwn: callers through one tunnel are told
+// apart for the pairing limits, as LAN callers are by their addresses — each
+// data channel's caller by its own link, a relay's by the address its
+// forwarder names (the mode's CallerAddrHeader) — so a caller holding the link
+// can neither replace another's request to connect nor spend its tries. A data
+// channel's caller is shown from no address. The forwarder's word is believed
+// only through the forwarder: the same header from a LAN caller names nothing.
+func TestTunnelCallersAreLimitedOnTheirOwn(t *testing.T) {
+	p := &fakePeer{answer: make(chan struct{})}
+	s, local := tunnelServer(t, p)
+	withPairing(t, s, newTestClock())
+	s.lan.Store(true)
+	h := s.routes()
+	startTunnel := func(mode tunnel.Mode) {
+		t.Helper()
+		if code, body := tunnelCall(t, http.DefaultClient, "PUT", local+"/api/server/tunnel", "", fmt.Sprintf(`{"mode":%q}`, mode), nil); code != http.StatusOK {
+			t.Fatalf("PUT tunnel %q: %d %s", mode, code, body)
+		}
+	}
+	// send makes one request through c to base as host, with no credential.
+	send := func(c *http.Client, base, host, method, path, body string, header http.Header) (int, []byte) {
+		t.Helper()
+		req, err := http.NewRequest(method, base+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Host = host
+		for k, v := range header {
+			req.Header[k] = v
+		}
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Fatalf("%s %s: %v", method, path, err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, b
+	}
+	ask := func(c *http.Client, base, host string, header http.Header) askedRequest {
+		t.Helper()
+		code, body := send(c, base, host, "POST", "/api/pair/requests", `{"name":"Device","next":"/"}`, header)
+		var got askedRequest
+		if code != http.StatusCreated || json.Unmarshal(body, &got) != nil {
+			t.Fatalf("ask: %d %s", code, body)
+		}
+		return got
+	}
+	try := func(c *http.Client, base, host string, header http.Header) int {
+		t.Helper()
+		code, _ := send(c, base, host, "POST", "/api/pair", `{"code":"AAAAAAAA"}`, header)
+		return code
+	}
+	listedAt := func(id string) (listedRequest, bool) {
+		for _, q := range listRequests(t, h) {
+			if q.ID == id {
+				return q, true
+			}
+		}
+		return listedRequest{}, false
+	}
+
+	// Two links of one rendezvous tunnel.
+	startTunnel(offerMode)
+	host := *lastOfferHost.Load()
+	links := make([]*http.Client, 2)
+	for i := range links {
+		p.answer = make(chan struct{})
+		if _, err := host.AcceptWebRTCOffer(t.Context(), tunnel.SessionDescription{Type: "offer", SDP: "v=0"}, tunnel.OfferOptions{}, tunnel.Trickle{}); err != nil {
+			t.Fatalf("offer %d: %v", i+1, err)
+		}
+		dial := p.dial
+		links[i] = &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) }}}
+		t.Cleanup(links[i].CloseIdleConnections)
+	}
+	base := "http://" + s.addr
+	first := ask(links[0], base, s.addr, nil)
+	second := ask(links[1], base, s.addr, nil)
+	for _, q := range []askedRequest{first, second} {
+		if got, ok := listedAt(q.ID); !ok || got.Addr != "" {
+			t.Errorf("a link's request %s: %+v, listed %v; want it waiting, shown from no address", q.ID, got, ok)
+		}
+	}
+	for i := range redeemsPerAddress {
+		if code := try(links[0], base, s.addr, nil); code != http.StatusBadRequest {
+			t.Fatalf("the first link's try %d: %d", i+1, code)
+		}
+	}
+	if code := try(links[0], base, s.addr, nil); code != http.StatusTooManyRequests {
+		t.Errorf("the first link past its limit: %d; want 429", code)
+	}
+	if code := try(links[1], base, s.addr, nil); code != http.StatusBadRequest {
+		t.Errorf("the second link after the first spent its tries: %d; want 400", code)
+	}
+
+	// Two callers of one relay, as its forwarder names them.
+	startTunnel("")
+	startTunnel(fwdMode)
+	relay := &http.Client{}
+	t.Cleanup(relay.CloseIdleConnections)
+	via := "http://" + lastForward.Load().addr
+	from := func(addr string) http.Header { return http.Header{testCallerAddrHeader: {addr}} }
+	one := ask(relay, via, fwdHost, from("203.0.113.5"))
+	other := ask(relay, via, fwdHost, from("203.0.113.6"))
+	for addr, q := range map[string]askedRequest{"203.0.113.5": one, "203.0.113.6": other} {
+		if got, ok := listedAt(q.ID); !ok || got.Addr != addr {
+			t.Errorf("the relay's caller at %s: %+v, listed %v; want it waiting, shown from its address", addr, got, ok)
+		}
+	}
+	for i := range redeemsPerAddress {
+		if code := try(relay, via, fwdHost, from("203.0.113.5")); code != http.StatusBadRequest {
+			t.Fatalf("the relay's first caller's try %d: %d", i+1, code)
+		}
+	}
+	if code := try(relay, via, fwdHost, from("203.0.113.5")); code != http.StatusTooManyRequests {
+		t.Errorf("the relay's first caller past its limit: %d; want 429", code)
+	}
+	if code := try(relay, via, fwdHost, from("203.0.113.6")); code != http.StatusBadRequest {
+		t.Errorf("the relay's other caller: %d; want 400", code)
+	}
+
+	rec := call(h, lanLaptop, "POST", "/api/pair/requests", `{"name":"PC","next":"/"}`, false, from("203.0.113.9"))
+	var lan askedRequest
+	if rec.Code != http.StatusCreated || json.Unmarshal(rec.Body.Bytes(), &lan) != nil {
+		t.Fatalf("ask from the LAN: %d %s", rec.Code, rec.Body)
+	}
+	if got, _ := listedAt(lan.ID); got.Addr != "192.168.1.21" {
+		t.Errorf("a LAN caller naming another address: shown from %q; want its own", got.Addr)
 	}
 }
 

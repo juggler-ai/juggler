@@ -41,6 +41,8 @@ const (
 
 const (
 	fwdHost = "fwd.example"
+	// testCallerAddrHeader is where the fake relay's forwarder names a caller.
+	testCallerAddrHeader = "X-Test-Caller-Addr"
 )
 
 // lastForward and lastOfferHost are the most recent fake tunnel's insides, for
@@ -65,7 +67,9 @@ func TestMain(m *testing.M) {
 		Description: msg.New("Relays through {via}.", "via", "nothing"),
 		StartLabel:  msg.New("Start the fake relay"),
 		RelayNote:   msg.New("Traffic goes through nothing."),
-		New:         func(h tunnel.Host) tunnel.Provider { return &fakeForward{host: h, done: make(chan struct{})} },
+		// The fake relay's forwarder names each caller as a real relay does.
+		CallerAddrHeader: testCallerAddrHeader,
+		New:              func(h tunnel.Host) tunnel.Provider { return &fakeForward{host: h, done: make(chan struct{})} },
 	})
 	tunnel.RegisterMode(tunnel.ModeSpec{
 		Mode:  offerMode,

@@ -512,7 +512,7 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 	}
 	now := s.clock()
 	p := s.pairingState()
-	if !p.tryRedeem(addrHost(r.RemoteAddr), now) {
+	if from, _ := callerAddr(r); !p.tryRedeem(from, now) {
 		m := msg.New("Too many tries. Wait a minute, then try again.")
 		writeJSON(w, http.StatusTooManyRequests, errorBody{Error: tooManyTriesError, Message: &m})
 		return
@@ -551,7 +551,7 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	jlog.Info("[machineserver] paired %q (%s) from %s", rec.Name, rec.ID, r.RemoteAddr)
+	jlog.Info("[machineserver] paired %q (%s) from %s", rec.Name, rec.ID, logAddr(r))
 	s.setDeviceCookie(w, r, id, cred)
 	if r.Header.Get(returnCredentialHeader) == "1" {
 		w.Header().Set(credentialHeader, cred)
@@ -690,7 +690,8 @@ func (c deviceChecker) Check(r *http.Request) (remoteauth.Caller, bool, error) {
 	if !ok || err != nil {
 		return remoteauth.Caller{}, ok, err
 	}
-	s.devices.seen(rec.ID, s.callerKind(r), r.RemoteAddr)
+	_, shown := callerAddr(r)
+	s.devices.seen(rec.ID, s.callerKind(r), shown)
 	owner, err := s.devices.ownerID()
 	if err != nil {
 		return remoteauth.Caller{}, false, err

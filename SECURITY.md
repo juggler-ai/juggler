@@ -53,7 +53,10 @@ In LAN mode:
     approve <number>`; the number is shown nowhere but on the device
     itself, so approving means looking at it. A wrong number declines the
     request. Requests last five minutes; one waits per address, eight in
-    all, and an address may ask five times a minute. Approving is open to
+    all, and an address may ask five times a minute. Through a tunnel, each
+    peer-to-peer link counts as an address, as does each client address a
+    relay names; a relay that names none puts its callers all at one
+    address. Approving is open to
     the same callers as minting a code, and mints one that only the device
     holding the request's secret receives.
 

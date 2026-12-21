@@ -227,6 +227,15 @@ type ModeSpec struct {
 	// pages some other way (a rendezvous's /c/<id>#/path) says how here.
 	PageURL func(link, path string) string
 
+	// CallerAddrHeader names the request header in which the mode's forwarder
+	// gives each caller's own address (a relay's client IP header). It is
+	// believed only on requests through the mode's private ingress
+	// (Host.NewIngressHTTPServer), which nothing but the forwarder reaches, and
+	// only to tell callers apart: the limits on pairing, and the address a
+	// device or a request to connect is shown from. "" means the forwarder
+	// names none, and its callers share one address.
+	CallerAddrHeader string
+
 	// New builds a single-use provider for one tunnel.
 	New func(host Host) Provider
 }

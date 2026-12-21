@@ -2127,6 +2127,7 @@
   "Thread goal": "스레드 목표",
   "Thread item {id} not found": "스레드 항목 {id}을(를) 찾을 수 없습니다",
   "Thread not yet summarised": "스레드가 아직 요약되지 않음",
+  "Through {way}": "{way}를 통해",
   "Time": "시간",
   "Time: {time}": "시간: {time}",
   "Timed out waiting for authorization.": "인증을 기다리는 중 시간이 초과되었습니다.",

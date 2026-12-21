@@ -47,6 +47,8 @@ function fromLine(request) {
     case 'proxy':
       return t('From {addr}, through a proxy on this computer', { addr: request.addr });
     default:
+      // A data channel's caller has no address to show.
+      if (!request.addr) return t('Through {way}', { way: request.via });
       return t('From {addr}, through {way}', { addr: request.addr, way: request.via });
   }
 }

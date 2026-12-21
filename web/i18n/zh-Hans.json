@@ -2127,6 +2127,7 @@
   "Thread goal": "线程目标",
   "Thread item {id} not found": "找不到线程条目 {id}",
   "Thread not yet summarised": "线程尚未总结",
+  "Through {way}": "通过 {way}",
   "Time": "时间",
   "Time: {time}": "时间：{time}",
   "Timed out waiting for authorization.": "等待授权超时。",

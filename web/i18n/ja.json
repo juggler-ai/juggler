@@ -2127,6 +2127,7 @@
   "Thread goal": "スレッドの目標",
   "Thread item {id} not found": "スレッド項目 {id} が見つかりません",
   "Thread not yet summarised": "スレッドはまだ要約されていません",
+  "Through {way}": "{way} 経由",
   "Time": "時刻",
   "Time: {time}": "時刻: {time}",
   "Timed out waiting for authorization.": "承認の待機がタイムアウトしました。",

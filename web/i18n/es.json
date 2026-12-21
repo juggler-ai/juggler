@@ -2127,6 +2127,7 @@
   "Thread goal": "Objetivo del hilo",
   "Thread item {id} not found": "No se encontró el elemento de hilo {id}",
   "Thread not yet summarised": "Hilo todavía sin resumir",
+  "Through {way}": "A través de {way}",
   "Time": "Hora",
   "Time: {time}": "Hora: {time}",
   "Timed out waiting for authorization.": "Se agotó el tiempo de espera de la autorización.",

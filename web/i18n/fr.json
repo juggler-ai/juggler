@@ -2127,6 +2127,7 @@
   "Thread goal": "Objectif du fil",
   "Thread item {id} not found": "Élément de fil {id} introuvable",
   "Thread not yet summarised": "Fil pas encore résumé",
+  "Through {way}": "Via {way}",
   "Time": "Heure",
   "Time: {time}": "Heure : {time}",
   "Timed out waiting for authorization.": "Délai d’attente de l’autorisation dépassé.",

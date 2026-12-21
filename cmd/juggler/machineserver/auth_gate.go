@@ -102,7 +102,7 @@ func (s *Server) authGate(next http.Handler) http.Handler {
 		case err != nil && isOpenPath(r):
 			next.ServeHTTP(w, r)
 		case err != nil:
-			jlog.Info("[machineserver] refused a credential from %s: %v", r.RemoteAddr, err)
+			jlog.Info("[machineserver] refused a credential from %s: %v", logAddr(r), err)
 			s.refuseUnpaired(w, r)
 		case ok:
 			s.serveHeld(w, remoteauth.WithCaller(r, caller), caller.Credential.ID, next)
@@ -150,20 +150,21 @@ func (s *Server) refuseUnpaired(w http.ResponseWriter, r *http.Request) {
 }
 
 // logRefusal notes a caller refused for want of pairing, once a minute per
-// address: where it came from, what it asked for (the path only: a query can
-// hold a ticket), whether a page framed at ?embed=1 (an older desktop app),
-// and what it says it is, so a report of a device stuck on the pairing page
-// can be read from the log.
+// caller (callerAddr): where it came from, what it asked for (the path only:
+// a query can hold a ticket), whether a page framed at ?embed=1 (an older
+// desktop app), and what it says it is, so a report of a device stuck on the
+// pairing page can be read from the log.
 func (s *Server) logRefusal(r *http.Request) {
-	addr := addrHost(r.RemoteAddr)
+	from, _ := callerAddr(r)
+	addr := logAddr(r)
 	p := s.pairingState()
 	now := s.clock()
 	logged := func() bool {
 		defer p.hold()()
-		if !p.refusals.room(addr, now) {
+		if !p.refusals.room(from, now) {
 			return false
 		}
-		p.refusals.hit(addr, now)
+		p.refusals.hit(from, now)
 		return true
 	}()
 	if !logged {

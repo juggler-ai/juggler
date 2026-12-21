@@ -68,13 +68,22 @@ The official build updates itself in place, replacing both binaries in that
 directory, as long as you can write to it. Unpacked somewhere you can't (as
 root into `/opt`, say), it only tells you when a new version is out.
 
-### Planned: Homebrew cask / winget
+### macOS — Homebrew cask
 
-A Homebrew cask (macOS) and a winget package (Windows) are planned. Both will
-wrap the same artifacts above — the cask installs the `.app` bundle (both
-binaries inside it), the winget package runs the same installer — so they inherit
-the same lock-step guarantee without introducing a way to install the two halves
-independently.
+```sh
+brew install --cask juggler-ai/tap/juggler
+```
+
+The cask installs the release's `.app` bundle, both binaries inside it, and
+links the bundled `juggler` server onto your `PATH`; it never installs the two
+halves independently. Juggler updates the bundle in place itself, so the cask
+declares `auto_updates` and `brew upgrade` leaves it alone unless asked with
+`--greedy`. Apple Silicon and macOS 14 or later only, as for the DMG.
+
+### Planned: winget
+
+A winget package (Windows) is planned. It will run the same installer as above,
+so it inherits the same lock-step guarantee.
 
 ## Packaging Juggler for a package manager
 

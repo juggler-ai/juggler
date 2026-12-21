@@ -6,6 +6,8 @@ the current release). The project follows semantic versioning.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-21
+
 - LaTeX math in replies renders as formulas: `$…$`, `$$…$$`, `\(…\)` and `\[…\]`
 - GitHub pin: open issues, pull requests and Actions runs, each one click from an agent
 - Terminal pin: shells on the Pinboard that keep their history across restarts

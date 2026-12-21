@@ -60,8 +60,14 @@ type LANAnnouncement struct {
 	Name string
 	// URLs are the server's root on each of this machine's addresses
 	// ("http://192.168.1.20:3939/"), IPv4 first: the addresses LAN access
-	// shows, tailnet ones included.
+	// shows, tailnet ones included unless Serving is set.
 	URLs []string
+	// Serving is the https address `tailscale serve` publishes the server at
+	// ("https://mac.tail1234.ts.net/"), "" for none: where the owner's own
+	// devices signed in to Tailscale come in without pairing. While it is
+	// set, the direct tailnet addresses, which lead only to pairing, are not
+	// among URLs.
+	Serving string
 	// Port is the server's TCP port.
 	Port int
 	// Version is the server's version.

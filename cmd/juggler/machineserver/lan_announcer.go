@@ -7,6 +7,7 @@ package machineserver
 import (
 	"context"
 	"net"
+	"slices"
 	"strconv"
 	"time"
 
@@ -183,8 +184,39 @@ func (h lanAnnounceHost) Announcement() tunnel.LANAnnouncement {
 		return a
 	}
 	a.Port, _ = strconv.Atoi(port)
-	for _, addr := range lanAddresses() {
-		a.URLs = append(a.URLs, lanRootURL(addr.ip, port))
+	if ts := h.s.tailscale; ts != nil && ts.current() != nil {
+		if serving := ts.serving.Load(); serving != nil {
+			a.Serving = *serving
+		}
 	}
+	a.URLs = announcedURLs(lanAddresses(), port, a.Serving)
 	return a
+}
+
+// tailnetIPs are the ranges Tailscale gives a device its tailnet addresses
+// in: its IPv6 prefix and the shared address space of its IPv4 ones.
+var tailnetIPs = []*net.IPNet{mustCIDR("fd7a:115c:a1e0::/48"), mustCIDR("100.64.0.0/10")}
+
+// mustCIDR is the network cidr names.
+func mustCIDR(cidr string) *net.IPNet {
+	_, n, err := net.ParseCIDR(cidr)
+	if err != nil {
+		panic(err)
+	}
+	return n
+}
+
+// announcedURLs is the server's root on each of addrs, at port, but for the
+// tailnet ones while serve publishes the server at serving: a device that
+// reaches the server there is an ordinary LAN caller, and pairs, where at
+// serving the owner's own come in without.
+func announcedURLs(addrs []lanAddress, port, serving string) []string {
+	urls := []string{}
+	for _, addr := range addrs {
+		if ip := net.ParseIP(addr.ip); serving != "" && ip != nil && slices.ContainsFunc(tailnetIPs, func(n *net.IPNet) bool { return n.Contains(ip) }) {
+			continue
+		}
+		urls = append(urls, lanRootURL(addr.ip, port))
+	}
+	return urls
 }

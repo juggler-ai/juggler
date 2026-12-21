@@ -168,6 +168,39 @@ func TestTheLANAnnouncerRunsExactlyWhileLANAccessAndFindableAreOn(t *testing.T) 
 	}
 }
 
+// TestServeIsAnnouncedInPlaceOfTheTailnetAddresses: while `tailscale serve`
+// publishes this server, the announcement carries its address, the one a
+// phone signed in as the owner comes in at without pairing, and drops the
+// direct tailnet addresses, which only lead to pairing; the LAN's stay.
+// Without serve, every address is announced.
+func TestServeIsAnnouncedInPlaceOfTheTailnetAddresses(t *testing.T) {
+	addrs := []lanAddress{
+		{iface: "en0", ip: "192.168.1.20"},
+		{iface: "utun4", ip: "100.101.102.103"},
+		{iface: "en0", ip: "fd00::20"},
+		{iface: "utun4", ip: "fd7a:115c:a1e0::d238:1234"},
+	}
+	all := []string{"http://192.168.1.20:3939/", "http://100.101.102.103:3939/", "http://[fd00::20]:3939/", "http://[fd7a:115c:a1e0::d238:1234]:3939/"}
+	if urls := announcedURLs(addrs, "3939", ""); !slices.Equal(urls, all) {
+		t.Errorf("without serve: %q; want every address, %q", urls, all)
+	}
+	want := []string{"http://192.168.1.20:3939/", "http://[fd00::20]:3939/"}
+	if urls := announcedURLs(addrs, "3939", "https://"+tsName+"/"); !slices.Equal(urls, want) {
+		t.Errorf("with serve: %q; want the LAN's, %q, and no tailnet address", urls, want)
+	}
+
+	s, _, fake := tailscaleServer(t, tailscaleStatus(tsOwner))
+	s.addr = "127.0.0.1:3939"
+	if a := (lanAnnounceHost{s}).Announcement(); a.Serving != "" {
+		t.Errorf("announced serving %q before serve publishes this server; want none", a.Serving)
+	}
+	fake.serve.Store(ptr(`{"Web":{"` + tsName + `:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:3939"}}}}}`))
+	s.refreshTailscale(t.Context())
+	if a := (lanAnnounceHost{s}).Announcement(); a.Serving != "https://"+tsName+"/" {
+		t.Errorf("announced serving %q; want serve's address", a.Serving)
+	}
+}
+
 // TestNoLANAnnouncerMeansNoFindableSwitch: a build that registers no announcer
 // shows no switch and refuses to set one.
 func TestNoLANAnnouncerMeansNoFindableSwitch(t *testing.T) {

@@ -20,6 +20,7 @@ import {
 } from '../lib/search-model.js';
 import { assert, waitFor } from '../../../js-tests/utilities/test-helpers.js';
 import { underPseudoLocale, assertPseudoLocalized } from '../../../js-tests/utilities/pseudo-locale.js';
+import { isolateFocus } from '../../../js-tests/utilities/isolate-focus.js';
 
 /** juggler-core's English for this pin, standing in for its catalogue. */
 const CORE_TEXT = [
@@ -400,10 +401,15 @@ export async function runTests() {
         ? { conversations: [{ conv: 'conv_b', title: 'Beta', count: 1, hits: [{ item: 'i_1', kind: 'user', match: 'needle' }] }], next: 'k1', scanned: 20, total: 40 }
         : new Promise((resolve) => { secondPage = resolve; })),
     });
+    // Focus is lane-local: a sibling lane's focus() takes this frame's real
+    // focus to <body> mid-case, and the list keeps a row by what
+    // document.activeElement says (isolate-focus.js).
+    const focus = isolateFocus();
     try {
       const hit = /** @type {HTMLElement} */ (await waitFor(() => m.body.querySelector('.search-pin__row'), 'the first page'));
       await waitFor(() => m.calls.length === 2, 'the second page asked for');
       hit.focus();
+      focus.steal();
       secondPage({
         conversations: [
           { conv: 'conv_c', title: 'Gamma', count: 1, hits: [{ item: 'i_2', kind: 'user', match: 'needle' }] },
@@ -417,6 +423,7 @@ export async function runTests() {
       assert(JSON.stringify(titles) === JSON.stringify(['Beta', 'Gamma']), `conversations = ${JSON.stringify(titles)}`);
       assert(m.body.querySelectorAll('.search-pin__row').length === 3, 'Beta was not replaced by its second reading');
     } finally {
+      focus.restore();
       m.done();
     }
   });

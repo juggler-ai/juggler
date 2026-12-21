@@ -40,6 +40,7 @@
   "Agent Skills are specialized instruction sets the LLM can load on demand as extra guidance for a particular kind of task, but kept out of the way until needed.": "智能体技能是专门化的指令集，LLM 可按需加载，作为某类任务的额外指导，但在需要之前不会占用位置。",
   "All conversations": "所有对话",
   "All refs": "所有引用",
+  "Also {upstream}": "{upstream} 也在此",
   "Already at {sha}": "已在 {sha}",
   "Already loaded into this conversation": "已加载到此对话中",
   "Always make a merge commit (no fast-forward)": "始终创建合并提交（不快进）",

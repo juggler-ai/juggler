@@ -88,7 +88,7 @@ import { createActions, menuRows } from './actions.js';
 import { createBusy } from './busy.js';
 import { inlineError } from './inline-error.js';
 import { graphCell } from './graph-cell.js';
-import { createHistoryList, ROW_PX } from './history-list.js';
+import { createHistoryList, LINE_PX, ROW_PX, TALL_PX } from './history-list.js';
 import { createMenuSelect } from './menu-select.js';
 import { chipIndex, detailActions, menuFor, scopeGroups, scopeQuery } from './history-model.js';
 import { icon } from './icons.js';
@@ -105,6 +105,12 @@ const DEFAULT_SCOPE = 'all';
 
 /** The graph's width, in lanes, when the stylesheet does not say. */
 const DEFAULT_LANES = 6;
+
+/**
+ * The least of its message, in ems, a row keeps beside its chips on one line;
+ * a row that would keep less spills onto a second.
+ */
+const MIN_MESSAGE_EM = 10;
 
 /** How long typing in the filter pauses before it is applied, in ms. */
 const FILTER_IDLE_MS = 350;
@@ -389,13 +395,139 @@ export function createHistoryPlace(host) {
     if (chip.kind === 'wt' || chip.kind === 'detached') el.append(icon('wt'));
     if (chip.kind === 'tag') el.append(icon('tag'));
     el.append(document.createTextNode(chip.text));
+    // A branch at the same commit as its upstream stands for both.
+    if (chip.upstream) {
+      el.dataset.upstream = chip.upstream;
+      el.append(icon('cloud'));
+    }
     return el;
+  };
+
+  // --- which rows spill ----------------------------------------------------
+  //
+  // A row with chips spills onto a second line when its chips, and its reflog
+  // move, would leave its message less than MIN_MESSAGE_EM on one. The list
+  // places rows by height before drawing them, so that is worked out, not
+  // measured from the row: the subject column's width is read from a drawn row
+  // (once per width of the list and of its graph), and the chips' widths from
+  // their text, measured on a canvas in the faces a probe of them is styled
+  // in — no layout per row.
+
+  /** The subject column's room for text, as last read; 0 before a row is drawn. */
+  let subjectPx = 0;
+  /** What the subject column's width was last read at: the list's width and its graph's columns. */
+  let subjectAt = '';
+  /**
+   * @typedef {object} LeadMetrics
+   * @property {string} chipFont - A chip's face.
+   * @property {string} headFont - The checked-out branch's chip's face.
+   * @property {number} chipPx - An empty chip, with its margin.
+   * @property {number} iconPx - What an icon adds to a chip.
+   * @property {string} reflogFont - A reflog move's face.
+   * @property {number} reflogPx - A reflog move's margin.
+   * @property {string} subjectFont - The message's face.
+   * @property {number} emPx - The message's em.
+   */
+  /** @type {LeadMetrics|null} Read again when the subject column's width is. */
+  let metrics = null;
+  /** @type {Map<string, number>} Each chip's width, by kind, text and upstream. */
+  const chipWidths = new Map();
+  const canvas = /** @type {CanvasRenderingContext2D} */ (document.createElement('canvas').getContext('2d'));
+
+  /**
+   * @param {CSSStyleDeclaration} style - An element's computed style.
+   * @returns {string} Its face, as a canvas takes it.
+   */
+  const fontOf = (style) => `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+
+  /**
+   * @param {string} text - Some text.
+   * @param {string} font - Its face.
+   * @returns {number} Its width, in px.
+   */
+  const textPx = (text, font) => {
+    canvas.font = font;
+    return canvas.measureText(text).width;
+  };
+
+  /** @returns {LeadMetrics} The faces and fixed widths a row's lead is made of, from a probe of them. */
+  const readMetrics = () => {
+    const probe = createElement('div', 'git-history__probe');
+    const bare = chipEl({ kind: 'branch', text: '' });
+    const head = chipEl({ kind: 'head', text: '' });
+    const iconed = chipEl({ kind: 'tag', text: '' });
+    const reflog = createElement('span', 'git-history__reflog');
+    const subject = createElement('span', 'git-history__subject');
+    probe.append(bare, head, iconed, reflog, subject);
+    list.element.append(probe);
+    const chipStyle = getComputedStyle(bare);
+    const reflogStyle = getComputedStyle(reflog);
+    const subjectStyle = getComputedStyle(subject);
+    const read = {
+      chipFont: fontOf(chipStyle),
+      headFont: fontOf(getComputedStyle(head)),
+      chipPx: bare.getBoundingClientRect().width + parseFloat(chipStyle.marginLeft) + parseFloat(chipStyle.marginRight),
+      iconPx: iconed.getBoundingClientRect().width - bare.getBoundingClientRect().width,
+      reflogFont: fontOf(reflogStyle),
+      reflogPx: parseFloat(reflogStyle.marginLeft) + parseFloat(reflogStyle.marginRight),
+      subjectFont: fontOf(subjectStyle),
+      emPx: parseFloat(subjectStyle.fontSize) || 13,
+    };
+    probe.remove();
+    return read;
+  };
+
+  /**
+   * @param {Chip} chip - A chip.
+   * @param {LeadMetrics} m - The faces and fixed widths.
+   * @returns {number} Its width with its margin, in px.
+   */
+  const chipPx = (chip, m) => {
+    const key = `${chip.kind}\n${chip.text}\n${chip.upstream || ''}`;
+    let px = chipWidths.get(key);
+    if (px === undefined) {
+      const icons = Number(chip.kind === 'tag' || chip.kind === 'wt' || chip.kind === 'detached') + Number(Boolean(chip.upstream));
+      px = m.chipPx + icons * m.iconPx + textPx(chip.text, chip.kind === 'head' ? m.headFont : m.chipFont);
+      chipWidths.set(key, px);
+    }
+    return px;
+  };
+
+  /**
+   * @param {GitLogRow} row - A row.
+   * @returns {boolean} Whether its chips leave its message too little room on one line.
+   */
+  const isTall = (row) => {
+    if (!subjectPx || row.worktree) return false;
+    const rowChips = chips.get(row.sha);
+    if (!rowChips?.length) return false;
+    metrics ||= readMetrics();
+    const m = metrics;
+    let lead = row.reflog ? textPx(row.reflog, m.reflogFont) + m.reflogPx : 0;
+    for (const chip of rowChips) lead += chipPx(chip, m);
+    return lead + Math.min(textPx(row.subject, m.subjectFont), MIN_MESSAGE_EM * m.emPx) > subjectPx;
+  };
+
+  /** After a draw: read the subject column's width when the list's may have changed, and lay out again if it did. */
+  const checkSubjectWidth = () => {
+    const at = `${list.element.clientWidth}:${list.state().columns}`;
+    if (at === subjectAt) return;
+    const subject = list.element.querySelector('.git-history__row:not(.git-history__row--worktree) > .git-history__subject');
+    if (!(subject instanceof HTMLElement)) return;
+    subjectAt = at;
+    const style = getComputedStyle(subject);
+    const px = Math.max(0, subject.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight));
+    if (Math.abs(px - subjectPx) < 1) return;
+    subjectPx = px;
+    metrics = null;
+    chipWidths.clear();
+    list.relayout();
   };
 
   /**
    * @param {GitLogRow} row - The commit.
    * @param {number} _index - Its position.
-   * @param {{entering: number[], columns: number, cap: number}} graph - Its lanes.
+   * @param {{entering: number[], columns: number, cap: number, height: number}} graph - Its lanes, and its height.
    * @returns {HTMLElement} Its row.
    */
   const buildRow = (row, _index, graph) => {
@@ -405,7 +537,7 @@ export function createHistoryPlace(host) {
     if (row.sha === marked) el.classList.add('git-history__row--marked');
     if (inRun.has(row.sha)) el.classList.add('git-history__row--in-run');
     if (list.state().graphed) {
-      el.append(graphCell(graph.entering, row, { cap: graph.cap, columns: graph.columns, height: ROW_PX, head: row.sha === headSha }));
+      el.append(graphCell(graph.entering, row, { cap: graph.cap, columns: graph.columns, height: graph.height, head: row.sha === headSha }));
     }
     const subject = createElement('span', 'git-history__subject text-truncate');
     // The commit checked out here: its branch's chip is the filled one, and
@@ -431,7 +563,7 @@ export function createHistoryPlace(host) {
    * that a click shows them.
    * @param {HTMLElement} el - The row.
    * @param {GitLogRow} row - Its place in the graph.
-   * @param {{entering: number[], columns: number, cap: number}} graph - Its lanes.
+   * @param {{entering: number[], columns: number, cap: number, height: number}} graph - Its lanes, and its height.
    * @returns {HTMLElement} The row.
    */
   const buildWipRow = (el, row, graph) => {
@@ -439,7 +571,7 @@ export function createHistoryPlace(host) {
     const count = wipCount;
     el.title = t('{count, plural, one {# changed file} other {# changed files}} in the working tree, on top of the checked-out commit', { count });
     if (list.state().graphed) {
-      el.append(graphCell(graph.entering, row, { cap: graph.cap, columns: graph.columns, height: ROW_PX, head: false }));
+      el.append(graphCell(graph.entering, row, { cap: graph.cap, columns: graph.columns, height: graph.height, head: false }));
     }
     const subject = createElement('span', 'git-history__subject git-history__wip-text text-truncate', t('Uncommitted changes'));
     subject.append(createElement('span', 'git-history__wip-count', t('{count, plural, one {# file} other {# files}}', { count })));
@@ -461,6 +593,8 @@ export function createHistoryPlace(host) {
     },
     buildRow,
     cap,
+    isTall,
+    onDraw: checkSubjectWidth,
     onSelect: (row) => showCommit(row?.sha || ''),
     onError: (e) => {
       if (!live || host.treeGone(e)) return;
@@ -477,6 +611,9 @@ export function createHistoryPlace(host) {
   list.element.setAttribute('aria-label', t('History'));
   // The rows' height, for the columns whose dividers run the row's full height.
   list.element.style.setProperty('--git-history-row', `${ROW_PX}px`);
+  // A row that spills: its height, and its lines' — what the list places it by.
+  list.element.style.setProperty('--git-history-tall', `${TALL_PX}px`);
+  list.element.style.setProperty('--git-history-line', `${LINE_PX}px`);
 
   /**
    * The tree's changed files moved: a list that is to gain or lose the working

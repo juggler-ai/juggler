@@ -127,10 +127,18 @@ export function detailActions(items) {
  * @property {'head'|'wt'|'branch'|'detached'|'remote'|'tag'} kind - What it marks.
  * @property {string} text - Its words.
  * @property {string} [title] - Its tooltip.
+ * @property {string} [upstream] - The remote branch it stands for too: a
+ *   branch's upstream, at the same commit, is no chip of its own.
  */
 
+/** The order chips are shown in, so those that matter most are the last to be cut off. */
+const CHIP_RANK = { head: 0, tag: 1, wt: 2, detached: 2, branch: 3, remote: 4 };
+
 /**
- * The chips on every commit something points at.
+ * The chips on every commit something points at, in order: the checked-out
+ * branch, tags, branches out in other trees and detached trees, other
+ * branches, then remote branches — less a branch's upstream at the same
+ * commit, which the branch's chip carries instead.
  * @param {RefsState} state - What is known.
  * @returns {Map<string, Chip[]>} By commit.
  */
@@ -149,16 +157,31 @@ export function chipIndex(state) {
   };
   const viewed = viewedTree(state);
   const refs = state.refs;
+  /** @type {Map<string, string>} Each remote branch by name, to the commit it is at. */
+  const remoteAt = new Map();
+  for (const remote of refs?.remotes || []) {
+    for (const b of remote.branches) if (b.name !== 'HEAD') remoteAt.set(`${remote.name}/${b.name}`, b.sha);
+  }
+  /** @type {Set<string>} The remote branches a branch's chip carries. */
+  const carried = new Set();
   for (const b of refs?.branches || []) {
     const here = Boolean(b.head || (b.worktree && viewed && b.worktree === viewed.tree.path));
+    const upstream = b.upstream && remoteAt.get(b.upstream) === b.sha ? b.upstream : '';
+    if (upstream) carried.add(upstream);
+    const also = upstream ? t('Also {upstream}', { upstream }) : '';
+    /** @type {Chip} */
+    let chip;
     if (here) {
-      add(b.sha, { kind: 'head', text: b.name });
+      chip = { kind: 'head', text: b.name, ...(also ? { title: also } : {}) };
     } else if (b.worktree) {
       const where = state.trees.find((v) => v.tree.path === b.worktree)?.name || baseName(b.worktree);
-      add(b.sha, { kind: 'wt', text: b.name, title: t('Checked out in {name}', { name: where }) });
+      const out = t('Checked out in {name}', { name: where });
+      chip = { kind: 'wt', text: b.name, title: also ? `${out}\n${also}` : out };
     } else {
-      add(b.sha, { kind: 'branch', text: b.name });
+      chip = { kind: 'branch', text: b.name, ...(also ? { title: also } : {}) };
     }
+    if (upstream) chip.upstream = upstream;
+    add(b.sha, chip);
   }
   for (const v of state.trees) {
     if (!v.tree.detached || v.tree.bare) continue;
@@ -167,12 +190,12 @@ export function chipIndex(state) {
       text: t('{name} (detached)', { name: v.name }),
     });
   }
-  for (const remote of refs?.remotes || []) {
-    for (const b of remote.branches) {
-      if (b.name !== 'HEAD') add(b.sha, { kind: 'remote', text: `${remote.name}/${b.name}` });
-    }
+  for (const [name, sha] of remoteAt) {
+    if (!carried.has(name)) add(sha, { kind: 'remote', text: name });
   }
   for (const tag of refs?.tags || []) add(tag.target, { kind: 'tag', text: tag.name });
+  // A stable sort: within a kind, the order the refs came in.
+  for (const list of index.values()) list.sort((a, b) => CHIP_RANK[a.kind] - CHIP_RANK[b.kind]);
   return index;
 }
 

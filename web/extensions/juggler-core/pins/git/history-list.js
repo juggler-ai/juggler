@@ -7,10 +7,14 @@
  * The History place's list: a history of any length, read a page at a time
  * and drawn a window at a time.
  *
- * **Drawing.** Every row is {@link ROW_PX} high, and the list is drawn a
- * window at a time by a {@link module:sdk/lib/virtual-list} over the rows the
- * history holds, {@link OVERSCAN} either side of the view. A row not held yet
- * is a gap until its page lands.
+ * **Drawing.** A row is {@link ROW_PX} high, or {@link TALL_PX} when `isTall`
+ * says it spills onto a second line, and the list is drawn a window at a time
+ * by a {@link module:sdk/lib/virtual-list} over the rows the history holds,
+ * {@link OVERSCAN} either side of the view. A row not held yet is a gap until
+ * its page lands. Which held rows are tall is worked out again only when a
+ * page lands, the list starts again, or `relayout`/`redraw` says what decides
+ * it changed; a row that changes height is built again, and the row at the top
+ * of the view stays where it is on screen.
  *
  * **Reading.** Pages are {@link PAGE} rows, cut on a grid, kept by their
  * position for the session's current generation, and read only when a row in
@@ -54,6 +58,10 @@ import { createVirtualList } from 'juggler/utils/virtual-list';
 
 /** A row's height, in px. */
 export const ROW_PX = 26;
+/** A line of a row that spills onto two, in px. */
+export const LINE_PX = 18;
+/** A row that spills onto two lines: both, and a little room above and below. */
+export const TALL_PX = 2 * LINE_PX + 8;
 /** Rows a page holds. */
 const PAGE = 200;
 /** Rows drawn beyond the view at each end. */
@@ -69,9 +77,11 @@ const OVERSCAN = 15;
  * @property {(query: {offset: number, limit: number, graph?: string, refresh?: boolean, find?: string},
  *   signal: AbortSignal) => Promise<GitLog>} fetch - Read one page of the list's session; the
  *   signal is aborted once nothing will look at the answer.
- * @property {(row: GitLogRow, index: number, graph: {entering: number[], columns: number, cap: number}) => HTMLElement} buildRow -
- *   One row's element; the list places it.
+ * @property {(row: GitLogRow, index: number, graph: {entering: number[], columns: number, cap: number, height: number}) => HTMLElement} buildRow -
+ *   One row's element, at the height given; the list places it.
  * @property {() => number} cap - The most graph lanes drawn.
+ * @property {(row: GitLogRow) => boolean} [isTall] - Whether a row spills onto a second line.
+ * @property {() => void} [onDraw] - The rows in view were drawn.
  * @property {(row: GitLogRow|null, index: number) => void} onSelect - The selection moved.
  * @property {(e: any) => void} onError - A read failed.
  * @property {(page: GitLog) => void} [onPage] - A page was taken.
@@ -96,7 +106,8 @@ const OVERSCAN = 15;
  * @property {() => {total: number, loaded: boolean, graphed: boolean, columns: number, cap: number}} state -
  *   What is known of the list, and the graph's columns and width as its rows are drawn.
  * @property {(shas?: Iterable<string>) => void} redraw - Build rows in view again (what decorates
- *   them changed): those of these commits, or every one.
+ *   them changed): those of these commits, or every one; which rows are tall is asked again.
+ * @property {() => void} relayout - Ask again which rows are tall (what decides it changed).
  */
 
 /**
@@ -142,6 +153,39 @@ export function createHistoryList(options) {
   let loaded = false;
   /** @type {((taken: boolean) => void)[]} Waiting for the first page of this session. */
   let waiting = [];
+  /** @type {number[]|null} The held rows that are tall, ascending; null when to be asked again. */
+  let talls = null;
+  /** @type {Set<string>} The commits whose rows are tall. */
+  let tallShas = new Set();
+
+  /**
+   * The held rows that are tall, asked again when they may have changed. A
+   * row that changed height gets a new key, so it is built at its new one.
+   * @returns {number[]} Their indices, ascending.
+   */
+  const tallIndices = () => {
+    if (talls) return talls;
+    /** @type {number[]} */
+    const found = [];
+    /** @type {Set<string>} */
+    const shas = new Set();
+    if (options.isTall) {
+      for (const p of [...pages.keys()].sort((a, b) => a - b)) {
+        const { page } = /** @type {{page: GitLog}} */ (pages.get(p));
+        page.rows.forEach((row, i) => {
+          if (!options.isTall?.(row)) return;
+          found.push(page.offset + i);
+          shas.add(row.sha);
+        });
+      }
+    }
+    for (const sha of new Set([...tallShas, ...shas])) {
+      if (tallShas.has(sha) !== shas.has(sha)) versions.set(sha, (versions.get(sha) || 0) + 1);
+    }
+    tallShas = shas;
+    talls = found;
+    return found;
+  };
 
   /**
    * Tell what waits for the first page whether one was taken.
@@ -196,6 +240,7 @@ export function createHistoryList(options) {
     }
     graphed = page.graphed;
     loaded = true;
+    talls = null;
     const entering = page.graphed ? rowLanes(page) : page.rows.map(() => []);
     pages.set(Math.floor(page.offset / PAGE), { page, entering });
     if (page.total >= 0) total = page.total;
@@ -267,6 +312,8 @@ export function createHistoryList(options) {
     scroller: element,
     spacerClass: 'git-history__spacer',
     rowHeight: ROW_PX,
+    tallItems: tallIndices,
+    tallHeight: TALL_PX,
     overscan: OVERSCAN,
     keyOf: (row) => `${gen}:${row.sha}:${versions.get(row.sha) || 0}`,
     // The row under the pointer is the target of the wheel turning it; it is
@@ -275,7 +322,9 @@ export function createHistoryList(options) {
     retain: (el) => el.matches(':hover'),
     build: (row, index) => {
       const held = /** @type {{page: GitLog, entering: number[][]}} */ (pages.get(Math.floor(index / PAGE)));
-      const el = options.buildRow(row, index, { entering: held.entering[index - held.page.offset] || [], columns, cap });
+      const tall = tallShas.has(row.sha);
+      const el = options.buildRow(row, index, { entering: held.entering[index - held.page.offset] || [], columns, cap, height: tall ? TALL_PX : ROW_PX });
+      if (tall) el.classList.add('git-history__row--tall');
       el.dataset.sha = row.sha;
       return el;
     },
@@ -300,6 +349,7 @@ export function createHistoryList(options) {
         selectedSha = row.sha;
         options.onSelect(row, selectedIndex);
       }
+      options.onDraw?.();
     },
   });
   element.append(list.spacer);
@@ -310,6 +360,22 @@ export function createHistoryList(options) {
     cap = options.cap();
     list.setItems({ count: known(), at: rowAt });
     list.render();
+  };
+
+  /**
+   * Ask again which rows are tall and draw, the row at the top of the view
+   * staying where it is on screen while the rows above it change height.
+   */
+  const relayout = () => {
+    const { first } = windowOf();
+    const within = element.scrollTop - list.offsetOf(first);
+    talls = null;
+    list.setItems({ count: known(), at: rowAt });
+    if (element.scrollTop > 0) {
+      list.spacer.style.height = `${list.offsetOf(known())}px`;
+      element.scrollTop = list.offsetOf(first) + within;
+    }
+    render();
   };
 
   /**
@@ -408,6 +474,8 @@ export function createHistoryList(options) {
     let { first } = windowOf();
     if (rowAt(first)?.worktree) first++;
     const anchor = rowAt(first)?.sha || '';
+    /** Where the anchor's row starts, as the rows are laid out before the answer. */
+    const anchorPx = list.offsetOf(first);
     const asked = epoch;
     const p = Math.floor(first / PAGE);
     options.fetch({ offset: p * PAGE, limit: PAGE, graph, refresh: true, ...(anchor ? { find: anchor } : {}) }, session.signal).then((page) => {
@@ -421,13 +489,16 @@ export function createHistoryList(options) {
       if (page.gen !== was && nearTop) {
         // The rows moved under a view within a screen of the top: what came
         // is most likely new on top, and is what the user wants to see.
-        list.spacer.style.height = `${known() * ROW_PX}px`;
         element.scrollTop = 0;
-      } else if (anchor && page.found >= 0 && page.found !== first) {
+      } else if (anchor && page.found >= 0) {
         // Everything held moved as the anchor did; a scroll made while the
         // read was out moves with it rather than being undone.
-        list.spacer.style.height = `${known() * ROW_PX}px`;
-        element.scrollTop += (page.found - first) * ROW_PX;
+        list.setItems({ count: known(), at: rowAt });
+        const moved = list.offsetOf(page.found) - anchorPx;
+        if (moved) {
+          list.spacer.style.height = `${list.offsetOf(known())}px`;
+          element.scrollTop += moved;
+        }
       }
       if (asked === epoch) render();
     }, (e) => {
@@ -458,6 +529,8 @@ export function createHistoryList(options) {
     extent = 0;
     columns = 1;
     loaded = false;
+    talls = null;
+    tallShas = new Set();
     selectedIndex = -1;
     selectedSha = '';
     reported = '';
@@ -485,7 +558,8 @@ export function createHistoryList(options) {
     redraw: (shas) => {
       if (shas) for (const sha of shas) versions.set(sha, (versions.get(sha) || 0) + 1);
       else clearDrawn();
-      render();
+      relayout();
     },
+    relayout,
   };
 }

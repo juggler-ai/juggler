@@ -40,6 +40,7 @@
   "Agent Skills are specialized instruction sets the LLM can load on demand as extra guidance for a particular kind of task, but kept out of the way until needed.": "エージェントスキルは、特定の種類のタスクのための追加ガイダンスとして LLM が必要に応じて読み込める専用の指示セットです。必要になるまでは読み込まれません。",
   "All conversations": "すべての会話",
   "All refs": "すべての ref",
+  "Also {upstream}": "{upstream} も同じ",
   "Already at {sha}": "すでに {sha} です",
   "Already loaded into this conversation": "この会話にはすでに読み込まれています",
   "Always make a merge commit (no fast-forward)": "常にマージコミットを作成（早送りしない）",

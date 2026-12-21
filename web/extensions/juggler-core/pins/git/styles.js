@@ -2281,6 +2281,37 @@ export function injectGitClientStyles() {
   font-weight: var(--font-weight-semibold);
 }
 
+/* A row whose chips leave its message too little room spills onto a second
+   line (history-place's isTall): chips and message flow on together, wrapping
+   where they run out, cut with an ellipsis at the end of the second. The
+   narrow columns, at the row's own height, centre on both lines. */
+.git-history__row--tall {
+  --git-history-row: var(--git-history-tall);
+}
+
+.git-history__row--tall .git-history__subject {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: var(--git-history-line);
+}
+
+/* What a row's lead is measured from (history-place's readMetrics): never
+   seen, there only for the read, each piece at its own width. */
+.git-history__probe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  visibility: hidden;
+  pointer-events: none;
+}
+
 /* Author, id and time are narrow columns of fixed width, each in a face of its
    own, so they line up row under row. A divider the row's full height starts
    each, so they need only a little padding to be told apart, and the room goes

@@ -299,6 +299,41 @@ export async function runTests(_ctx) {
     }
   });
 
+  await test('tall items push the items after them down, and a scroll finds them where they are', () => {
+    const scroller = createElement('div');
+    scroller.style.cssText = 'position: fixed; left: 0; top: 0; width: 200px; height: 100px; overflow: auto;';
+    document.body.append(scroller);
+    try {
+      const items = Array.from({ length: 100 }, (_, i) => String(i));
+      /** @type {import('juggler/utils/virtual-list').VirtualList<string>} */
+      const list = createVirtualList({
+        scroller,
+        rowHeight: 10,
+        tallHeight: 25,
+        tallItems: () => [3, 50],
+        overscan: 0,
+        keyOf: (item) => item,
+        build: (item) => createElement('div', 'vl-probe', item),
+      });
+      scroller.append(list.spacer);
+      list.setItems(items);
+      list.render();
+      assert(list.offsetOf(3) === 30 && list.offsetOf(4) === 55, `around the first: ${list.offsetOf(3)}, ${list.offsetOf(4)}`);
+      assert(list.offsetOf(51) === 540, `after both: ${list.offsetOf(51)}`);
+      assert(parseFloat(list.spacer.style.height) === 1030, `the spacer counts both: ${list.spacer.style.height}`);
+      const three = list.elementAt(3);
+      assert(three?.style.height === '25px' && list.elementAt(4)?.style.top === '55px', `drawn there: ${three?.style.height} ${list.elementAt(4)?.style.top}`);
+      scroller.scrollTop = 520;
+      list.render();
+      assert(list.windowOf().first === 50, `the tall item holds 520: ${list.windowOf().first}`);
+      scroller.scrollTop = 545;
+      list.render();
+      assert(list.windowOf().first === 51, `the next starts at 540: ${list.windowOf().first}`);
+    } finally {
+      scroller.remove();
+    }
+  });
+
   await test('the conflict jump reaches a conflict in a big list', async () => {
     const files = bigChanges().files;
     files.push({ path: 'zz-conflict.txt', index: 'U', worktree: 'U', conflicted: true });

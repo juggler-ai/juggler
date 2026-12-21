@@ -45,6 +45,7 @@
   "All refs": "All refs",
   "Already at {sha}": "Already at {sha}",
   "Already loaded into this conversation": "Already loaded into this conversation",
+  "Also {upstream}": "Also {upstream}",
   "Always make a merge commit (no fast-forward)": "Always make a merge commit (no fast-forward)",
   "Amend": "Amend",
   "Amend last commit": "Amend last commit",

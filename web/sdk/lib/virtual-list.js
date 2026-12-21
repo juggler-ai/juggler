@@ -11,7 +11,11 @@
  * the caller owns. An item is a row or a section header; rows are one fixed
  * height and headers another. While the two are the same, or there are no
  * headers, an item's offset is its index times that height; otherwise the
- * offsets are a prefix sum, taken when the items are set. Each drawn element
+ * offsets are a prefix sum, taken when the items are set. A list without
+ * headers may instead name a few tall items (`tallItems`), each `tallHeight`
+ * high: an offset is then the index times a row's height plus what the tall
+ * items before it add, found by a binary search over them, so a list of any
+ * length with a handful of tall rows costs no more than those to lay out. Each drawn element
  * is placed absolutely at its offset, at its height. A height read anew —
  * when the items are set, or the scroller resized — places every drawn
  * element again, retained ones too, so none is left at the old pitch over
@@ -79,6 +83,8 @@ export const remHeight = (rem) => () => rem * (parseFloat(getComputedStyle(docum
  * @property {(item: T, index: number) => string} keyOf - What an item's element is kept by; a new key draws it anew.
  * @property {(item: T, index: number) => HTMLElement} build - An item's element; the list places it.
  * @property {(item: T) => boolean} [isHeader] - Whether an item is a section header.
+ * @property {() => readonly number[]} [tallItems] - The items `tallHeight` high, in ascending order; read each time the items are set. Not with `isHeader`.
+ * @property {number | (() => number)} [tallHeight] - A tall item's height, in px.
  * @property {(el: HTMLElement, item: T, index: number) => void} [decorate] - Brought up to date on every draw (selection, say).
  * @property {() => number} [originOf] - Where the spacer starts in the scroller's content, in px (default 0).
  * @property {(el: HTMLElement) => boolean} [retain] - Keep a drawn element that leaves the window while this holds — the one with focus, say, so a scroll does not drop focus to the page. Never one whose place is in the window: its item's key changed, and another element is drawn there.
@@ -133,6 +139,10 @@ export function createVirtualList(options) {
   let rowPx = 1;
   /** @type {Float64Array|null} Each item's offset, and the total last, while heights differ. */
   let offsets = null;
+  /** @type {readonly number[]} The tall items, ascending, while there are any. */
+  let tall = [];
+  /** What a tall item adds to a row's height, in px. */
+  let tallExtra = 0;
   /** Counts the measures, so an element placed before the last one is placed again. */
   let layout = 0;
   /** @type {Map<string, {el: HTMLElement, index: number, layout: number}>} Drawn elements, by key, with the place they were given. */
@@ -159,6 +169,9 @@ export function createVirtualList(options) {
     rowPx = Math.max(1, heightOf(options.rowHeight));
     const headerPx = options.headerHeight === undefined ? rowPx : Math.max(1, heightOf(options.headerHeight));
     offsets = null;
+    tall = options.tallItems?.() || [];
+    tallExtra = tall.length ? Math.max(0, heightOf(options.tallHeight) - rowPx) : 0;
+    if (!tallExtra) tall = [];
     if (!options.isHeader || headerPx === rowPx) return;
     const sums = new Float64Array(count + 1);
     let any = false;
@@ -175,7 +188,19 @@ export function createVirtualList(options) {
    * @param {number} index - An item, or the count for the end.
    * @returns {number} Where it starts, in px.
    */
-  const offsetOf = (index) => (offsets ? (offsets[Math.max(0, Math.min(count, index))] ?? 0) : index * rowPx);
+  const offsetOf = (index) => {
+    if (offsets) return offsets[Math.max(0, Math.min(count, index))] ?? 0;
+    if (!tall.length) return index * rowPx;
+    // The tall items before this one.
+    let lo = 0;
+    let hi = tall.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if ((tall[mid] ?? 0) < index) lo = mid + 1;
+      else hi = mid;
+    }
+    return index * rowPx + lo * tallExtra;
+  };
   /**
    * @param {number} index - An item.
    * @returns {number} Its height, in px.
@@ -186,12 +211,12 @@ export function createVirtualList(options) {
    * @returns {number} The item that holds it.
    */
   const indexAt = (px) => {
-    if (!offsets) return Math.max(0, Math.floor(px / rowPx));
+    if (!offsets && !tall.length) return Math.max(0, Math.floor(px / rowPx));
     let lo = 0;
     let hi = count;
     while (lo < hi) {
       const mid = (lo + hi + 1) >> 1;
-      if ((offsets[mid] ?? 0) <= px) lo = mid;
+      if (offsetOf(mid) <= px) lo = mid;
       else hi = mid - 1;
     }
     return lo;

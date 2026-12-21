@@ -40,6 +40,7 @@
   "Agent Skills are specialized instruction sets the LLM can load on demand as extra guidance for a particular kind of task, but kept out of the way until needed.": "Las Agent Skills son conjuntos de instrucciones especializadas que el LLM puede cargar cuando las necesita, como guía adicional para un tipo concreto de tarea, y que no estorban hasta entonces.",
   "All conversations": "Todas las conversaciones",
   "All refs": "Todas las refs",
+  "Also {upstream}": "También {upstream}",
   "Already at {sha}": "Ya está en {sha}",
   "Already loaded into this conversation": "Ya está cargada en esta conversación",
   "Always make a merge commit (no fast-forward)": "Crear siempre un commit de fusión (sin avance rápido)",

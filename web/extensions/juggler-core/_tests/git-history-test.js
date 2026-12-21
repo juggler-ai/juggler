@@ -243,6 +243,57 @@ export async function runTests(_ctx) {
     m.teardown();
   });
 
+  await test('chips: a branch carries its upstream when they agree, and tags come before branches', async () => {
+    const refs = refsOf({
+      branches: [
+        { name: 'develop', sha: shaOf(0), subject: '', date: 0, upstream: 'origin/develop', ahead: 0, behind: 0, head: true },
+        { name: 'old', sha: shaOf(1), subject: '', date: 0, upstream: 'origin/old', ahead: 1, behind: 0 },
+      ],
+      remotes: [{ name: 'origin', branches: [
+        { name: 'develop', sha: shaOf(0), subject: '', date: 0 },
+        { name: 'other', sha: shaOf(0), subject: '', date: 0 },
+        { name: 'old', sha: shaOf(2), subject: '', date: 0 },
+      ] }],
+      tags: [{ name: 'v1', sha: shaOf(0), target: shaOf(0), annotated: false, subject: '', date: 0 }],
+    });
+    const m = mount({ refs });
+    /**
+     * @param {number} index - A row.
+     * @returns {string[]} Its chips, as `kind:text`, `+` marking one that carries its upstream.
+     */
+    const chips = (index) => [...(rowAt(m, index)?.querySelectorAll('.git-history__chip') || [])]
+      .map((c) => `${c.getAttribute('data-kind')}:${(c.textContent || '').trim()}${c.hasAttribute('data-upstream') ? '+' : ''}`);
+    await waitFor(() => chips(2).length > 0, 'the chips to be drawn');
+    assert(JSON.stringify(chips(0)) === '["head:develop+","tag:v1","remote:origin/other"]', `row 0: ${JSON.stringify(chips(0))}`);
+    const merged = rowAt(m, 0)?.querySelector('.git-history__chip[data-kind="head"]');
+    assert((merged?.getAttribute('title') || '').includes('origin/develop'), `its tooltip names the upstream: ${merged?.getAttribute('title')}`);
+    assert(JSON.stringify(chips(1)) === '["branch:old"]', `a branch ahead of its upstream stands alone: ${JSON.stringify(chips(1))}`);
+    assert(JSON.stringify(chips(2)) === '["remote:origin/old"]', `and so does the upstream: ${JSON.stringify(chips(2))}`);
+    m.teardown();
+  });
+
+  await test('a row whose chips leave too little room for its message spills onto a second line', async () => {
+    const tags = Array.from({ length: 14 }, (_, i) => ({
+      name: `release-candidate-${i}`, sha: shaOf(2), target: shaOf(2), annotated: false, subject: '', date: 0,
+    }));
+    const refs = refsOf({
+      branches: [{ name: 'develop', sha: shaOf(0), subject: '', date: 0, ahead: 0, behind: 0, head: true }],
+      tags,
+    });
+    const m = mount({ refs });
+    const tall = /** @type {HTMLElement} */ (await waitFor(() => m.body.querySelector('.git-history__row--tall'), 'a row to spill'));
+    assert(tall.dataset.index === '2', `the row with the tags: ${tall.dataset.index}`);
+    assert(rows(m).filter((r) => r.classList.contains('git-history__row--tall')).length === 1, 'only that one');
+    const short = /** @type {HTMLElement} */ (rowAt(m, 0));
+    const tallPx = parseFloat(tall.style.height);
+    assert(tallPx > parseFloat(short.style.height), `it is taller: ${tall.style.height} vs ${short.style.height}`);
+    const below = /** @type {HTMLElement} */ (await drawn(m, 3));
+    assert(parseFloat(below.style.top) === 2 * ROW + tallPx, `the row below starts under it: ${below.style.top}`);
+    const svg = tall.querySelector('svg');
+    assert(Number(svg?.getAttribute('height')) === tallPx, `its graph runs its height: ${svg?.getAttribute('height')}`);
+    m.teardown();
+  });
+
   await test('the scope picker reads all refs, or one ref, as a fresh list', async () => {
     const refs = refsOf({
       branches: [{ name: 'develop', sha: shaOf(0), subject: '', date: 0, ahead: 0, behind: 0, head: true }],

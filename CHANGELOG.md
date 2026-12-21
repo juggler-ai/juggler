@@ -9,6 +9,7 @@ the current release). The project follows semantic versioning.
 - Fixed GitHub pin's Refresh leaving an open run's jobs out of date
 - Git History: crowded rows wrap to two lines, keeping every tag and the message
 - Fixed Running tasks pin's graphs restarting whenever another pin was shown
+- Fixed Claude Sonnet 5.6 failing every request when thinking is set to off
 
 ## [0.9.0] - 2026-12-21
 

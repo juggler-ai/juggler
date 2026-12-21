@@ -22,6 +22,8 @@ var ModelContextWindows = map[string]int{
 	// so no beta header is involved. currentLineupLimits answers for the whole
 	// generation, dated ids included; these entries exist so the settings model
 	// list has something to show.
+	"claude-opus-5-6":   1000000,
+	"claude-sonnet-5-6": 1000000,
 	"claude-fable-5-2":  1000000,
 	"claude-mythos-5-2": 1000000,
 	"claude-opus-5-5":   1000000,
@@ -229,9 +231,10 @@ func supportsForcedToolChoice(model string) bool {
 // turn it off: it rejects both thinking.type "disabled" and the manual
 // "enabled" form, leaving effort as the only control over how deeply it thinks.
 //
-// That is the Fable and Mythos lineage at every version, and Opus from 5.5 on
-// (Opus 5 can still be told not to think). Omitting the thinking config cannot
-// mean "no thinking" on these models, so "off" still sends one.
+// That is the Fable and Mythos lineage at every version, Opus from 5.5 on (Opus
+// 5 can still be told not to think), and Sonnet from 5.6 on (Sonnet 5.5 can
+// still be turned off). Omitting the thinking config cannot mean "no thinking"
+// on these models, so "off" still sends one.
 func thinkingAlwaysOn(model string) bool {
 	m := strings.ToLower(model)
 	switch {
@@ -239,6 +242,8 @@ func thinkingAlwaysOn(model string) bool {
 		return true
 	case strings.Contains(m, "opus"):
 		return versionAtLeast(m, 5, 5)
+	case strings.Contains(m, "sonnet"):
+		return versionAtLeast(m, 5, 6)
 	default:
 		return false
 	}

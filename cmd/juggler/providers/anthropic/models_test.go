@@ -24,6 +24,8 @@ func TestGetContextWindow(t *testing.T) {
 		model string
 		want  int
 	}{
+		{"claude-opus-5-6", 1000000},
+		{"claude-sonnet-5-6", 1000000},
 		{"claude-fable-5-2", 1000000},
 		{"claude-mythos-5-2", 1000000},
 		{"claude-opus-5-5", 1000000},
@@ -247,6 +249,8 @@ func TestGetMaxOutputTokens(t *testing.T) {
 		{"claude-opus-5-5", 128000},
 		{"claude-sonnet-5-5", 128000},
 		{"claude-haiku-5-5", 128000},
+		{"claude-opus-5-6", 128000},
+		{"claude-sonnet-5-6", 128000},
 		// Unknown / empty → conservative default (never below a known model's min).
 		// A generation past the catalog's knowledge stays here rather than
 		// inheriting generation 5's ceiling: too high is a hard 400 per request.
@@ -351,6 +355,11 @@ func TestThinkingDisplayScope(t *testing.T) {
 		{"always-thinking at off shows progress, not reasoning", "claude-fable-5-1", "off", "updates"},
 		{"always-thinking with a level shows reasoning", "claude-fable-5-1", "high", "summarized"},
 		{"Opus 5.5 always thinks, so off shows progress", "claude-opus-5-5", "off", "updates"},
+		{"Opus 5.6 always thinks, so off shows progress", "claude-opus-5-6", "off", "updates"},
+		// Sonnet loses its off switch at 5.6; 5.5 can still be told not to think.
+		// Sending thinking.type "disabled" to 5.6 is a 400 on every turn.
+		{"Sonnet 5.6 always thinks, so off shows progress", "claude-sonnet-5-6", "off", "updates"},
+		{"Sonnet 5.5 at off asks for nothing", "claude-sonnet-5-5", "off", ""},
 		{"optional-thinking with a level shows reasoning", "claude-opus-4-7-20260210", "high", "summarized"},
 		{"optional-thinking at off asks for nothing", "claude-opus-4-7-20260210", "off", ""},
 	}
@@ -406,6 +415,7 @@ func TestBlockBindingScope(t *testing.T) {
 		{"always-thinking model at off", "claude-fable-5-1", "off", true},
 		{"always-thinking model with a level", "claude-fable-5-1", "high", true},
 		{"Opus 5.5 always thinks, so off still binds", "claude-opus-5-5", "off", true},
+		{"Sonnet 5.6 always thinks, so off still binds", "claude-sonnet-5-6", "off", true},
 		{"optional-thinking model with a level", "claude-opus-4-7-20260210", "high", true},
 		{"optional-thinking model at off keeps its silence", "claude-opus-4-7-20260210", "off", false},
 		{"manual-thinking model is a different wire form", "claude-sonnet-4-5-20250929", "high", false},
@@ -446,6 +456,8 @@ func TestSupportsForcedToolChoice(t *testing.T) {
 		{"claude-fable-5-2", false},
 		{"claude-opus-5-5", false},
 		{"claude-sonnet-5-5", false},
+		{"claude-opus-5-6", false},
+		{"claude-sonnet-5-6", false},
 		{"claude-haiku-5-5", true},
 		{"claude-fable-5", true},
 		{"claude-mythos-5", true},
@@ -473,6 +485,8 @@ func TestSupportsAssistantPrefill(t *testing.T) {
 	}{
 		{"claude-opus-5-5", false},
 		{"claude-sonnet-5-5", false},
+		{"claude-opus-5-6", false},
+		{"claude-sonnet-5-6", false},
 		{"claude-haiku-5-5", false},
 		{"claude-haiku-5-5-20261007", false},
 		{"claude-fable-5-2", false},

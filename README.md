@@ -1,35 +1,32 @@
 # Juggler
 
-**See and control your coding agent — locally or remotely.**
+**A GUI for local and remote coding agents.**
 
-Juggler is a visual workbench for AI coding agents. Launch the desktop app and work locally; when the code is on a dev box or server, run Juggler there and open the same live session from the app or a browser.
+Coding agents deserve a good GUI. The agent runs where your code lives; the GUI runs wherever you are.
 
-Conversations are persistent trees rather than scrolling transcripts. Tool calls open into proper views, and every model transaction can be inspected to show what the model received and returned.
+Your agent, Git, terminal and builds can all run on a headless Linux box, while you connect from the desktop app or a browser — phone included. Or run everything on your laptop. Either way, Git, a terminal, live previews and your files sit on the Pinboard beside the conversation, for you and the agent to pass work back and forth.
 
-Juggler is vendor-neutral. Claude Code, OpenAI Codex, GitHub Copilot, Gemini, Ollama and other providers sit behind one interface, with no house model and no resold tokens: bring a subscription you already pay for or your own API keys. It is open source, free to download, and needs no account of its own.
-
-Nothing sits between you and your provider. Prompts, code and keys go from your machine straight to whichever provider you chose — Juggler does not proxy that traffic, read it, or keep a copy anywhere but your own disk.
+Use the AI subscription you already pay for — Claude Code, OpenAI Codex, GitHub Copilot — or an API key, or a local model. Juggler is free, its core is open source, it needs no Juggler account, and it sells no tokens. Model traffic goes straight from the machine running Juggler to the provider you chose, with no Juggler cloud in the path.
 
 **[Download Juggler](https://github.com/juggler-ai/juggler/releases)** for macOS, Windows or Linux · [Visit the website](https://juggler.studio) · [Join the Discord](https://discord.gg/HyqZwKvSMd)
 
 <p align="center">
-  <img src="https://juggler.studio/assets/screenshot-main.webp" alt="Juggler's Miller-column workbench showing tool calls, item properties and nested sub-threads" width="880">
+  <img src="https://juggler.studio/assets/screenshot-hero.webp" alt="Juggler with an agent conversation in the middle and a Git diff with a line comment on the Pinboard beside it" width="880">
 </p>
-<p align="center"><em>The session is a tree. Select anything to inspect it; branch whenever the work needs somewhere else to go.</em></p>
+<p align="center"><em>The conversation stays in the middle. Here, the agent's changes and a note on the diff are on the Pinboard beside it.</em></p>
 
 ## Why Juggler?
 
-Juggler is for developers who want the context, model calls and tool execution visible while an agent works.
-
-- **Keep the agent where the code is.** Run Juggler on your workstation, a dev box or a server, then use the same live session from the desktop app or a browser. Several clients can stay connected at once.
-- **Use a real desktop interface.** Miller columns make large sessions navigable, with tool calls, context and properties opening into their own views.
-- **See what the model actually saw.** Open any recorded LLM transaction to inspect its system prompt, messages, tool definitions, output blocks, token use, cache use, stop reason and timing.
-- **Operate on context.** Fold selected history into a thread, move or copy items between branches, edit the prompt identity and undo structural changes. Context is part of the workspace, not plumbing hidden behind the chat box.
-- **Branch without polluting the main conversation.** Create nested threads for tangents, delegated research or competing approaches. A child thread does its work in isolation and returns the result to its parent, and you can open it to steer it yourself.
-- **A full git client beside the session.** The Git pin reviews the agent's changes as diffs you can comment on, and does the rest of git too: staging lines, commits, branches, rebases and pushes. It is an extension, like most of Juggler.
-- **Resume the session, not merely the chat log.** Conversations live on disk. Quit, reconnect or come back tomorrow and the document is still there, including approvals waiting for you.
-- **Stay vendor-neutral.** Every provider is a plug-in: hosted APIs, agent CLIs you already have installed, or a local model through Ollama. Juggler sells no tokens and no credits, so it has no stake in which you pick — change provider or model mid-conversation and the session, context and tooling are unchanged.
-- **Keep your code to yourself.** Model traffic goes direct from your machine to the provider you chose. Juggler puts no server in that path, inspects nothing that passes through it, and indexes no part of your repository into a cloud. Conversations and API keys stay on your own disk. The source is public, so none of that has to be taken on trust.
+- **Close the laptop. Leave the work running.** If you already SSH into a Linux box and leave your agent in tmux, keep the box and the checkout: run Juggler there and open the project from the desktop app or a browser. A turn already under way carries on while you're disconnected, unless it needs your input.
+- **One live session, on every screen.** The desktop app, a browser and a phone all see the same conversation, not copies of a transcript. Approve a command from your phone and the desktop shows the result.
+- **The tools are beside the conversation.** Try the fix in a live web preview, comment on lines of the agent's diff, run the tests in a terminal or make the edit yourself — on a remote project, all on the remote machine.
+- **A full git client beside the session.** The Git pin reviews the agent's changes as diffs you can comment on, and does the rest of git too: staging lines, commits, branches, rebases and pushes.
+- **The conversation isn't a log file.** Open a tool call to see what ran, or a recorded model request to see exactly what the model got: system prompt, messages, tools and output, with tokens, cache use and timing.
+- **Take a tangent without taking it with you.** Branch into a thread and bring back just its result. Rewind or remove a stretch of history you don't want in the next request, and undo it if you need it back.
+- **Decide what runs.** Approve or refuse a command before it runs, and save a rule as narrow as the command itself.
+- **Give separate jobs their own space.** Run conversations side by side, each in its own git worktree, scratch copy or project folder.
+- **Your choice of model.** Switch provider, model or thinking level mid-conversation. Juggler sells no tokens and no credits, so it has no stake in which you pick.
+- **Keep your code to yourself.** Model traffic goes direct from the machine running Juggler to the provider you chose. Juggler puts no server in that path and indexes no part of your repository into a cloud. Conversations and API keys stay on that machine. The source is public, so none of that has to be taken on trust.
 
 Juggler is built by [Julian Storer](https://github.com/julianstorer), the developer behind [JUCE](https://juce.com), [Tracktion](https://www.tracktion.com) and [Cmajor](https://cmajor.dev).
 
@@ -102,7 +99,7 @@ The Pinboard sits beside the conversation and holds live views of whatever you p
 
 The Git pin is a full git client, for every repository under the project — the one you would otherwise switch to another app for. Stage whole files or just the lines you pick, and commit with a message the conversation can write from the staged diff. Browse history as a commit graph; branch, merge, rebase, cherry-pick and stash; reword, squash or drop commits; fetch, pull and push. Discards and resets can be undone, and merge conflicts can be handed to the conversation to resolve.
 
-Being beside the conversation, it closes the review loop. Its Compare tab shows what changed — uncommitted, staged, on the branch, or any `git diff` range — side by side or unified. Comment on the lines of the agent's diff that need another look, and every comment goes into the prompt at once, as the agent's next instruction.
+Being beside the conversation, it closes the review loop. Its Compare tab shows what changed — uncommitted, staged, on the branch, or any `git diff` range — side by side or unified. Comment on the lines of the agent's diff that need another look, and each comment waits above the message box as a note for the agent, sent with your next message along with its file and line.
 
 Connected to Juggler on a dev box or server — from the desktop app, a browser or a phone — the Git pin is a git client for that machine.
 
@@ -111,7 +108,7 @@ The Git pin is also an extension: a Pinboard tab from the bundled Juggler Core e
 <p align="center">
   <img src="https://juggler.studio/assets/screenshot-git.webp" alt="The Git pin's Compare tab beside a conversation, showing the agent's fix side by side with a comment drafted on a changed line" width="880">
 </p>
-<p align="center"><em>The agent's fix, under review, with a comment ready to paste into the prompt.</em></p>
+<p align="center"><em>The agent's fix, under review, with a comment that goes to the agent with the next message.</em></p>
 
 ## Extensions, not a sealed product
 

@@ -1110,7 +1110,7 @@
   "There is no record of what this is a copy of.": "Não há registro de onde isto foi copiado.",
   "There is no such folder.": "Essa pasta não existe.",
   "These instructions were already loaded earlier in this conversation, so they weren’t added again.": "Estas instruções já foram carregadas antes nesta conversa, então não foram adicionadas de novo.",
-  "This app is served from the root of its port, so here its pages may load only in part. Start it with its base path set to {base}: for Vite, {flag}; for Next.js, the {setting} setting.": "Este app é servido a partir da raiz da sua porta, então aqui suas páginas podem carregar só em parte. Inicie-o com o caminho base definido como {base}: no Vite, {flag}; no Next.js, a configuração {setting}.",
+  "This app is served from the root of its port. Its pages load here, but a single-page app can’t route by path. To fix that, start it with its base path set to {base}: for Vite, {flag}; for Next.js, the {setting} setting.": "Este app é servido a partir da raiz da sua porta. Suas páginas carregam aqui, mas um app de página única não consegue navegar por caminho. Para resolver, inicie-o com o caminho base definido como {base}: no Vite, {flag}; no Next.js, a configuração {setting}.",
   "This branch has no upstream: Publish pushes it to a remote": "Este branch não tem upstream: Publicar faz push dele para um remoto",
   "This conversation": "Esta conversa",
   "This file changed on disk while you were editing it.": "Este arquivo foi alterado no disco enquanto você o editava.",

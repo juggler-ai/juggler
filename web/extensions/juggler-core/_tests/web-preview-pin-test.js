@@ -20,7 +20,7 @@ import WebPreviewPin, { PreviewView } from '../pins/web-preview-pin.js';
 import descriptor from '../pins/web-preview-pin.meta.js';
 import PreviewCommandType from '../commands/preview-command-type.js';
 import { normalizePreviewConfig, parsePreviewArgs, previewConfigFromURL, previewMode, previewURL } from '../lib/web-preview.js';
-import { previewClose } from 'juggler/ops';
+import { previewClose, previewOpen } from 'juggler/ops';
 import { assert, waitFor } from '../../../js-tests/utilities/test-helpers.js';
 import { underPseudoLocale, shownStrings } from '../../../js-tests/utilities/pseudo-locale.js';
 import { isPseudoLocalized } from '../../../sdk/lib/i18n.js';
@@ -32,7 +32,7 @@ const CORE_TEXT = [
   'This window reached Juggler over a peer-to-peer link, which can’t carry a web page. Open Juggler at its network address, or through a tunnel, to see the page on port {port}.',
   'Nothing is listening on port {port} yet. Start the server and the page will appear here.',
   'Couldn’t open port {port}: {error}',
-  'This app is served from the root of its port, so here its pages may load only in part. Start it with its base path set to {base}: for Vite, {flag}; for Next.js, the {setting} setting.',
+  'This app is served from the root of its port. Its pages load here, but a single-page app can’t route by path. To fix that, start it with its base path set to {base}: for Vite, {flag}; for Next.js, the {setting} setting.',
 ];
 
 /**
@@ -403,6 +403,44 @@ export async function runTests() {
     } finally {
       controller.abort();
       container.remove();
+      await previewClose(port).catch(() => {});
+    }
+  });
+
+  await test('through the server, a root app\'s URLs stay below the preview, in its markup and from its scripts', async () => {
+    // The real route again, previewing this test server's own port, which
+    // serves its root: an app the route must keep below the mount. The page
+    // is sandboxed by the route's own CSP, so it reports what it found.
+    const port = Number(globalThis.location.port);
+    const page = new URL('../../../js-tests/fixtures/preview-urls.html', import.meta.url).pathname;
+    const frame = document.createElement('iframe');
+    /** @type {any} */
+    let heard = null;
+    /** @param {MessageEvent} event - A message to this window. */
+    const listen = (event) => {
+      if (event.source === frame.contentWindow && event.data?.type === 'preview-urls') heard = event.data;
+    };
+    globalThis.addEventListener('message', listen);
+    try {
+      const status = await previewOpen(port);
+      assert(status.listening && !status.keep, `this server is a root app: ${JSON.stringify(status)}`);
+      const mount = new URL(status.url, globalThis.location.href).pathname.replace(/\/$/, '');
+      frame.src = `${mount}${page}?root=${encodeURIComponent(page)}`;
+      document.body.appendChild(frame);
+      await waitFor(() => heard, () => 'the page reported what became of its URLs');
+      assert(!heard.error, `the page's script ran: ${heard.error}`);
+      const out = heard.out;
+      assert(out.static === `${mount}/about`, `the page's link, rewritten by the route: ${out.static}`);
+      assert(out.shimGone, 'the shim takes its own element out of the app\'s page');
+      assert(out.property === `${mount}/set-by-property`, `a property a script set: ${out.property}`);
+      assert(out.attribute === `${mount}/set-by-attribute.png`, `an attribute a script set: ${out.attribute}`);
+      assert(JSON.stringify(out.untouched) === JSON.stringify(['relative', 'https://example.com/x', '#top']),
+        `a relative URL, another site and a fragment are left alone: ${JSON.stringify(out.untouched)}`);
+      assert(out.inserted === `${mount}/inserted`, `markup a script inserted: ${out.inserted}`);
+      assert(out.fetched === `${mount}${page}`, `a fetch of a path from the app's root: ${out.fetched}`);
+    } finally {
+      globalThis.removeEventListener('message', listen);
+      frame.remove();
       await previewClose(port).catch(() => {});
     }
   });

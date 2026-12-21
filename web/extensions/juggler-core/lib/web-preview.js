@@ -172,9 +172,10 @@ export function previewURL(mode, config, status) {
 }
 
 /**
- * Whether the page is likely to load only in part: through the preview route
- * an app at the root of its port writes links to its own root, which are the
- * Juggler server's and not the app's.
+ * Whether to suggest a base path: through the preview route an app at the
+ * root of its port has its URLs kept below the preview, but cannot route by
+ * path — a router reads the preview's prefix in location.pathname, and a
+ * sandboxed page may not pushState another path.
  * @param {'direct'|'proxy'|'unavailable'} mode - From {@link previewMode}.
  * @param {{keep: boolean}} status - What the server said on opening the port.
  * @returns {boolean} True when the base-path advice applies.

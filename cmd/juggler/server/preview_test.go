@@ -12,6 +12,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path"
+	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -368,8 +371,10 @@ func TestPreviewShimsPagesOnly(t *testing.T) {
 
 	for _, p := range []string{"/page", "/gz"} {
 		rec := previewGet(s, previewPath(s, up.port, p), nil)
-		if got := rec.Body.String(); got != previewShim+page {
-			t.Errorf("%s: body = %.80q…, want the shim then the page", p, got)
+		got := rec.Body.String()
+		if !strings.HasPrefix(got, "<!doctype html><script data-juggler-preview=") || !strings.Contains(got, previewShimJS) ||
+			!strings.HasSuffix(got, "</script><title>x</title>") {
+			t.Errorf("%s: body = %.80q…, want the page with the shim after its doctype", p, got)
 		}
 		if rec.Header().Get("Content-Encoding") != "" {
 			t.Errorf("%s: still marked %q", p, rec.Header().Get("Content-Encoding"))
@@ -377,6 +382,186 @@ func TestPreviewShimsPagesOnly(t *testing.T) {
 	}
 	if got := previewGet(s, previewPath(s, up.port, "/app.js"), nil).Body.String(); got != "export {}" {
 		t.Errorf("script = %q, want it untouched", got)
+	}
+}
+
+// rootAppPage is a page of an app served at the root of its port, linking to
+// its own pages and assets every way a page can. PORT is the app's port.
+const rootAppPage = `<!DOCTYPE html>
+<html><head>
+<base href="/">
+<link rel="stylesheet" href="/assets/site.css">
+<link rel="preload" as="image" imagesrcset="/i-1x.png 1x, /i-2x.png 2x">
+<meta http-equiv="refresh" content="5; url=/later">
+<style>body{background:url(/bg.png)} @import "/more.css";</style>
+<script type="module" src="/src/main.js"></script>
+<script>const inScript = "/in-script";</script>
+</head><body>
+<a href="/about-us">About</a> <a href="docs/x">rel</a> <a href="//cdn.example/x">cdn</a>
+<a href="https://example.com/">ext</a> <a href="http://localhost:PORT/abs?q=1">abs</a>
+<img src="/a.png" srcset="/a-1x.png 1x, /a-2x.png 2x, data:image/png;base64,AA,AA 3x" style="background-image:url('/s.png')">
+<form action="/submit"><button formaction="/other">go</button></form>
+<video poster="/p.jpg"><source src="/v.mp4"></video>
+<object data="/o.svg"></object>
+<svg><use xlink:href="/sprite.svg#i"></use></svg>
+<a href="/q?a=1&amp;b=2">amp</a>
+</body></html>`
+
+// A page of an app served at the root of its port is read by the viewer below
+// the preview's mount, where its links to its own root would leave the app
+// for Juggler's: each is put below the mount — in the page, its styles and
+// its stylesheets, compressed or not — while a link anywhere else, a relative
+// one, and a script's text are left as they are. An app started with the
+// preview's base path writes its links below the mount itself, and is left
+// alone.
+func TestPreviewKeepsARootAppsLinksBelowItsMount(t *testing.T) {
+	for _, keep := range []bool{false, true} {
+		t.Run(map[bool]string{false: "served at its root", true: "served below its base"}[keep], func(t *testing.T) {
+			s := newPreviewTestServer(t)
+			var port string
+			rootStatus := http.StatusOK
+			if keep {
+				rootStatus = http.StatusNotFound
+			}
+			up := newPreviewUpstream(t, rootStatus, func(w http.ResponseWriter, r *http.Request) {
+				page := strings.ReplaceAll(rootAppPage, "PORT", port)
+				switch path.Base(r.URL.Path) {
+				case "page":
+					w.Header().Set("Content-Type", "text/html; charset=utf-8")
+					_, _ = io.WriteString(w, page)
+				case "gz":
+					w.Header().Set("Content-Type", "text/html")
+					w.Header().Set("Content-Encoding", "gzip")
+					gz := gzip.NewWriter(w)
+					_, _ = io.WriteString(gz, page)
+					_ = gz.Close()
+				case "site.css":
+					w.Header().Set("Content-Type", "text/css")
+					_, _ = io.WriteString(w, `@import url("/fonts.css"); .a{background:url( '/x.png' )} .b{background:url(rel.png)}`)
+				}
+			})
+			port = strconv.Itoa(up.port)
+			openPreview(t, s, up.port)
+			mount := "/p/proj-1234abcd" + previewPath(s, up.port, "")
+			get := func(rest string) string {
+				if keep {
+					rest = mount + rest
+				}
+				rec := previewGet(s, previewPath(s, up.port, rest), func(r *http.Request) {
+					r.Header.Set(basepath.Header, "/p/proj-1234abcd")
+				})
+				if rec.Code != http.StatusOK {
+					t.Fatalf("%s: code=%d", rest, rec.Code)
+				}
+				return rec.Body.String()
+			}
+			m := mount
+			if keep {
+				m = ""
+			}
+			for _, p := range []string{"/page", "/gz"} {
+				body := get(p)
+				var missing []string
+				for _, want := range []string{
+					`<base href="` + m + `/">`,
+					`href="` + m + `/assets/site.css"`,
+					`imagesrcset="` + m + `/i-1x.png 1x, ` + m + `/i-2x.png 2x"`,
+					`content="5; url=` + m + `/later"`,
+					`url(` + m + `/bg.png)`, `@import "` + m + `/more.css"`,
+					`src="` + m + `/src/main.js"`,
+					`const inScript = "/in-script";`,
+					`href="` + m + `/about-us"`, `href="docs/x"`, `href="//cdn.example/x"`, `href="https://example.com/"`,
+					`src="` + m + `/a.png"`,
+					`srcset="` + m + `/a-1x.png 1x, ` + m + `/a-2x.png 2x, data:image/png;base64,AA,AA 3x"`,
+					`url(&#39;` + m + `/s.png&#39;)`,
+					`action="` + m + `/submit"`, `formaction="` + m + `/other"`,
+					`poster="` + m + `/p.jpg"`, `src="` + m + `/v.mp4"`, `data="` + m + `/o.svg"`,
+					`xlink:href="` + m + `/sprite.svg#i"`,
+					`href="` + m + `/q?a=1&amp;b=2"`,
+				} {
+					if keep && strings.Contains(want, "&#39;") {
+						want = `url('/s.png')` // an untouched tag keeps its own quoting
+					}
+					if !strings.Contains(body, want) {
+						missing = append(missing, want)
+					}
+				}
+				abs := `href="http://localhost:` + port + `/abs?q=1"`
+				if !keep {
+					abs = `href="` + m + `/abs?q=1"`
+				}
+				if !strings.Contains(body, abs) {
+					missing = append(missing, abs)
+				}
+				if len(missing) > 0 {
+					t.Errorf("%s: missing\n  %s\nfrom\n%s", p, strings.Join(missing, "\n  "), body)
+				}
+			}
+			css := get("/assets/site.css")
+			if want := `@import url("` + m + `/fonts.css"); .a{background:url( '` + m + `/x.png' )} .b{background:url(rel.png)}`; css != want {
+				t.Errorf("stylesheet = %q, want %q", css, want)
+			}
+		})
+	}
+}
+
+// A root app's modules import each other by their paths from its root, which
+// only an import map can put below the mount: the page is given one mapping
+// the root there, unless it has its own, which is given the mapping instead,
+// so the page never has two (which a browser may refuse).
+func TestPreviewMapsARootAppsModulesBelowItsMount(t *testing.T) {
+	s := newPreviewTestServer(t)
+	up := newPreviewUpstream(t, http.StatusOK, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		if r.URL.Path == "/own" {
+			_, _ = io.WriteString(w, `<!doctype html><script type="importmap">{"imports":{"react":"/node_modules/react.js","lit/":"https://cdn.example/lit/"},"scopes":{"/vendor/":{"a":"/vendor/a.js"}}}</script><script type="module">import "react"</script>`)
+			return
+		}
+		_, _ = io.WriteString(w, `<!doctype html><script type="module">import "/src/main.js"</script>`)
+	})
+	openPreview(t, s, up.port)
+	mount := previewPath(s, up.port, "")
+
+	maps := func(body string) []map[string]any {
+		var out []map[string]any
+		for _, m := range regexp.MustCompile(`(?s)<script type="importmap">(.*?)</script>`).FindAllStringSubmatch(body, -1) {
+			var v map[string]any
+			if err := json.Unmarshal([]byte(m[1]), &v); err != nil {
+				t.Fatalf("import map %q: %v", m[1], err)
+			}
+			out = append(out, v)
+		}
+		return out
+	}
+	root := map[string]any{"/": mount + "/", mount + "/": mount + "/"}
+
+	got := maps(previewGet(s, previewPath(s, up.port, "/page"), nil).Body.String())
+	if len(got) != 1 || !reflect.DeepEqual(got[0], map[string]any{"imports": root}) {
+		t.Errorf("page without a map: maps %v, want one of %v", got, root)
+	}
+
+	got = maps(previewGet(s, previewPath(s, up.port, "/own"), nil).Body.String())
+	want := map[string]any{
+		"imports": map[string]any{"react": mount + "/node_modules/react.js", "lit/": "https://cdn.example/lit/", "/": mount + "/", mount + "/": mount + "/"},
+		"scopes":  map[string]any{mount + "/vendor/": map[string]any{"a": mount + "/vendor/a.js"}},
+	}
+	if len(got) != 1 || !reflect.DeepEqual(got[0], want) {
+		t.Errorf("page with its own map: maps %v, want only %v", got, want)
+	}
+}
+
+// Anything ahead of the doctype puts a page in quirks mode, so the shim
+// follows the doctype, and whatever comments come before it.
+func TestPreviewShimFollowsTheDoctype(t *testing.T) {
+	s := newPreviewTestServer(t)
+	up := newPreviewUpstream(t, http.StatusOK, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = io.WriteString(w, "\ufeff<!-- built -->\n<!DOCTYPE html><title>x</title>")
+	})
+	openPreview(t, s, up.port)
+	body := previewGet(s, previewPath(s, up.port, "/page"), nil).Body.String()
+	if !strings.HasPrefix(body, "\ufeff<!-- built -->\n<!DOCTYPE html><script") || !strings.HasSuffix(body, "</script><title>x</title>") {
+		t.Errorf("page = %q, want the shim right after its doctype", body)
 	}
 }
 
@@ -470,6 +655,40 @@ func TestPreviewLocation(t *testing.T) {
 	} {
 		if got := previewLocation(c.loc, mount, 5173, c.keep); got != c.want {
 			t.Errorf("previewLocation(%q, keep=%v) = %q, want %q", c.loc, c.keep, got, c.want)
+		}
+	}
+}
+
+// Only a URL naming the app's own root is put below the mount: never one that
+// names another host however it is spelled ("//", "/\" — which a browser reads
+// as "//"), a relative one, one already below the mount, or something that is
+// not a web URL at all.
+func TestPreviewURLBelow(t *testing.T) {
+	const mount = "/p/k/preview/S/5173"
+	for _, c := range []struct{ in, want string }{
+		{"/", mount + "/"},
+		{"/a/b?c=1#d", mount + "/a/b?c=1#d"},
+		{"  /padded ", mount + "/padded"},
+		{"http://localhost:5173", mount + "/"},
+		{"HTTP://[::1]:5173/x#y", mount + "/x#y"},
+		{"http://localhost:5173" + mount + "/x", mount + "/x"},
+		{mount, mount},
+		{mount + "?q", mount + "?q"},
+		{mount + "x", mount + mount + "x"},
+		{"//cdn.example/x", "//cdn.example/x"},
+		{`/\cdn.example/x`, `/\cdn.example/x`},
+		{"relative", "relative"},
+		{"../up", "../up"},
+		{"#top", "#top"},
+		{"", ""},
+		{"https://example.com/x", "https://example.com/x"},
+		{"http://localhost:9999/x", "http://localhost:9999/x"},
+		{"data:text/plain,/x", "data:text/plain,/x"},
+		{"javascript:void('/x')", "javascript:void('/x')"},
+		{"mailto:a@example.com", "mailto:a@example.com"},
+	} {
+		if got := previewURLBelow(c.in, mount, 5173); got != c.want {
+			t.Errorf("previewURLBelow(%q) = %q, want %q", c.in, got, c.want)
 		}
 	}
 }

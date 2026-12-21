@@ -1146,7 +1146,7 @@
   "There is no such folder.": "[Ţĥéŕé îš ñö šûçĥ ƒöļðéŕ. ·······]",
   "These instructions were already loaded earlier in this conversation, so they weren’t added again.": "[Ţĥéšé îñšţŕûçţîöñš ŵéŕé åļŕéåðý ļöåðéð éåŕļîéŕ îñ ţĥîš çöñṽéŕšåţîöñ, šö ţĥéý ŵéŕéñ’ţ åððéð åĝåîñ. ····························]",
   "Thinking": "[Ţĥîñķîñĝ ···]",
-  "This app is served from the root of its port, so here its pages may load only in part. Start it with its base path set to {base}: for Vite, {flag}; for Next.js, the {setting} setting.": "[Ţĥîš åþþ îš šéŕṽéð ƒŕöɱ ţĥé ŕööţ öƒ îţš þöŕţ, šö ĥéŕé îţš þåĝéš ɱåý ļöåð öñļý îñ þåŕţ. Šţåŕţ îţ ŵîţĥ îţš ƀåšé þåţĥ šéţ ţö {base}: ƒöŕ Ṽîţé, {flag}; ƒöŕ Ñéẋţ.ĵš, ţĥé {setting} šéţţîñĝ. ··········································]",
+  "This app is served from the root of its port. Its pages load here, but a single-page app can’t route by path. To fix that, start it with its base path set to {base}: for Vite, {flag}; for Next.js, the {setting} setting.": "[Ţĥîš åþþ îš šéŕṽéð ƒŕöɱ ţĥé ŕööţ öƒ îţš þöŕţ. Îţš þåĝéš ļöåð ĥéŕé, ƀûţ å šîñĝļé-þåĝé åþþ çåñ’ţ ŕöûţé ƀý þåţĥ. Ţö ƒîẋ ţĥåţ, šţåŕţ îţ ŵîţĥ îţš ƀåšé þåţĥ šéţ ţö {base}: ƒöŕ Ṽîţé, {flag}; ƒöŕ Ñéẋţ.ĵš, ţĥé {setting} šéţţîñĝ. ···················································]",
   "This branch has no upstream: Publish pushes it to a remote": "[Ţĥîš ƀŕåñçĥ ĥåš ñö ûþšţŕéåɱ: Þûƀļîšĥ þûšĥéš îţ ţö å ŕéɱöţé ················]",
   "This conversation": "[Ţĥîš çöñṽéŕšåţîöñ ······]",
   "This file changed on disk while you were editing it.": "[Ţĥîš ƒîļé çĥåñĝéð öñ ðîšķ ŵĥîļé ýöû ŵéŕé éðîţîñĝ îţ. ···············]",

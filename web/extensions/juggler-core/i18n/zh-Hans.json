@@ -1110,7 +1110,7 @@
   "There is no record of what this is a copy of.": "没有记录这是什么的副本。",
   "There is no such folder.": "没有这样的文件夹。",
   "These instructions were already loaded earlier in this conversation, so they weren’t added again.": "这些指令在此对话中已更早加载过，因此未再次添加。",
-  "This app is served from the root of its port, so here its pages may load only in part. Start it with its base path set to {base}: for Vite, {flag}; for Next.js, the {setting} setting.": "此应用从其端口的根路径提供，因此在这里它的页面可能只能部分加载。请将其基础路径设为 {base} 后启动：Vite 用 {flag}；Next.js 用 {setting} 设置。",
+  "This app is served from the root of its port. Its pages load here, but a single-page app can’t route by path. To fix that, start it with its base path set to {base}: for Vite, {flag}; for Next.js, the {setting} setting.": "此应用从其端口的根路径提供。它的页面可以在这里加载，但单页应用无法按路径路由。如需解决，请将其基础路径设为 {base} 后启动：Vite 用 {flag}；Next.js 用 {setting} 设置。",
   "This branch has no upstream: Publish pushes it to a remote": "此分支没有上游：“发布”会将它推送到远程",
   "This conversation": "此对话",
   "This file changed on disk while you were editing it.": "在你编辑期间，此文件已在磁盘上被更改。",

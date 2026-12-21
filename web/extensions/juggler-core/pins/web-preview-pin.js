@@ -526,7 +526,7 @@ export class PreviewView {
     };
     const text = createElement('span', 'web-preview__hint-text');
     text.append(withNodes(t(
-      'This app is served from the root of its port, so here its pages may load only in part. Start it with its base path set to {base}: for Vite, {flag}; for Next.js, the {setting} setting.',
+      'This app is served from the root of its port. Its pages load here, but a single-page app can’t route by path. To fix that, start it with its base path set to {base}: for Vite, {flag}; for Next.js, the {setting} setting.',
       htmlSlots(values),
     ), values));
     const dismiss = /** @type {HTMLButtonElement} */ (createElement('button', 'btn btn-xs btn-ghost', t('Dismiss')));
@@ -546,8 +546,8 @@ export class PreviewView {
     frame.className = 'web-preview__frame';
     frame.setAttribute('sandbox', this.mode === 'direct' ? DIRECT_SANDBOX : PROXY_SANDBOX);
     frame.setAttribute('referrerpolicy', 'no-referrer');
-    // The route's script speaks only in a frame of this name (previewNavScript
-    // in cmd/juggler/server/preview.go), not in frames the app opens.
+    // The route's script speaks only in a frame of this name (installNav in
+    // cmd/juggler/server/preview-shim.js), not in frames the app opens.
     if (this.mode === 'proxy') frame.name = 'juggler-preview';
     // aria-label, not title: a title would hover as a tooltip over the page.
     frame.setAttribute('aria-label', t('Page on port {port}', { port: String(this.config.port) }));

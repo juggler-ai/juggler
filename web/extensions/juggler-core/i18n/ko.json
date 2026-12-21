@@ -1110,7 +1110,7 @@
   "There is no record of what this is a copy of.": "무엇의 복사본인지 기록이 없습니다.",
   "There is no such folder.": "해당 폴더가 없습니다.",
   "These instructions were already loaded earlier in this conversation, so they weren’t added again.": "이 지침은 이 대화에서 이미 로드되었으므로 다시 추가하지 않았습니다.",
-  "This app is served from the root of its port, so here its pages may load only in part. Start it with its base path set to {base}: for Vite, {flag}; for Next.js, the {setting} setting.": "이 앱은 포트의 루트에서 제공되므로 여기서는 페이지가 일부만 로드될 수 있습니다. 기본 경로를 {base}(으)로 설정해 시작하세요. Vite는 {flag}, Next.js는 {setting} 설정입니다.",
+  "This app is served from the root of its port. Its pages load here, but a single-page app can’t route by path. To fix that, start it with its base path set to {base}: for Vite, {flag}; for Next.js, the {setting} setting.": "이 앱은 포트의 루트에서 제공됩니다. 여기서도 페이지는 로드되지만 단일 페이지 앱은 경로로 라우팅할 수 없습니다. 해결하려면 기본 경로를 {base}(으)로 설정해 시작하세요. Vite는 {flag}, Next.js는 {setting} 설정입니다.",
   "This branch has no upstream: Publish pushes it to a remote": "이 브랜치에는 업스트림이 없습니다. 게시하면 원격으로 푸시됩니다",
   "This conversation": "이 대화",
   "This file changed on disk while you were editing it.": "편집하는 동안 이 파일이 디스크에서 변경되었습니다.",

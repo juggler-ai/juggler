@@ -1,0 +1,40 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Preview URL fixture</title>
+<!--
+  A page the Web preview pin's test frames through the server's preview route,
+  as an app served at the root of its port: its link names that root, which
+  the route puts below the preview's mount. Asked for with ?root=<its path
+  from the app's root>, it does what an app's scripts do with such URLs and
+  posts its parent what became of them: the page is sandboxed, so the test
+  cannot look for itself.
+-->
+<a id="static" href="/about">About</a>
+<script>
+  (async () => {
+    const params = new URLSearchParams(location.search);
+    if (!params.has('root')) return;
+    const out = {};
+    out.static = document.getElementById('static').getAttribute('href');
+    out.shimGone = !document.querySelector('script[data-juggler-preview]');
+    const a = document.createElement('a');
+    a.href = '/set-by-property';
+    out.property = a.getAttribute('href');
+    const img = document.createElement('img');
+    img.setAttribute('src', '/set-by-attribute.png');
+    out.attribute = img.getAttribute('src');
+    out.untouched = ['relative', 'https://example.com/x', '#top'].map((value) => {
+      a.href = value;
+      return a.getAttribute('href');
+    });
+    const box = document.createElement('div');
+    box.innerHTML = '<a href="/inserted">inserted</a>';
+    document.body.appendChild(box);
+    // After the observer that saw it go in.
+    await new Promise((resolve) => setTimeout(resolve));
+    out.inserted = box.firstElementChild.getAttribute('href');
+    const response = await fetch(params.get('root'));
+    out.fetched = response.ok ? new URL(response.url).pathname : `HTTP ${response.status}`;
+    parent.postMessage({ type: 'preview-urls', out }, '*');
+  })().catch((e) => parent.postMessage({ type: 'preview-urls', error: String(e) }, '*'));
+</script>

@@ -59,8 +59,8 @@ import (
 //     Origin: * on every response, and preflights answered here;
 //   - Sec-Fetch-Site says cross-site, which dev servers refuse as an attack on
 //     themselves: the fetch metadata is not forwarded;
-//   - document.cookie and Web Storage throw: previewShim gives the page
-//     in-memory stand-ins.
+//   - document.cookie and Web Storage throw: the shim (preview-shim.js) gives
+//     the page in-memory stand-ins.
 //
 // Every response is sandboxed by its own CSP too, so a preview opened in a tab
 // of its own is no less contained than the framed one.
@@ -82,8 +82,8 @@ const previewEnvVar = "JUGGLER_PREVIEW_PREFIX"
 // asks again.
 const previewProbeTimeout = 3 * time.Second
 
-// previewMaxHTML is the largest HTML page the proxy will rewrite to carry
-// previewShim. A larger one is passed through untouched.
+// previewMaxHTML is the largest page or style sheet the proxy will rewrite
+// (rewritePreviewBody). A larger one is passed through untouched.
 const previewMaxHTML = 16 << 20
 
 // previews is the session's web previews: its secret and the ports opened.
@@ -398,7 +398,7 @@ func scrubPreviewRequest(h http.Header) {
 	} {
 		h.Del(name)
 	}
-	// What previewShim's rewrite can read.
+	// What rewritePreviewBody can read.
 	if h.Get("Accept-Encoding") != "" {
 		h.Set("Accept-Encoding", "gzip")
 	}
@@ -422,8 +422,9 @@ func answerPreviewPreflight(w http.ResponseWriter, r *http.Request) {
 
 // shapePreviewResponse fits an app's response to being served at mount: open
 // to the app's own origin-less requests, sandboxed, telling no third party the
-// preview's address, with its redirects below the mount, and its pages
-// carrying previewShim.
+// preview's address, with its redirects below the mount, its pages carrying
+// the shim and, for an app served at its root, its pages and style sheets
+// naming URLs below the mount (preview_rewrite.go).
 func shapePreviewResponse(resp *http.Response, mount string, port int, keep bool) error {
 	h := resp.Header
 	h.Set("Access-Control-Allow-Origin", "*")
@@ -434,13 +435,21 @@ func shapePreviewResponse(resp *http.Response, mount string, port int, keep bool
 	if loc := h.Get("Location"); loc != "" {
 		h.Set("Location", previewLocation(loc, mount, port, keep))
 	}
-	if resp.StatusCode == http.StatusSwitchingProtocols {
+	switch resp.StatusCode {
+	case http.StatusSwitchingProtocols, http.StatusNoContent, http.StatusNotModified:
 		return nil
 	}
-	if !strings.HasPrefix(strings.ToLower(h.Get("Content-Type")), "text/html") {
+	if resp.Request != nil && resp.Request.Method == http.MethodHead {
 		return nil
 	}
-	return injectPreviewShim(resp)
+	contentType := strings.ToLower(h.Get("Content-Type"))
+	switch {
+	case strings.HasPrefix(contentType, "text/html"):
+		return rewritePreviewBody(resp, func(page []byte) []byte { return previewPage(page, mount, port, !keep) })
+	case !keep && strings.HasPrefix(contentType, "text/css"):
+		return rewritePreviewBody(resp, func(css []byte) []byte { return []byte(rewritePreviewCSS(string(css), mount, port)) })
+	}
+	return nil
 }
 
 // previewLocation is where a redirect from the app sends the viewer: the same
@@ -448,6 +457,9 @@ func shapePreviewResponse(resp *http.Response, mount string, port int, keep bool
 // includes the mount; one at its root is put below it. A redirect to anywhere
 // but the app itself is left alone.
 func previewLocation(loc, mount string, port int, keep bool) string {
+	if !keep {
+		return previewURLBelow(loc, mount, port)
+	}
 	u, err := url.Parse(loc)
 	if err != nil {
 		return loc
@@ -481,9 +493,11 @@ func isPreviewUpstream(host string, port int) bool {
 	return false
 }
 
-// injectPreviewShim puts previewShim at the start of an HTML response, ahead
-// of anything of the app's that could reach for the storage it replaces.
-func injectPreviewShim(resp *http.Response) error {
+// rewritePreviewBody replaces a response's body with what rewrite makes of
+// it, read whole: uncompressed or gzip (all the request offered the app), and
+// no larger than previewMaxHTML. One encoded any other way is passed through
+// untouched.
+func rewritePreviewBody(resp *http.Response, rewrite func([]byte) []byte) error {
 	body := resp.Body
 	if resp.ContentLength > previewMaxHTML {
 		return nil
@@ -507,9 +521,7 @@ func injectPreviewShim(resp *http.Response) error {
 	if len(page) > previewMaxHTML {
 		return fmt.Errorf("preview page larger than %d bytes", previewMaxHTML)
 	}
-	out := make([]byte, 0, len(previewShim)+len(page))
-	out = append(out, previewShim...)
-	out = append(out, page...)
+	out := rewrite(page)
 	resp.Body = io.NopCloser(bytes.NewReader(out))
 	resp.ContentLength = int64(len(out))
 	resp.Header.Set("Content-Length", strconv.Itoa(len(out)))
@@ -517,38 +529,6 @@ func injectPreviewShim(resp *http.Response) error {
 	resp.Header.Del("ETag")
 	return nil
 }
-
-// previewShim gives a previewed page in-memory stand-ins for document.cookie,
-// localStorage and sessionStorage, which throw in a sandboxed frame. It
-// replaces only what throws, so a page that has them (a tab of its own on a
-// browser that allows them) keeps the real ones. Nothing persists: a reload
-// starts the app afresh, as a private window would. It carries
-// previewNavScript too, which tells the pin where the page has got to.
-const previewShim = `<script>(()=>{const mk=()=>{const m=new Map();return{getItem:k=>m.has(String(k))?m.get(String(k)):null,setItem:(k,v)=>{m.set(String(k),String(v))},removeItem:k=>{m.delete(String(k))},clear:()=>{m.clear()},key:i=>[...m.keys()][i]??null,get length(){return m.size}}};` +
-	`for(const n of['localStorage','sessionStorage']){try{void window[n]}catch{Object.defineProperty(window,n,{value:mk(),configurable:true})}}` +
-	`let jar=new Map();try{void document.cookie}catch{Object.defineProperty(Document.prototype,'cookie',{configurable:true,get(){return[...jar].map(([k,v])=>k+'='+v).join('; ')},set(c){const kv=String(c).split(';')[0];const i=kv.indexOf('=');if(i<0)return;const k=kv.slice(0,i).trim();if(/max-age=0|expires=thu, 01 jan 1970/i.test(c))jar.delete(k);else jar.set(k,kv.slice(i+1))}})}})();` +
-	previewNavScript + `</script>`
-
-// previewNavScript lets the Web preview pin follow a previewed page and move it
-// back and forward. It speaks only in the pin's own frame — the one named
-// "juggler-preview" — and not in frames the app opens inside it.
-//
-//   - It tells the pin the page's path whenever it changes: on loading, on
-//     pushState and replaceState (marked replace, which renames the pin's
-//     entry rather than adding one), and on popstate and hashchange.
-//   - Asked by the pin to traverse to a path, it goes there by the frame's own
-//     history when the entry that far away is that path — so a single-page
-//     app keeps its state — and otherwise loads it in place, with no new entry.
-//
-// It never reads anything the pin sends but a path on this same origin.
-const previewNavScript = `(()=>{if(window.name!=='juggler-preview'||window.parent===window)return;` +
-	`const here=()=>location.pathname+location.search+location.hash;let last='';` +
-	`const tell=(replace)=>{const h=here();if(h===last)return;last=h;parent.postMessage({type:'juggler-preview:location',href:h,replace:!!replace},'*')};` +
-	`for(const k of['pushState','replaceState']){const f=history[k];history[k]=function(...a){const r=f.apply(this,a);tell(k==='replaceState');return r}}` +
-	`addEventListener('popstate',()=>tell());addEventListener('hashchange',()=>tell());` +
-	`addEventListener('message',e=>{const d=e.data;if(e.source!==parent||!d||d.type!=='juggler-preview:traverse'||typeof d.href!=='string'||!/^\/(?![/\\])/.test(d.href))return;` +
-	`try{const n=window.navigation,cur=n&&n.currentEntry,to=cur&&n.entries()[cur.index+(d.delta|0)];if(to){const u=new URL(to.url);if(u.pathname+u.search+u.hash===d.href){n.traverseTo(to.key);return}}}catch{}` +
-	`location.replace(d.href)});tell()})();`
 
 // setupPreviewRoutes registers the web previews: the pin's open and close
 // (token-gated, under /api), and the previews themselves, which carry their

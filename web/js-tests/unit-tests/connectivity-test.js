@@ -1089,6 +1089,38 @@ export async function runTests(_ctx) {
     });
   });
 
+  await run('a serve still running stays shown, its link followable, until it ends', async () => {
+    const link = 'https://login.tailscale.com/f/serve?node=n1';
+    const base = {
+      installed: true, running: true, login: 'owner@example.com', name: 'mac.tail1234.ts.net', port: 3939,
+      command: 'tailscale serve --bg 3939', owner: true,
+    };
+    const state = {
+      exposure: true, lan: { enabled: false, urls: [] }, tunnel: { modes: [], running: null }, devices: [],
+      tailscale: { ...base, servePending: true, serveOutput: `To enable, visit:\n\n  ${link}` },
+    };
+    await withRoutes(state, async () => {
+      const { el, tab } = await mountWith({ clientCount: 1, clients: [], exposure: true });
+      try {
+        const row = /** @type {HTMLElement} */ (el.querySelector('#connectivity-access-section .connectivity-tailscale'));
+        await tab.refreshConnectivity();
+        assert((row.textContent || '').includes('tailscale serve is still running'), `no running note: ${row.textContent}`);
+        const a = /** @type {HTMLAnchorElement|null} */ (row.querySelector('.connectivity-serve-output a'));
+        assert(a?.href === link, `the link is not followable: ${row.querySelector('.connectivity-serve-output')?.innerHTML}`);
+        assert(/** @type {HTMLButtonElement} */ (button(row, 'Run it'))?.disabled === true, 'Run it can start a second serve');
+
+        state.tailscale = { ...base, serveError: 'serve: HTTPS is disabled' };
+        await tab.refreshConnectivity();
+        const now = /** @type {HTMLElement} */ (el.querySelector('#connectivity-access-section .connectivity-tailscale'));
+        assert(now.querySelector('.connectivity-serve-error')?.textContent === 'tailscale serve failed: serve: HTTPS is disabled', `no failure: ${now.textContent}`);
+        assert(!now.querySelector('.connectivity-serve-output'), 'the ended serve still shows as running');
+        assert(/** @type {HTMLButtonElement} */ (button(now, 'Run it'))?.disabled === false, 'Run it stays off after serve ended');
+      } finally {
+        el.remove();
+      }
+    });
+  });
+
   await run('Who can connect lists the paired devices and this machine\'s Tailscale', async () => {
     const tailscale = {
       installed: true, running: true, login: 'owner@example.com', name: 'mac.tail1234.ts.net', port: 4000,

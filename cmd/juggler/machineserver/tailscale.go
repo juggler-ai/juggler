@@ -95,12 +95,29 @@ type tailscale struct {
 	// owner is connectivity.tailscaleOwner: whether the owner's own login is
 	// let in without pairing.
 	owner atomic.Bool
+	// serveRun is the last `tailscale serve` this server ran, while it runs
+	// and once it has ended; nil before any.
+	serveRun atomic.Pointer[serveRun]
+	// serveWait is how long running serve waits for it to end before
+	// answering (tailscaleServeWait).
+	serveWait time.Duration
+}
+
+// serveRun is one `tailscale serve --bg` this server ran.
+type serveRun struct {
+	// out is what it has printed.
+	out *lockedBuffer
+	// done is closed once it has ended and Tailscale has been read again.
+	done chan struct{}
+	// failed is what it said when it failed, "" for none; set before done
+	// closes.
+	failed string
 }
 
 // newTailscale is the Tailscale of a server asking run, with the owner let in
 // when owner is set.
 func newTailscale(run tailscaleCLI, owner bool) *tailscale {
-	ts := &tailscale{run: run}
+	ts := &tailscale{run: run, serveWait: tailscaleServeWait}
 	ts.owner.Store(owner)
 	return ts
 }
@@ -415,11 +432,14 @@ type tailscaleView struct {
 	Command string `json:"command"`
 	// Owner is the switch: the owner's own login let in without pairing.
 	Owner bool `json:"owner"`
-	// ServePending is serve still running when POST .../serve answered,
-	// having printed ServeOutput: on a tailnet where serve is not yet
-	// enabled, a link to enable it.
+	// ServePending is the serve this server ran still running, having
+	// printed ServeOutput: on a tailnet where serve is not yet enabled, a
+	// link to enable it, which serve waits for someone to follow.
 	ServePending bool   `json:"servePending,omitempty"`
 	ServeOutput  string `json:"serveOutput,omitempty"`
+	// ServeError is what the serve this server last ran said when it failed,
+	// while serve does not publish this server.
+	ServeError string `json:"serveError,omitempty"`
 }
 
 // tailscaleState is this machine's Tailscale as it stands.
@@ -442,7 +462,48 @@ func (s *Server) tailscaleState() tailscaleView {
 		v.Serving = *serving
 		v.ServingQR = newPageLink(*serving).QR
 	}
+	if run := ts.serveRun.Load(); run != nil && v.Serving == "" {
+		select {
+		case <-run.done:
+			v.ServeError = run.failed
+		default:
+			v.ServePending, v.ServeOutput = true, strings.TrimSpace(run.out.String())
+		}
+	}
 	return v
+}
+
+// startServe runs `tailscale serve --bg <port>`, unless the serve it ran
+// last is still running, and is the run either way. Once serve ends,
+// Tailscale is read again, so where it publishes this server is seen.
+func (s *Server) startServe(port string) *serveRun {
+	ts := s.tailscale
+	for {
+		last := ts.serveRun.Load()
+		if last != nil {
+			select {
+			case <-last.done:
+			default:
+				return last
+			}
+		}
+		run := &serveRun{out: &lockedBuffer{lock: make(chan struct{}, 1)}, done: make(chan struct{})}
+		if !ts.serveRun.CompareAndSwap(last, run) {
+			continue
+		}
+		go func() {
+			defer close(run.done)
+			if err := ts.run(s.lifetime(), run.out, run.out, "serve", "--bg", port); err != nil {
+				run.failed = strings.TrimSpace(run.out.String())
+				if errors.Is(err, errNoTailscale) || run.failed == "" {
+					run.failed = err.Error()
+				}
+				jlog.Info("[machineserver] tailscale serve --bg %s failed: %s", port, run.failed)
+			}
+			s.refreshTailscale(s.lifetime())
+		}()
+		return run
+	}
 }
 
 // handleGetTailscale serves this machine's Tailscale. GET
@@ -481,10 +542,12 @@ func (s *Server) handleSetTailscale(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleRunTailscaleServe runs `tailscale serve --bg <port>` on this machine,
-// publishing this server on its tailnet name, and answers with Tailscale as
-// it then stands. When serve has not finished within tailscaleServeWait it
-// answers with what serve printed so far (ServePending), and serve carries
-// on; the next read of Tailscale sees what it did. POST
+// publishing this server on its tailnet name, unless the serve it ran last is
+// still running, and answers with Tailscale as it then stands, how serve
+// ended included (ServeError). A serve not ended within serveWait — one
+// waiting for the user to follow the link it printed — is answered as
+// running, 202, and carries on; every read of Tailscale shows it running,
+// with what it has printed, until it ends (tailscaleState). POST
 // /api/server/tailscale/serve; this machine only (localOnly).
 func (s *Server) handleRunTailscaleServe(w http.ResponseWriter, r *http.Request) {
 	ts := s.tailscale
@@ -493,30 +556,14 @@ func (s *Server) handleRunTailscaleServe(w http.ResponseWriter, r *http.Request)
 		writeMessageError(w, http.StatusConflict, msg.New("Tailscale cannot be reached from this server."))
 		return
 	}
-	out := &lockedBuffer{lock: make(chan struct{}, 1)}
-	finished := make(chan error, 1)
-	go func() {
-		err := ts.run(s.lifetime(), out, out, "serve", "--bg", port)
-		s.refreshTailscale(s.lifetime())
-		finished <- err
-	}()
-	wait := time.NewTimer(tailscaleServeWait)
+	run := s.startServe(port)
+	wait := time.NewTimer(ts.serveWait)
 	defer wait.Stop()
 	select {
-	case err := <-finished:
-		if err != nil {
-			said := strings.TrimSpace(out.String())
-			if errors.Is(err, errNoTailscale) || said == "" {
-				said = err.Error()
-			}
-			writeMessageError(w, http.StatusBadGateway, msg.New("tailscale serve failed: {error}", "error", said))
-			return
-		}
+	case <-run.done:
 		writeJSON(w, http.StatusOK, s.tailscaleState())
 	case <-wait.C:
-		v := s.tailscaleState()
-		v.ServePending, v.ServeOutput = true, strings.TrimSpace(out.String())
-		writeJSON(w, http.StatusAccepted, v)
+		writeJSON(w, http.StatusAccepted, s.tailscaleState())
 	case <-r.Context().Done():
 	}
 }

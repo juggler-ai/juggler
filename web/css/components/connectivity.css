@@ -350,6 +350,13 @@
     white-space: pre-wrap;
 }
 
+/* How the serve this server last ran failed. */
+.connectivity-serve-error {
+    grid-column: 1 / -1;
+    color: var(--danger);
+    font-size: var(--font-size-sm);
+}
+
 /* Too narrow for the QR and its address side by side. */
 @media (width <= 36rem) {
     .connectivity-address {

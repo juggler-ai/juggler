@@ -2576,6 +2576,7 @@
   "switch here": "여기서 전환",
   "tailscale serve could not be run.": "tailscale serve를 실행할 수 없습니다.",
   "tailscale serve failed: {error}": "tailscale serve 실패: {error}",
+  "tailscale serve is still running. If it gives a link, open it to finish; this updates by itself once serve is done.": "tailscale serve가 아직 실행 중입니다. 링크가 표시되면 열어서 완료하세요. serve가 끝나면 이 표시는 자동으로 업데이트됩니다.",
   "tap to relaunch": "탭하여 다시 시작",
   "tap to retry": "탭하여 다시 시도",
   "target must be \"juggler\" or \"agents\"": "대상은 \"juggler\" 또는 \"agents\"여야 합니다",

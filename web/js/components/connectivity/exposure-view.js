@@ -184,9 +184,11 @@ const LOCAL_NETWORK_SETTINGS_URL = 'x-apple.systempreferences:com.apple.preferen
  * @property {number} port - The port this server listens on
  * @property {string} command - The command that publishes it with serve
  * @property {boolean} owner - The owner's own login comes in without pairing
- * @property {boolean} [servePending] - Serve was still running when the run answered
- * @property {string} [serveOutput] - What it had printed: on a tailnet where
+ * @property {boolean} [servePending] - The serve this server ran is still running
+ * @property {string} [serveOutput] - What it has printed: on a tailnet where
  *   serve is not enabled yet, a link to enable it
+ * @property {string} [serveError] - What the serve this server last ran said
+ *   when it failed, while serve does not publish this server
  */
 
 /**
@@ -1595,12 +1597,14 @@ export class ExposureView {
     if (ts.running && ts.login && !ts.serving && ts.port !== USUAL_PORT) {
       row.appendChild(noteLine(t('This server is on port {port}, not {usual}. Serve forwards to the port in the command, so run it again if the server starts on another port.', { port: String(ts.port), usual: String(USUAL_PORT) })));
     }
-    if (!ts.serving && ts.servePending && ts.serveOutput) {
-      row.appendChild(noteLine(t('Tailscale is waiting. It said:')));
-      const said = document.createElement('code');
-      said.className = 'connectivity-command connectivity-serve-output';
-      said.textContent = ts.serveOutput;
-      row.appendChild(said);
+    if (!ts.serving && ts.servePending) {
+      row.appendChild(noteLine(t('tailscale serve is still running. If it gives a link, open it to finish; this updates by itself once serve is done.')));
+      if (ts.serveOutput) {
+        row.appendChild(noteLine(t('Tailscale is waiting. It said:')));
+        row.appendChild(this._serveOutput(ts.serveOutput));
+      }
+    } else if (!ts.serving && ts.serveError) {
+      row.appendChild(noteLine(t('tailscale serve failed: {error}', { error: ts.serveError }), 'connectivity-serve-error'));
     }
     if (ts.serving) {
       const addresses = document.createElement('div');
@@ -1631,10 +1635,45 @@ export class ExposureView {
       const button = smallButton(t('Run it'), () => {
         this.pending = this._changeAccess(() => run(), t('tailscale serve could not be run.'));
       });
-      button.disabled = this._accessBusy;
+      button.disabled = this._accessBusy || !!ts.servePending;
       command.append(button);
     }
     return command;
+  }
+
+  /**
+   * What a running serve has printed, its links followable: on a tailnet
+   * where serve is not yet enabled, the one that enables it.
+   * @private
+   * @param {string} text
+   * @returns {HTMLElement} The output.
+   */
+  _serveOutput(text) {
+    const said = document.createElement('code');
+    said.className = 'connectivity-command connectivity-serve-output';
+    const open = this._openAddress;
+    let at = 0;
+    for (const m of text.matchAll(/https:\/\/\S+/g)) {
+      const start = m.index ?? 0;
+      said.append(text.slice(at, start));
+      const url = m[0];
+      const link = document.createElement('a');
+      link.className = 'connectivity-settings-link';
+      link.href = url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = url;
+      if (open) {
+        link.addEventListener('click', (event) => {
+          event.preventDefault();
+          open(url);
+        });
+      }
+      said.append(link);
+      at = start + url.length;
+    }
+    said.append(text.slice(at));
+    return said;
   }
 
   /**

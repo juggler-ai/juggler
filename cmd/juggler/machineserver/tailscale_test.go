@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"juggler/cmd/juggler/core"
 	"juggler/cmd/juggler/remoteauth"
@@ -45,12 +46,24 @@ func tailscaleStatus(login string, tags ...string) string {
 
 // fakeTailscale is the Tailscale CLI for a test: status answers
 // `status --json` (an error, when it holds "!"), serve answers `serve status
-// --json`, and every call is recorded.
+// --json`, hold, when set, holds up `serve --bg`, and every call is recorded.
 type fakeTailscale struct {
 	status atomic.Pointer[string]
 	serve  atomic.Pointer[string]
+	hold   atomic.Pointer[serveHold]
 	calls  atomic.Pointer[[][]string]
 }
+
+// serveHold is a `serve --bg` waiting, as on a tailnet where serve is not yet
+// enabled: it prints serveEnableLink, closes printed, and finishes with what
+// release sends.
+type serveHold struct {
+	printed chan struct{}
+	release chan error
+}
+
+// serveEnableLink is what a held serve prints.
+const serveEnableLink = "Serve is not enabled on your tailnet.\nTo enable, visit:\n\n         https://login.tailscale.com/f/serve?node=n1"
 
 func newFakeTailscale(status string) *fakeTailscale {
 	f := &fakeTailscale{}
@@ -76,6 +89,11 @@ func (f *fakeTailscale) run(_ context.Context, stdout, _ io.Writer, args ...stri
 	case "serve status --json":
 		_, err := io.WriteString(stdout, *f.serve.Load())
 		return err
+	}
+	if hold := f.hold.Load(); hold != nil && args[0] == "serve" {
+		_, _ = io.WriteString(stdout, serveEnableLink)
+		close(hold.printed)
+		return <-hold.release
 	}
 	return nil
 }
@@ -315,6 +333,61 @@ func TestTheTailscaleOwnerSwitchIsThisMachines(t *testing.T) {
 	}
 	if !slices.ContainsFunc(*fake.calls.Load(), func(args []string) bool { return slices.Equal(args, []string{"serve", "--bg", "3939"}) }) {
 		t.Errorf("POST serve ran %v; want tailscale serve --bg 3939", *fake.calls.Load())
+	}
+}
+
+// TestAServeStillRunningIsShownUntilItEnds: a serve that outlives the run's
+// answer — one waiting for the user to enable serve on their tailnet — shows
+// as running, with what it printed, in every read of Tailscale until it ends,
+// not only in the answer to the click; running serve again meanwhile starts
+// no second one; and how it ended shows after: a failure, with what it said,
+// until serve publishes the server.
+func TestAServeStillRunningIsShownUntilItEnds(t *testing.T) {
+	userpathstest.Isolate(t)
+	s, h, fake := tailscaleServer(t, tailscaleStatus(tsOwner))
+	s.addr = "127.0.0.1:3939"
+	view := func(rec *httptest.ResponseRecorder) tailscaleView {
+		t.Helper()
+		var v tailscaleView
+		if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
+			t.Fatalf("decoding %d %s: %v", rec.Code, rec.Body, err)
+		}
+		return v
+	}
+	get := func() tailscaleView {
+		t.Helper()
+		return view(call(h, "", "GET", "/api/server/tailscale", "", true, nil))
+	}
+	serves := func() int {
+		return len(slices.DeleteFunc(slices.Clone(*fake.calls.Load()), func(args []string) bool { return !slices.Equal(args, []string{"serve", "--bg", "3939"}) }))
+	}
+	hold := &serveHold{printed: make(chan struct{}), release: make(chan error)}
+	fake.hold.Store(hold)
+	s.tailscale.serveWait = 0
+
+	if rec := call(h, "", "POST", "/api/server/tailscale/serve", "", true, nil); rec.Code != http.StatusAccepted || !view(rec).ServePending {
+		t.Fatalf("POST serve, serve held: %d %s; want 202, pending", rec.Code, rec.Body)
+	}
+	<-hold.printed
+	if v := get(); !v.ServePending || v.ServeOutput != serveEnableLink {
+		t.Errorf("GET while serve waits: pending %v, output %q; want pending, with the link it printed", v.ServePending, v.ServeOutput)
+	}
+	if rec := call(h, "", "POST", "/api/server/tailscale/serve", "", true, nil); rec.Code != http.StatusAccepted || !view(rec).ServePending || serves() != 1 {
+		t.Errorf("POST serve again while it waits: %d %s, serve run %d times; want 202, pending, run once", rec.Code, rec.Body, serves())
+	}
+
+	run := s.tailscale.serveRun.Load()
+	hold.release <- errors.New("exit status 1")
+	<-run.done
+	if v := get(); v.ServePending || v.ServeOutput != "" || v.ServeError != serveEnableLink {
+		t.Errorf("GET after serve failed: pending %v, output %q, error %q; want what it said as the error", v.ServePending, v.ServeOutput, v.ServeError)
+	}
+
+	fake.hold.Store(nil)
+	fake.serve.Store(ptr(`{"Web":{"` + tsName + `:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:3939"}}}}}`))
+	s.tailscale.serveWait = time.Minute
+	if rec := call(h, "", "POST", "/api/server/tailscale/serve", "", true, nil); rec.Code != http.StatusOK || view(rec).Serving != "https://"+tsName+"/" || view(rec).ServeError != "" || serves() != 2 {
+		t.Errorf("POST serve once enabled: %d %s, serve run %d times; want 200, serving, no error, a second run", rec.Code, rec.Body, serves())
 	}
 }
 

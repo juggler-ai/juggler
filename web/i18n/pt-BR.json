@@ -2576,6 +2576,7 @@
   "switch here": "trocar aqui",
   "tailscale serve could not be run.": "Não foi possível executar o tailscale serve.",
   "tailscale serve failed: {error}": "tailscale serve falhou: {error}",
+  "tailscale serve is still running. If it gives a link, open it to finish; this updates by itself once serve is done.": "O tailscale serve ainda está em execução. Se ele mostrar um link, abra-o para concluir; isto se atualiza sozinho quando o serve terminar.",
   "tap to relaunch": "toque para reiniciar",
   "tap to retry": "toque para tentar novamente",
   "target must be \"juggler\" or \"agents\"": "o destino deve ser “juggler” ou “agents”",

@@ -657,7 +657,8 @@
 				"connectivity-device-info",
 				"connectivity-devices-empty",
 				"connectivity-tailscale-command",
-				"connectivity-serve-output"
+				"connectivity-serve-output",
+				"connectivity-serve-error"
 			]
 		},
 		{

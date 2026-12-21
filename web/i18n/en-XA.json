@@ -2576,6 +2576,7 @@
   "switch here": "[šŵîţçĥ ĥéŕé ····]",
   "tailscale serve could not be run.": "[ţåîļšçåļé šéŕṽé çöûļð ñöţ ƀé ŕûñ. ·········]",
   "tailscale serve failed: {error}": "[ţåîļšçåļé šéŕṽé ƒåîļéð: {error} ·······]",
+  "tailscale serve is still running. If it gives a link, open it to finish; this updates by itself once serve is done.": "[ţåîļšçåļé šéŕṽé îš šţîļļ ŕûññîñĝ. Îƒ îţ ĝîṽéš å ļîñķ, öþéñ îţ ţö ƒîñîšĥ; ţĥîš ûþðåţéš ƀý îţšéļƒ öñçé šéŕṽé îš ðöñé. ·······························]",
   "tap to relaunch": "[ţåþ ţö ŕéļåûñçĥ ·····]",
   "tap to retry": "[ţåþ ţö ŕéţŕý ····]",
   "target must be \"juggler\" or \"agents\"": "[ţåŕĝéţ ɱûšţ ƀé \"ĵûĝĝļéŕ\" öŕ \"åĝéñţš\" ·········]",

@@ -6,6 +6,8 @@ the current release). The project follows semantic versioning.
 
 ## [Unreleased]
 
+- Fixed GitHub pin's Refresh leaving an open run's jobs out of date
+
 ## [0.9.0] - 2026-12-21
 
 - LaTeX math in replies renders as formulas: `$…$`, `$$…$$`, `\(…\)` and `\[…\]`

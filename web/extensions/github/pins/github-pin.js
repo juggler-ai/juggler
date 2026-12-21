@@ -509,8 +509,9 @@ function renderBody(text) {
  *
  * It reads when mounted, when the followed workspace moves, when the kind or
  * the search changes, on Refresh, and on coming back into sight after a
- * minute out of it. Nothing polls. Each read supersedes the one before it,
- * which is aborted. A list is at most the fifty newest (the tool's limit), so
+ * minute out of it. Nothing polls. Each read of the list reads the open item
+ * again too, so an open run's jobs are as fresh as the list above them. Each
+ * read supersedes the one before it, which is aborted. A list is at most the fifty newest (the tool's limit), so
  * every row is drawn; a search reaches the rest of the issues and pull
  * requests, and filters the runs listed.
  * @class
@@ -766,7 +767,13 @@ class GitHubPin extends PinboardItemType {
         listWorkspace = at;
         status = 'ready';
         readAt = Date.now();
-        if (open && !details.has(open)) void readItem(open);
+        // What was read of an item is as old as the list it came under: the
+        // open one is read again with the list, and the rest are read when
+        // next opened.
+        for (const number of [...details.keys()]) {
+          if (number !== open) details.delete(number);
+        }
+        if (open) void readItem(open);
       } catch (err) {
         if (listRead !== ac || ac.signal.aborted) return;
         const code = /** @type {{code?: string}} */ (err ?? {}).code ?? '';
@@ -780,7 +787,8 @@ class GitHubPin extends PinboardItemType {
     };
 
     /**
-     * Read one item's detail, superseding any item read still out.
+     * Read one item's detail, superseding any item read still out. A detail
+     * already read stays on screen until the new one replaces it.
      * @param {number} number - The item.
      * @returns {Promise<void>}
      */
@@ -788,8 +796,10 @@ class GitHubPin extends PinboardItemType {
       itemRead?.abort();
       const ac = readController();
       itemRead = ac;
-      details.set(number, { phase: 'reading' });
-      draw();
+      if (details.get(number)?.phase !== 'read') {
+        details.set(number, { phase: 'reading' });
+        draw();
+      }
       try {
         const answer = /** @type {GitHubItem} */ (await services.ops.client(
           'github', 'item', { kind, number, ...(repoPath ? { repo: repoPath } : {}) }, { workspace, signal: ac.signal },

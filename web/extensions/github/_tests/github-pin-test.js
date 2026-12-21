@@ -93,7 +93,7 @@ export async function runTests() {
     const saved = [];
     /** @type {Set<() => void>} */
     const workspaceListeners = new Set();
-    const state = { followed };
+    const state = { followed, deploy: 'pending' };
     const pin = new GitHubPin();
     const controller = /** @type {any} */ (pin.mount(body, /** @type {any} */ ({
       pin: { id: 'pin_github', type: 'github', config: pin.normalizeConfig(config) },
@@ -119,7 +119,7 @@ export async function runTests() {
               return { repo: ACME, item, body: '', state: 'completed', checks: [
                 { name: 'unit tests', state: 'fail', url: 'https://github.com/acme/widgets/actions/runs/1/job/61', job: 61 },
                 { name: 'lint', state: 'pass', url: 'https://github.com/acme/widgets/actions/runs/1/job/62', job: 62 },
-                { name: 'deploy', state: 'pending', url: 'https://github.com/acme/widgets/actions/runs/1/job/63', job: 63 },
+                { name: 'deploy', state: state.deploy, url: 'https://github.com/acme/widgets/actions/runs/1/job/63', job: 63 },
               ] };
             }
             const item = [...ISSUES, ...PRS].find((i) => i.number === params.number);
@@ -150,6 +150,10 @@ export async function runTests() {
       follow(/** @type {string} */ id) {
         state.followed = id;
         for (const listener of [...workspaceListeners]) listener();
+      },
+      /** Every run's deploy job finishes, on GitHub: the pin learns of it only by reading again. */
+      finishDeploy() {
+        state.deploy = 'pass';
       },
       teardown() {
         abort.abort();
@@ -298,6 +302,37 @@ export async function runTests() {
       const wantJob = handoffMessage({ kind: 'runs', verb: 'ci-fix', repo: ACME, item: /** @type {any} */ (RUNS[0]), job });
       assert(m.started[1].message === wantJob, `job message:\n${m.started[1].message}\nwant:\n${wantJob}`);
       assert(m.started[1].name === 'CI #745 unit tests', `job conversation named ${m.started[1].name}`);
+    } finally {
+      m.teardown();
+    }
+  });
+
+  await test('Refresh reads the open run\u2019s jobs again, and forgets those of runs not open', async () => {
+    const m = mount({ config: { kind: 'runs', number: 50495514768 } });
+    try {
+      const detailOf = (/** @type {number} */ n) => m.body.querySelector(`.github-pin__detail[data-number="${n}"]`);
+      await waitFor(() => detailOf(50495514768)?.querySelector('.github-pin__checks[data-checks="pending"]'), 'the open run\u2019s deploy job, still running');
+      // Another run read, then closed again: what was read of it goes stale too.
+      /** @type {HTMLButtonElement|null} */ ((await rowFor(m.body, 50495308561)).querySelector('.github-pin__toggle'))?.click();
+      await waitFor(() => detailOf(50495308561)?.querySelector('.github-pin__job-ask'), 'the other run opened on its jobs');
+      /** @type {HTMLButtonElement|null} */ ((await rowFor(m.body, 50495308561)).querySelector('.github-pin__toggle'))?.click();
+      /** @type {HTMLButtonElement|null} */ ((await rowFor(m.body, 50495514768)).querySelector('.github-pin__toggle'))?.click();
+      await waitFor(() => detailOf(50495514768)?.querySelector('.github-pin__job-ask[data-job="61"]'), 'the first run open again');
+
+      m.finishDeploy();
+      const itemReads = () => m.calls.filter((/** @type {any} */ c) => c.op === 'item').length;
+      const before = itemReads();
+      /** @type {HTMLButtonElement|null} */ (m.body.querySelector('.github-pin__refresh'))?.click();
+      // Until the new answer lands, the jobs already read stay on screen.
+      assert(!!detailOf(50495514768)?.querySelector('.github-pin__check-list'), 'Refresh blanked the open run while reading it again');
+      await waitFor(() => detailOf(50495514768)?.querySelector('.github-pin__job-ask[data-job="63"]'),
+        () => `the finished deploy job to offer an agent after Refresh; item reads ${before} → ${itemReads()}`);
+      assert(!detailOf(50495514768)?.querySelector('.github-pin__checks[data-checks="pending"]'), 'a job still shows as running after Refresh');
+
+      const readsOfOther = () => m.calls.filter((/** @type {any} */ c) => c.op === 'item' && c.params.number === 50495308561).length;
+      const otherBefore = readsOfOther();
+      /** @type {HTMLButtonElement|null} */ ((await rowFor(m.body, 50495308561)).querySelector('.github-pin__toggle'))?.click();
+      await waitFor(() => readsOfOther() > otherBefore, 'the other run to be read again once opened after Refresh');
     } finally {
       m.teardown();
     }

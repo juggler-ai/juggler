@@ -858,7 +858,8 @@ function groupByConversation(tasks) {
  * Above the list is the machine those tasks run on — the server's, which for a
  * window on another computer is the remote one: what it is, and how busy its
  * CPU, memory, the project's disk and its network are. It is read every few
- * seconds only while the pin is open and the window visible.
+ * seconds only while the window is visible and the pin is open, or was within
+ * the span its graphs cover, so a look at another pin does not wipe them.
  * @class
  * @augments PinboardItemType
  */

@@ -586,16 +586,39 @@ export async function runTests() {
       assert(machineReader.history.length === 1, `expected the reading kept for the graphs, got ${machineReader.history.length}`);
     } finally {
       unwatch();
+      machineReader.stop();
       op.restore();
     }
   });
 
-  await run('when the last watcher leaves, reading stops and a late answer is not kept', async () => {
+  await run('the last watcher leaving keeps the graphs going, so a watcher back soon has them whole', async () => {
+    const op = stubMachine();
+    let told = 0;
+    const unwatch = machineReader.watch(() => { told++; });
+    try {
+      op.answer({ os: 'linux', arch: 'amd64', cpus: 4, cpuPercent: 10 });
+      await waitFor(() => told === 1, 'the watcher to hear the reading');
+      unwatch();
+      assert(machineReader.timer !== null, 'reading should carry on after the last watcher leaves');
+      assert(machineReader.history.length === 1, `the graphs were forgotten on leaving: ${machineReader.history.length}`);
+      assert(machineReader.status?.cpus === 4, 'the last reading was forgotten on leaving');
+      const again = machineReader.watch(() => {});
+      again();
+      assert(op.calls === 1, `a watcher coming back must not ask again at once, got ${op.calls}`);
+      assert(machineReader.history.length === 1, 'a watcher coming back must find the graphs as they were');
+    } finally {
+      machineReader.stop();
+      op.restore();
+    }
+  });
+
+  await run('when reading stops, nothing is kept and a late answer is not either', async () => {
     const op = stubMachine();
     const unwatch = machineReader.watch(() => {});
     try {
       unwatch();
-      assert(machineReader.timer === null, 'nothing should be scheduled with nobody watching');
+      machineReader.stop();
+      assert(machineReader.timer === null, 'nothing should be scheduled once reading stops');
       op.answer({ os: 'linux', arch: 'amd64', cpus: 4 });
       await new Promise((resolve) => setTimeout(resolve, 0));
       assert(machineReader.status === null, `a reading nobody waited for was kept: ${JSON.stringify(machineReader.status)}`);
@@ -629,6 +652,7 @@ export async function runTests() {
       assert(op.calls === 0, `a hidden window read the machine ${op.calls} time(s)`);
     } finally {
       unwatch();
+      machineReader.stop();
       op.restore();
     }
   });

@@ -394,11 +394,19 @@ const MACHINE_HISTORY = 60;
 const MACHINE_HISTORY_GAP_MS = 10 * MACHINE_POLL_MS;
 
 /**
+ * How long reading carries on after the last watcher leaves: the span the
+ * history covers. The board tears a pin down whenever another is shown, so
+ * without it a glance at another pin would wipe the graphs; past it, nothing
+ * read before leaving would still be on them.
+ */
+const MACHINE_LINGER_MS = MACHINE_HISTORY * MACHINE_POLL_MS;
+
+/**
  * The server's machine, as last read: one reader for the window, however many
- * surfaces watch it. It reads only while something watches and the document is
- * visible — figures nobody can see are not worth a request every few seconds —
- * and reads at once when the document comes back. What was read is forgotten
- * when the last watcher leaves.
+ * surfaces watch it. It reads only while something watches, or watched within
+ * the history's span, and the document is visible — figures nobody can see
+ * are not worth a request every few seconds — and reads at once when the
+ * document comes back. What was read is forgotten when it stops.
  */
 export const machineReader = {
   /** @type {import('juggler/services').MachineStatus|null} */
@@ -410,6 +418,8 @@ export const machineReader = {
   watchers: new Set(),
   /** @type {ReturnType<typeof setTimeout>|null} */
   timer: null,
+  /** @type {ReturnType<typeof setTimeout>|null} When reading stops, once nothing watches. */
+  lingerTimer: null,
   /** True while a reading is out, so a slow server gets one request at a time. */
   reading: false,
   /** Counts starts, so a reading that outlives its watchers is not kept. */
@@ -421,7 +431,7 @@ export const machineReader = {
 
   async poll() {
     this.timer = null;
-    if (this.reading || !this.watchers.size) return;
+    if (this.reading || !this.unlisten) return;
     if (typeof document !== 'undefined' && document.hidden) return;
     const generation = this.generation;
     this.reading = true;
@@ -461,16 +471,19 @@ export const machineReader = {
   },
 
   schedule() {
-    if (this.timer === null && this.watchers.size) this.timer = setTimeout(() => { void this.poll(); }, MACHINE_POLL_MS);
+    if (this.timer === null && this.unlisten) this.timer = setTimeout(() => { void this.poll(); }, MACHINE_POLL_MS);
   },
 
   /**
-   * Watch it. Reading starts with the first watcher and stops after the last.
+   * Watch it. Reading starts with the first watcher and stops the history's
+   * span after the last.
    * @param {() => void} watcher - Called after each reading.
    * @returns {() => void} Stop watching.
    */
   watch(watcher) {
     this.watchers.add(watcher);
+    if (this.lingerTimer !== null) clearTimeout(this.lingerTimer);
+    this.lingerTimer = null;
     if (!this.unlisten) {
       const onVisible = () => {
         if (document.hidden) return;
@@ -483,17 +496,28 @@ export const machineReader = {
     }
     return () => {
       this.watchers.delete(watcher);
-      if (this.watchers.size || !this.unlisten) return;
-      this.unlisten();
-      this.unlisten = null;
-      if (this.timer !== null) clearTimeout(this.timer);
-      this.timer = null;
-      this.generation++;
-      this.reading = false;
-      this.status = null;
-      this.error = '';
-      this.history = [];
+      if (this.watchers.size || !this.unlisten || this.lingerTimer !== null) return;
+      this.lingerTimer = setTimeout(() => { this.stop(); }, MACHINE_LINGER_MS);
     };
+  },
+
+  /**
+   * Stop reading and forget what was read.
+   * @returns {void}
+   */
+  stop() {
+    if (this.lingerTimer !== null) clearTimeout(this.lingerTimer);
+    this.lingerTimer = null;
+    if (!this.unlisten) return;
+    this.unlisten();
+    this.unlisten = null;
+    if (this.timer !== null) clearTimeout(this.timer);
+    this.timer = null;
+    this.generation++;
+    this.reading = false;
+    this.status = null;
+    this.error = '';
+    this.history = [];
   },
 };
 

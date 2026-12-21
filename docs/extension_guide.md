@@ -402,17 +402,24 @@ live in **`web/sdk/context-item.js`**. Good templates: `glob-context-item.js`
 `write-file-context-item.js` (approval + diff), `search-context-item.js` (many
 params, truncation).
 
-**Staying out of collapsed tool groups — `static isGroupable()`:** the transcript
-can fold a run of adjacent tool rows into a single tile, and every ordinary tool
-row folds — a run of "this tool ran" records is exactly what is worth collapsing.
-Return `false` from `static isGroupable()` when your row must stay on screen in
-its own right: either because the row IS the item (a type that returns `false`
-from `isVisible()` has no standing card, so it renders its whole state on the
-row, and folding would hide the item rather than a record of it), or because the
-user is meant to keep it in sight. The built-ins that opt out are `plan` and
-`todo` (no standing card), `AskUserQuestion` (the record of what the user was
-asked and answered), and `define_command` / `new_conversation` (artifacts created
-outside this transcript). An opted-out row is left unfolded and breaks the run
+**Staying out of folded tiles — `static isGroupable(mode)`:** the transcript can
+fold working detail away in two modes. `'grouped'` folds a run of adjacent tool
+rows into a single tile; `'quiet'` folds everything a turn did into one tile,
+leaving the user's message and the turn's answer — and asks the same question of
+a standing context item's card. Every ordinary tool row folds in both — "this
+tool ran" records are exactly what is worth collapsing. Return `false` when your
+row must stay on screen in its own right: either because the row IS the item (a
+type that returns `false` from `isVisible()` has no standing card, so it renders
+its whole state on the row, and folding would hide the item rather than a record
+of it), or because the user is meant to keep it in sight. Answer per mode where
+they differ: a row that must not vanish into a run of tool uses can often sit in
+a turn's summary, which is one click away. The built-ins: `plan`, `todo` and
+`define_command` stay out of tool groups but fold into a quiet turn
+(`return mode === 'quiet'`); `AskUserQuestion` (the record of what the user was
+asked and answered) and `new_conversation` (a tab opened outside this
+transcript) stay out of both. An override that ignores `mode` answers for both.
+A row parked on the user — awaiting an approval or an answer — is never folded,
+whatever this returns. An opted-out row is left unfolded and breaks the run
 around it, so no tile ever spans it.
 
 **Presenting a fold your tool made — `static getFoldPresentation()`:** a
@@ -527,10 +534,12 @@ strategy, which still opens the strategy menu — so there is always a way to
 switch to a strategy that shows what this one hides. The picker cannot be
 hidden outright.
 
-`ui.toolGrouping` is `'always'` or `'never'`: runs of tool calls are folded
-into one row, or never folded, whatever the window's grouping toggle says. The
-toggle shows that state, disabled, while the strategy is active. Leave it out
-and the toggle decides.
+`ui.toolGrouping` is a transcript mode, whatever the window's choice says:
+`'detailed'` (every row), `'grouped'` (runs of tool calls folded into one row)
+or `'quiet'` (each turn's work folded into one row, leaving the user's messages
+and the answers). `'always'` and `'never'` are accepted as `'grouped'` and
+`'detailed'`. The header control shows that mode, disabled, while the strategy
+is active. Leave it out and the window's choice decides.
 
 An unknown id or value is ignored with a console warning.
 

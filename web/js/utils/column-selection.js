@@ -10,7 +10,7 @@
  * and handles auto-following of LLM processing threads.
  */
 
-import { buildDisplayItems, findGroup, isGroupId } from './item-grouping.js';
+import { buildDisplayItems, findGroup, isGroupId, isTurnGroupId } from './item-grouping.js';
 import { canonicalThread } from '../model/thread-alias.js';
 import { isYMap } from '../model/item-accessor.js';
 
@@ -248,12 +248,62 @@ class ColumnSelectionState {
   }
 
   /**
+   * Translate the selections for a change of transcript mode.
+   *
+   * A group id belongs to the mode that folded it, so each is unfolded into
+   * what it stood for. A group with a row chosen inside it gives way to that
+   * row, which keeps whatever was open beyond it (its panel, a sub-thread);
+   * {@link resolveColumnChain} then folds the row into the new mode's group,
+   * if one hides it, keeping it selected inside. A group with nothing chosen
+   * inside lands on whatever stands for its first row in the new mode — a
+   * group of its own, or the row — and nothing beyond it is opened.
+   *
+   * The walk reads the items, not the columns on screen, so it serves a tab
+   * whose columns are not built (one parked while hidden) as well.
+   * @param {unknown[]} rootItems - The root thread's items.
+   * @param {ThreadPredicate} isThread - Predicate to check if an item is a thread.
+   * @param {import('./tool-grouping-pref.js').TranscriptMode} mode - The mode from now on.
+   */
+  carryAcrossFold(rootItems, isThread, mode) {
+    const selections = this.selections;
+    let items = rootItems;
+    let i = 0;
+    while (i < selections.length && selections[i]) {
+      const selectedId = /** @type {string} */ (selections[i]);
+      if (isGroupId(selectedId)) {
+        if (selections[i + 1]) {
+          selections.splice(i, 1);
+          continue;
+        }
+        const first = findGroup(items, selectedId)?.members[0];
+        const firstId = String(field(first, 'itemId') ?? '');
+        const landing = firstId && mode !== 'detailed'
+          ? buildDisplayItems(items, { mode }).memberToGroup.get(firstId) ?? firstId
+          : firstId;
+        if (landing) {
+          selections[i] = landing;
+          selections.length = i + 1;
+        } else {
+          selections.length = i;
+        }
+        return;
+      }
+      const item = items.find((it) => field(it, 'itemId') === selectedId);
+      if (!item || !isThread(item)) return;
+      const thread = canonicalThread(item, items);
+      items = listItems(isYMap(thread) ? thread.get('items') : null);
+      i++;
+    }
+  }
+
+  /**
    * Resolve the column chain from root through current selections.
    * Walks the Yjs tree to determine what type each column should be.
    * @param {{container: import('yjs').Map<unknown>, items: unknown[]}} rootThread - The root message thread
    * @param {ThreadPredicate} isThread - Predicate to check if an item is a thread
-   * @param {{groupingEnabled?: boolean}} [opts] - Display options; `groupingEnabled`
-   *   lets a selection name a folded tool run rather than a single item.
+   * @param {{mode?: import('./tool-grouping-pref.js').TranscriptMode}} [opts] - Display
+   *   options; a `mode` that folds lets a selection name a folded run rather
+   *   than a single item.
    * @returns {ColumnChainEntry[]} Column chain entries
    */
   resolveColumnChain(rootThread, isThread, opts = {}) {
@@ -270,15 +320,21 @@ class ColumnSelectionState {
       // selection naming it points at nothing the column lists (no highlight,
       // no index for the next arrow key). Callers that name an item can't
       // resolve this themselves — the pre-delete neighbour hand-off picks a row
-      // that only folds once the delete lands — so it is settled here, the one
-      // place that walks each level's items. A group column is exempt: it
-      // exists to list its members individually, so its rows never re-fold.
-      if (opts.groupingEnabled && !isGroupId(selectedId) && !chain[i]?.groupId) {
-        const { memberToGroup } = buildDisplayItems(currentItems, { enabled: true });
+      // that only folds once the delete lands, and a row selected while it
+      // waited on an approval folds once answered — so it is settled here, the
+      // one place that walks each level's items. The group is selected and the
+      // item stays selected inside it, one column further in, as a click on the
+      // group and then the row would leave it: whatever the reader was looking
+      // at (the row's panel, a sub-thread it opened) is still in view. A group
+      // column is exempt: it exists to list its members individually, so its
+      // rows never re-fold.
+      const folding = !!opts.mode && opts.mode !== 'detailed';
+      if (folding && !isGroupId(selectedId) && !chain[i]?.groupId) {
+        const { memberToGroup } = buildDisplayItems(currentItems, { mode: opts.mode });
         const groupId = memberToGroup.get(selectedId);
         if (groupId) {
+          this.selections.splice(i, 1, groupId, selectedId);
           selectedId = groupId;
-          this.selections[i] = groupId;
         }
       }
 
@@ -287,7 +343,10 @@ class ColumnSelectionState {
       // thread as this one — the rows are still that thread's items — so it
       // inherits the container/thread identity and only narrows what's listed.
       if (isGroupId(selectedId)) {
-        const group = opts.groupingEnabled ? findGroup(currentItems, selectedId) : null;
+        // A group id names its own mode's fold: one left over from another
+        // mode stands for nothing this column draws.
+        const ownMode = isTurnGroupId(selectedId) ? 'quiet' : 'grouped';
+        const group = opts.mode === ownMode ? findGroup(currentItems, selectedId) : null;
         if (!group) break;
         const parent = chain[i];
         chain.push({

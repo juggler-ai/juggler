@@ -21,7 +21,7 @@ import './notice-message.js';
 import './thread-message.js';
 import './tool-group-message.js';
 import { buildDisplayItems, isGroupEntry } from '../utils/item-grouping.js';
-import { toolGroupingFor } from '../utils/tool-grouping-pref.js';
+import { transcriptModeFor } from '../utils/tool-grouping-pref.js';
 import { createIconBadge, createTypeBadge } from '../utils/icon-message-renderer.js';
 import { badgeForItem } from '../utils/item-badge.js';
 import { SCROLL_TOP_SVG, SCROLL_BOTTOM_SVG, OPEN_IN_FULL_SVG } from '../utils/icons.js';
@@ -68,6 +68,16 @@ import { GUIDANCE_CHANGED_EVENT } from '../services/guidance/nudge-engine.js';
 import { COMMAND_MENU_REQUESTED_EVENT } from './juggler-nudge.js';
 import { t } from '../../sdk/lib/i18n.js';
 import { escapeHtml } from '../../sdk/lib/html.js';
+
+/**
+ * The ids a column's display entries render under, in order: two folds that
+ * yield the same signature draw the same rows.
+ * @param {any[]} entries - Display entries from buildDisplayItems.
+ * @returns {string} The signature.
+ */
+function displaySignature(entries) {
+  return entries.map((entry) => getItemId(entry)).join(',');
+}
 
 /**
  * Duration of the insert/relayout FLIP glide — the eased motion that replaces
@@ -625,13 +635,13 @@ class ConversationArea extends JugglerElement {
   }
 
   /**
-   * Apply the tool-grouping display transform to this column's items.
+   * Apply the transcript mode's display transform to this column's items.
    *
-   * Display-only: the returned entries are the same Y.Maps, with each run of
-   * adjacent tool rows standing behind one group entry. A column that IS a
-   * group's contents never re-folds (that would hide what the user just opened).
-   * Grouping is the window's preference unless the conversation's strategy
-   * decides it (`MANIFEST.ui.toolGrouping`). The member → group lookup is
+   * Display-only: the returned entries are the same Y.Maps, with each folded
+   * run (a run of tool rows, or a quiet turn's work) standing behind one group
+   * entry. A column that IS a group's contents never re-folds (that would hide
+   * what the user just opened). The mode is the window's preference unless the
+   * conversation's strategy decides it (`MANIFEST.ui.toolGrouping`). The member → group lookup is
    * cached because selection, visibility and scrolling all have to speak in
    * the ids that are actually in the DOM.
    * @param {any[]} items - The column's items, in document order.
@@ -639,10 +649,40 @@ class ConversationArea extends JugglerElement {
    * @private
    */
   _computeDisplay(items) {
-    const enabled = !this._isGroupColumn && toolGroupingFor(this._messageThread?.conversation);
-    const display = buildDisplayItems(items, { enabled });
+    const display = this._fold(items);
     this._memberToGroup = display.memberToGroup;
     return display;
+  }
+
+  /**
+   * Fold `items` as this column would draw them, recording nothing — for a
+   * reader that refreshes what is drawn rather than drawing anew.
+   * @param {any[]} items - The column's items, in document order.
+   * @returns {{entries: any[], memberToGroup: Map<string, string>}} The fold.
+   * @private
+   */
+  _fold(items) {
+    const mode = this._isGroupColumn ? 'detailed' : transcriptModeFor(this._messageThread?.conversation);
+    return buildDisplayItems(items, { mode });
+  }
+
+  /**
+   * What this column would draw from `items` beyond which items they are: the
+   * display ids of its folded entries, in order, or '' when nothing folds.
+   *
+   * A fold depends on fields as well as on which items exist — a tool call
+   * parking on an approval steps out of a quiet turn tile, and steps back in
+   * once answered; a call whose result is a context item stops painting and
+   * leaves its run — and the column's render key is its item ids. The column
+   * builder adds this to that key, so the tab's rebuild after any change
+   * re-renders a column whose fold moved, with the selection resolved against
+   * the new fold in the same pass.
+   * @param {any[]} items - The column's items, in document order.
+   * @returns {string} The fold's signature.
+   */
+  displayKey(items) {
+    if (this._isGroupColumn || transcriptModeFor(this._messageThread?.conversation) === 'detailed') return '';
+    return displaySignature(this._fold(items).entries);
   }
 
   /**
@@ -720,7 +760,7 @@ class ConversationArea extends JugglerElement {
     const groupsAffected = !changed
       || [...changed].some((id) => this._memberToGroup.has(id));
     if (groupElements.length > 0 && groupsAffected) {
-      const { entries } = this._computeDisplay(items);
+      const { entries } = this._fold(items);
       /** @type {Map<string, any>} */
       const groupMap = new Map();
       for (const entry of entries) {

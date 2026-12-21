@@ -244,7 +244,7 @@ function localizeHeaderMarkup(root = document) {
     hasNativeHost()
       ? ['project-new-window-button', t('Open a new window'), t('Open a new window')]
       : ['project-new-window-button', t('Open the server page'), t('Open the server page')],
-    ['tool-grouping-button', t('Group consecutive tool uses'), t('Group consecutive tool uses')],
+    ['tool-grouping-button', null, t('Transcript detail')],
     ['header-zoom', null, t('Font size')],
     ['zoom-out-button', t('Decrease font size'), t('Decrease font size')],
     ['zoom-in-button', t('Increase font size'), t('Increase font size')],

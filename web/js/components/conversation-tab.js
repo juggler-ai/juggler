@@ -14,8 +14,8 @@ import { escapeHtml } from '../../sdk/lib/html.js';
 import { findFirstPendingApprovalId } from '../model/thread-navigation.js';
 import { ColumnSelectionState, selectionFollowUps } from '../utils/column-selection.js';
 import { rootFontSizePx, columnScrollDelta } from '../utils/column-resize.js';
-import { toolGroupingFor, toolGroupingOverride, notifyToolGroupingScope, TOOL_GROUPING_EVENT } from '../utils/tool-grouping-pref.js';
-import { buildDisplayItems, isGroupId, groupMemberIndices } from '../utils/item-grouping.js';
+import { transcriptModeFor, toolGroupingOverride, notifyToolGroupingScope, TOOL_GROUPING_EVENT } from '../utils/tool-grouping-pref.js';
+import { buildDisplayItems, findGroup, isGroupId, isTurnGroupId, isTurnWorking, groupMemberIndices } from '../utils/item-grouping.js';
 import { isItemSelectable } from '../services/context-item-utilities.js';
 import { recordTape } from '../utils/event-tape.js';
 import { SHEET_QUERY } from '../utils/popup-surface.js';
@@ -242,17 +242,17 @@ class ConversationTab extends JugglerElement {
     this._builder = new ColumnBuilder();
 
     /**
-     * Whether the columns were last built with tool runs folded, or null before
-     * the first build — so a strategy switch that changes it is noticed.
-     * @type {boolean|null}
+     * The transcript mode the columns were last built in, or null before the
+     * first build — so a strategy switch that changes it is noticed.
+     * @type {import('../utils/tool-grouping-pref.js').TranscriptMode|null}
      * @private
      */
     this._groupingShown = null;
 
     /**
-     * The conversation's strategy's grouping rule at the last build, so the
-     * header's toggle is told when that changes.
-     * @type {'always'|'never'|null}
+     * The mode the conversation's strategy imposed at the last build, so the
+     * header's control is told when that changes.
+     * @type {import('../utils/tool-grouping-pref.js').TranscriptMode|null}
      * @private
      */
     this._groupingOverrideShown = null;
@@ -294,54 +294,33 @@ class ConversationTab extends JugglerElement {
   }
 
   /**
-   * The tool-grouping preference flipped: re-render every column under the new
-   * display rule, carrying each selection across the fold.
+   * The transcript-mode preference changed: re-render every column under the
+   * new display rule, carrying each selection across the fold.
    * @private
    */
   _onToolGroupingChanged() {
     if (!this._conversation) return;
-    this._carrySelectionsAcrossFold(toolGroupingFor(this._conversation));
+    this._carrySelectionsAcrossFold(transcriptModeFor(this._conversation));
     this._rebuildColumns(false);
   }
 
   /**
-   * Translate each selection for a change in whether tool runs are folded, and
-   * mark the columns for a repaint; the caller rebuilds.
+   * Translate each selection for a change of transcript mode, and mark the
+   * columns for a repaint; the caller rebuilds.
    *
    * Selections are ids, and folding changes which ids exist in a column: a
-   * member id becomes its group's id when folding, and a group id becomes its
-   * first row when unfolding. Translating them means the user keeps looking at
-   * the same thing, one level in or out. Nothing about the document changes —
-   * only what each column lists.
-   *
-   * A group id unfolds from the id alone. A member folds against the column's
-   * listed rows when the column is built; a tab parked while hidden has no
-   * columns, and there {@link ColumnSelectionState.resolveColumnChain} folds a
-   * member into its group as it walks.
-   * @param {boolean} enabled - Whether runs are folded from now on
+   * group id belongs to the mode that folded it. Each is unfolded into what it
+   * stood for (ColumnSelectionState.carryAcrossFold), and the rebuild's chain
+   * walk folds the rows again under the new mode — so the user keeps looking
+   * at the same thing, one level in or out. Nothing about the document changes
+   * — only what each column lists. The rebuild presets each column's
+   * selection before it renders.
+   * @param {import('../utils/tool-grouping-pref.js').TranscriptMode} mode - The mode from now on
    * @private
    */
-  _carrySelectionsAcrossFold(enabled) {
-    const selections = this._selection.selections;
-    for (let i = 0; i < selections.length; i++) {
-      const selectedId = selections[i];
-      if (!selectedId) break;
-      const col = asArea(this._columns[i]);
-      let nextId = selectedId;
-      if (enabled) {
-        if (col) nextId = buildDisplayItems(col.listedItems, { enabled: true }).memberToGroup.get(selectedId) || selectedId;
-      } else if (isGroupId(selectedId)) {
-        nextId = selectedId.slice(selectedId.indexOf(':') + 1);
-      }
-      if (nextId !== selectedId) {
-        selections[i] = nextId;
-        // Selecting into a group opened a column that no longer exists (or
-        // now does); later selections belong to a chain that just changed
-        // shape, so drop them rather than resolve them against the wrong list.
-        selections.length = i + 1;
-      }
-      col?.presetSelectedItemId(selections[i] ?? null);
-    }
+  _carrySelectionsAcrossFold(mode) {
+    if (!this._conversation) return;
+    this._selection.carryAcrossFold([...this._conversation.rootItems], isThreadMessage, mode);
 
     // The rendered-item key is a function of what was listed, which is exactly
     // what changed — forget it so each column repaints.
@@ -1707,7 +1686,8 @@ class ConversationTab extends JugglerElement {
    * @private
    */
   _foldingGroupOf(rootItems, chain) {
-    if (!toolGroupingFor(this._conversation)) return null;
+    const mode = transcriptModeFor(this._conversation);
+    if (mode === 'detailed') return null;
     let items = rootItems;
     for (const threadId of chain.slice(0, -1)) {
       const thread = items.find((i) => i?.get?.('itemId') === threadId);
@@ -1715,7 +1695,7 @@ class ConversationTab extends JugglerElement {
       if (!nested) return null;
       items = nested.toArray();
     }
-    const { memberToGroup } = buildDisplayItems(items, { enabled: true });
+    const { memberToGroup } = buildDisplayItems(items, { mode });
     return memberToGroup.get(/** @type {string} */ (chain[chain.length - 1])) ?? null;
   }
 
@@ -1910,7 +1890,12 @@ class ConversationTab extends JugglerElement {
    * transaction, which is what makes the tile behave like the single object it
    * looks like — one update, so one undo step brings the whole run back, rather
    * than N steps that would each restore one row into a tile that no longer
-   * matches what the user deleted.
+   * matches what the user deleted. Threads among them hand their transcript to
+   * a surviving view, as deleting one alone does (MessageThread.deleteItemsAt).
+   *
+   * A quiet turn tile still at work is left alone, as binning a conversation
+   * mid-turn is: its rows are still being written, and a sub-thread in it may
+   * be running.
    * @param {ConversationArea} col - The column the group tile is selected in.
    * @param {string} groupId - Display id of the group.
    * @private
@@ -1919,6 +1904,10 @@ class ConversationTab extends JugglerElement {
     const messageThread = col.getMessageThread();
     if (!messageThread) return;
     const items = messageThread.items;
+    if (isTurnGroupId(groupId)) {
+      const group = findGroup(items, groupId);
+      if (group && isTurnWorking(group, col.snapshotLiveStatus())) return;
+    }
     const indices = groupMemberIndices(items, groupId);
     if (!indices.length) return;
     const columnIndex = this._columns.indexOf(col);
@@ -1948,7 +1937,7 @@ class ConversationTab extends JugglerElement {
       }
     }
 
-    messageThread.transact(() => messageThread.removeItemsAt(indices));
+    messageThread.deleteItemsAt(indices);
 
     // With the run gone the rows that flanked it are adjacent, and so may fold
     // into a new group the neighbour is now hidden inside. Naming the item is
@@ -2060,15 +2049,15 @@ class ConversationTab extends JugglerElement {
       const prevInputCol = this._deepestInputColumn();
 
       const conversation = this._conversation;
-      const groupingEnabled = toolGroupingFor(conversation);
-      this._groupingShown = groupingEnabled;
+      const mode = transcriptModeFor(conversation);
+      this._groupingShown = mode;
       const groupingOverride = toolGroupingOverride(conversation);
       if (groupingOverride !== this._groupingOverrideShown) {
         this._groupingOverrideShown = groupingOverride;
         if (!this._isHidden) notifyToolGroupingScope();
       }
       const chain = this._selection.resolveColumnChain(conversation.rootMessageThread, isThreadMessage,
-        { groupingEnabled });
+        { mode });
       const session = conversation.session;
 
       // Build new columns array matching the chain
@@ -2300,9 +2289,9 @@ class ConversationTab extends JugglerElement {
     // (MANIFEST.ui.toolGrouping), and a hidden tab may have missed one: carry
     // the selections across the fold before the rebuild below resolves them,
     // as a flip of the preference does.
-    const grouping = toolGroupingFor(conversation);
-    if (this._groupingShown !== null && grouping !== this._groupingShown) {
-      this._carrySelectionsAcrossFold(grouping);
+    const mode = transcriptModeFor(conversation);
+    if (this._groupingShown !== null && mode !== this._groupingShown) {
+      this._carrySelectionsAcrossFold(mode);
     }
 
     const llmState = conversation.llmState;

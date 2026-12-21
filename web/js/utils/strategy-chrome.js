@@ -26,8 +26,10 @@
  *   the strategy (`data-strategy-selector="chip"` on the composer). It opens
  *   the same menu, so the user can always switch to a strategy that shows
  *   what this one hides. The picker cannot be hidden outright.
- * - `ui.toolGrouping` is `'always'` or `'never'`: tool runs folded, or not,
- *   whatever the window's grouping toggle says (utils/tool-grouping-pref.js).
+ * - `ui.toolGrouping` is a transcript mode — `'detailed'`, `'grouped'` or
+ *   `'quiet'` — or the older `'always'` (grouped) / `'never'` (detailed): the
+ *   transcript is drawn that way whatever the window's choice says
+ *   (utils/tool-grouping-pref.js).
  *
  * An unknown id or value is ignored, with one console warning per strategy.
  * @module utils/strategy-chrome
@@ -72,7 +74,7 @@ const STRATEGY_SELECTOR_FORMS = Object.freeze(['chip']);
  * The values `ui.toolGrouping` may take.
  * @type {readonly string[]}
  */
-const TOOL_GROUPING_MODES = Object.freeze(['always', 'never']);
+const TOOL_GROUPING_MODES = Object.freeze(['detailed', 'grouped', 'quiet', 'always', 'never']);
 
 /**
  * What has been warned about, `<strategy id>::<field>`, so the console says it
@@ -154,11 +156,11 @@ function enumField(manifest, field, allowed) {
  * How a conversation's strategy has its tool runs drawn
  * (`MANIFEST.ui.toolGrouping`).
  * @param {import('../model/message-thread.js').default|null|undefined} messageThread - Any thread of the conversation
- * @returns {'always'|'never'|null} The strategy's rule, or null to follow the window's toggle
+ * @returns {'detailed'|'grouped'|'quiet'|'always'|'never'|null} The strategy's rule, or null to follow the window's choice
  */
 export function strategyToolGrouping(messageThread) {
   if (!messageThread) return null;
-  return /** @type {'always'|'never'|null} */ (enumField(conversationStrategyManifest(messageThread), 'toolGrouping', TOOL_GROUPING_MODES));
+  return /** @type {'detailed'|'grouped'|'quiet'|'always'|'never'|null} */ (enumField(conversationStrategyManifest(messageThread), 'toolGrouping', TOOL_GROUPING_MODES));
 }
 
 /**

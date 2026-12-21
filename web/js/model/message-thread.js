@@ -775,6 +775,34 @@ export default class MessageThread {
   }
 
   /**
+   * Delete the items at these positions as the user deleting them: in one
+   * transaction, so one undo restores them all, and with each deleted thread's
+   * transcript handed to a view of it that survives — what
+   * {@link deleteItemById} does for a single item. A view that is itself among
+   * the deleted is passed over, so the transcript goes to one left standing,
+   * or with the last of them.
+   * @param {number[]} indices - Positions in this thread's items, in any order.
+   */
+  deleteItemsAt(indices) {
+    const arr = this.yarray;
+    if (!arr) return;
+    const items = this.items;
+    const doomed = new Set(indices.map((i) => items[i]).filter(Boolean));
+    this.transact(() => {
+      for (const item of doomed) {
+        if (item?.get?.('type') !== 'thread' || item.get('aliasOf')) continue;
+        /** @type {import('yjs').Map<unknown>|null} */
+        let canonical = item;
+        while (canonical) {
+          const promoted = promoteThreadView(canonical, arr);
+          canonical = promoted && doomed.has(promoted) ? promoted : null;
+        }
+      }
+      this.removeItemsAt(indices);
+    });
+  }
+
+  /**
    * Delete items from fromIndex to end. Pure yjs array mutation.
    * Callers needing orchestration (cancel approvals, stop processing)
    * should use conversation.deleteRangeWithCleanup() instead.

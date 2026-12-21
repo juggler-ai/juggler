@@ -168,6 +168,26 @@ A pin is for you to look at. Pinning a file does not show it to the agent. The a
 - The Git pin has Changes, History, Compare and Refs.
 - A Web preview pin shows the app a dev server is serving (see [Web preview](juggler:help/web-preview)).`;
 
+const TRANSCRIPT = `Choose how much of the agent's work the conversation shows. A long turn can run to dozens of steps, reading files, running commands and thinking aloud, before it answers. You can keep all of it in view, or fold it away and read what was said.
+
+The [Transcript detail](juggler:show/transcript-detail) button in the header opens a menu of three ways to show a conversation:
+
+- **Detailed** shows every step, as it happened.
+- **Grouped** folds each run of consecutive tool uses into one item.
+- **Quiet** folds everything a turn did into one item, leaving your message and the answer.
+
+Select a folded item to open its steps in the next column, the way a sub-thread opens. Nothing is removed: the agent still sees every step, and switching back shows them all again.
+
+Quiet never hides what needs you. A tool call waiting for your approval, a question, or a sub-thread with one of those inside stays in sight, and so does an error the turn ended on.
+
+### More with transcript detail
+
+- While a turn runs, its folded item shows what the agent last said it was doing, and its count of steps grows. Once the turn is over, it names the tools the turn used.
+- The choice belongs to the window. Another window, or a phone viewing remotely, keeps its own.
+- A strategy can set the transcript detail for its conversations. The button then shows that setting, and cannot change it.
+- The Cycle transcript detail shortcut steps through the three (see [Keyboard shortcuts](juggler:help/shortcuts)).
+- Delete or Backspace on a folded item deletes the steps it stands for, and one undo brings them back. A turn still at work is left alone.`;
+
 const WEB_PREVIEW = `A Web preview pin shows the page a dev server on this machine is serving, live, beside the conversation. It works wherever you reach Juggler from: on another computer or your phone, the page comes through Juggler's own server, so the dev server's port stays closed.
 
 Ask the agent to start the app and show it to you. It starts the server in the background and pins the page. You can open one yourself too:
@@ -576,6 +596,7 @@ const WHATS_NEW = `Things worth knowing about, some new and some easy to miss.
 
 ### While you work
 
+- **Quiet transcripts.** Fold each turn's work into one item and read just your messages and the answers; open the item when you want the steps (see [Transcript detail](juggler:help/transcript)).
 - **Math in replies.** LaTeX formulas, between $ or $$ signs, show as formulas.
 - **See where the tokens go.** Click the [context meter](juggler:show/context-meter) to see what each turn reads: tools, MCP servers, instructions, the conversation itself (see [Watch the context meter](juggler:help/context)).
 - **Cheaper models for side work.** Sub-threads, conversations the agent opens and your own commands can run on a cheap, standard or advanced model (see [Cheaper models for side work](juggler:help/model-tiers)).
@@ -611,6 +632,7 @@ export const TOPIC_BODIES = Object.freeze({
   'threads': THREADS,
   'pinboard': PINBOARD,
   'web-preview': WEB_PREVIEW,
+  'transcript': TRANSCRIPT,
   'workspaces': WORKSPACES,
   'attachments': ATTACHMENTS,
   'branching': BRANCHING,

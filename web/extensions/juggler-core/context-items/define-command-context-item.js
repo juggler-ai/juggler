@@ -56,11 +56,14 @@ class DefineCommandContextItem extends ContextItem {
   /**
    * Defining a command installs something durable that outlives this
    * conversation, so the row is a record the user should be able to find rather
-   * than one to summarise away inside a collapsed run of tool uses.
-   * @returns {boolean} False — define_command rows never fold into a tool group.
+   * than one to summarise away inside a collapsed run of tool uses. A quiet turn
+   * tile keeps it one click away with the rest of the turn's work; while it
+   * awaits approval it stays out of the tile, as everything parked does.
+   * @param {'grouped'|'quiet'} [mode] - The mode doing the folding
+   * @returns {boolean} True only in quiet mode.
    */
-  static isGroupable() {
-    return false;
+  static isGroupable(mode) {
+    return mode === 'quiet';
   }
 
   /**

@@ -33,7 +33,7 @@ import {
   createToolActionMessage,
   TOOL_STATES
 } from '../../sdk/lib/message.js';
-import { isToolGroupingEnabled, setToolGroupingEnabled } from '../../js/utils/tool-grouping-pref.js';
+import { transcriptModePref, setTranscriptMode } from '../../js/utils/tool-grouping-pref.js';
 import '../../js/components/conversation-tab.js';
 
 /**
@@ -55,8 +55,8 @@ export async function runTests() {
   let conversation = null;
   /** @type {any} */
   let session = null;
-  const originalGrouping = isToolGroupingEnabled();
-  setToolGroupingEnabled(false);
+  const originalGrouping = transcriptModePref();
+  setTranscriptMode('detailed');
 
   try {
     session = await createTestSession();
@@ -139,7 +139,7 @@ export async function runTests() {
       'column into view — it may be off screen');
 
     // --- The approval is folded into a tool group: land inside the group ---
-    setToolGroupingEnabled(true);
+    setTranscriptMode('grouped');
     tab.openThread(reading);
     scrolledTo.length = 0;
 
@@ -161,7 +161,7 @@ export async function runTests() {
   } finally {
     // Awaited: a lane that loads before the restore reaches the server reads the
     // value set above and keeps it, folding every tool run it draws.
-    await setToolGroupingEnabled(originalGrouping);
+    await setTranscriptMode(originalGrouping);
     container.remove();
     if (conversation && session) {
       try {

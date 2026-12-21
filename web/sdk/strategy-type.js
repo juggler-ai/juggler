@@ -95,10 +95,12 @@
  *   shrinks it to a chip naming the strategy, which still opens the strategy
  *   menu, so the user can always switch to one that shows what this one
  *   hides. Absent: the full picker. It cannot be hidden.
- * @property {'always'|'never'} [toolGrouping] - Whether runs of tool calls are
- *   folded into one row, whatever the window's grouping toggle says; the
- *   toggle shows that state, disabled, while this strategy is active. Absent:
- *   the toggle decides.
+ * @property {'detailed'|'grouped'|'quiet'|'always'|'never'} [toolGrouping] - The
+ *   transcript mode, whatever the window's choice says: every row (`detailed`,
+ *   or `never`), runs of tool calls folded into one row (`grouped`, or
+ *   `always`), or each turn's work folded into one row (`quiet`). The header
+ *   control shows that mode, disabled, while this strategy is active. Absent:
+ *   the window's choice decides.
  */
 
 /**

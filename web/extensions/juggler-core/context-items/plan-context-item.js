@@ -297,11 +297,14 @@ class PlanContextItem extends ContextItem {
    * With no standing card, the plan tool-action row is the plan's only presence
    * in the transcript. Folding it into a collapsed run of tool uses would hide
    * the plan itself behind a "+N more" tile — and a plan the user cannot see is
-   * a plan they cannot approve or follow.
-   * @returns {boolean} False — plan rows never fold into a tool group.
+   * a plan they cannot approve or follow. A plan awaiting approval stays out of
+   * a quiet turn tile as everything parked on the user does; once decided, it is
+   * part of the turn's work and folds with it.
+   * @param {'grouped'|'quiet'} [mode] - The mode doing the folding
+   * @returns {boolean} True only in quiet mode.
    */
-  static isGroupable() {
-    return false;
+  static isGroupable(mode) {
+    return mode === 'quiet';
   }
 
   /**

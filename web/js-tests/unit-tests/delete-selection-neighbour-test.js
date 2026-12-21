@@ -40,8 +40,8 @@ import {
   TOOL_STATES
 } from '../../sdk/lib/message.js';
 import {
-  isToolGroupingEnabled,
-  setToolGroupingEnabled
+  transcriptModePref,
+  setTranscriptMode
 } from '../../js/utils/tool-grouping-pref.js';
 import '../../js/components/conversation-tab.js';
 
@@ -425,8 +425,8 @@ export async function runTests() {
     });
 
     await run('a folded neighbour survives the next arrow key', async () => {
-      const originalGrouping = isToolGroupingEnabled();
-      setToolGroupingEnabled(true);
+      const originalGrouping = transcriptModePref();
+      setTranscriptMode('grouped');
       try {
         const { tab, conversation } = await mount();
         const root = conversation.rootMessageThread;
@@ -474,7 +474,7 @@ export async function runTests() {
         assert(col.getSelectedItemId() !== listed[0],
           'ArrowDown after the delete jumped to the first row');
       } finally {
-        await setToolGroupingEnabled(originalGrouping);
+        await setTranscriptMode(originalGrouping);
       }
     });
   } catch (e) {

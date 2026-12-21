@@ -6,7 +6,24 @@ import JugglerElement from './juggler-element.js';
 import { wrapWithIcon } from '../utils/icon-message-renderer.js';
 import { iconOptionsForItem, isBackgroundTaskRunning } from '../utils/item-badge.js';
 import { paintThreadSummary, paintThreadStatusText } from '../utils/thread-display.js';
-import { countGroupRows, getGroupStatus } from '../utils/item-grouping.js';
+import { countGroupRows, getGroupStatus, getTurnStatus } from '../utils/item-grouping.js';
+import { t } from '../../sdk/lib/i18n.js';
+
+/**
+ * The lozenge beside a tile's icon: what it folds, counted. A tool group
+ * counts its tool uses; a quiet turn tile counts every row it holds, since it
+ * folds text and reasoning as well as tools.
+ * @param {import('../utils/item-grouping.js').ItemGroup|null} group - The group.
+ * @returns {string} The lozenge text.
+ */
+function badgeText(group) {
+  const members = group?.members || [];
+  if (group?.kind === 'turn') {
+    const count = members.filter((m) => /** @type {any} */ (m)?.get?.('type') !== undefined).length;
+    return t('{count, plural, one {# step} other {# steps}}', { count });
+  }
+  return t('{count, plural, one {# tool} other {# tools}}', { count: countGroupRows(members) });
+}
 
 /**
  * Stacked-layers glyph: several rows folded into one. Matches the header
@@ -176,10 +193,10 @@ class ToolGroupMessage extends JugglerElement {
    * lands on the icon/lozenge baseline the same way every other item's title
    * does. The status block is a sibling beneath it, so the two stack without
    * either one owning the other's alignment.
-   * @param {number} count - Number of members, for the lozenge.
+   * @param {string} badge - The lozenge's text.
    * @private
    */
-  _build(count) {
+  _build(badge) {
     const article = document.createElement('article');
     article.className = 'tool-group-item';
 
@@ -191,7 +208,7 @@ class ToolGroupMessage extends JugglerElement {
     const wrapper = wrapWithIcon(title, {
       color: 'slate',
       iconSvg: GROUP_ICON_SVG,
-      badge: `${count} tools`,
+      badge,
     });
 
     const status = document.createElement('div');
@@ -209,11 +226,15 @@ class ToolGroupMessage extends JugglerElement {
   }
 
   render() {
-    const members = this._group?.members || [];
-    const status = members.length ? getGroupStatus(members, this._live) : null;
+    const group = this._group;
+    const members = group?.members || [];
+    const turn = group?.kind === 'turn';
+    const status = !members.length ? null
+      : turn ? getTurnStatus(/** @type {import('../utils/item-grouping.js').ItemGroup} */ (group), this._live)
+        : getGroupStatus(members, this._live);
     // Counted the same way the summary counts, so the lozenge and the kinds
     // listed beneath it always describe the same set of rows.
-    const count = countGroupRows(members);
+    const badge = badgeText(group);
     const badgeBackground = groupBadgeBackground(members);
 
     // Only LIVE work pulses the icon: a member is running, or one is parked on
@@ -236,11 +257,12 @@ class ToolGroupMessage extends JugglerElement {
     // Content signature of this tick — row count included, since the lozenge
     // shows it and a run grows as the turn streams in.
     const key = status
-      ? `${status.kind}:${status.goal}:${status.message}:${count}:${badgeBackground}`
-      : `empty:${count}:${badgeBackground}`;
+      ? `${status.kind}:${status.goal}:${status.message}:${badge}:${badgeBackground}`
+      : `empty:${badge}:${badgeBackground}`;
 
-    if (!this._article || this._article.parentNode !== this) this._build(count);
+    if (!this._article || this._article.parentNode !== this) this._build(badge);
     const article = /** @type {HTMLElement} */ (this._article);
+    article.dataset.groupKind = turn ? 'turn' : 'tools';
 
     // Toggled as an attribute rather than by rebuilding the tile: re-setting an
     // attribute to the value it already holds leaves the running animation
@@ -254,7 +276,7 @@ class ToolGroupMessage extends JugglerElement {
       this._paintedKey = key;
       this._paintTitle(status);
       this._paintStatus(status);
-      this._paintBadge(count, badgeBackground);
+      this._paintBadge(badge, badgeBackground);
       return;
     }
 
@@ -262,7 +284,7 @@ class ToolGroupMessage extends JugglerElement {
     this._paintedKey = key;
     this._paintTitle(status);
     if (status?.message) paintThreadStatusText(/** @type {HTMLElement} */ (this._status), status);
-    this._paintBadge(count, badgeBackground);
+    this._paintBadge(badge, badgeBackground);
   }
 
   /**
@@ -302,12 +324,11 @@ class ToolGroupMessage extends JugglerElement {
 
   /**
    * Keep the lozenge and its composition colours in step with the run.
-   * @param {number} count - Number of members.
+   * @param {string} text - The lozenge's text.
    * @param {string} background - Solid or proportional family background.
    * @private
    */
-  _paintBadge(count, background) {
-    const text = `${count} tools`;
+  _paintBadge(text, background) {
     if (this._badge && this._badge.textContent !== text) this._badge.textContent = text;
     for (const element of [this._icon, this._badge]) {
       if (element && element.style.background !== background) element.style.background = background;

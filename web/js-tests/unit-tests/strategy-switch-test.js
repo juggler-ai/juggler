@@ -22,7 +22,7 @@ import { ensureUserPresetsLoaded, getDefaultPresetId } from '../../js/services/s
 import { seedCreationDefaults, presetSeedForStrategy, strategySeedsProjectInstructions } from '../../js/model/conversation-seeder.js';
 import { joinInstructionPath } from '../../js/services/instruction-files.js';
 import { applyChromeHide } from '../../js/utils/strategy-chrome.js';
-import { toolGroupingFor, toolGroupingOverride } from '../../js/utils/tool-grouping-pref.js';
+import { transcriptModeFor, toolGroupingOverride } from '../../js/utils/tool-grouping-pref.js';
 import { switchStrategy, strategySwitchRereadsContext, noteSwitchInputs, switchIsCostly } from '../../js/services/strategy-switch.js';
 import StrategyType from '../../sdk/strategy-type.js';
 import { registerUiPort } from '../../js/services/ui-port.js';
@@ -299,7 +299,7 @@ export async function runTests(_ctx) {
         applyChromeHide(host, sub);
         assert(host.getAttribute('data-chrome-hide') === 'log', `hide mark "${host.getAttribute('data-chrome-hide')}", want the root's known ids only`);
         assert(host.getAttribute('data-strategy-selector') === 'chip', 'the chip form did not apply');
-        assert(toolGroupingFor(conversation) === false, '\'never\' did not override the toggle');
+        assert(transcriptModeFor(conversation) === 'detailed', '\'never\' did not override the toggle');
 
         root.strategy = withUi({ strategySelector: 'hidden', toolGrouping: true });
         applyChromeHide(host, sub);

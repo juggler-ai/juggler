@@ -1370,24 +1370,36 @@ class ContextItem {
   }
 
   /**
-   * Whether this type's tool rows may be folded into a collapsed group when the
-   * transcript collapses a run of adjacent tool uses into one tile.
+   * Whether this type's rows may be folded away in a transcript mode that
+   * folds:
    *
-   * Grouping is otherwise inferred from the item's type, so an ordinary tool
-   * needs to declare nothing: its row records that the tool ran, and a run of
-   * such records is exactly what is worth folding away. Override this to false
-   * for a type whose row must stay on screen in its own right — the two cases
-   * are an item whose row IS its only visible surface (a type that opts out of
-   * a standing card with `isVisible()`, and so renders its whole state on the
+   *   - `'grouped'` collapses a run of adjacent tool uses into one tile;
+   *   - `'quiet'` collapses everything a turn did into one tile, leaving the
+   *     user's message and the turn's answer. Asked of a type's standing card
+   *     as well as its tool rows.
+   *
+   * Folding is otherwise inferred from the item's type, so an ordinary tool
+   * needs to declare nothing: its row records that the tool ran, and such
+   * records are exactly what is worth folding away. Override this to false for
+   * a type whose row must stay on screen in its own right — the two cases are
+   * an item whose row IS its only visible surface (a type that opts out of a
+   * standing card with `isVisible()`, and so renders its whole state on the
    * row, where folding would hide the item itself rather than a record of it),
    * and a row the user is meant to keep in sight (a question they answered, an
    * artifact created outside the transcript).
    *
+   * Answer per mode where the two differ: the first case usually belongs in
+   * sight among tool runs but may sit inside a turn tile, which is a summary of
+   * all the turn's work — `return mode === 'quiet'`. An override that ignores
+   * the mode answers for both. A row parked on the user (awaiting an approval
+   * or an answer) is never folded, whatever this says.
+   *
    * A type that opts out is left unfolded and, being a visible row, breaks the
    * run around it — so a group tile never spans it.
-   * @returns {boolean} True if rows of this type may be folded into a group
+   * @param {'grouped'|'quiet'} [_mode] - The mode doing the folding
+   * @returns {boolean} True if rows of this type may be folded in that mode
    */
-  static isGroupable() {
+  static isGroupable(_mode) {
     return true;
   }
 

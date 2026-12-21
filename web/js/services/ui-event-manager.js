@@ -18,20 +18,35 @@ import { toggleTheme, THEME_MODE_EVENT } from '../utils/theme-manager.js';
 import { renderThemeButton } from '../utils/theme-button.js';
 
 /**
- * The header tool-grouping button's tooltip for a state of the pref.
- * @param {boolean} on - Whether consecutive tool uses are grouped.
+ * The header transcript-mode button's tooltip for a mode.
+ * @param {import('../utils/tool-grouping-pref.js').TranscriptMode} mode - The mode in force.
  * @returns {string} The tooltip, in the UI language.
  */
-export function toolGroupingTitle(on) {
-  return on
-    ? t('Consecutive tool uses are grouped — click to show them individually')
-    : t('Group consecutive tool uses');
+export function toolGroupingTitle(mode) {
+  return t('Transcript detail: {mode, select, grouped {Grouped} quiet {Quiet} other {Detailed}}', { mode });
+}
+
+/**
+ * A transcript mode's name and what it shows, for the header's menu.
+ * @param {import('../utils/tool-grouping-pref.js').TranscriptMode} mode - The mode.
+ * @returns {{name: string, description: string}} Its row's text, in the UI language.
+ */
+function transcriptModeText(mode) {
+  if (mode === 'grouped') {
+    return { name: t('Grouped'), description: t('Consecutive tool uses folded into one item') };
+  }
+  if (mode === 'quiet') {
+    return { name: t('Quiet'), description: t('Just your messages and the answers') };
+  }
+  return { name: t('Detailed'), description: t('Every step, as it happened') };
 }
 import { toggleSound, isSoundEnabled, ATTENTION_PREFS_EVENT } from '../utils/attention-manager.js';
 import {
-  isToolGroupingEnabled,
+  TRANSCRIPT_MODES,
+  transcriptModePref,
   toolGroupingOverride,
-  toggleToolGrouping,
+  setTranscriptMode,
+  cycleTranscriptMode,
   TOOL_GROUPING_EVENT,
   TOOL_GROUPING_SCOPE_EVENT
 } from '../utils/tool-grouping-pref.js';
@@ -41,6 +56,7 @@ import { headerOverflowItems, appMenuPlatform, foldedControls } from '../utils/h
 import { postWindowControl } from '../../sdk/lib/window-control.js';
 import { isAutoNameEnabled } from './auto-name-setting.js';
 import keyShortcutManager from './key-shortcut-manager.js';
+import { recordUsage } from './guidance/usage-signals.js';
 
 /**
  * UIEventManager
@@ -313,44 +329,135 @@ class UIEventManager {
   }
 
   /**
-   * Setup the tool-grouping button — the header on/off for collapsing a run of
-   * adjacent tool-use rows into one group tile. Mirrors the bell button: a
-   * header toggle backed by a localStorage pref, re-reflected from the shared
-   * pref-changed event so any other control that flips it stays in sync. The
-   * open columns re-render themselves off the same event (conversation-tab).
-   * The keyboard shortcut flips the same pref; the button reflects it either
-   * way, since both routes go through the pref's change event.
+   * Setup the transcript-mode button — the header's choice of how much working
+   * detail a transcript draws: Detailed, Grouped (runs of tool uses folded) or
+   * Quiet (each turn's work folded). The button shows the mode in force as its
+   * glyph and opens a menu of the three. Backed by a window pref and
+   * re-reflected from the shared pref-changed event, so any other control that
+   * changes it stays in sync; the open columns re-render themselves off the
+   * same event (conversation-tab). The keyboard shortcut cycles the same pref.
    * @private
    */
   _setupToolGroupingButton() {
-    const groupingButton = document.getElementById('tool-grouping-button');
+    const groupingButton = /** @type {HTMLButtonElement|null} */ (document.getElementById('tool-grouping-button'));
     if (!groupingButton) {
       console.error('[UIEventManager] Tool grouping button not found');
       return;
     }
+    groupingButton.setAttribute('aria-haspopup', 'menu');
+    groupingButton.setAttribute('aria-expanded', 'false');
+    groupingButton.removeAttribute('aria-pressed');
 
-    const reflect = () => {
-      // The conversation in view may decide grouping through its strategy
-      // (MANIFEST.ui.toolGrouping): the toggle then shows that state, and is
-      // disabled with a tooltip saying why, rather than offering a choice it
-      // cannot make.
-      const override = toolGroupingOverride(this._getSession()?.getVisibleConversation?.());
-      const on = override ? override === 'always' : isToolGroupingEnabled();
-      // `is-active` also swaps which of the button's two glyphs is shown (see
-      // .tool-grouping-button in app-shell.css): each depicts the transcript's
-      // current state — folded or unfolded.
-      groupingButton.classList.toggle('is-active', on);
-      groupingButton.setAttribute('title', override
-        ? t("{mode, select, always {This conversation's strategy always groups consecutive tool uses} other {This conversation's strategy never groups consecutive tool uses}}", { mode: override })
-        : toolGroupingTitle(on));
-      groupingButton.setAttribute('aria-pressed', String(on));
-      /** @type {HTMLButtonElement} */ (groupingButton).disabled = override !== null;
+    const override = () => toolGroupingOverride(this._getSession()?.getVisibleConversation?.());
+
+    /** @type {HTMLElement|null} */
+    let menuSurface = null;
+    /** @type {(() => void)|null} */
+    let release = null;
+    const closeMenu = () => {
+      const r = release;
+      release = null;
+      menuSurface = null;
+      groupingButton.setAttribute('aria-expanded', 'false');
+      r?.();
     };
 
-    const handler = () => {
-      if (/** @type {HTMLButtonElement} */ (groupingButton).disabled) return;
-      toggleToolGrouping();
-      reflect();
+    /** @param {boolean} first - Whether the menu is just opening. */
+    const fillMenu = (first) => {
+      if (!menuSurface) return;
+      const current = transcriptModePref();
+      const list = document.createElement('menu');
+      const heading = document.createElement('li');
+      heading.className = 'menu-header menu-header-plain caps-label';
+      heading.textContent = t('Transcript detail');
+      list.appendChild(heading);
+      for (const mode of TRANSCRIPT_MODES) {
+        const { name, description } = transcriptModeText(mode);
+        const row = document.createElement('li');
+        // The mode in force is the picker's value: a filled row
+        // (`.menu-item-selected`, patterns/menus.css), said to a screen
+        // reader by `aria-checked`.
+        row.className = mode === current
+          ? 'menu-item menu-item-selected tool-grouping-menu__item'
+          : 'menu-item tool-grouping-menu__item';
+        row.setAttribute('role', 'menuitemradio');
+        row.setAttribute('aria-checked', String(mode === current));
+        row.dataset.mode = mode;
+        // The mode's glyph, as the button shows it while that mode is in
+        // force — so the dynamic marking is learnt beside the name it stands
+        // for. Cloned from the button, which carries the one copy of each.
+        const glyph = document.createElement('span');
+        glyph.className = 'tool-grouping-menu__glyph';
+        glyph.setAttribute('aria-hidden', 'true');
+        const source = groupingButton.querySelector(`.tool-grouping-glyph[data-mode="${mode}"]`);
+        if (source) glyph.appendChild(source.cloneNode(true));
+        const text = document.createElement('span');
+        text.className = 'tool-grouping-menu__text';
+        const label = document.createElement('span');
+        label.className = 'menu-item-name';
+        label.textContent = name;
+        const detail = document.createElement('span');
+        detail.className = 'tool-grouping-menu__description';
+        detail.textContent = description;
+        text.append(label, detail);
+        row.append(glyph, text);
+        row.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (transcriptModePref() !== mode) {
+            void setTranscriptMode(mode);
+            recordUsage('transcript:mode');
+          }
+          closeMenu();
+        });
+        list.appendChild(row);
+      }
+      applyMenuRoles(list, t('Transcript detail'));
+      menuSurface.replaceChildren(list);
+      attachMenuKeyboard(list, { close: closeMenu, autoFocus: first });
+    };
+
+    const openMenu = () => {
+      if (groupingButton.disabled) return;
+      closeMenu();
+      const surface = document.createElement('nav');
+      surface.className = 'dropdown-menu tool-grouping-menu is-open';
+      menuSurface = surface;
+      fillMenu(true);
+      groupingButton.setAttribute('aria-expanded', 'true');
+      release = presentPopup({
+        surface,
+        anchor: groupingButton,
+        id: 'tool-grouping-menu',
+        onClose: closeMenu,
+        align: 'right',
+        gap: 6,
+        insideSelectors: ['.tool-grouping-menu', groupingButton],
+      });
+    };
+
+    const reflect = () => {
+      // The conversation in view may decide the mode through its strategy
+      // (MANIFEST.ui.toolGrouping): the button then shows that mode, and is
+      // disabled with a tooltip saying why, rather than offering a choice it
+      // cannot make.
+      const imposed = override();
+      const mode = imposed ?? transcriptModePref();
+      // `data-mode` picks which of the button's glyphs is shown (see
+      // .tool-grouping-button in app-shell.css): each depicts the transcript as
+      // it is drawn in that mode.
+      groupingButton.dataset.mode = mode;
+      groupingButton.setAttribute('title', imposed
+        ? t("This conversation's strategy shows its transcript {mode, select, grouped {grouped} quiet {quietly} other {in detail}}", { mode: imposed })
+        : toolGroupingTitle(mode));
+      groupingButton.disabled = imposed !== null;
+      if (imposed) closeMenu();
+      else fillMenu(false);
+    };
+
+    const handler = (/** @type {Event} */ e) => {
+      e.stopPropagation();
+      if (release) closeMenu();
+      else openMenu();
     };
     groupingButton.addEventListener('click', handler);
     this._listeners.push({ element: groupingButton, event: 'click', handler });
@@ -363,11 +470,11 @@ class UIEventManager {
     this._listeners.push({ element: window, event: TOOL_GROUPING_SCOPE_EVENT, handler: prefsHandler });
 
     // The shortcut is the button's other route, so it stands down whenever the
-    // button is disabled: flipping the preference behind a conversation whose
+    // button is disabled: changing the preference behind a conversation whose
     // strategy decides would change nothing here and re-fold every other tab.
     this._unregisterToolGrouping = keyShortcutManager.register('toggle-tool-grouping', () => {
-      if (toolGroupingOverride(this._getSession()?.getVisibleConversation?.())) return true;
-      toggleToolGrouping();
+      if (override()) return true;
+      cycleTranscriptMode();
       return true;
     });
 

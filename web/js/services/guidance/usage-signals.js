@@ -78,6 +78,7 @@ const FIXED_EVENTS = new Set([
   'tool:always',        // a tool call approved with "don't ask again"
   'task:stop',          // a background task stopped from the tasks pin
   'turn:stop',          // a running turn or its tools stopped
+  'transcript:mode',    // a transcript mode (Detailed, Grouped, Quiet) chosen from the header's menu
 ]);
 
 const ID_PREFIXES = ['shortcut:', 'slash:', 'pin:'];

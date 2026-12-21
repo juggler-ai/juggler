@@ -71,6 +71,26 @@ app or a browser, with several clients attached at once.
 - **Strategies** — pluggable loop policies gating which tools are offered and how calls
   are approved, without changing the cached system prompt.
 
+## Transcript detail
+
+The header's Transcript detail button opens a menu choosing how much of the agent's work
+each conversation shows; the Cycle transcript detail shortcut steps through the three.
+The choice belongs to the window (a remote browser keeps its own).
+
+- **Detailed** — every row, as it happened.
+- **Grouped** — each run of consecutive tool uses folds into one item.
+- **Quiet** — each turn's work folds into one item, leaving the user's message and the
+  turn's answer (its trailing reply). A tool call awaiting approval, a question, a
+  sub-thread holding either, and an error or notice the turn ended on stay in sight.
+  While the turn runs the item shows its latest narration; at rest, the tools it used.
+
+Selecting a folded item opens its rows in the next column. Folding is display only: the
+model still sees every row. A strategy can fix the mode for its conversations
+(MANIFEST.ui.toolGrouping), which disables the button; a context item can keep its rows
+out of a fold (static isGroupable(mode)). Delete or Backspace on a folded item deletes
+the rows it stands for, one undo restoring them; a Quiet item whose turn is still at
+work is left alone.
+
 ## Pinboard
 
 A panel at the right of the window holding "pins" supplied by extensions. Pins belong
@@ -180,6 +200,7 @@ markdown, replies included, shows LaTeX math ($…$, $$…$$, \\(…\\), \\[…\
 - workspaces — worktrees, copies, groups and subfolders
 - attachments — pasting screenshots and dropping in files
 - branching — branching a conversation from any message
+- transcript — transcript detail: Detailed, Grouped and Quiet
 - instruction-files — AGENTS.md and teaching the agent the project
 - memory — project facts the agent remembers
 - fast-tests — test commands that run one test, not the whole suite

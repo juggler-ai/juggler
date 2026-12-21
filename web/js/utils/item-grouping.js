@@ -3,13 +3,20 @@
 //   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   AGPL-3.0-or-later - see LICENSE
 
 /**
- * item-grouping — folds a run of adjacent tool-use rows into one display entry.
+ * item-grouping — folds a column's working detail into display entries.
  *
  * This is a **display transform only**. Nothing here reads or writes the
  * conversation document: `buildDisplayItems` takes the items a column is about
- * to render and returns the same Y.Maps with each run replaced by an
- * {@link ItemGroup} wrapper. Turning the preference off renders the identical
- * list unfolded, because the model never changed.
+ * to render and returns the same Y.Maps with some of them replaced by an
+ * {@link ItemGroup} wrapper. The `detailed` mode renders the identical list
+ * unfolded, because the model never changed. The other two
+ * (utils/tool-grouping-pref.js):
+ *
+ *   - `grouped` folds each run of adjacent tool-use rows into a group tile.
+ *   - `quiet` folds a whole turn — everything between one user message and
+ *     the next — into one turn tile, keeping out of it only the turn's answer
+ *     (its trailing assistant text), anything parked on the user, an error or
+ *     notice the turn ended on, and rows whose type declines to fold.
  *
  * ## What counts as groupable — inferred, with one declared exception
  *
@@ -27,9 +34,13 @@
  * so folding that row hides the item ITSELF, not a record of it; and a row the
  * user must keep in sight (a question they answered, a slash command or a
  * conversation created outside this transcript) is not summary fodder either.
- * Such a type declares `static isGroupable()` false on its `ContextItem` class
- * — the one thing an author opts into — and its rows are left unfolded, each
- * breaking the run around it like any other real row.
+ * Such a type declares `static isGroupable(mode)` false on its `ContextItem`
+ * class — the one thing an author opts into — and its rows are left unfolded
+ * in that mode, each breaking the run around it like any other real row. The
+ * mode is asked because the two folds hide different things: a todo list's row
+ * must stay in sight among tool runs, but can sit inside a turn tile, which is
+ * a summary of all the turn's work. The same question is put to a standing
+ * context item's card in a quiet turn, by its type.
  *
  * The one refinement is invisibility. A tool-action whose result is a context
  * item renders no row at all (`conversation-area-rendering.createToolActionElement`),
@@ -51,6 +62,18 @@ const GROUP_TYPE = 'tool-group';
 
 /** Prefix marking a display id as a group rather than a document itemId. */
 const GROUP_ID_PREFIX = 'group:';
+
+/** Prefix of a quiet turn tile's display id — a group id of its own kind. */
+const TURN_ID_PREFIX = `${GROUP_ID_PREFIX}turn:`;
+
+/**
+ * Item types the app itself defines. Any other `type` is a standing context
+ * item's, which is its plugin's id.
+ */
+const CORE_TYPES = new Set(/** @type {string[]} */ (Object.values(MESSAGE_TYPES)));
+
+/** Longest narration line a running turn tile shows as its title. */
+const MAX_NARRATION_CHARS = 160;
 
 /** Minimum number of visible tool rows before a run is worth folding. */
 const MIN_RUN = 2;
@@ -87,6 +110,17 @@ function presentRows(members) {
 }
 
 /**
+ * The members a group still has in the document, of any type — a turn tile
+ * holds text and sub-threads as well as tool rows. See {@link presentRows}.
+ * @template T
+ * @param {ReadonlyArray<T>} members - The group's members, live or stale.
+ * @returns {T[]} Only the members the document still holds.
+ */
+function presentMembers(members) {
+  return members.filter((m) => field(m, 'type') !== undefined);
+}
+
+/**
  * How many rows a group actually shows. The tile's badge and its composition
  * summary both count this, so the two always agree.
  * @param {ReadonlyArray<unknown>} members - The group's tool-action items.
@@ -97,24 +131,37 @@ export function countGroupRows(members) {
 }
 
 /**
- * A folded run of tool-action items.
+ * A folded run of items: a run of tool-action rows (`kind: 'tools'`), or a
+ * quiet turn's work (`kind: 'turn'`), which may hold any kind of row.
  *
  * Quacks like a Yjs item for the two fields the renderer's id-based diff needs
  * (`itemId`, `type`), so `getItemId`, `identifyElementsToKeep` and
- * `positionElements` handle a group with no special-casing. The id is derived
- * from the first member, so it stays stable as the run grows — the common case
- * while a turn streams in.
+ * `positionElements` handle a group with no special-casing. A tool group's id
+ * is derived from its first member, so it stays stable as the run grows — the
+ * common case while a turn streams in. A turn tile's is derived from the
+ * turn's opening message instead: what its first member is can change under
+ * it (a call parks on an approval and steps out, a call's result turns out to
+ * be a context item and stops painting), but the turn it summarises cannot.
  * @template [T=unknown]
  */
 export class ItemGroup {
   /**
-   * @param {T[]} members - The tool-action Y.Maps in this run, in order.
+   * @param {T[]} members - The Y.Maps in this run, in order.
+   * @param {{kind?: 'tools'|'turn', lastTurn?: boolean, anchorId?: string}} [opts] - What the
+   *   run is; `lastTurn` marks the column's latest turn, the only one that can be
+   *   live; `anchorId` is the itemId a turn tile's id is derived from, its opening
+   *   message's.
    */
-  constructor(members) {
+  constructor(members, opts = {}) {
     /** @type {T[]} */
     this.members = members;
+    /** @type {'tools'|'turn'} */
+    this.kind = opts.kind ?? 'tools';
+    /** @type {boolean} */
+    this.lastTurn = !!opts.lastTurn;
+    const anchor = opts.anchorId ?? field(members[0], 'itemId');
     /** @type {string} @private */
-    this._id = GROUP_ID_PREFIX + String(field(members[0], 'itemId') || '');
+    this._id = (this.kind === 'turn' ? TURN_ID_PREFIX : GROUP_ID_PREFIX) + String(anchor || '');
   }
 
   /**
@@ -168,6 +215,36 @@ export function isGroupId(id) {
 }
 
 /**
+ * Whether an id names a quiet turn tile (a group of its own kind).
+ * @param {string|null|undefined} id - Candidate id.
+ * @returns {boolean} True for a turn tile's id.
+ */
+export function isTurnGroupId(id) {
+  return typeof id === 'string' && id.startsWith(TURN_ID_PREFIX);
+}
+
+/**
+ * The document itemId a group's display id was derived from: a tool group's
+ * first row, or a turn tile's opening message.
+ * @param {string} groupId - A group's display id.
+ * @returns {string} That itemId (the id itself if it is no group's).
+ */
+export function groupAnchorId(groupId) {
+  if (isTurnGroupId(groupId)) return groupId.slice(TURN_ID_PREFIX.length);
+  if (isGroupId(groupId)) return groupId.slice(GROUP_ID_PREFIX.length);
+  return groupId;
+}
+
+/**
+ * The display mode a group's id belongs to.
+ * @param {string} groupId - A group's display id.
+ * @returns {'grouped'|'quiet'} The mode that folds such a group.
+ */
+function modeOfGroupId(groupId) {
+  return isTurnGroupId(groupId) ? 'quiet' : 'grouped';
+}
+
+/**
  * Read a field off a tool-action's `result`, which may be a Y.Map or a plain
  * object depending on how it was written.
  * @param {unknown} item - Tool-action item.
@@ -181,28 +258,77 @@ function resultField(item, key) {
 }
 
 /**
+ * Each plugin class's answer to {@link cardPaints}, asked once.
+ * @type {WeakMap<Function, boolean>}
+ */
+const cardVisibility = new WeakMap();
+
+/**
+ * Whether a standing context item's card is drawn: its type has a registered
+ * plugin whose cards are visible. `isVisible()` is an instance method, but a
+ * fold has no instances (building one needs the session), so it is read off
+ * the plugin's prototype, once per class; an override that needs the item's
+ * own data to answer reads as visible, which leaves its card a row as before.
+ * @param {string} type - The item's type, which is its plugin's id.
+ * @returns {boolean} True when the card paints a row.
+ */
+function cardPaints(type) {
+  const Plugin = contextItemRegistry.get(type);
+  if (!Plugin) return false;
+  let visible = cardVisibility.get(Plugin);
+  if (visible === undefined) {
+    try {
+      visible = Plugin.prototype.isVisible.call(Object.create(Plugin.prototype)) !== false;
+    } catch {
+      visible = true;
+    }
+    cardVisibility.set(Plugin, visible);
+  }
+  return visible;
+}
+
+/**
+ * Whether a text bubble's content shows nothing: empty, or only a plan.
+ * @param {string} content - The stored content.
+ * @param {boolean} thinking - Whether it is reasoning, which must hold a letter or digit.
+ * @returns {boolean} True when the bubble would paint nothing.
+ */
+function isBlankText(content, thinking) {
+  // Plan tags are surfaced by the next-steps indicator, not as a bubble, so a
+  // message holding only a plan paints nothing — same test the bubble uses,
+  // including its rule that reasoning without a letter or digit paints nothing.
+  // The common case, no plan tag, is answered without copying the text.
+  const visible = content.includes('<plan')
+    ? content.replace(/<plan>[\s\S]*?<\/plan>/g, '').replace(/<plan[\s\S]*$/, '')
+    : content;
+  return !/\S/.test(visible) || (thinking && !hasWords(visible));
+}
+
+/**
  * Whether an item renders no row in the transcript, and so should neither join
- * a run nor break one. Mirrors the cases the bubble factory bails on: a
- * tool-action that produced a context item (rendered as that context item, not
- * as a tool row), a text bubble with nothing visible in it, and a Continue's
- * marker, which is a run record rather than a message.
+ * a run nor break one. Mirrors the bubble factory
+ * (`conversation-area-rendering.createBubblesForEvent`): a tool-action that
+ * produced a context item (rendered as that context item, not as a tool row),
+ * a text bubble with nothing visible in it, and a Continue's marker, which is
+ * a run record rather than a message. Of the other types, the factory draws
+ * errors, notices and sub-threads; everything else is drawn as a standing
+ * card or not at all — so the app's other types (reminders, guidance, meta-tool
+ * results) paint nothing, and a card paints only when its plugin is registered
+ * and its cards are visible ({@link cardPaints}).
  * @param {unknown} item - Conversation item Y.Map.
  * @returns {boolean} True if the item paints nothing.
  */
 function rendersNothing(item) {
   const type = field(item, 'type');
-  if (type === 'user') return !!field(item, 'continuation');
-  if (type === 'tool-action') return resultField(item, 'resultType') === 'context';
-  if (type === 'assistant' || type === 'thinking') {
+  if (type === MESSAGE_TYPES.USER) return !!field(item, 'continuation');
+  if (type === MESSAGE_TYPES.TOOL_ACTION) return resultField(item, 'resultType') === 'context';
+  if (type === MESSAGE_TYPES.ASSISTANT || type === MESSAGE_TYPES.THINKING) {
     const stored = field(item, 'content');
-    const content = typeof stored === 'string' ? stored : '';
-    // Plan tags are surfaced by the next-steps indicator, not as a bubble, so a
-    // message holding only a plan paints nothing — same test the bubble uses,
-    // including its rule that reasoning without a letter or digit paints nothing.
-    const visible = content.replace(/<plan>[\s\S]*?<\/plan>/g, '').replace(/<plan[\s\S]*$/, '').trim();
-    return !visible || (type === 'thinking' && !hasWords(visible));
+    return isBlankText(typeof stored === 'string' ? stored : '', type === MESSAGE_TYPES.THINKING);
   }
-  return false;
+  if (type === MESSAGE_TYPES.ERROR || type === MESSAGE_TYPES.NOTICE || type === MESSAGE_TYPES.THREAD) return false;
+  if (typeof type !== 'string' || CORE_TYPES.has(type)) return true;
+  return !cardPaints(type);
 }
 
 /**
@@ -233,22 +359,180 @@ function pluginFor(item) {
 }
 
 /**
- * Whether an item is a tool row eligible to fold into a group. A row whose
- * owning plugin declares `static isGroupable()` false is never folded; a tool
- * with no registered plugin folds, as every ordinary tool does.
+ * Whether an item is a tool row eligible to fold into a tool group. A row
+ * whose owning plugin declares `static isGroupable('grouped')` false is never
+ * folded; a tool with no registered plugin folds, as every ordinary tool does.
  * @param {unknown} item - Conversation item Y.Map.
  * @returns {boolean} True if the item is a visible, foldable tool-action row.
  */
 function isGroupable(item) {
   if (field(item, 'type') !== 'tool-action' || rendersNothing(item)) return false;
-  return pluginFor(item)?.isGroupable?.() !== false;
+  return pluginFor(item)?.isGroupable?.('grouped') !== false;
 }
 
 /**
- * Fold each maximal run of adjacent tool rows into a single display entry.
+ * The plugin class behind a standing context item's card: its `type` is the
+ * plugin's id. Null for the app's own item types and for an unregistered type.
+ * @param {unknown} item - Conversation item Y.Map.
+ * @returns {typeof import('juggler/context-item').default|null} The plugin class, or null.
+ */
+function cardPluginFor(item) {
+  const type = field(item, 'type');
+  if (typeof type !== 'string' || CORE_TYPES.has(type)) return null;
+  return contextItemRegistry.get(type) || null;
+}
+
+/**
+ * Whether a row is parked on the user: a tool call awaiting approval or an
+ * answer, or a sub-thread holding one anywhere beneath it.
+ * @param {unknown} item - Conversation item Y.Map.
+ * @returns {boolean} True when the row needs the user now.
+ */
+function needsUser(item) {
+  const type = field(item, 'type');
+  if (type === 'tool-action') {
+    // hasPendingApprovalInTree's test for one call, without walking a tree.
+    const state = field(item, 'state');
+    return state === TOOL_STATES.PENDING || state === 'awaiting_approval';
+  }
+  if (type === MESSAGE_TYPES.THREAD) return hasPendingApprovalInTree(field(item, 'items'));
+  return false;
+}
+
+/**
+ * Whether a row stays out of a quiet turn tile on its own account, whatever
+ * its place in the turn: it needs the user, or its type declines to fold in
+ * quiet mode (`static isGroupable('quiet')` false, asked of a tool row's
+ * plugin and of a standing card's alike).
+ * @param {unknown} item - Conversation item Y.Map (one that paints a row).
+ * @returns {boolean} True when the row keeps a place of its own.
+ */
+function staysOutOfTurn(item) {
+  if (needsUser(item)) return true;
+  const plugin = field(item, 'type') === 'tool-action' ? pluginFor(item) : cardPluginFor(item);
+  return plugin?.isGroupable?.('quiet') === false;
+}
+
+/**
+ * Whether an item opens a turn: a message the user sent. A Continue's marker
+ * paints nothing and carries the turn on rather than starting one.
+ * @param {unknown} item - Conversation item Y.Map.
+ * @returns {boolean} True for a turn's opening message.
+ */
+function opensTurn(item) {
+  return field(item, 'type') === MESSAGE_TYPES.USER && !field(item, 'continuation');
+}
+
+/**
+ * Fold one quiet turn — the items after a user message, up to the next one —
+ * into a turn tile plus the rows that keep a place of their own.
+ *
+ * Kept out of the tile, in document order around it:
+ *   - the answer: the turn's last row, when it is assistant text — so a reply
+ *     streams in plain sight, and narration between tool calls tucks into the
+ *     tile as soon as the next call arrives;
+ *   - an error or notice the turn ended on (its Retry and its explanation
+ *     belong in sight);
+ *   - anything {@link staysOutOfTurn} says keeps a place of its own.
+ * Everything else that paints a row is a member, and the tile stands where
+ * the first of them did. Rows that paint nothing ride along where they were.
+ *
+ * A turn with nothing to fold, or whose only members are standing cards (a
+ * file the turn read, say, which is the turn's one visible trace), is emitted
+ * as it was.
+ * @template T
+ * @param {T} opener - The turn's opening message, which names its tile.
+ * @param {T[]} turn - The turn's items, after its opening message.
+ * @param {boolean} lastTurn - Whether this is the column's latest turn.
+ * @param {Array<T|ItemGroup<T>>} entries - Display entries, appended to.
+ * @param {Map<string, string>} memberToGroup - Member → group lookup, added to.
+ */
+function foldTurn(opener, turn, lastTurn, entries, memberToGroup) {
+  const shown = turn.filter((item) => !paintsNoRow(item));
+  const last = shown[shown.length - 1];
+  const lastType = field(last, 'type');
+  const endsOnOwnRow = lastType === MESSAGE_TYPES.ASSISTANT
+    || lastType === MESSAGE_TYPES.ERROR || lastType === MESSAGE_TYPES.NOTICE;
+
+  /** @type {T[]} */
+  const members = [];
+  for (const item of shown) {
+    if (endsOnOwnRow && item === last) continue;
+    if (staysOutOfTurn(item)) continue;
+    members.push(item);
+  }
+  if (members.length === 0 || members.every((m) => cardPluginFor(m))) {
+    for (const item of turn) entries.push(item);
+    return;
+  }
+
+  const anchorId = field(opener, 'itemId');
+  const group = new ItemGroup(members, {
+    kind: 'turn', lastTurn, anchorId: typeof anchorId === 'string' ? anchorId : undefined,
+  });
+  const groupId = String(group.get('itemId'));
+  const memberSet = new Set(members);
+  for (const member of members) {
+    const memberId = field(member, 'itemId');
+    if (typeof memberId === 'string') memberToGroup.set(memberId, groupId);
+  }
+  let placed = false;
+  for (const item of turn) {
+    if (!memberSet.has(item)) {
+      entries.push(item);
+    } else if (!placed) {
+      entries.push(group);
+      placed = true;
+    }
+  }
+}
+
+/**
+ * Fold a column's items in quiet mode: each turn's work into one tile (see
+ * {@link foldTurn}). Items before the first user message — the standing
+ * context a conversation is seeded with — are no turn's, and are left alone.
+ * @template T
+ * @param {T[]} list - The column's items, in document order.
+ * @param {Map<string, string>} memberToGroup - Member → group lookup, filled in.
+ * @returns {Array<T|ItemGroup<T>>} The display entries.
+ */
+function foldTurns(list, memberToGroup) {
+  /** @type {Array<T|ItemGroup<T>>} */
+  const entries = [];
+  /** @type {T|null} */
+  let opener = null;
+  /** @type {T[]} */
+  let turn = [];
+  // A turn is folded when the next one opens; the one still open at the end
+  // is the column's latest.
+  const close = (/** @type {boolean} */ lastTurn) => {
+    if (opener) foldTurn(opener, turn, lastTurn, entries, memberToGroup);
+    turn = [];
+  };
+  for (const item of list) {
+    if (!item || typeof item !== 'object' || !('get' in item) || !item.get) continue;
+    if (opensTurn(item)) {
+      close(false);
+      entries.push(item);
+      opener = item;
+    } else if (opener) {
+      turn.push(item);
+    } else {
+      entries.push(item);
+    }
+  }
+  close(true);
+  return entries;
+}
+
+/**
+ * Fold a column's items for display in a transcript mode: each maximal run of
+ * adjacent tool rows into a tool group (`grouped`), or each turn's work into a
+ * turn tile (`quiet`).
  * @template T
  * @param {T[]|null|undefined} items - The column's items, in document order.
- * @param {{enabled?: boolean}} [opts] - `enabled: false` returns the items untouched.
+ * @param {{mode?: import('./tool-grouping-pref.js').TranscriptMode}} [opts] - The mode;
+ *   `detailed` (the default) returns the items untouched.
  * @returns {{entries: Array<T|ItemGroup<T>>, memberToGroup: Map<string, string>}} The entries to
  *   render (items and {@link ItemGroup}s), and a lookup from a folded member's
  *   itemId to the display id of the group hiding it.
@@ -257,7 +541,9 @@ export function buildDisplayItems(items, opts = {}) {
   const list = Array.isArray(items) ? items : [];
   /** @type {Map<string, string>} */
   const memberToGroup = new Map();
-  if (!opts.enabled) return { entries: list, memberToGroup };
+  const mode = opts.mode ?? 'detailed';
+  if (mode === 'quiet') return { entries: foldTurns(list, memberToGroup), memberToGroup };
+  if (mode !== 'grouped') return { entries: list, memberToGroup };
 
   /** @type {Array<T|ItemGroup<T>>} */
   const entries = [];
@@ -313,7 +599,7 @@ export function buildDisplayItems(items, opts = {}) {
  */
 export function findGroup(items, groupId) {
   if (!isGroupId(groupId)) return null;
-  const { entries } = buildDisplayItems(items, { enabled: true });
+  const { entries } = buildDisplayItems(items, { mode: modeOfGroupId(groupId) });
   for (const entry of entries) {
     if (isGroupEntry(entry) && entry.get('itemId') === groupId) return entry;
   }
@@ -341,6 +627,10 @@ export function groupRenderKey(groupId, members) {
  * This stays display-side work: it reads the list it is handed and returns
  * indices into it, exactly as {@link buildDisplayItems} reads that list and
  * returns entries. Mutating the document is entirely the caller's business.
+ *
+ * A turn tile's work includes the turn's tool calls that paint no row of their
+ * own — a call whose result is a context item shows as that item's card — so
+ * those go with it; the card itself is a member when it is drawn.
  * @param {unknown[]} items - The column's items, in document order.
  * @param {string} groupId - Display id of the group.
  * @returns {number[]} Ascending indices of the group's rows; empty when the run
@@ -349,13 +639,21 @@ export function groupRenderKey(groupId, members) {
 export function groupMemberIndices(items, groupId) {
   const group = findGroup(items, groupId);
   if (!group) return [];
-  const memberIds = new Set(presentRows(group.members).map((member) => field(member, 'itemId')));
+  const memberIds = new Set(presentMembers(group.members).map((member) => field(member, 'itemId')));
   /** @type {number[]} */
   const indices = [];
   items.forEach((item, index) => {
     if (memberIds.has(field(item, 'itemId'))) indices.push(index);
   });
-  return indices;
+  if (group.kind !== 'turn' || indices.length === 0) return indices;
+  const openerId = groupAnchorId(groupId);
+  const opener = items.findIndex((item) => field(item, 'itemId') === openerId);
+  if (opener < 0) return indices;
+  for (let i = opener + 1; i < items.length && !opensTurn(items[i]); i++) {
+    const item = items[i];
+    if (field(item, 'type') === MESSAGE_TYPES.TOOL_ACTION && paintsNoRow(item)) indices.push(i);
+  }
+  return indices.sort((a, b) => a - b);
 }
 
 /**
@@ -476,5 +774,82 @@ export function getGroupStatus(members, live) {
   // Nothing to report: the run is done and none of it failed. The tile's badge
   // already counts the rows, so a status line here would only say it again — an
   // empty message drops the line entirely, leaving just the composition summary.
+  return { kind: 'idle', goal, message: '', spinner: false };
+}
+
+/**
+ * The first line of the latest thing a turn said between its tool calls,
+ * cut to fit a tile's title: what a running turn tile shows it doing.
+ * @param {ReadonlyArray<unknown>} members - The turn's members, live only.
+ * @returns {string} The line, or '' when the turn has said nothing yet.
+ */
+function latestNarration(members) {
+  for (let i = members.length - 1; i >= 0; i--) {
+    const member = members[i];
+    if (field(member, 'type') !== MESSAGE_TYPES.ASSISTANT || rendersNothing(member)) continue;
+    const stored = field(member, 'content');
+    const text = (typeof stored === 'string' ? stored : '')
+      .replace(/<plan>[\s\S]*?<\/plan>/g, '').replace(/<plan[\s\S]*$/, '');
+    const line = text.split('\n').map((l) => l.replace(/^[#>*\-\s]+/, '').trim()).find(Boolean) || '';
+    return line.length > MAX_NARRATION_CHARS ? `${line.slice(0, MAX_NARRATION_CHARS - 1).trimEnd()}…` : line;
+  }
+  return '';
+}
+
+/**
+ * Whether a quiet turn tile's work is still going on: it is the column's latest
+ * turn while the conversation is live, or a call it holds — in it or anywhere
+ * beneath a sub-thread of it — is unsettled, or a sub-thread of it is running.
+ * @param {ItemGroup} group - The turn tile's group.
+ * @param {import('./thread-display.js').ThreadLiveStatus|null} [live] - Live LLM status snapshot.
+ * @returns {boolean} True while the turn is at work.
+ */
+export function isTurnWorking(group, live) {
+  if (group.lastTurn && anyThreadLive(live)) return true;
+  const present = presentMembers(group.members);
+  if (hasUnsettledToolInTree(present)) return true;
+  return present.some((m) => field(m, 'type') === MESSAGE_TYPES.THREAD
+    && !!live?.byThread?.[String(field(m, 'itemId') ?? '')]);
+}
+
+/**
+ * Classify a quiet turn tile, in the same {@link
+ * import('./thread-display.js').ThreadStatus} shape a tool group's tile uses.
+ *
+ * While the turn is live its title is the latest narration — what the turn is
+ * saying it is doing — so the tile reads as one line that keeps changing. At
+ * rest it is the composition of the tools it used, as a tool group's is, or
+ * its narration when it used none. A turn tile holds no parked rows (they stay
+ * out of it), so it is never `paused`; it is `running` only as the column's
+ * latest turn, by the same positive evidence a tool group needs. It is
+ * `errored` only when the last tool call it made failed: a long turn routinely
+ * recovers from a failed call (a search that matched nothing, a test run
+ * before the fix), and marking it for that would mark nearly every turn.
+ * @param {ItemGroup} group - The turn tile's group.
+ * @param {import('./thread-display.js').ThreadLiveStatus|null} [live] - Live LLM status snapshot.
+ * @returns {import('./thread-display.js').ThreadStatus} Classification + display fields.
+ */
+export function getTurnStatus(group, live) {
+  const present = presentMembers(group.members);
+  const tools = presentRows(present);
+  const narration = latestNarration(present);
+  const claimed = tools.some((m) => {
+    const state = field(m, 'state');
+    return state === TOOL_STATES.APPROVED || state === TOOL_STATES.RUNNING;
+  });
+  const running = group.lastTurn && (claimed || anyThreadLive(live));
+  const summary = tools.length ? summarizeGroup(tools) : '';
+  const goal = (running ? narration || summary : summary || narration) || t('Thinking');
+
+  if (running) return { kind: 'running', goal, message: '', spinner: false };
+  const failed = tools.filter((m) => resultField(m, 'isError')).length;
+  if (failed > 0 && resultField(tools[tools.length - 1], 'isError')) {
+    return {
+      kind: 'errored',
+      goal,
+      message: t('{failed, plural, other {# of {total} tool uses failed}}', { failed, total: tools.length }),
+      spinner: false,
+    };
+  }
   return { kind: 'idle', goal, message: '', spinner: false };
 }

@@ -779,9 +779,9 @@ const SHORTCUT_DEFS = [
   },
   {
     id: 'toggle-tool-grouping',
-    label: markForTranslation('Group consecutive tool uses'),
-    description: markForTranslation('Collapse runs of adjacent tool uses into a single group item, or '
-      + 'show them individually again.'),
+    label: markForTranslation('Cycle transcript detail'),
+    description: markForTranslation('Switch the transcript between Detailed, Grouped (runs of tool uses '
+      + 'folded) and Quiet (each turn’s work folded).'),
     category: markForTranslation('View'),
     // ⌥⌘G / Ctrl+Alt+G — G for "group"; bare ⌘G is find-next everywhere, so the
     // Option is load-bearing. Fires from the composer (allowInInput) since it is

@@ -22,7 +22,7 @@ import contextItemRegistry from '../../js/registries/context-item-registry.js';
 import keyShortcutManager from '../../js/services/key-shortcut-manager.js';
 import pinboardView from '../../js/services/pinboard-view.js';
 import pinboardItemRegistry from '../../js/registries/pinboard-item-registry.js';
-import { isToolGroupingEnabled } from '../../js/utils/tool-grouping-pref.js';
+import { transcriptModePref } from '../../js/utils/tool-grouping-pref.js';
 import { isPseudoLocalized } from '../../sdk/lib/i18n.js';
 
 const UIEventManager = uiEventManagerModule.default;
@@ -117,13 +117,12 @@ export async function runTests() {
         manager._setupBellButton();
         manager._setupToolGroupingButton();
         collect('bell button', [host.querySelector('#bell-button')?.getAttribute('title') || '']);
-        collect(`tool-grouping button, ${isToolGroupingEnabled() ? 'on' : 'off'}`,
+        collect(`tool-grouping button, ${transcriptModePref()}`,
           [host.querySelector('#tool-grouping-button')?.getAttribute('title') || '']);
-        // Both of its tooltips, without flipping the real pref.
+        // Every mode's tooltip, without changing the real pref.
         const groupingTitle = /** @type {any} */ (uiEventManagerModule).toolGroupingTitle;
         if (typeof groupingTitle === 'function') {
-          collect('tool-grouping title, on', [groupingTitle(true)]);
-          collect('tool-grouping title, off', [groupingTitle(false)]);
+          for (const mode of ['detailed', 'grouped', 'quiet']) collect(`tool-grouping title, ${mode}`, [groupingTitle(mode)]);
         } else {
           shown.push(['tool-grouping title', 'toolGroupingTitle is not exported']);
         }

@@ -252,12 +252,15 @@ app-container {
     background-color: var(--text-primary);
 }
 
-/* Group Tool Runs Button — the header on/off for folding consecutive tool rows.
-   The button carries both glyphs and shows the one for the transcript's current
-   state: folded while grouping is on, unfolded while it is off. The glyph is the
-   whole signal — both paint exactly like any other header icon, untinted. */
-:where(.tool-grouping-button:not(.is-active)) .tool-grouping-fold,
-:where(.tool-grouping-button.is-active) .tool-grouping-unfold {
+/* Transcript Detail Button — opens the menu of transcript modes. The button
+   carries a glyph per mode and shows the one in force (`data-mode`): a musical
+   dynamic for the transcript's volume — ff for detailed, mf for grouped, pp
+   for quiet. The
+   glyph is the whole signal — each paints exactly like any other header icon,
+   untinted. */
+:where(.tool-grouping-button:not([data-mode="detailed"])) .tool-grouping-glyph:where([data-mode="detailed"]),
+:where(.tool-grouping-button:not([data-mode="grouped"])) .tool-grouping-glyph:where([data-mode="grouped"]),
+:where(.tool-grouping-button:not([data-mode="quiet"])) .tool-grouping-glyph:where([data-mode="quiet"]) {
     display: none;
 }
 

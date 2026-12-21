@@ -138,29 +138,27 @@ export async function runTests() {
 
   const served = await servedHeader();
 
-  // --- 1: the grouping toggle's glyph shows the current state ---
+  // --- 1: the transcript-mode button's glyph shows the mode in force ---
   try {
     const { root, get } = mountButtons(served, ['tool-grouping-button']);
     try {
       const button = get('tool-grouping-button');
 
       /**
-       * @param {boolean} on - Whether grouping is on.
-       * @returns {SVGElement} The one glyph shown in that state.
+       * @param {string} mode - The transcript mode.
+       * @returns {SVGElement} The one glyph shown in that mode.
        */
-      const glyphFor = (on) => {
-        button.classList.toggle('is-active', on);
+      const glyphFor = (mode) => {
+        button.dataset.mode = mode;
         const shown = shownGlyphs(button);
-        assert(shown.length === 1, `exactly one glyph shows with grouping ${on ? 'on' : 'off'}, got ${shown.length}`);
+        assert(shown.length === 1, `exactly one glyph shows in ${mode} mode, got ${shown.length}`);
         return shown[0];
       };
 
-      // Grouping on means the transcript IS folded, so the folded glyph shows;
-      // off, the rows stand individually and the unfolded one does.
-      assert(glyphFor(true).classList.contains('tool-grouping-fold'),
-        'with grouping on the button shows the folded glyph — the state the transcript is in');
-      assert(glyphFor(false).classList.contains('tool-grouping-unfold'),
-        'with grouping off it shows the unfolded glyph');
+      // Each mode shows its own glyph (a musical dynamic: ff, mf, pp).
+      for (const mode of ['detailed', 'grouped', 'quiet']) {
+        assert(glyphFor(mode).getAttribute('data-mode') === mode, `${mode} shows its own glyph`);
+      }
     } finally {
       root.remove();
     }

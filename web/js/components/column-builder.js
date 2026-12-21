@@ -149,8 +149,10 @@ export class ColumnBuilder {
         col.setThreadContext(entry.threadYMap || null);
       }
 
+      // The snapshot's key names the items; what a folding transcript mode
+      // draws from them also depends on their fields (ConversationArea.displayKey).
       const { items, key } = messageThread.renderSnapshot();
-      rendered = this._renderIfChanged(col, key, () => items);
+      rendered = this._renderIfChanged(col, `${key}|${col.displayKey(items)}`, () => items);
 
       // Show thread header with parent message thread for delete operations
       if (index > 0 && entry.threadYMap) {

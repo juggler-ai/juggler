@@ -34,6 +34,7 @@ export const HELP_ANCHORS = Object.freeze({
   'composer': 'the message box',
   'stop-button': 'the Stop button shown while a turn runs',
   'thread-columns': 'a sub-thread\u2019s column',
+  'transcript-detail': 'the header\u2019s Transcript detail button',
 });
 
 /** @type {(() => void)|null} Puts away the ring showing, if any. */

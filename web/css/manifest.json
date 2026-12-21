@@ -696,6 +696,14 @@
 			]
 		},
 		{
+			"file": "components/transcript-menu.css",
+			"layer": "components",
+			"owns": [
+				"tool-grouping-menu",
+				"tool-grouping-menu__*"
+			]
+		},
+		{
 			"file": "components/slash-commands.css",
 			"layer": "components",
 			"owns": [

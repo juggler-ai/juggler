@@ -257,6 +257,13 @@ export const FEATURES = Object.freeze([
     knownWhen: [{ event: 'conversation:fork', days: 1 }, { event: 'slash:duplicate', days: 1 }],
     requires: ['conversations'], relevantWhen: [], topic: 'branching',
   },
+  {
+    id: 'transcript-detail', group: 'everyday', weight: 5,
+    title: markForTranslation('Transcript detail'),
+    pitch: markForTranslation('Fold the agent\u2019s working steps away, down to your messages and its answers, and open them when you want the detail.'),
+    knownWhen: [{ event: 'transcript:mode', days: 1 }, { event: 'shortcut:toggle-tool-grouping', days: 1 }],
+    requires: ['send-message'], relevantWhen: [LONG_TURN], topic: 'transcript',
+  },
 
   // ── Teaching it your project ──
   {
@@ -376,6 +383,8 @@ export const FEATURES = Object.freeze([
     markForTranslation('Open the strategy menu from the keyboard; press again while holding to step through, and let go to switch.'), 'strategies'),
   shortcutFeature('cycle-model', markForTranslation('Switch model'),
     markForTranslation('Open the model menu without the mouse; press again while holding to step through recent models, and let go to switch.'), 'model-choice'),
+  shortcutFeature('toggle-tool-grouping', markForTranslation('Cycle transcript detail'),
+    markForTranslation('Step the transcript through Detailed, Grouped and Quiet without reaching for the header.'), 'transcript-detail'),
   shortcutFeature('toggle-file-editing', markForTranslation('Toggle file edit permission'),
     markForTranslation('Flip between letting the agent edit files freely and asking you first.'), 'approve-tools'),
   shortcutFeature('pause-conversation', markForTranslation('Pause conversation'),

@@ -190,11 +190,14 @@ class TodoContextItem extends ContextItem {
   /**
    * With no standing card, the todo tool-action row is the checklist's only
    * presence in the transcript. It is there so the user can see progress at a
-   * glance, which folding it into a collapsed run of tool uses would defeat.
-   * @returns {boolean} False — todo rows never fold into a tool group.
+   * glance, which folding it into a collapsed run of tool uses would defeat. A
+   * quiet turn tile is a summary of all the turn's work, the checklist
+   * included, so there it folds.
+   * @param {'grouped'|'quiet'} [mode] - The mode doing the folding
+   * @returns {boolean} True only in quiet mode.
    */
-  static isGroupable() {
-    return false;
+  static isGroupable(mode) {
+    return mode === 'quiet';
   }
 
   /**

@@ -33,7 +33,8 @@ import (
 //
 //   - a server by URL that does not answer (unreachable), or that answers but
 //     whose window the user stopped reconnecting: Try again, or Cancel, which
-//     shows this machine's own page instead;
+//     shows this machine's own page instead — and, while macOS refuses this
+//     app the local network, saying so, a way to the setting that lets it on;
 //   - this machine's server, which could not be reached or started (failed):
 //     Try again, or quit;
 //   - this machine's server, or the window's session on it, gone under a live
@@ -121,6 +122,9 @@ type standInButton struct {
 	// busy, when set, is what the button says once pressed, while the window
 	// that answers it is on its way.
 	busy *msg.Message
+	// blocked is a button shown only while macOS refuses this app the local
+	// network (standIn.localNetwork).
+	blocked bool
 }
 
 // standIn is what a stand-in window says in place of the window it stands in
@@ -150,6 +154,11 @@ type standIn struct {
 	// keepTrying is an unreachable stand-in whose page keeps asking whether
 	// its server answers yet (controlCheckServer), and shows it once it does.
 	keepTrying bool
+	// localNetwork is an unreachable stand-in, whose page says so while macOS
+	// refuses this app the local network (localNetworkDenied) — read when the
+	// page is drawn, and again at each of its checks — with a way to the
+	// setting that lets it on (controlOpenNetworkSettings).
+	localNetwork bool
 }
 
 func retryButton() standInButton {
@@ -178,9 +187,35 @@ func unreachableStandIn(serverURL string, keepTrying bool) *standIn {
 		windowTitle: unreachableWindowTitle,
 		title:       unreachablePageTitle,
 		message:     message,
-		buttons:     []standInButton{retryButton(), cancelButton()},
-		keepTrying:  keepTrying,
+		buttons: []standInButton{
+			retryButton(),
+			{label: openNetworkSettingsLabel, action: "open-network-settings", blocked: true},
+			cancelButton(),
+		},
+		keepTrying:   keepTrying,
+		localNetwork: true,
 	}
+}
+
+// controlOpenNetworkSettings is an unreachable stand-in's "Open Privacy &
+// Security settings", shown while macOS refuses this app the local network:
+// System Settings, one click from Local Network. The window stays as it is.
+func (a *appState) controlOpenNetworkSettings(w http.ResponseWriter, _ *http.Request, e *winEntry) {
+	v := a.viewOf(e)
+	if v.standIn == nil || !v.standIn.localNetwork {
+		w.WriteHeader(http.StatusConflict)
+		return
+	}
+	if !isOpenableURL(localNetworkSettingsURL, runtime.GOOS) {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if err := openInBrowser(localNetworkSettingsURL); err != nil {
+		logf("open %s: %v", localNetworkSettingsURL, err)
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // remoteDisconnectedStandIn stands in for a window on a server by URL whose
@@ -521,6 +556,12 @@ type standInPageData struct {
 	// CheckAction, when set, is the control path the page asks, again and
 	// again, whether its server answers yet (controlCheckServer).
 	CheckAction string
+	// Blocked, when set, is what the page says while macOS refuses this app
+	// the local network (standIn.localNetwork); BlockedHidden is whether it is
+	// drawn hidden, macOS allowing the app now. The page shows or hides it,
+	// and the buttons marked Blocked, as its checks say.
+	Blocked       string
+	BlockedHidden bool
 
 	AssetBase, WailsBase, CSPNonce, Theme string
 	// ThemeMode is always empty: a stand-in paints its window's current
@@ -533,10 +574,11 @@ type standInPageData struct {
 }
 
 // standInPageButton is one of the page's buttons: a form posting to Action,
-// this window's control path for its action.
+// this window's control path for its action. Blocked is one shown only while
+// macOS refuses this app the local network, and Hidden one drawn hidden.
 type standInPageButton struct {
-	Label, Action, Busy string
-	Primary             bool
+	Label, Action, Busy      string
+	Primary, Blocked, Hidden bool
 }
 
 // standInPageTemplates are the page's template and the window shell it shares
@@ -611,11 +653,16 @@ func (a *appState) serveStandInPage(w http.ResponseWriter, r *http.Request, e *w
 	if si.keepTrying {
 		data.CheckAction = base + "/check-server"
 	}
+	if si.localNetwork {
+		data.Blocked = a.tr(localNetworkBlockedMessage(machineserver.LocalNetworkListRemovable()))
+		data.BlockedHidden = !localNetworkDenied()
+	}
 	if cur := a.locale.Load(); cur != nil && cur.locale != sourceLocale {
 		data.HTMLLang, data.UILocale, data.UICatalog = cur.locale, cur.locale, cur.catalog
 	}
 	for _, b := range si.buttons {
-		pb := standInPageButton{Label: a.tr(b.label), Action: base + "/" + b.action, Primary: b.primary}
+		pb := standInPageButton{Label: a.tr(b.label), Action: base + "/" + b.action, Primary: b.primary,
+			Blocked: b.blocked, Hidden: b.blocked && (!si.localNetwork || data.BlockedHidden)}
 		if b.busy != nil {
 			pb.Busy = a.tr(*b.busy)
 		}
@@ -669,9 +716,10 @@ const serverCheckBudget = 3 * time.Second
 // controlCheckServer is an unreachable stand-in's page asking whether its
 // server answers yet, which it does for as long as it is shown, backing off
 // between asks. When the server answers, the window does what Try again does
-// and is answered {answered: true}; else {answered: false}, changing nothing.
-// Only a stand-in that keeps trying asks (unreachableStandIn); any other
-// answers 409.
+// and is answered {answered: true}; else {answered: false}, changing nothing,
+// with localNetworkDenied saying whether macOS still refuses this app the
+// local network, for the page to say so or stop saying it. Only a stand-in
+// that keeps trying asks (unreachableStandIn); any other answers 409.
 func (a *appState) controlCheckServer(w http.ResponseWriter, r *http.Request, e *winEntry) {
 	v := a.viewOf(e)
 	si := v.standIn
@@ -682,7 +730,7 @@ func (a *appState) controlCheckServer(w http.ResponseWriter, r *http.Request, e 
 	ctx, cancel := context.WithTimeout(r.Context(), serverCheckBudget)
 	defer cancel()
 	if probeRemote(ctx, originOf(normalizeURL(v.spec.url))) == remoteSilent {
-		writeJSON(w, http.StatusOK, map[string]bool{"answered": false})
+		writeJSON(w, http.StatusOK, map[string]bool{"answered": false, "localNetworkDenied": si.localNetwork && localNetworkDenied()})
 		return
 	}
 	logf("window %s: %s answers now; opening it", e.id, v.spec.url)

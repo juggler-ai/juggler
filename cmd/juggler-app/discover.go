@@ -20,6 +20,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"juggler/cmd/juggler/machineserver"
 	"juggler/internal/lanfind"
 )
 
@@ -556,6 +557,12 @@ func localAddrs() map[netip.Addr]bool {
 // "firewall": true, for the page to say what a host firewall must let in
 // (discoverOS): the answers this machine's queries draw are what one drops.
 //
+// While macOS refuses this app the local network (localNetworkDenied), which
+// leaves the list empty whatever is out there, it adds "localNetworkDenied":
+// true, and "localNetworkRemovable", whether the Local Network list can remove
+// the app (machineserver.LocalNetworkListRemovable), for the page to say how
+// to let it on.
+//
 // Refused to a page a server by URL sent (windowActions), as switch-server
 // is: the list is for choosing a server to switch to, which only this
 // machine's server's pages may do.
@@ -564,6 +571,10 @@ func (a *appState) controlDiscover(w http.ResponseWriter, r *http.Request, _ *wi
 	body := map[string]any{"servers": servers}
 	if err == nil && !heardOther && discoverOS == "linux" {
 		body["firewall"] = true
+	}
+	if localNetworkDenied() {
+		body["localNetworkDenied"] = true
+		body["localNetworkRemovable"] = machineserver.LocalNetworkListRemovable()
 	}
 	writeJSON(w, http.StatusOK, body)
 }

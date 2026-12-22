@@ -82,6 +82,11 @@ const remoteReachBudget = 5 * time.Second
 // has never answered it. A seam: tests ask nothing.
 var askLocalNetwork = sync.OnceFunc(lanfind.RequestLocalNetwork)
 
+// localNetworkDenied is whether macOS refuses this app the local network right
+// now (lanfind.LocalNetworkDenied), which an unreachable server's page says. A
+// seam: tests ask nothing.
+var localNetworkDenied = lanfind.LocalNetworkDenied
+
 // remoteAnswer is what a server by URL says when the app asks it about the
 // page a window shows there (probeRemote).
 type remoteAnswer int

@@ -2504,6 +2504,7 @@
   "keyboard key\u0004Up": "Seta para cima",
   "let go to switch": "solte para trocar",
   "log file is unavailable": "o arquivo de log não está disponível",
+  "macOS is blocking Juggler from the local network, so it can't reach other computers. To allow it, open Privacy & Security settings, click Local Network, and turn on Juggler. {removable, select, yes {If it is on already, remove it from that list with the − button, then quit and reopen Juggler so macOS asks again.} other {If it is on already, turn it off and on again.}}": "O macOS está bloqueando o Juggler na rede local, então ele não consegue acessar outros computadores. Para permitir, abra os ajustes de Privacidade e Segurança, clique em Rede Local e ative o Juggler. {removable, select, yes {Se já estiver ativado, remova-o dessa lista com o botão − e depois feche e abra o Juggler de novo para que o macOS pergunte novamente.} other {Se já estiver ativado, desative e ative de novo.}}",
   "macOS is blocking {named, select, yes {{app}} other {the app that started this server}} from the local network, so other computers won’t find this one automatically (they can still use the addresses above).": "O macOS está bloqueando {named, select, yes {{app}} other {o app que iniciou este servidor}} na rede local, então outros computadores não encontrarão este automaticamente (eles ainda podem usar os endereços acima).",
   "marked it failed": "marcou a chamada como falha",
   "match-case toggle glyph\u0004Aa": "Aa",

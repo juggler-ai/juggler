@@ -373,9 +373,13 @@ func TestStopTryingOnAServerByURLSaysWhatTheServerSaid(t *testing.T) {
 		if v.standIn == nil || v.standIn.kind != c.kind || v.standIn.title.Key != c.title.Key || v.spec != spec {
 			t.Fatalf("%s: Stop trying on %s shows %+v; want the %s stand-in titled %q", c.id, c.page, v, c.kind, c.title.Key)
 		}
+		// The buttons shown whatever macOS allows: an unreachable page's way to
+		// the Local Network setting shows only while macOS blocks the app.
 		labels := []string{}
 		for _, b := range v.standIn.buttons {
-			labels = append(labels, b.label.Key)
+			if !b.blocked {
+				labels = append(labels, b.label.Key)
+			}
 		}
 		if want := []string{unreachableRetry.Key, cancelLabel.Key}; !slices.Equal(labels, want) {
 			t.Errorf("%s: buttons %q, want %q", c.id, labels, want)
@@ -396,6 +400,7 @@ func TestStandInActionsBelongToStandIns(t *testing.T) {
 		{"w1", "start-server"}, {"w2", "start-server"},
 		{"w1", "download-app"}, {"w2", "download-app"},
 		{"w1", "relaunch-server"}, {"w2", "relaunch-server"},
+		{"w1", "open-network-settings"}, {"w2", "open-network-settings"},
 	} {
 		if rec := controlRequest(a, http.MethodPost, "/win/"+c.id+"/"+c.action); rec.Code != http.StatusConflict {
 			t.Errorf("%s on %s: status = %d, want 409", c.action, c.id, rec.Code)
@@ -412,7 +417,7 @@ func TestEachStandInOffersItsWayOn(t *testing.T) {
 		si   *standIn
 		want []string
 	}{
-		{unreachableStandIn("http://devbox:8080", true), []string{"retry-server", "open-local"}},
+		{unreachableStandIn("http://devbox:8080", true), []string{"retry-server", "open-network-settings", "open-local"}},
 		{failedStandIn(errors.New("could not start")), []string{"retry-server", "quit"}},
 		{lostServerStandIn(), []string{"retry-server"}},
 		{lostSessionStandIn("/p", true), []string{"retry-server"}},

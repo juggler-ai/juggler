@@ -2504,6 +2504,7 @@
   "keyboard key\u0004Up": "上",
   "let go to switch": "松开即切换",
   "log file is unavailable": "日志文件不可用",
+  "macOS is blocking Juggler from the local network, so it can't reach other computers. To allow it, open Privacy & Security settings, click Local Network, and turn on Juggler. {removable, select, yes {If it is on already, remove it from that list with the − button, then quit and reopen Juggler so macOS asks again.} other {If it is on already, turn it off and on again.}}": "macOS 正在阻止 Juggler 访问本地网络，因此它无法连接其他电脑。要允许访问，请打开“隐私与安全性”设置，点按“本地网络”，然后打开 Juggler。{removable, select, yes {如果已经打开，请用 − 按钮将它从该列表中移除，然后退出并重新打开 Juggler，让 macOS 再次询问。} other {如果已经打开，请先关闭再重新打开。}}",
   "macOS is blocking {named, select, yes {{app}} other {the app that started this server}} from the local network, so other computers won’t find this one automatically (they can still use the addresses above).": "macOS 正在阻止{named, select, yes {{app}} other {启动此服务器的应用}}访问本地网络，因此其他电脑无法自动找到这台电脑（仍可使用上方的地址）。",
   "marked it failed": "标记为失败",
   "match-case toggle glyph\u0004Aa": "Aa",

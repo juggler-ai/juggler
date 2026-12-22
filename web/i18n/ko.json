@@ -2504,6 +2504,7 @@
   "keyboard key\u0004Up": "위쪽 화살표",
   "let go to switch": "놓으면 전환",
   "log file is unavailable": "로그 파일을 사용할 수 없습니다",
+  "macOS is blocking Juggler from the local network, so it can't reach other computers. To allow it, open Privacy & Security settings, click Local Network, and turn on Juggler. {removable, select, yes {If it is on already, remove it from that list with the − button, then quit and reopen Juggler so macOS asks again.} other {If it is on already, turn it off and on again.}}": "macOS가 Juggler의 로컬 네트워크 접근을 차단하고 있어 다른 컴퓨터에 연결할 수 없습니다. 허용하려면 개인정보 보호 및 보안 설정을 열고 로컬 네트워크를 클릭한 다음 Juggler를 켜세요. {removable, select, yes {이미 켜져 있다면 그 목록에서 − 버튼으로 제거한 다음 Juggler를 종료했다가 다시 여세요. 그러면 macOS가 다시 묻습니다.} other {이미 켜져 있다면 껐다가 다시 켜세요.}}",
   "macOS is blocking {named, select, yes {{app}} other {the app that started this server}} from the local network, so other computers won’t find this one automatically (they can still use the addresses above).": "macOS가 {named, select, yes {{app}} other {이 서버를 시작한 앱}}의 로컬 네트워크 접근을 차단하고 있어 다른 컴퓨터에서 이 컴퓨터를 자동으로 찾을 수 없습니다(위의 주소는 계속 사용할 수 있습니다).",
   "marked it failed": "실패로 표시함",
   "match-case toggle glyph\u0004Aa": "Aa",

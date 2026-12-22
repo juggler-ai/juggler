@@ -2504,6 +2504,7 @@
   "keyboard key\u0004Up": "[Ûþ ·]",
   "let go to switch": "[ļéţ ĝö ţö šŵîţçĥ ·····]",
   "log file is unavailable": "[ļöĝ ƒîļé îš ûñåṽåîļåƀļé ·······]",
+  "macOS is blocking Juggler from the local network, so it can't reach other computers. To allow it, open Privacy & Security settings, click Local Network, and turn on Juggler. {removable, select, yes {If it is on already, remove it from that list with the − button, then quit and reopen Juggler so macOS asks again.} other {If it is on already, turn it off and on again.}}": "[ɱåçÖŠ îš ƀļöçķîñĝ Ĵûĝĝļéŕ ƒŕöɱ ţĥé ļöçåļ ñéţŵöŕķ, šö îţ çåñ''ţ ŕéåçĥ öţĥéŕ çöɱþûţéŕš. Ţö åļļöŵ îţ, öþéñ Þŕîṽåçý & Šéçûŕîţý šéţţîñĝš, çļîçķ Ļöçåļ Ñéţŵöŕķ, åñð ţûŕñ öñ Ĵûĝĝļéŕ. {removable, select, yes {Îƒ îţ îš öñ åļŕéåðý, ŕéɱöṽé îţ ƒŕöɱ ţĥåţ ļîšţ ŵîţĥ ţĥé − ƀûţţöñ, ţĥéñ ǫûîţ åñð ŕéöþéñ Ĵûĝĝļéŕ šö ɱåçÖŠ åšķš åĝåîñ.} other {Îƒ îţ îš öñ åļŕéåðý, ţûŕñ îţ öƒƒ åñð öñ åĝåîñ.}} ···············································································]",
   "macOS is blocking {named, select, yes {{app}} other {the app that started this server}} from the local network, so other computers won’t find this one automatically (they can still use the addresses above).": "[ɱåçÖŠ îš ƀļöçķîñĝ {named, select, yes {{app}} other {ţĥé åþþ ţĥåţ šţåŕţéð ţĥîš šéŕṽéŕ}} ƒŕöɱ ţĥé ļöçåļ ñéţŵöŕķ, šö öţĥéŕ çöɱþûţéŕš ŵöñ’ţ ƒîñð ţĥîš öñé åûţöɱåţîçåļļý (ţĥéý çåñ šţîļļ ûšé ţĥé åððŕéššéš åƀöṽé). ················································]",
   "marked it failed": "[ɱåŕķéð îţ ƒåîļéð ·····]",
   "match-case toggle glyph\u0004Aa": "[Åå ·]",

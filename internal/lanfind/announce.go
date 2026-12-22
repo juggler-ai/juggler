@@ -55,9 +55,10 @@ type Advertisement struct {
 	sendFailed atomic.Bool
 }
 
-// sendAnnouncement is how Announce sends: the packet built for each
-// interface's addresses, to the mDNS group on that interface, answering each
-// send's error (nil for one that left). A seam: tests send nothing.
+// sendAnnouncement is how Announce (and LocalNetworkDenied) sends: the packet
+// built for each interface's addresses, to the mDNS group on that interface,
+// answering each send's error (nil for one that left). A seam: tests send
+// nothing.
 var sendAnnouncement = sendMulticast
 
 // Announce sends the server's records unasked (RFC 6762 §8.3) on every

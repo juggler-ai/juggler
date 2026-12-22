@@ -250,6 +250,20 @@ body {
     gap: var(--space-4);
 }
 
+/* Why nothing is found while macOS keeps the app off the local network: a
+   line, then the way to the setting and Try again, side by side. */
+.ms-found-blocked:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+}
+
+.ms-found-blocked-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-6);
+}
+
 .ms-chooser .ms-connect-error {
     padding: 0 var(--space-8);
 }

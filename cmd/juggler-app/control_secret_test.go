@@ -176,6 +176,7 @@ func TestARemoteWindowsSecretReachesOnlyItsOwnWindow(t *testing.T) {
 		"check-server",
 		"start-server",
 		"open-local",
+		"open-network-settings",
 		"zoom?zoom=0",
 		"pick-file",
 		"pick-directory",

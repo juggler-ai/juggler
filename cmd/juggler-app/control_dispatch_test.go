@@ -95,7 +95,7 @@ func TestWindowControlActionTable(t *testing.T) {
 		"locale": false, "zoom": false, "folder-dropped": false, "pick-directory": false,
 		"pick-file": false, "updater": false, "relaunch": false, "switch-server": false, "discover": false,
 		"retry-server": false, "check-server": false, "start-server": false, "restart-server": false, "open-local": false,
-		"open-in-browser": false, "download-app": false, "relaunch-server": false,
+		"open-in-browser": false, "download-app": false, "relaunch-server": false, "open-network-settings": false,
 		"frame-ticket": false, "pair-server": false,
 		"pair-request": false, "pair-request-wait": false, "pair-request-cancel": false,
 		// A whole window's page landing on its server's pairing page hands

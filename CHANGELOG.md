@@ -13,6 +13,7 @@ the current release). The project follows semantic versioning.
 - Fixed Claude Sonnet 5.6 failing every request when thinking is set to off
 - Fixed images never reaching GLM-5.4, GLM-5.3 Flash and GPT Daybreak models
 - Attaching an image for a model that can't see images now says so
+- Says when macOS blocks Juggler from the local network, with a link to fix it
 - New conversations offer a large Help button in place of rotating tips
 
 ## [0.9.0] - 2026-12-21

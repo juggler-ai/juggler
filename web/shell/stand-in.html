@@ -33,6 +33,9 @@
         <div class="ms-scroll si-scroll">
             <main class="notice si-page"{{if .CheckAction}} data-check="{{.CheckAction}}"{{end}}>
                 <div class="notice__title" role="heading" aria-level="1">{{.Title}}</div>
+                <!-- Shown while macOS refuses the app the local network, as the
+                     page's checks say. -->
+                {{if .Blocked}}<div class="notice__text si-blocked" role="alert" data-blocked="1"{{if .BlockedHidden}} hidden="hidden"{{end}}><p>{{.Blocked}}</p></div>{{end}}
                 <div class="notice__text si-message">
                     {{range .Message}}<p>{{.}}</p>
                     {{end}}
@@ -45,7 +48,7 @@
                      the window on a blank page in place of the one it was
                      loading. -->
                 <div class="notice__actions si-actions">
-                    {{range .Buttons}}<button type="button" class="btn btn-sm {{if .Primary}}btn-primary{{else}}btn-neutral{{end}}" data-action="{{.Action}}"{{if .Busy}} data-busy="{{.Busy}}"{{end}}>{{.Label}}</button>
+                    {{range .Buttons}}<button type="button" class="btn btn-sm {{if .Primary}}btn-primary{{else}}btn-neutral{{end}}" data-action="{{.Action}}"{{if .Busy}} data-busy="{{.Busy}}"{{end}}{{if .Blocked}} data-blocked="1"{{end}}{{if .Hidden}} hidden="hidden"{{end}}>{{.Label}}</button>
                     {{end}}
                 </div>
             </main>
@@ -96,7 +99,10 @@
         // A page for a server that may yet answer asks the app, for as long as
         // it is shown, whether it does: the app shows the server in its place
         // once it answers. Each ask is bounded by the app, and the pauses
-        // between them grow to a few seconds.
+        // between them grow to a few seconds. Each answer also says whether
+        // macOS still refuses the app the local network, which the page's
+        // blocked parts are shown for.
+        var blocked = Array.prototype.slice.call(document.querySelectorAll('[data-blocked]'));
         var check = document.querySelector('main[data-check]');
         if (check) {
             var pause = 1000;
@@ -106,6 +112,9 @@
                     .catch(function () { return { answered: false }; })
                     .then(function (body) {
                         if (body.answered) handOver();
+                        if (typeof body.localNetworkDenied === 'boolean') {
+                            blocked.forEach(function (b) { b.hidden = !body.localNetworkDenied; });
+                        }
                         if (body.answered || body.stop) return;
                         setTimeout(ask, pause);
                         pause = Math.min(pause * 1.5, 5000);

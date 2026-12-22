@@ -488,6 +488,51 @@ func TestDiscoverNamesTheFirewallWhenItHearsOnlyItself(t *testing.T) {
 	}
 }
 
+// TestDiscoverSaysWhenMacOSBlocksTheApp: an app macOS keeps off the local
+// network finds nothing however many servers are there, and an empty list
+// says nothing of why. So an ask says so (localNetworkDenied), with whether
+// the Local Network list can remove the app (localNetworkRemovable), for the
+// page to say how to let it on — whether or not the browse could start, and
+// whatever it lists. An app macOS lets on says nothing of it.
+func TestDiscoverSaysWhenMacOSBlocksTheApp(t *testing.T) {
+	prev := localNetworkDenied
+	t.Cleanup(func() { localNetworkDenied = prev })
+	ask := func(denied bool, browseErr error) map[string]any {
+		t.Helper()
+		localNetworkDenied = func() bool { return denied }
+		a := newTestAppState(t)
+		a.finder = &lanFinder{
+			browse: func() (serverSource, error) {
+				if browseErr != nil {
+					return nil, browseErr
+				}
+				return &fakeSource{}, nil
+			},
+			probe:      func(context.Context, string) (string, bool) { return "", false },
+			localAddrs: func() map[netip.Addr]bool { return nil },
+		}
+		registerTestWindow(a, "w1")
+		rec := controlRequest(a, http.MethodPost, "/win/w1/discover")
+		var body map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); rec.Code != http.StatusOK || err != nil {
+			t.Fatalf("discover = %d %s (%v), want 200 and JSON", rec.Code, rec.Body, err)
+		}
+		return body
+	}
+	for _, browseErr := range []error{nil, errors.New("no route to host")} {
+		body := ask(true, browseErr)
+		if body["localNetworkDenied"] != true {
+			t.Errorf("browse error %v: macOS blocks the app, and discover = %v", browseErr, body)
+		}
+		if _, ok := body["localNetworkRemovable"].(bool); !ok {
+			t.Errorf("browse error %v: discover = %v, without whether the app can be removed from the list", browseErr, body)
+		}
+		if body := ask(false, browseErr); body["localNetworkDenied"] != nil || body["localNetworkRemovable"] != nil {
+			t.Errorf("browse error %v: macOS lets the app on, and discover = %v", browseErr, body)
+		}
+	}
+}
+
 // TestDiscoverBrowsesOnce: every ask shares one browse.
 func TestDiscoverBrowsesOnce(t *testing.T) {
 	starts := 0

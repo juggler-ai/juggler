@@ -175,10 +175,13 @@ import { markDialog } from '../js/utils/dialog-a11y.js';
  *   the name it announced, and the address it answered at, which is what
  *   choosing it hands the app, among every address it was announced at — any
  *   of which a window on it may be on.
- * @typedef {{servers: FoundServer[], firewall?: boolean}} Discovered
+ * @typedef {{servers: FoundServer[], firewall?: boolean, localNetworkDenied?: boolean, localNetworkRemovable?: boolean}} Discovered
  *   What the app has found on the network: the servers, and firewall when the
  *   app has heard no computer but this one on a system (Linux) whose host
- *   firewall may be dropping the others' answers unseen.
+ *   firewall may be dropping the others' answers unseen; localNetworkDenied
+ *   while macOS refuses the app the local network, which leaves the list empty
+ *   whatever is there, with localNetworkRemovable when macOS's Local Network
+ *   list can remove the app.
  * @typedef {{server: string, frameCtl: string, name?: string, theme?: string, mode?: string, zoom?: number, ticket?: string}} FramedServer
  *   Another computer's server, which a desktop window on it shows framed in
  *   this machine's page: its address (an http(s) origin), the control address
@@ -423,6 +426,47 @@ function firewallHint() {
       createCopyButton(command, 'connectivity-address-copy', t('Copy command')),
     ])),
   ]);
+}
+
+/**
+ * macOS's System Settings at Privacy & Security, one click from Local Network,
+ * where the app is let onto the local network. The pane has no anchor for
+ * Local Network itself.
+ */
+const LOCAL_NETWORK_SETTINGS_URL = 'x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork';
+
+/**
+ * What the chooser says while macOS refuses the app the local network
+ * (Discovered): why nothing is found, and how to let the app on — the way to
+ * the setting, where the app can open it, and Try again, asking the app at
+ * once. The explanation is drawn by setText, as whether the list can remove
+ * the app is known only from the app's answer.
+ * @param {((url: string) => void)|undefined} openURL - Opens an address outside the page.
+ * @param {() => void} retry - Asks the app again.
+ * @returns {{note: HTMLElement, setText: (removable: boolean) => void}} The note, and its text's setter.
+ */
+function blockedHint(openURL, retry) {
+  const line = el('div');
+  const actions = el('div', { className: 'ms-found-blocked-actions' });
+  if (openURL) {
+    const settings = el('button', {
+      className: 'btn btn-sm btn-secondary ms-found-blocked-settings',
+      text: t('Open Privacy & Security settings'),
+      attrs: { type: 'button' },
+    });
+    settings.addEventListener('click', () => openURL(LOCAL_NETWORK_SETTINGS_URL));
+    actions.appendChild(settings);
+  }
+  const again = el('button', { className: 'btn btn-sm btn-neutral ms-found-blocked-retry', text: t('Try again'), attrs: { type: 'button' } });
+  again.addEventListener('click', retry);
+  actions.appendChild(again);
+  return {
+    note: el('div', { className: 'ms-lan-note ms-found-blocked', attrs: { role: 'alert' } }, [line, actions]),
+    setText: (removable) => {
+      line.textContent = t("macOS is blocking Juggler from the local network, so it can't reach other computers. To allow it, open Privacy & Security settings, click Local Network, and turn on Juggler. {removable, select, yes {If it is on already, remove it from that list with the − button, then quit and reopen Juggler so macOS asks again.} other {If it is on already, turn it off and on again.}}",
+        { removable: removable ? 'yes' : 'no' });
+    },
+  };
 }
 
 /**
@@ -786,9 +830,11 @@ export function mountSessionsPage(root, {
   const foundList = el('ul', { className: 'ms-chooser-list ms-found', attrs: { 'aria-label': t('Found on this network') } });
   const foundHint = el('p', { className: 'ms-lan-note ms-found-hint', text: t('Other computers appear here when their LAN access is on.') });
   const foundFirewall = firewallHint();
+  const foundBlocked = blockedHint(host?.openURL, () => { void refreshFound(); });
   foundList.hidden = true;
   foundHint.hidden = true;
   foundFirewall.hidden = true;
+  foundBlocked.note.hidden = true;
   const chooser = canSwitch
     ? el('div', {
       className: 'dropdown-menu is-open ms-chooser',
@@ -799,6 +845,7 @@ export function mountSessionsPage(root, {
         ? el('div', { className: 'ms-chooser-section' }, [
           el('p', { className: 'ms-chooser-label caps-label', text: t('Found on this network') }),
           foundList,
+          foundBlocked.note,
           foundHint,
           foundFirewall,
         ])
@@ -838,6 +885,8 @@ export function mountSessionsPage(root, {
   let found = [];
   // Whether the app's last answer suspected a firewall here (Discovered).
   let firewalled = false;
+  // Whether the app's last answer said macOS refuses it the local network.
+  let blocked = false;
   // The name the server framed was last found under, kept through an ask
   // that misses it; '' until it is found.
   let shownName = '';
@@ -1390,8 +1439,9 @@ export function mountSessionsPage(root, {
       ].filter((x) => x !== null));
     }
     foundList.hidden = !shown && found.length === 0;
-    foundHint.hidden = others.length > 0;
-    foundFirewall.hidden = !firewalled || others.length > 0;
+    foundBlocked.note.hidden = !blocked;
+    foundHint.hidden = others.length > 0 || blocked;
+    foundFirewall.hidden = !firewalled || others.length > 0 || blocked;
   }
 
   /**
@@ -1786,6 +1836,8 @@ export function mountSessionsPage(root, {
     foundShown = asked;
     found = (answer?.servers || []).filter((x) => x && typeof x.url === 'string' && typeof x.name === 'string');
     firewalled = answer?.firewall === true;
+    blocked = answer?.localNetworkDenied === true;
+    if (blocked) foundBlocked.setText(answer?.localNetworkRemovable === true);
     renderChooser();
   }
 

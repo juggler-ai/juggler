@@ -323,6 +323,72 @@ func TestAnUnreachableServerPageOpensItsServerOnceItAnswers(t *testing.T) {
 	}
 }
 
+// An unreachable server's page says so when macOS is what keeps the app off
+// the local network (localNetworkDenied) — a refused connection alone cannot
+// tell that from a computer that is off — with a way to the setting, and says
+// it no longer once the app is let on, without a reload: its checks carry
+// whether the app is still refused. The way to the setting is the unreachable
+// page's alone.
+func TestAnUnreachableServerPageSaysWhenMacOSBlocksTheApp(t *testing.T) {
+	prevHTTP, prevDenied := windowStateHTTP, localNetworkDenied
+	t.Cleanup(func() { windowStateHTTP, localNetworkDenied = prevHTTP, prevDenied })
+	windowStateHTTP = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", syscall.EHOSTUNREACH)}
+	})}
+	var denied atomic.Bool
+	localNetworkDenied = denied.Load
+	a := newTestAppState(t)
+	a.ctlPort = 5000
+	const server = "http://devbox:3939"
+	registerStandIn(a, "w1", windowSpec{url: server, connected: true}, unreachableStandIn(server, true))
+	settings := `data-action="/` + controlSecretOf(a, "w1") + `/win/w1/open-network-settings"`
+
+	// blockedShown reads whether the page draws the warning and the way to the
+	// setting shown, and checks that it draws both, either way, for its checks
+	// to show or hide.
+	blockedShown := func() bool {
+		t.Helper()
+		_, page := standInPageOf(t, a, "w1")
+		if !strings.Contains(page, "macOS is blocking Juggler from the local network") || !strings.Contains(page, settings) {
+			t.Fatalf("the page does not draw the warning and the way to the setting:\n%s", page)
+		}
+		shown, hidden := strings.Count(page, ` data-blocked="1">`), strings.Count(page, ` data-blocked="1" hidden="hidden">`)
+		if shown+hidden != 2 || shown*hidden != 0 {
+			t.Fatalf("the page draws %d blocked parts shown and %d hidden, want both one way:\n%s", shown, hidden, page)
+		}
+		return shown == 2
+	}
+	check := func() bool {
+		t.Helper()
+		rec := controlRequest(a, http.MethodPost, "/win/w1/check-server")
+		var body struct {
+			Answered bool  `json:"answered"`
+			Denied   *bool `json:"localNetworkDenied"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body.Denied == nil || body.Answered {
+			t.Fatalf("check = %d %q (%v); want unanswered, saying whether macOS refuses the app", rec.Code, rec.Body.String(), err)
+		}
+		return *body.Denied
+	}
+
+	if blockedShown() || check() {
+		t.Fatal("a page whose app macOS lets on says it is blocked")
+	}
+	denied.Store(true)
+	if !blockedShown() || !check() {
+		t.Fatal("a page whose app macOS blocks does not say so")
+	}
+	denied.Store(false)
+	if check() {
+		t.Fatal("a check once macOS lets the app on still says it is blocked")
+	}
+
+	registerStandIn(a, "w2", windowSpec{project: "/p"}, lostServerStandIn())
+	if rec := controlRequest(a, http.MethodPost, "/win/w2/open-network-settings"); rec.Code != http.StatusConflict {
+		t.Errorf("a stand-in for this machine's server opened the Local Network setting: status %d, want 409", rec.Code)
+	}
+}
+
 // answered reads a check-server answer.
 func answered(t *testing.T, rec *httptest.ResponseRecorder) bool {
 	t.Helper()

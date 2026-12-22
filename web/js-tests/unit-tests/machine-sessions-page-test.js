@@ -2060,6 +2060,49 @@ export async function runTests() {
     }
   });
 
+  // macOS can keep this app off the local network — a Don't Allow answered
+  // once, or a choice recorded for another build of it — and the chooser then
+  // finds nothing however many computers are there. When the app says so, the
+  // chooser says what is wrong in place of how a computer comes to be listed,
+  // with a way to the setting and a Try again that asks the app at once; once
+  // the app is let on, it says nothing of it.
+  await test('Change server says when macOS blocks the app from the local network', async () => {
+    const host = stubHost();
+    host.switchServer = async () => {};
+    /** @type {string[]} */
+    const opened = [];
+    host.openURL = (url) => { opened.push(url); };
+    let asks = 0;
+    /** @type {{servers: Array<{name: string, url: string}>, localNetworkDenied?: boolean, localNetworkRemovable?: boolean}} */
+    let answer = { servers: [], localNetworkDenied: true, localNetworkRemovable: true };
+    host.discover = async () => { asks++; return answer; };
+    const m = await mount(stubApi([]), { host });
+    try {
+      const pop = await openChooser(m);
+      const note = () => /** @type {HTMLElement|null} */ (pop.querySelector('.ms-found-blocked'));
+      await waitFor(() => !!note() && !note()?.hidden, { description: 'the warning that macOS blocks the app' });
+      const text = note()?.textContent || '';
+      assert(text.includes('macOS is blocking Juggler from the local network') && text.includes('remove it from that list'),
+        `the warning reads ${JSON.stringify(text)}`);
+      assert(!!pop.querySelector('.ms-found-hint')?.hidden, 'the chooser says how a computer is found while macOS blocks the app');
+
+      const settings = /** @type {HTMLElement|null} */ (note()?.querySelector('.ms-found-blocked-settings'));
+      settings?.click();
+      assert(JSON.stringify(opened) === JSON.stringify(['x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork']),
+        `the way to the setting opened ${JSON.stringify(opened)}`);
+
+      const retry = /** @type {HTMLButtonElement|null} */ (note()?.querySelector('button.ms-found-blocked-retry'));
+      const before = asks;
+      answer = { servers: [{ name: 'devbox', url: 'http://192.168.1.9:3939' }] };
+      retry?.click();
+      assert(asks === before + 1, `Try again asked the app ${asks - before} times, want once at once`);
+      await waitFor(() => !!pop.querySelector('.ms-found-server'), { description: 'the server found once the app is let on' });
+      assert(!!note()?.hidden, 'with the app let on, the chooser still says macOS blocks it');
+    } finally {
+      m.dispose();
+    }
+  });
+
   // The app answers what it found seconds after the chooser opens, and again
   // on each poll: a click fires only when the press and the release land on
   // the same element, so an answer that rebuilt the rows between them would

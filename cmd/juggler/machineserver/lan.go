@@ -216,6 +216,10 @@ var responsibleApp = sync.OnceValue(responsibleAppName)
 // remove an app (removableFrom). A seam for tests.
 var localNetworkListRemovable = func() bool { return removableFrom(osProductVersion()) }
 
+// LocalNetworkListRemovable is whether this macOS's Local Network list can
+// remove an app (removableFrom), for the desktop app's own advice.
+func LocalNetworkListRemovable() bool { return removableFrom(osProductVersion()) }
+
 // removableFrom is whether macOS version v (such as "27.0.1") can remove an
 // app from its Local Network list, which resets the user's choice so the app's
 // next use of the local network asks again: 27.2 and later can; before it the

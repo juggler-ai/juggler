@@ -33,6 +33,9 @@ var (
 	unreachableTrying      = msg.New("Trying…")
 	cancelLabel            = msg.New("Cancel")
 	unreachableKeepTrying  = msg.New("Juggler keeps trying, and opens it here as soon as it answers.")
+	// openNetworkSettingsLabel is the unreachable page's way to the setting
+	// macOS lets this app onto the local network by (localNetworkSettingsURL).
+	openNetworkSettingsLabel = msg.New("Open Privacy & Security settings")
 
 	// connectFromURLWindowRefusal is why a page a server by URL sent cannot
 	// switch its window to another server, or list them (windowActions).
@@ -46,6 +49,24 @@ func unreachableMessage(serverURL string) msg.Message {
 		"Check that the server is running and that this computer can reach it. "+
 		"A server answers only on its own machine until LAN access is turned on for it.",
 		"url", serverURL)
+}
+
+// localNetworkBlockedMessage is what the unreachable-server page says while
+// macOS refuses this app the local network, and how to let it on. removable is
+// a macOS whose Local Network list can remove an app
+// (machineserver.LocalNetworkListRemovable): an app the list has on that is
+// still refused has a choice macOS is not applying to it (one recorded for
+// another build of it, say), and removing it is the way to be asked afresh.
+func localNetworkBlockedMessage(removable bool) msg.Message {
+	sel := "no"
+	if removable {
+		sel = "yes"
+	}
+	return msg.New("macOS is blocking Juggler from the local network, so it can't reach other computers. "+
+		"To allow it, open Privacy & Security settings, click Local Network, and turn on Juggler. "+
+		"{removable, select, yes {If it is on already, remove it from that list with the − button, then quit and reopen Juggler so macOS asks again.} "+
+		"other {If it is on already, turn it off and on again.}}",
+		"removable", sel)
 }
 
 // normaliseServerURL turns what someone typed as a server's address into the

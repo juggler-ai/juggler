@@ -34,8 +34,8 @@ type machineConfig struct {
 }
 
 type standInButton struct {
-	Label, Action, Busy string
-	Primary             bool
+	Label, Action, Busy      string
+	Primary, Blocked, Hidden bool
 }
 
 func catalogOf(s string, on bool) map[string]string {
@@ -91,16 +91,21 @@ var pages = []page{
 		files: []string{"shell/stand-in.html", "shell/window-shell.html"},
 		data: func(s string, on bool) any {
 			return struct {
-				HTMLLang, UILocale, Title, CheckAction           string
+				HTMLLang, UILocale, Title, CheckAction, Blocked  string
 				UICatalog                                        map[string]string
 				Message                                          []string
 				Buttons                                          []standInButton
 				AssetBase, WailsBase, CSPNonce, Theme, ThemeMode string
-				IsWindow, OwnsTheme                              bool
+				IsWindow, OwnsTheme, BlockedHidden               bool
 			}{
-				HTMLLang: s, UILocale: s, Title: s, CheckAction: s, UICatalog: catalogOf(s, on),
-				Message:   []string{s, s},
-				Buttons:   []standInButton{{Label: s, Action: s, Busy: s, Primary: on}, {Label: s, Action: s}},
+				HTMLLang: s, UILocale: s, Title: s, CheckAction: s, Blocked: s, UICatalog: catalogOf(s, on),
+				BlockedHidden: on,
+				Message:       []string{s, s},
+				Buttons: []standInButton{
+					{Label: s, Action: s, Busy: s, Primary: on},
+					{Label: s, Action: s, Blocked: true, Hidden: on},
+					{Label: s, Action: s},
+				},
 				AssetBase: s, WailsBase: s, CSPNonce: s, Theme: s, ThemeMode: s,
 				IsWindow: on, OwnsTheme: on,
 			}

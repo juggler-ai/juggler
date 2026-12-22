@@ -39,3 +39,12 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
+
+/* What the page says, and the button it offers, only while macOS refuses the
+   app the local network: hidden by their [hidden] attribute, which a button's
+   own display (.btn) would otherwise outweigh, as this page loads no
+   utilities sheet to make the attribute mean it. */
+.si-blocked[hidden],
+.si-actions > [hidden] {
+    display: none;
+}

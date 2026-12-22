@@ -10,7 +10,7 @@
  * and handles auto-following of LLM processing threads.
  */
 
-import { buildDisplayItems, findGroup, isGroupId, isTurnGroupId } from './item-grouping.js';
+import { buildDisplayItems, findGroup, isGroupId, modeOfGroupId } from './item-grouping.js';
 import { canonicalThread } from '../model/thread-alias.js';
 import { isYMap } from '../model/item-accessor.js';
 
@@ -345,7 +345,7 @@ class ColumnSelectionState {
       if (isGroupId(selectedId)) {
         // A group id names its own mode's fold: one left over from another
         // mode stands for nothing this column draws.
-        const ownMode = isTurnGroupId(selectedId) ? 'quiet' : 'grouped';
+        const ownMode = modeOfGroupId(selectedId);
         const group = opts.mode === ownMode ? findGroup(currentItems, selectedId) : null;
         if (!group) break;
         const parent = chain[i];

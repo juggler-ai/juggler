@@ -16,7 +16,10 @@
  *   - `quiet` folds a whole turn — everything between one user message and
  *     the next — into one turn tile, keeping out of it only the turn's answer
  *     (its trailing assistant text), anything parked on the user, an error or
- *     notice the turn ended on, and rows whose type declines to fold.
+ *     notice the turn ended on, and rows whose type declines to fold. The
+ *     standing context a conversation is seeded with before its first message
+ *     (system prompt, agents files, memory, skills…) folds into one preamble
+ *     tile of its own.
  *
  * ## What counts as groupable — inferred, with one declared exception
  *
@@ -65,6 +68,12 @@ const GROUP_ID_PREFIX = 'group:';
 
 /** Prefix of a quiet turn tile's display id — a group id of its own kind. */
 const TURN_ID_PREFIX = `${GROUP_ID_PREFIX}turn:`;
+
+/**
+ * A quiet preamble tile's display id. A column has at most one preamble, so the
+ * id is fixed: it survives any change to which cards the preamble holds.
+ */
+const PREAMBLE_ID = `${GROUP_ID_PREFIX}preamble`;
 
 /**
  * Item types the app itself defines. Any other `type` is a standing context
@@ -131,8 +140,9 @@ export function countGroupRows(members) {
 }
 
 /**
- * A folded run of items: a run of tool-action rows (`kind: 'tools'`), or a
- * quiet turn's work (`kind: 'turn'`), which may hold any kind of row.
+ * A folded run of items: a run of tool-action rows (`kind: 'tools'`), a quiet
+ * turn's work (`kind: 'turn'`), which may hold any kind of row, or the standing
+ * context a quiet column opens with (`kind: 'preamble'`).
  *
  * Quacks like a Yjs item for the two fields the renderer's id-based diff needs
  * (`itemId`, `type`), so `getItemId`, `identifyElementsToKeep` and
@@ -142,12 +152,13 @@ export function countGroupRows(members) {
  * turn's opening message instead: what its first member is can change under
  * it (a call parks on an approval and steps out, a call's result turns out to
  * be a context item and stops painting), but the turn it summarises cannot.
+ * A preamble's id is fixed ({@link PREAMBLE_ID}).
  * @template [T=unknown]
  */
 export class ItemGroup {
   /**
    * @param {T[]} members - The Y.Maps in this run, in order.
-   * @param {{kind?: 'tools'|'turn', lastTurn?: boolean, anchorId?: string}} [opts] - What the
+   * @param {{kind?: 'tools'|'turn'|'preamble', lastTurn?: boolean, anchorId?: string}} [opts] - What the
    *   run is; `lastTurn` marks the column's latest turn, the only one that can be
    *   live; `anchorId` is the itemId a turn tile's id is derived from, its opening
    *   message's.
@@ -155,13 +166,14 @@ export class ItemGroup {
   constructor(members, opts = {}) {
     /** @type {T[]} */
     this.members = members;
-    /** @type {'tools'|'turn'} */
+    /** @type {'tools'|'turn'|'preamble'} */
     this.kind = opts.kind ?? 'tools';
     /** @type {boolean} */
     this.lastTurn = !!opts.lastTurn;
     const anchor = opts.anchorId ?? field(members[0], 'itemId');
     /** @type {string} @private */
-    this._id = (this.kind === 'turn' ? TURN_ID_PREFIX : GROUP_ID_PREFIX) + String(anchor || '');
+    this._id = this.kind === 'preamble' ? PREAMBLE_ID
+      : (this.kind === 'turn' ? TURN_ID_PREFIX : GROUP_ID_PREFIX) + String(anchor || '');
   }
 
   /**
@@ -224,12 +236,22 @@ export function isTurnGroupId(id) {
 }
 
 /**
+ * Whether an id names a quiet column's preamble tile.
+ * @param {string|null|undefined} id - Candidate id.
+ * @returns {boolean} True for the preamble tile's id.
+ */
+export function isPreambleGroupId(id) {
+  return id === PREAMBLE_ID;
+}
+
+/**
  * The document itemId a group's display id was derived from: a tool group's
- * first row, or a turn tile's opening message.
+ * first row, or a turn tile's opening message. A preamble has none.
  * @param {string} groupId - A group's display id.
- * @returns {string} That itemId (the id itself if it is no group's).
+ * @returns {string} That itemId ('' for a preamble, the id itself if it is no group's).
  */
 export function groupAnchorId(groupId) {
+  if (isPreambleGroupId(groupId)) return '';
   if (isTurnGroupId(groupId)) return groupId.slice(TURN_ID_PREFIX.length);
   if (isGroupId(groupId)) return groupId.slice(GROUP_ID_PREFIX.length);
   return groupId;
@@ -240,8 +262,8 @@ export function groupAnchorId(groupId) {
  * @param {string} groupId - A group's display id.
  * @returns {'grouped'|'quiet'} The mode that folds such a group.
  */
-function modeOfGroupId(groupId) {
-  return isTurnGroupId(groupId) ? 'quiet' : 'grouped';
+export function modeOfGroupId(groupId) {
+  return isTurnGroupId(groupId) || isPreambleGroupId(groupId) ? 'quiet' : 'grouped';
 }
 
 /**
@@ -488,9 +510,43 @@ function foldTurn(opener, turn, lastTurn, entries, memberToGroup) {
 }
 
 /**
- * Fold a column's items in quiet mode: each turn's work into one tile (see
- * {@link foldTurn}). Items before the first user message — the standing
- * context a conversation is seeded with — are no turn's, and are left alone.
+ * Fold a quiet column's preamble — the standing context it is seeded with
+ * before its first message (system prompt, agents files, memory, skills…) —
+ * into one tile. Every row it paints is a member unless it stays out on its own
+ * account ({@link staysOutOfTurn}); the tile stands where the first member did,
+ * and rows that paint nothing ride along where they were.
+ * @template T
+ * @param {T[]} preamble - The items before the column's first message.
+ * @param {Array<T|ItemGroup<T>>} entries - Display entries, appended to.
+ * @param {Map<string, string>} memberToGroup - Member → group lookup, added to.
+ */
+function foldPreamble(preamble, entries, memberToGroup) {
+  const members = preamble.filter((item) => !paintsNoRow(item) && !staysOutOfTurn(item));
+  if (members.length === 0) {
+    entries.push(...preamble);
+    return;
+  }
+  const group = new ItemGroup(members, { kind: 'preamble' });
+  const memberSet = new Set(members);
+  for (const member of members) {
+    const memberId = field(member, 'itemId');
+    if (typeof memberId === 'string') memberToGroup.set(memberId, PREAMBLE_ID);
+  }
+  let placed = false;
+  for (const item of preamble) {
+    if (!memberSet.has(item)) {
+      entries.push(item);
+    } else if (!placed) {
+      entries.push(group);
+      placed = true;
+    }
+  }
+}
+
+/**
+ * Fold a column's items in quiet mode: the standing context before the first
+ * user message into a preamble tile ({@link foldPreamble}), and each turn's
+ * work into a tile of its own ({@link foldTurn}).
  * @template T
  * @param {T[]} list - The column's items, in document order.
  * @param {Map<string, string>} memberToGroup - Member → group lookup, filled in.
@@ -503,10 +559,12 @@ function foldTurns(list, memberToGroup) {
   let opener = null;
   /** @type {T[]} */
   let turn = [];
-  // A turn is folded when the next one opens; the one still open at the end
-  // is the column's latest.
+  // The preamble is folded when the first turn opens, or at the end of a
+  // column that has none yet; a turn when the next one opens, the one still
+  // open at the end being the column's latest.
   const close = (/** @type {boolean} */ lastTurn) => {
     if (opener) foldTurn(opener, turn, lastTurn, entries, memberToGroup);
+    else foldPreamble(turn, entries, memberToGroup);
     turn = [];
   };
   for (const item of list) {
@@ -515,10 +573,8 @@ function foldTurns(list, memberToGroup) {
       close(false);
       entries.push(item);
       opener = item;
-    } else if (opener) {
-      turn.push(item);
     } else {
-      entries.push(item);
+      turn.push(item);
     }
   }
   close(true);
@@ -688,15 +744,25 @@ function toolLabel(item) {
  * @returns {string} Composition summary.
  */
 export function summarizeGroup(members) {
+  return summarizeLabels(presentRows(members).map(toolLabel));
+}
+
+/**
+ * Count each distinct label in the shape {@link summarizeGroup} documents:
+ * commonest first, every kind counted. A list of things rather than of actions
+ * (`asNames`) keeps the order they came in and counts only a kind there is
+ * more than one of ("System prompt, 2× Agents file, Memory").
+ * @param {string[]} labels - One label per row.
+ * @param {{asNames?: boolean}} [opts] - How to list them.
+ * @returns {string} Composition summary.
+ */
+function summarizeLabels(labels, opts = {}) {
   /** @type {Map<string, number>} */
   const counts = new Map();
-  for (const member of presentRows(members)) {
-    const label = toolLabel(member);
-    counts.set(label, (counts.get(label) || 0) + 1);
-  }
-  const kinds = [...counts].sort((a, b) => b[1] - a[1]);
+  for (const label of labels) counts.set(label, (counts.get(label) || 0) + 1);
+  const kinds = opts.asNames ? [...counts] : [...counts].sort((a, b) => b[1] - a[1]);
   const shown = kinds.slice(0, MAX_SUMMARY_KINDS);
-  const parts = shown.map(([label, count]) => `${count}×${NBSP}${label}`);
+  const parts = shown.map(([label, count]) => (opts.asNames && count === 1 ? label : `${count}×${NBSP}${label}`));
   if (kinds.length > MAX_SUMMARY_KINDS) {
     const count = kinds.slice(MAX_SUMMARY_KINDS).reduce((total, [, n]) => total + n, 0);
     parts.push(t('{count, plural, other {+{count}\u00A0more}}', { count }));
@@ -851,5 +917,21 @@ export function getTurnStatus(group, live) {
       spinner: false,
     };
   }
+  return { kind: 'idle', goal, message: '', spinner: false };
+}
+
+/**
+ * Classify a quiet preamble tile. Standing context does no work, so the tile is
+ * always at rest, and its title names what the conversation was seeded with,
+ * by each card's plugin name, in the order they came.
+ * @param {ItemGroup} group - The preamble tile's group.
+ * @returns {import('./thread-display.js').ThreadStatus} Classification + display fields.
+ */
+export function getPreambleStatus(group) {
+  const labels = presentMembers(group.members).map((member) => {
+    const type = field(member, 'type');
+    return cardPluginFor(member)?.MANIFEST?.name || (typeof type === 'string' ? type : '');
+  }).filter(Boolean);
+  const goal = labels.length ? summarizeLabels(labels, { asNames: true }) : t('Context');
   return { kind: 'idle', goal, message: '', spinner: false };
 }

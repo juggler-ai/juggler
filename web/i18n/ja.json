@@ -2679,6 +2679,7 @@
   "{count, plural, one {# failed} other {# failed}}": "{count, plural, other {# 件失敗}}",
   "{count, plural, one {# hr ago} other {# hrs ago}}": "{count, plural, other {# 時間前}}",
   "{count, plural, one {# image} other {# images}}": "{count, plural, other {画像 # 枚}}",
+  "{count, plural, one {# item} other {# items}}": "{count, plural, other {# 項目}}",
   "{count, plural, one {# item removed} other {# items removed}}": "{count, plural, other {# 項目を削除しました}}",
   "{count, plural, one {# line} other {# lines}}": "{count, plural, other {# 行}}",
   "{count, plural, one {# min ago} other {# min ago}}": "{count, plural, other {# 分前}}",

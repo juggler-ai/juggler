@@ -1178,6 +1178,14 @@ tool-group-message {
     cursor: pointer;
 }
 
+/* A quiet column's preamble — the standing context it opened with — is
+   scenery, not work: its title is set small and in the faintest text colour, so
+   the first thing the eye lands on is the first message. */
+tool-group-message article[data-group-kind="preamble"] .message-text {
+    font-size: var(--font-size-xs);
+    color: var(--text-tertiary);
+}
+
 tool-group-message .thread-summary {
     overflow-wrap: break-word;
     font-size: var(--font-size-base);

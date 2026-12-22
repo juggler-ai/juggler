@@ -2679,6 +2679,7 @@
   "{count, plural, one {# failed} other {# failed}}": "{count, plural, other {#개 실패}}",
   "{count, plural, one {# hr ago} other {# hrs ago}}": "{count, plural, other {#시간 전}}",
   "{count, plural, one {# image} other {# images}}": "{count, plural, other {이미지 #개}}",
+  "{count, plural, one {# item} other {# items}}": "{count, plural, other {# 항목}}",
   "{count, plural, one {# item removed} other {# items removed}}": "{count, plural, other {항목 #개 제거됨}}",
   "{count, plural, one {# line} other {# lines}}": "{count, plural, other {#줄}}",
   "{count, plural, one {# min ago} other {# min ago}}": "{count, plural, other {#분 전}}",

@@ -15,7 +15,7 @@ import { findFirstPendingApprovalId } from '../model/thread-navigation.js';
 import { ColumnSelectionState, selectionFollowUps } from '../utils/column-selection.js';
 import { rootFontSizePx, columnScrollDelta } from '../utils/column-resize.js';
 import { transcriptModeFor, toolGroupingOverride, notifyToolGroupingScope, TOOL_GROUPING_EVENT } from '../utils/tool-grouping-pref.js';
-import { buildDisplayItems, findGroup, isGroupId, isTurnGroupId, isTurnWorking, groupMemberIndices } from '../utils/item-grouping.js';
+import { buildDisplayItems, findGroup, isGroupId, isPreambleGroupId, isTurnGroupId, isTurnWorking, groupMemberIndices } from '../utils/item-grouping.js';
 import { isItemSelectable } from '../services/context-item-utilities.js';
 import { recordTape } from '../utils/event-tape.js';
 import { SHEET_QUERY } from '../utils/popup-surface.js';
@@ -1896,11 +1896,16 @@ class ConversationTab extends JugglerElement {
    * A quiet turn tile still at work is left alone, as binning a conversation
    * mid-turn is: its rows are still being written, and a sub-thread in it may
    * be running.
+   *
+   * A quiet preamble tile is left alone too: it is the conversation's whole
+   * standing context, system prompt included, which is no thing to drop in one
+   * keystroke. Its column lists the cards, to delete one at a time.
    * @param {ConversationArea} col - The column the group tile is selected in.
    * @param {string} groupId - Display id of the group.
    * @private
    */
   _deleteGroup(col, groupId) {
+    if (isPreambleGroupId(groupId)) return;
     const messageThread = col.getMessageThread();
     if (!messageThread) return;
     const items = messageThread.items;

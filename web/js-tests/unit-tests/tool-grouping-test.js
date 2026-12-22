@@ -51,9 +51,11 @@ import {
   summarizeGroup,
   getGroupStatus,
   getTurnStatus,
+  getPreambleStatus,
   countGroupRows,
   groupMemberIndices,
   isTurnGroupId,
+  isPreambleGroupId,
   groupAnchorId,
 } from '../../js/utils/item-grouping.js';
 import contextItemRegistry from '../../js/registries/context-item-registry.js';
@@ -629,7 +631,7 @@ export async function runTests() {
   try {
     const { items } = build([
       // Standing context seeded before the first message is no turn's.
-      item({ type: 'file-content', data: {} }),
+      item({ type: 'system-prompt', data: {} }),
       item({ type: 'user', content: 'go' }),
       item({ type: 'thinking', content: 'Let me think about it' }),
       item({ type: 'assistant', content: 'Looking at the code.' }),
@@ -639,7 +641,7 @@ export async function runTests() {
       item({ type: 'assistant', content: 'All done — here is the answer.' }),
     ]);
     const { entries, memberToGroup } = quiet(items);
-    assert(shape(entries) === 'file-content,user,tile(6),assistant',
+    assert(shape(entries) === 'tile(1),user,tile(6),assistant',
       `context, message, one tile, the answer — got ${shape(entries)}`);
     const tile = entries[2];
     assert(tile.kind === 'turn' && isTurnGroupId(tile.get('itemId')) && isGroupId(tile.get('itemId')),
@@ -856,6 +858,44 @@ export async function runTests() {
     assert(getTurnStatus(quiet(ended).entries[1], null).kind === 'errored', 'a turn whose last call failed is errored');
     passed++;
   } catch (e) { failed++; errors.push(`quiet rows that paint nothing: ${msg(e)}`); }
+
+  // --- 12f: a quiet column's standing context folds into one preamble tile ---
+  try {
+    const reminder = item({ type: 'system-reminder', source: 'meter', content: 'context 1k / 200k' });
+    const { doc, items } = build([
+      item({ type: 'system-prompt', data: {} }), item({ type: 'memory', data: {} }), reminder,
+      item({ type: 'skill', data: {} }),
+      item({ type: 'user', content: 'go' }), tool('read'), item({ type: 'assistant', content: 'Done.' }),
+    ]);
+    const { entries, memberToGroup } = quiet(items);
+    assert(shape(entries) === 'tile(3),system-reminder,user,tile(1),assistant',
+      `the preamble's cards are one tile, rows that paint nothing ride along — got ${shape(entries)}`);
+    const preamble = entries[0];
+    assert(preamble.kind === 'preamble' && isPreambleGroupId(preamble.get('itemId')) && isGroupId(preamble.get('itemId')),
+      'the tile is a preamble, with an id of its own kind that is still a group id');
+    assert(memberToGroup.get(items[0].get('itemId')) === preamble.get('itemId'),
+      'a card selected in quiet mode lands on the preamble');
+    assert(!isTurnGroupId(preamble.get('itemId')), 'a preamble is no turn: nothing asks it whether it is working');
+    assert(getPreambleStatus(preamble).goal === 'System prompt, Project memory, Skills',
+      `it names its cards in the order they came, got "${getPreambleStatus(preamble).goal}"`);
+    assert(shape(buildDisplayItems(items, { mode: 'grouped' }).entries).startsWith('system-prompt,memory,'),
+      'only quiet mode folds the preamble');
+
+    // The id survives a change to what the preamble holds, and opens a column.
+    items[0].set('type', 'system-reminder');
+    assert(quiet(items).entries.find(isGroupEntry)?.get('itemId') === preamble.get('itemId'), 'its id is fixed');
+    items[0].set('type', 'system-prompt');
+    const state = new ColumnSelectionState();
+    state.selections = [preamble.get('itemId')];
+    const isThread = (/** @type {any} */ it) => it.get('type') === 'thread';
+    const chain = state.resolveColumnChain({ container: doc.getMap('root'), items }, isThread, { mode: 'quiet' });
+    assert(chain.length === 2 && chain[1].groupItems?.length === 3, 'selecting it opens a column listing its cards');
+
+    // A conversation not yet started is all preamble.
+    const { items: fresh } = build([item({ type: 'system-prompt', data: {} })]);
+    assert(shape(quiet(fresh).entries) === 'tile(1)', `a fresh conversation folds too, got ${shape(quiet(fresh).entries)}`);
+    passed++;
+  } catch (e) { failed++; errors.push(`quiet preamble: ${msg(e)}`); }
 
   // --- 11: the group column's footer is a status strip, not a thread footer ---
   try {

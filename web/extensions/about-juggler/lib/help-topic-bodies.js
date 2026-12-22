@@ -174,7 +174,7 @@ The [Transcript detail](juggler:show/transcript-detail) button in the header ope
 
 - **Detailed** shows every step, as it happened.
 - **Grouped** folds each run of consecutive tool uses into one item.
-- **Quiet** folds everything a turn did into one item, leaving your message and the answer.
+- **Quiet** folds everything a turn did into one item, leaving your message and the answer. The context a conversation starts with (system prompt, agents files, memory) folds into one small item above the first message.
 
 Select a folded item to open its steps in the next column, the way a sub-thread opens. Nothing is removed: the agent still sees every step, and switching back shows them all again.
 

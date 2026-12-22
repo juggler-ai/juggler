@@ -6,21 +6,23 @@ import JugglerElement from './juggler-element.js';
 import { wrapWithIcon } from '../utils/icon-message-renderer.js';
 import { iconOptionsForItem, isBackgroundTaskRunning } from '../utils/item-badge.js';
 import { paintThreadSummary, paintThreadStatusText } from '../utils/thread-display.js';
-import { countGroupRows, getGroupStatus, getTurnStatus } from '../utils/item-grouping.js';
+import { countGroupRows, getGroupStatus, getPreambleStatus, getTurnStatus } from '../utils/item-grouping.js';
 import { t } from '../../sdk/lib/i18n.js';
 
 /**
  * The lozenge beside a tile's icon: what it folds, counted. A tool group
  * counts its tool uses; a quiet turn tile counts every row it holds, since it
- * folds text and reasoning as well as tools.
+ * folds text and reasoning as well as tools; a preamble counts its cards.
  * @param {import('../utils/item-grouping.js').ItemGroup|null} group - The group.
  * @returns {string} The lozenge text.
  */
 function badgeText(group) {
   const members = group?.members || [];
-  if (group?.kind === 'turn') {
+  if (group?.kind === 'turn' || group?.kind === 'preamble') {
     const count = members.filter((m) => /** @type {any} */ (m)?.get?.('type') !== undefined).length;
-    return t('{count, plural, one {# step} other {# steps}}', { count });
+    return group.kind === 'turn'
+      ? t('{count, plural, one {# step} other {# steps}}', { count })
+      : t('{count, plural, one {# item} other {# items}}', { count });
   }
   return t('{count, plural, one {# tool} other {# tools}}', { count: countGroupRows(members) });
 }
@@ -228,10 +230,12 @@ class ToolGroupMessage extends JugglerElement {
   render() {
     const group = this._group;
     const members = group?.members || [];
-    const turn = group?.kind === 'turn';
+    const kind = group?.kind ?? 'tools';
+    const folded = /** @type {import('../utils/item-grouping.js').ItemGroup} */ (group);
     const status = !members.length ? null
-      : turn ? getTurnStatus(/** @type {import('../utils/item-grouping.js').ItemGroup} */ (group), this._live)
-        : getGroupStatus(members, this._live);
+      : kind === 'turn' ? getTurnStatus(folded, this._live)
+        : kind === 'preamble' ? getPreambleStatus(folded)
+          : getGroupStatus(members, this._live);
     // Counted the same way the summary counts, so the lozenge and the kinds
     // listed beneath it always describe the same set of rows.
     const badge = badgeText(group);
@@ -262,7 +266,7 @@ class ToolGroupMessage extends JugglerElement {
 
     if (!this._article || this._article.parentNode !== this) this._build(badge);
     const article = /** @type {HTMLElement} */ (this._article);
-    article.dataset.groupKind = turn ? 'turn' : 'tools';
+    article.dataset.groupKind = kind;
 
     // Toggled as an attribute rather than by rebuilding the tile: re-setting an
     // attribute to the value it already holds leaves the running animation

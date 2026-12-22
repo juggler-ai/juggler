@@ -135,9 +135,6 @@ export async function runTests() {
 
   await run('1: retirement', () => {
     const { engine, counts } = make();
-    eq(engine.isTipLearnt('tip-a'), false, 'an unlearnt tip');
-    counts['shortcut:a'] = 1;
-    eq(engine.isTipLearnt('tip-a'), true, 'its shortcut used');
     eq(id(engine.nudgeFor('footer', {})), 'teach-1', 'the first teaching hint');
     counts['slash:x'] = 1;
     eq(id(engine.nudgeFor('footer', {})), 'teach-2', 'teach-1 retired by its usage, the next one is up');
@@ -360,21 +357,19 @@ export async function runTests() {
     const regular = { days: { 'composer:send': 2 } };
     const none = { 'instruction-files': { c1: 0 } };
     const newcomer = real({ days: { 'composer:send': 0 }, facts: none });
-    eq(newcomer.tips({ conversationId: 'c1' })[0]?.id, 'instruction-file', 'only a file existing takes it out: even on the first day');
+    eq(newcomer.tips({ conversationId: 'c1' })[0]?.id, 'instruction-file', 'only a file existing takes it away: even on the first day');
     const c1 = { conversationId: 'c1' };
     /**
      * @param {ReturnType<typeof createNudgeEngine>} e
      * @param {any} ctx
-     * @returns {boolean} Whether the AGENTS.md tip is in the rotation.
+     * @returns {boolean} Whether the AGENTS.md tip applies.
      */
     const has = (e, ctx) => e.tips(ctx).some((tip) => tip.id === 'instruction-file');
     const e = real({ ...regular, facts: none });
-    eq(e.tips(c1)[0]?.id, 'instruction-file', 'none found: it opens the strip');
-    eq(e.tips(c1).filter((tip) => tip.lead).length, 1, 'the only lead tip');
+    eq(e.tips(c1).map((tip) => tip.id), ['instruction-file'], 'none found: it is the tip');
     eq(has(real({ ...regular, facts: { 'instruction-files': { c1: 1 } } }), c1), false, 'one found');
     eq(has(real({ ...regular }), c1), false, 'not before the seeder has looked');
     eq(has(e, {}), false, 'not without a conversation to ask about');
-    eq(e.tips({}).length, e.tips(c1).length - 1, 'the rest of the rotation is the same either way');
     eq(id(e.nudgeFor('empty-hint', c1)), null, 'a tip, never a nudge');
   });
 
@@ -394,8 +389,7 @@ export async function runTests() {
           throw new Error(`${entry.id}: opens Help on ${action.topic}, which is no topic`);
         }
       }
-      if (entry.kind === 'tip' && !entry.lead && !entry.feature) throw new Error(`${entry.id}: a tip needs the feature it teaches`);
-      if (entry.kind !== 'tip' && entry.kind !== 'offer' && typeof entry.when !== 'function') {
+      if (entry.kind !== 'offer' && typeof entry.when !== 'function') {
         throw new Error(`${entry.id}: a nudge needs a when()`);
       }
       for (const action of entry.actions ?? []) {
@@ -408,13 +402,19 @@ export async function runTests() {
   });
 
   await run('13: retirement through the feature catalogue', () => {
-    eq(real().isTipLearnt('cycle-model'), false, 'a shortcut tip, never pressed');
-    eq(real({ counts: { 'shortcut:cycle-model': 1 } }).isTipLearnt('cycle-model'), true, 'pressed once: its key feature is known');
-    eq(real().isTipLearnt('workspaces'), false, 'workspaces, never used');
-    eq(real({ counts: { 'workspace:create': 1 } }).isTipLearnt('workspaces'), true, 'one workspace made retires it');
-    eq(real({ probes: { workspaces: 2 } }).isTipLearnt('workspaces'), true, 'so does a project that has workspaces');
-    eq(real().isTipLearnt('paste-images'), false, 'paste-images, never used');
-    eq(real({ counts: { 'attach:image': 1 } }).isTipLearnt('paste-images'), true, 'one image attached retires it');
+    /**
+     * @param {string} feature
+     * @param {{counts?: Record<string, number>, probes?: Record<string, number>}} [opts]
+     * @returns {boolean} Whether the feature counts as known, as the engine and the guide judge it.
+     */
+    const knows = (feature, { counts = {}, probes = {} } = {}) =>
+      isFeatureKnown(FEATURES, feature, { ledger: ledgerOf(counts, {}), probes, facts: {}, guide: null });
+    eq(knows('key-cycle-model'), false, 'a shortcut never pressed');
+    eq(knows('key-cycle-model', { counts: { 'shortcut:cycle-model': 1 } }), true, 'pressed once: its key feature is known');
+    eq(knows('workspaces'), false, 'workspaces, never used');
+    eq(knows('workspaces', { counts: { 'workspace:create': 1 } }), true, 'one workspace made');
+    eq(knows('workspaces', { probes: { workspaces: 2 } }), true, 'or a project that has workspaces');
+    eq(knows('paste-images', { counts: { 'attach:image': 1 } }), true, 'one image attached');
     const regular = { counts: { 'composer:send': 12 }, days: { 'composer:send': 3 } };
     eq(id(real(regular).nudgeFor('footer', { conversationId: 'c1', thread: root })), 'slash-commands', 'the slash-commands hint is up');
     eq(id(real({ ...regular, guide: { known: { 'slash-commands': 1 } } }).nudgeFor('footer', { conversationId: 'c1', thread: root })), null,

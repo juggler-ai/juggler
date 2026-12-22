@@ -5,16 +5,13 @@
 /**
  * What a conversation with no history says before its first message: the
  * composer gestures a first-time user has no way to guess and the keys that
- * move between conversations, then one rolling tip
- * ({@link module:components/empty-hint-tips}) for everything past those.
+ * move between conversations, any tip about the project
+ * ({@link module:components/empty-hint-tips}), then one large way into the
+ * help guide for everything past those, and a line naming the Transcript
+ * detail control, which decides how much of the work a reply shows.
  *
- * Two places show it, and exactly one of them at a time. A conversation with
- * nothing to ask floats it over the empty background (`conversation-empty-hint`,
- * positioned from {@link module:components/conversation-area}); a conversation
- * still being asked where it works carries it inside the setup card instead, so
- * the question and the instructions read as one block. Both take the stack from
- * here, because two copies of the same lines is how the overlay and the
- * card start disagreeing about what the composer does.
+ * It floats over the empty background (`conversation-empty-hint`, positioned
+ * from {@link module:components/conversation-area}).
  *
  * It is read every time a conversation is opened before its first message, so it
  * stays plain instruction rather than voice; the composer's own placeholder
@@ -24,9 +21,32 @@
 
 import keyShortcutManager from '../services/key-shortcut-manager.js';
 import { enterKeyLabels } from '../services/enter-key.js';
+import pinboardView from '../services/pinboard-view.js';
+import pinboardItemRegistry from '../registries/pinboard-item-registry.js';
+import { openSettings } from '../services/settings-launcher.js';
+import { spotlight } from '../services/spotlight.js';
 import { escapeHtml } from '../../sdk/lib/html.js';
-import { t } from '../../sdk/lib/i18n.js';
+import { t, htmlSlots, withHtml } from '../../sdk/lib/i18n.js';
 import './empty-hint-tips.js';
+
+/** The header's question-mark glyph, so the button reads as the same Help. */
+const HELP_GLYPH = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true">'
+  + '<path d="M478-240q21 0 35.5-14.5T528-290q0-21-14.5-35.5T478-340q-21 0-35.5 14.5T428-290q0 21 14.5 35.5T478-240Zm-36-154h74q0-33 7.5-52t42.5-52q26-26 41-49.5t15-56.5q0-56-41-86t-97-30q-57 0-92.5 30T342-618l66 26q5-18 22.5-39t53.5-21q32 0 48 17.5t16 38.5q0 20-12 37.5T506-526q-44 39-54 59t-10 73Zm38 314q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm0-80q134 0 227-93t93-227q0-134-93-227t-227-93q-134 0-227 93t-93 227q0 134 93 227t227 93Zm0-320Z"/></svg>';
+
+/**
+ * Open the help guide's pin, on `topic` or where the reader left it — as the
+ * header's Help button does. With the guide's extension disabled there is no
+ * such pin, and the keyboard shortcuts in Settings are the help there is.
+ * @param {string} [topic] - A Help topic id.
+ * @returns {void}
+ */
+function openHelp(topic) {
+  if (!pinboardItemRegistry.getType('help')) {
+    openSettings('shortcuts');
+    return;
+  }
+  void pinboardView.add('help', topic ? { topic } : {}, { asUse: false });
+}
 
 /**
  * The key a conversation-stepping command answers to, as the hint names it: the
@@ -57,7 +77,8 @@ function pageKey(id) {
  * row is left out altogether in a browser tab, which keeps that key for itself.
  *
  * Everything sits in one `.empty-hint-stack` so the overlay's fit test can
- * measure the content as a single block.
+ * measure the content as a single block. Its buttons are handled by
+ * {@link handleEmptyHintClick}.
  * @returns {string} The stack's markup.
  */
 export function emptyHintStackMarkup() {
@@ -66,11 +87,11 @@ export function emptyHintStackMarkup() {
   const nextTab = pageKey('next-tab');
   const recentTab = keyShortcutManager.formatBinding('recent-tab');
   const switchRow = prevTab && nextTab ? `
-        <div class="empty-hint-row empty-hint-row--nav empty-hint-pointer">
+        <div class="empty-hint-row empty-hint-pointer">
           <span class="empty-hint-key-pair"><span class="empty-hint-key">${escapeHtml(prevTab)}</span><span class="empty-hint-key">${escapeHtml(nextTab)}</span></span><span class="empty-hint-label">${escapeHtml(t('Switch conversation'))}</span>
         </div>` : '';
   const recentRow = recentTab ? `
-        <div class="empty-hint-row empty-hint-row--nav empty-hint-pointer">
+        <div class="empty-hint-row empty-hint-pointer">
           <span class="empty-hint-key">${escapeHtml(recentTab)}</span><span class="empty-hint-label">${escapeHtml(t('Previous conversation'))}</span>
         </div>` : '';
   return `
@@ -91,9 +112,47 @@ export function emptyHintStackMarkup() {
         </div>${switchRow}${recentRow}
       </div>
       <p class="empty-hint-lead empty-hint-pointer">${escapeHtml(t('Drag-and-drop a file or image to attach it'))}</p>
-      <empty-hint-tips class="empty-hint-tips"></empty-hint-tips>
+      <empty-hint-tips class="empty-hint-tips" hidden></empty-hint-tips>
+      <button type="button" class="btn btn-neutral empty-hint-help" data-empty-hint-action="help">${HELP_GLYPH}<span>${escapeHtml(t('Open the Help guide'))}</span></button>
+      ${detailLine()}
     </div>
   `;
+}
+
+/**
+ * The foot line: how much of the agent's work a reply shows is the user's
+ * choice, made with the header's Transcript detail control. Its name is a link
+ * that rings the control, or opens the guide's page on it when the control is
+ * folded away (a phone's header).
+ * @returns {string} The line's markup.
+ */
+function detailLine() {
+  const markup = {
+    control: `<button type="button" class="empty-hint-detail__link" data-empty-hint-action="transcript-detail">${escapeHtml(t('Transcript detail'))}</button>`,
+  };
+  const text = withHtml(t('Choose how much of the agent’s work you see with {control}.', htmlSlots(markup)), markup);
+  return `<p class="empty-hint-detail">${text}</p>`;
+}
+
+/**
+ * Carry out a click on one of the hint's own controls. The conversation area
+ * routes every click inside its hint here.
+ * @param {Event} event - The click.
+ * @returns {boolean} Whether it was one of them.
+ */
+export function handleEmptyHintClick(event) {
+  const target = /** @type {Element|null} */ (event.target instanceof Element ? event.target : null);
+  const control = /** @type {HTMLElement|null} */ (target?.closest('[data-empty-hint-action]') ?? null);
+  switch (control?.dataset.emptyHintAction) {
+    case 'help':
+      openHelp();
+      return true;
+    case 'transcript-detail':
+      if (!spotlight('transcript-detail')) openHelp('transcript');
+      return true;
+    default:
+      return false;
+  }
 }
 
 /**

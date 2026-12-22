@@ -23,11 +23,12 @@
  * the container is offscreen, which is fine, because every measurement here
  * is a difference of viewport-relative rects.
  *
- * At its foot sits the rolling tip: it must show a tip under a lightbulb, its
- * ‹ › must slide to a different tip and back, and those buttons must take clicks even though the
- * rest of the hint passes them through to the background. It is also the first
+ * Its Help button and its Transcript detail link must take clicks, though the
+ * rest of the hint passes them through to the background: Help opens the help
+ * guide's pin, and the link rings the header's control or, with that control
+ * not on screen, opens the guide on it. The AGENTS.md tip card is the first
  * thing to go when room is short: a band that holds the hint only without it
- * sheds the tip and keeps the composer gestures, rather than losing both.
+ * sheds the card and keeps the rest, rather than losing both.
  *
  * The tip can be switched off (Settings › Appearance), and the starter prompts
  * go with "Suggest prompts" (Settings › Defaults); each switch must reach the
@@ -49,6 +50,8 @@ import { setReplySuggestionsEnabledCached } from '../../js/services/reply-sugges
 import { isolatePrefs } from '../utilities/pref-isolation.js';
 import { facts, reportFact } from '../../js/services/guidance/facts.js';
 import { reportInstructionFiles } from '../../js/model/conversation-seeder.js';
+import pinboardView from '../../js/services/pinboard-view.js';
+import pinboardItemRegistry from '../../js/registries/pinboard-item-registry.js';
 
 /**
  * @returns {Promise<{passed: number, failed: number, errors: string[]}>} Aggregated test results.
@@ -61,8 +64,8 @@ export async function runTests() {
   /** @type {string[]} */
   const errors = [];
 
-  // Tall enough for the whole stack at its tallest — the AGENTS.md tip with
-  // its button, which the test project (no instruction file) leads with —
+  // Tall enough for the whole stack at its tallest — with the AGENTS.md tip
+  // card, which the test project (no instruction file) shows —
   // under the seeded content above and the starter prompts and composer below.
   const container = document.createElement('div');
   container.style.cssText = 'position:absolute;left:-9999px;top:-9999px;width:1200px;height:1200px;';
@@ -74,6 +77,8 @@ export async function runTests() {
   let session = null;
   // Switching tips off and on writes the User-realm tips preference; it stays in this lane.
   const restorePrefs = isolatePrefs(['juggler-tips']);
+  /** Puts back what the Help-button case stubs, if it stopped part-way. */
+  let restoreStubs = () => {};
 
   try {
     session = await createTestSession();
@@ -118,11 +123,11 @@ export async function runTests() {
       'a conversation with no history should show the starting hint, but it is hidden or ' +
       `deemed not to fit (the column holds ${conversation.rootItems.length} seeded item(s))`);
     assert(!hint.classList.contains('no-room-for-tips'),
-      'the 1200px-tall test column should have room for the rolling tip, but it was shed');
+      'the 1200px-tall test column should have room for the tip card, but it was shed');
 
     // --- A conversation this page never seeded still learns its instruction files ---
     // One created before a reload has had no seeding here, so nothing reported
-    // whether its project has an AGENTS.md, and the strip's AGENTS.md tip would
+    // whether its project has an AGENTS.md, and the AGENTS.md tip would
     // silently never appear. Showing its hint asks.
     const unseeded = { id: `unseeded-${Date.now()}`, workspaceId: conversation.workspaceId };
     assert(facts.get('instruction-files', unseeded.id) === undefined, 'test setup: nothing known yet');
@@ -132,113 +137,47 @@ export async function runTests() {
     await waitFor(() => typeof facts.get('instruction-files', conversation.id) === 'number',
       { description: 'the conversation on show to have its instruction-file fact reported' });
 
-    // --- The rolling tip shows a tip, and its buttons step through them ---
-
     const tips = /** @type {HTMLElement|null} */ (hint.querySelector('empty-hint-tips'));
-    assert(!!tips, 'the starting hint should end with the rolling tip strip');
-    const tipId = () => tips?.querySelector('.empty-hint-tips__tip')?.getAttribute('data-tip-id') ?? null;
-    const first = tipId();
-    assert(!!first, 'the tip strip should open on a tip');
-    const prev = /** @type {HTMLButtonElement|null} */ (tips.querySelector('.empty-hint-tips__nav--prev'));
-    const next = /** @type {HTMLButtonElement|null} */ (tips.querySelector('.empty-hint-tips__nav--next'));
-    assert(!!prev && !!next, 'the tip strip should carry previous and next buttons');
-    assert(getComputedStyle(/** @type {HTMLElement} */ (next)).pointerEvents === 'auto',
-      'the tip buttons must take clicks, though the hint around them passes clicks through');
-    assert(!!tips.querySelector('.empty-hint-tips__badge .icon-lightbulb'),
-      'the tip strip should be labelled with a lightbulb, so it reads as a tip');
+    assert(!!tips, 'the starting hint should carry its tips element');
 
-    // Stepping slides the row rather than swapping text in place, so it reads as
-    // one of a row: next brings the new tip in from the right, previous from the
-    // left. Under reduced motion it swaps without the slide.
-    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
-    /** @returns {string} The first keyframe transform of the incoming tip's slide, or '' if none. */
-    const slideFrom = () => {
-      const slot = /** @type {HTMLElement|null} */ (tips?.querySelector('.empty-hint-tips__tip') ?? null);
-      const effect = /** @type {KeyframeEffect|undefined} */ (slot?.getAnimations()[0]?.effect ?? undefined);
-      return String(effect?.getKeyframes()[0]?.transform ?? '');
+    // --- Help, and the Transcript detail link, open what they name ---
+
+    // Stand-ins for the pin board, so a click is seen without a board to show
+    // it on, and with the guide's pin type there whatever extensions this lane
+    // loaded. Restored in finally.
+    /** @type {Array<{type: string, config: any}>} */
+    const opened = [];
+    const realAdd = pinboardView.add;
+    const realGetType = pinboardItemRegistry.getType;
+    restoreStubs = () => {
+      pinboardView.add = realAdd;
+      pinboardItemRegistry.getType = realGetType;
     };
-    next?.click();
-    const second = tipId();
-    assert(!!second && second !== first, `next should move off tip "${first}", but shows "${second}"`);
-    if (!reducedMotion) {
-      assert(slideFrom() === 'translateX(100%)',
-        `next should slide the new tip in from the right, but its slide starts at "${slideFrom()}"`);
-    }
-    prev?.click();
-    assert(tipId() === first, `previous should return to tip "${first}", but shows "${tipId()}"`);
-    if (!reducedMotion) {
-      assert(slideFrom() === 'translateX(-100%)',
-        `previous should slide the tip in from the left, but its slide starts at "${slideFrom()}"`);
-    }
-    assert(tips.querySelectorAll('.empty-hint-tips__tip').length <= 2,
-      'stepping should leave at most the incoming tip and one still sliding out');
+    pinboardView.add = /** @type {any} */ (async (/** @type {string} */ type, /** @type {any} */ config) => {
+      opened.push({ type, config });
+    });
+    pinboardItemRegistry.getType = /** @type {any} */ ((/** @type {string} */ id) => (id === 'help' ? {} : realGetType.call(pinboardItemRegistry, id)));
 
-    // --- The ‹ tip › group sits centred, and its buttons hold still, on every tip ---
+    const help = /** @type {HTMLButtonElement|null} */ (hint.querySelector('.empty-hint-help'));
+    assert(!!help, 'the starting hint should carry a Help button');
+    assert(getComputedStyle(/** @type {HTMLElement} */ (help)).pointerEvents === 'auto',
+      'the Help button must take clicks, though the hint around it passes clicks through');
+    help?.click();
+    assert(opened.length === 1 && opened[0]?.type === 'help' && !opened[0]?.config?.topic,
+      `Help should open the guide's pin where the reader left it, but opened ${JSON.stringify(opened)}`);
 
-    // Every tip, not just the first: tips differ in length, and a strip sized
-    // by its text centres a short one fine while a long one shoves it to the
-    // edge — and stepping between the two makes the buttons jump under the
-    // pointer that is pressing them. Measured in a column wider than the strip
-    // wants, the only width at which a strip sized by its text shows it. The
-    // column's width is its own inline width (what the resize handle sets),
-    // not the container's, so that is what this sets.
-    /** @returns {number} Width of the hint, in px. */
-    const hintWidth = () => hint.getBoundingClientRect().width;
-    /** @returns {number} How far the ‹ … › group's centre sits from the hint's. */
-    const tipsOffCentre = () => {
-      const h = hint.getBoundingClientRect();
-      const l = /** @type {HTMLElement} */ (prev).getBoundingClientRect().left;
-      const r = /** @type {HTMLElement} */ (next).getBoundingClientRect().right;
-      return (l + r) / 2 - (h.left + h.right) / 2;
-    };
-    /** @returns {string} Where the two buttons are, to the pixel. */
-    const buttonsAt = () => [prev, next]
-      .map((b) => Math.round(/** @type {HTMLElement} */ (b).getBoundingClientRect().left)).join(',');
-    const columnWidth = rootCol.style.width;
-    rootCol.style.width = '1100px';
-    assert(hintWidth() >= 900,
-      `test setup: the widened column should give the hint room to spare, but it is ${Math.round(hintWidth())}px`);
-    // The fit is re-decided by a ResizeObserver a lane may not deliver, and the
-    // content above the band wraps differently at this width; fit it to the
-    // column as it now is. A shed tip strip has no geometry to centre, so say
-    // so with the numbers rather than as an offset from a zero-size box.
-    rootCol._positionEmptyHint();
-    {
-      const bandNow = rootCol.querySelector('#message-list').getBoundingClientRect().bottom
-        - rootCol.querySelector('#message-list-inner').getBoundingClientRect().bottom;
-      const stackNow = /** @type {HTMLElement} */ (hint.querySelector('.empty-hint-stack')).offsetHeight;
-      assert(!hint.classList.contains('no-room') && !hint.classList.contains('no-room-for-tips'),
-        `test setup: the widened column should show the hint with its tip, but its ${Math.round(bandNow)}px band `
-        + `was judged too short for the ${stackNow}px stack (class "${hint.className}")`);
-    }
-    const restingAt = buttonsAt();
-    do {
-      assert(Math.abs(tipsOffCentre()) <= 1,
-        `on tip "${tipId()}" the ‹ tip › group should centre in the hint but sits ` +
-        `${tipsOffCentre().toFixed(1)}px off its centre`);
-      assert(buttonsAt() === restingAt,
-        `the buttons should hold still between tips, but sit at ${buttonsAt()} on tip "${tipId()}" ` +
-        `and at ${restingAt} on tip "${first}"`);
-      next?.click();
-    } while (tipId() !== first);
-
-    // --- A narrow column wraps the tip rather than spilling it past the edges ---
-
-    rootCol.style.width = '300px';
-    assert(hintWidth() <= 320,
-      `test setup: the narrowed column should squeeze the hint, but it is ${Math.round(hintWidth())}px`);
-    const hintBox = hint.getBoundingClientRect();
-    const hintStyle = getComputedStyle(hint);
-    const left = hintBox.left + parseFloat(hintStyle.paddingLeft);
-    const right = hintBox.right - parseFloat(hintStyle.paddingRight);
-    const tipsBox = /** @type {HTMLElement} */ (tips).getBoundingClientRect();
-    assert(tipsBox.left >= left - 1 && tipsBox.right <= right + 1,
-      `in a hint whose content box is [${Math.round(left - hintBox.left)}, ${Math.round(right - hintBox.left)}] ` +
-      `the tip strip spans [${Math.round(tipsBox.left - hintBox.left)}, ${Math.round(tipsBox.right - hintBox.left)}] ` +
-      '— it must stay inside its margins');
-    assert(Math.abs(tipsOffCentre()) <= 1,
-      `narrowed, the ‹ tip › group should still centre but sits ${tipsOffCentre().toFixed(1)}px off`);
-    rootCol.style.width = columnWidth;
+    const detail = /** @type {HTMLButtonElement|null} */ (hint.querySelector('.empty-hint-detail__link'));
+    assert(!!detail, 'the starting hint should end with a line naming Transcript detail');
+    assert(getComputedStyle(/** @type {HTMLElement} */ (detail)).pointerEvents === 'auto',
+      'the Transcript detail link must take clicks');
+    // No header in this lane, so there is no control on screen to ring: the
+    // link falls back to the guide's page on it.
+    opened.length = 0;
+    detail?.click();
+    assert(opened.length === 1 && opened[0]?.type === 'help' && opened[0]?.config?.topic === 'transcript',
+      `with no control on screen the link should open Help on "transcript", but opened ${JSON.stringify(opened)}`);
+    restoreStubs();
+    restoreStubs = () => {};
 
     // --- It centres only in the clear band, below the rendered content ---
 
@@ -287,8 +226,11 @@ export async function runTests() {
     // --- A band that holds it only without the tip sheds the tip, not the hint ---
 
     // The band shrinks one-for-one with the column (the content above it does
-    // not move), so aim it halfway into the tip strip's share of the stack: too
-    // short for the whole stack plus clearance, ample for the rest of it.
+    // not move), so aim it halfway into the tip card's share of the stack: too
+    // short for the whole stack plus clearance, ample for the rest of it. The
+    // test project has no instruction file, so the AGENTS.md card is showing.
+    assert(tips.hidden === false && !!tips.querySelector('.empty-hint-tips__tip[data-tip-id="instruction-file"]'),
+      'test setup: a project with no instruction file should show the AGENTS.md tip card');
     const fullHeight = container.style.height;
     const stack = /** @type {HTMLElement} */ (hint.querySelector('.empty-hint-stack'));
     const fullStack = stack.offsetHeight;
@@ -301,7 +243,7 @@ export async function runTests() {
       `${tipsShare}px tip, so the tip should go and the hint stay (no-room=${hint.classList.contains('no-room')}, ` +
       `no-room-for-tips=${hint.classList.contains('no-room-for-tips')})`);
     assert(getComputedStyle(/** @type {HTMLElement} */ (tips)).display === 'none',
-      'a shed tip strip should not be displayed');
+      'a shed tip card should not be displayed');
 
     // --- A viewport too small to hold it hides it ---
 
@@ -317,16 +259,16 @@ export async function runTests() {
     assert(hint.classList.contains('no-room') === false && !hint.classList.contains('no-room-for-tips'),
       'the hint, tip and all, should come back when the viewport has room for it again');
 
-    // --- The strip changing height on its own re-decides the fit ---
+    // --- The tips changing height on their own re-decides the fit ---
 
-    // A fact arriving rebuilds the strip, and nothing about the band moves, so
+    // A fact arriving rebuilds the tips, and nothing about the band moves, so
     // no ResizeObserver re-fits it: here the project gaining an instruction
-    // file drops the tall AGENTS.md tip with its button. Aimed a pixel short of
-    // holding the stack with that tip, the band holds the stack without it.
+    // file drops the AGENTS.md card. Aimed a pixel short of holding the stack
+    // with that card, the band holds the stack without it.
     reportFact('instruction-files', conversation.id, 0);
     rootCol._positionEmptyHint();
-    assert(tips.classList.contains('empty-hint-tips--tall'),
-      'test setup: with no instruction files the strip should lead with the tall AGENTS.md tip');
+    assert(tips.hidden === false,
+      'test setup: with no instruction files the AGENTS.md card should show');
     const tallStack = stack.offsetHeight;
     container.style.height = `${parseFloat(fullHeight) - ((band().bottom - band().top) - (tallStack + 31))}px`;
     rootCol._positionEmptyHint();
@@ -334,12 +276,13 @@ export async function runTests() {
       `test setup: a ${Math.round(band().bottom - band().top)}px band should not hold the ${tallStack}px stack `
       + 'with its clearance, so the tip should be shed');
     reportFact('instruction-files', conversation.id, 1);
-    assert(!tips.classList.contains('empty-hint-tips--tall'),
-      'test setup: once the project has an instruction file the strip should carry no tall tip');
+    assert(tips.hidden === true,
+      'once the project has an instruction file the AGENTS.md card should go');
     assert(hint.classList.contains('no-room') === false && !hint.classList.contains('no-room-for-tips'),
-      'a tip strip rebuilt shorter should be fitted again at once, and now fit with its tip, '
+      'tips rebuilt shorter should be fitted again at once, and now fit, '
       + `but the hint is "${hint.className}" (stack ${stack.offsetHeight}px, `
       + `band ${Math.round(band().bottom - band().top)}px)`);
+    reportFact('instruction-files', conversation.id, 0);
     container.style.height = fullHeight;
     rootCol._positionEmptyHint();
 
@@ -351,7 +294,7 @@ export async function runTests() {
 
     setGuidanceShown(false);
     assert(getComputedStyle(/** @type {HTMLElement} */ (tips)).display === 'none',
-      'with tips switched off the tip strip should not be displayed');
+      'with tips switched off the tip card should not be displayed');
     assert(hint.classList.contains('hidden') === false && !!hint.querySelector('.empty-hint-keys'),
       'switching tips off should leave the rest of the starting hint in place');
     assert(row?.hidden === false, 'switching tips off should not take the starter prompts with it');
@@ -364,7 +307,7 @@ export async function runTests() {
     setReplySuggestionsEnabledCached(true);
     const tipsBack = getComputedStyle(/** @type {HTMLElement} */ (tips)).display !== 'none'
       && !!tips.querySelector('.empty-hint-tips__tip');
-    assert(tipsBack, 'switching tips back on should bring the strip back, showing a tip');
+    assert(tipsBack, 'switching tips back on should bring the AGENTS.md card back');
     assert(row?.hidden === false, 'switching starter prompts back on should bring them back');
 
     // --- The first real message retires it ---
@@ -406,6 +349,7 @@ export async function runTests() {
         await session.deleteConversation(conversation.id, 'empty-conversation-hint:cleanup');
       } catch { /* cleanup is best-effort; the suite's leak check reports the rest */ }
     }
+    restoreStubs();
     restorePrefs();
   }
 

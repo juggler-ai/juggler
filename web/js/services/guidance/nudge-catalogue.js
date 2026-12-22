@@ -7,12 +7,11 @@
  *
  * Guidance comes in four kinds, and the kind decides the rules the engine
  * ({@link module:services/guidance/nudge-engine}) applies:
- * - `tip` — a feature someone is unlikely to stumble on, in the rolling strip
- *   under a new conversation's starting hint. Every tip stays in the rotation;
- *   one whose `feature` is known is just not opened on. A tip with a
- *   `when` is in the rotation only while that holds, and a `lead` tip opens the
- *   strip whenever it is in it. A tip may carry `actions` (a `command`
- *   only); it never has a ×.
+ * - `tip` — something about this project worth doing before the first
+ *   message, shown under a new conversation's starting hint while its `when`
+ *   holds. A tip may carry `actions` (a `command` only); it never has a ×.
+ *   Features to discover are not tips: the starting hint sends people to the
+ *   help guide for those.
  * - `teach` — a hint about the person ("you haven't found X"). At most one new
  *   one a day, it lapses after a few days, never shown to someone who used the
  *   app before usage was recorded, and silenced by the off switch.
@@ -135,12 +134,10 @@ function heavySource(ctx) {
  * @property {'empty-hint'|'footer'} surface - Where it is shown, each one `<juggler-nudge>` mount:
  *   the starting hint of a conversation with no history yet, or the footer of a
  *   conversation's thread, beside the context meter.
- * @property {string} [title] - English headline. A shortcut tip reads its title from the shortcut table.
+ * @property {string} [title] - English headline.
  * @property {string} body - English, one or two sentences.
  * @property {(ctx: NudgeContext) => Record<string, string|number>} [bodyParams] - What fills the body's
  *   placeholders, read off the context it was shown for.
- * @property {string} [shortcutId] - For a tip teaching a key: the KeyShortcutManager id.
- * @property {boolean} [lead] - For a tip: open the strip on it whenever it applies.
  * @property {string|string[]} [feature] - The feature-catalogue id it teaches; once that is known (every one, for a
  *   list) it retires for good.
  * @property {number} [turnLongerThan] - Shown only while a turn is running there and has run this long (ms);
@@ -177,70 +174,25 @@ function learnMore(featureId) {
 }
 
 /**
- * A shortcut tip: title and key glyph come from the shortcut table, so they
- * cannot drift from the real (rebindable) binding; its body is the shortcut's
- * feature's pitch, and using the shortcut retires it.
- * @param {string} id - The KeyShortcutManager id.
- * @returns {NudgeEntry} The tip.
- */
-function shortcutTip(id) {
-  const feature = `key-${id}`;
-  return { id, kind: 'tip', surface: 'empty-hint', shortcutId: id, body: pitchOf(feature), feature };
-}
-
-/**
- * Every entry. Order is priority: tips rotate in this order, and a surface
- * shows the first nudge whose rules allow it.
- *
- * After any `lead` tip, tips lead with what makes Juggler different (several conversations at once,
- * and moving between them), then the composer controls reached for every turn,
- * then the occasional ones. None repeats what the starting hint already says
- * above the strip (send, new line, @ to reference a file, / for commands,
- * switching conversations, drag-and-drop), and a pair of twin commands gets one tip, not two.
+ * Every entry. Order is priority: the starting hint shows its tips in this
+ * order, and a surface shows the first nudge whose rules allow it.
  * @type {ReadonlyArray<NudgeEntry>}
  */
 export const NUDGES = Object.freeze([
   // A project with no agent instruction file at all (none of AGENTS.md,
-  // CLAUDE.md, … found) opens the strip on how to get one, in every new
-  // conversation there, until it has one — that file existing is the only thing
-  // that takes it out of the rotation. Never retired: /init in one project says
-  // nothing about the next.
+  // CLAUDE.md, … found) says how to get one under the starting hint, in every
+  // new conversation there, until it has one — that file existing is the only
+  // thing that takes it away. Never retired: /init in one project says nothing
+  // about the next.
   {
     id: 'instruction-file',
     kind: 'tip',
     surface: 'empty-hint',
-    lead: true,
     title: markForTranslation('This project has no AGENTS.md'),
     body: markForTranslation('Let the agent draft one: it reads the project and writes down how it builds, tests and is laid out.'),
     when: (ctx, usage, facts) => facts.get('instruction-files', ctx.conversationId) === 0,
     actions: [{ label: markForTranslation('Draft one'), command: 'init' }],
   },
-  shortcutTip('new-conversation'),
-  shortcutTip('jump-to-attention'),
-  shortcutTip('strategy-switch'),
-  shortcutTip('cycle-model'),
-  {
-    id: 'workspaces',
-    kind: 'tip',
-    surface: 'empty-hint',
-    title: markForTranslation('Workspaces'),
-    body: pitchOf('workspaces'),
-    feature: 'workspaces',
-  },
-  shortcutTip('toggle-file-editing'),
-  shortcutTip('pause-conversation'),
-  shortcutTip('cycle-thinking'),
-  shortcutTip('find-in-conversation'),
-  {
-    id: 'paste-images',
-    kind: 'tip',
-    surface: 'empty-hint',
-    title: markForTranslation('Paste a screenshot'),
-    body: pitchOf('paste-images'),
-    feature: 'paste-images',
-  },
-  shortcutTip('rename-conversation'),
-  shortcutTip('bin-conversation'),
 
   // A long conversation costs more every turn and the model reads it less
   // well, auto-compaction or not. About this conversation, so its dismissal is

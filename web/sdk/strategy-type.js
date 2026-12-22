@@ -31,7 +31,7 @@
  * @property {string} [author] - Optional author name (e.g., 'Juggler Team')
  * @property {StrategyRecommendations} [recommendations] - When/why to use this strategy
  * @property {string} [color] - CSS color for visual identification (hex or CSS variable, e.g., 'var(--accent-blue)')
- * @property {string} [icon] - CSS class for icon (e.g., 'icon-lightbulb', 'icon-play'). Used in strategy selector.
+ * @property {string} [icon] - CSS class for icon (e.g., 'icon-live-help', 'icon-play'). Used in strategy selector.
  * @property {boolean} [showsApprovalControls] - Whether UI shows permission toggles (default: true for strategies with write tools)
  * @property {DefaultRule[]} [defaultRules] - Initial permission rules for new conversations
  * @property {string[]} [defaultAllowedPaths] - Initial allowed filesystem roots (default: [session.projectPath])

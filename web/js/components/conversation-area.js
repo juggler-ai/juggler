@@ -52,7 +52,7 @@ import { ColumnSelection } from './conversation-area-selection.js';
 import JugglerElement from './juggler-element.js';
 import { StatusMessageBuilder } from '../services/status-message-builder.js';
 import { guarded } from '../utils/fault-report.js';
-import { emptyHintStackMarkup, syncEnterKeyHints } from './empty-hint-stack.js';
+import { emptyHintStackMarkup, syncEnterKeyHints, handleEmptyHintClick } from './empty-hint-stack.js';
 import { EMPTY_HINT_TIPS_CHANGED_EVENT } from './empty-hint-tips.js';
 import { ENTER_KEY_EVENT } from '../services/enter-key.js';
 import { reportInstructionFiles } from '../model/conversation-seeder.js';
@@ -109,9 +109,7 @@ const EMPTY_HINT_CLEARANCE_PX = 32;
 
 /**
  * The starting hint, laid over the empty background of a conversation with no
- * history yet. The stack inside it is {@link emptyHintStackMarkup}'s, shared
- * with the setup card that carries the same lines while a new conversation is
- * still being asked where it works.
+ * history yet. The stack inside it is {@link emptyHintStackMarkup}'s.
  * @returns {string} The hint's markup.
  */
 function emptyHintMarkup() {
@@ -1186,9 +1184,16 @@ class ConversationArea extends JugglerElement {
     this.onWindow(GUIDANCE_CHANGED_EVENT, hintChanged);
     // Settings › Keyboard shortcuts swapped which of Enter / Shift+Enter sends.
     this.onWindow(ENTER_KEY_EVENT, () => syncEnterKeyHints(this));
-    // The tip strip rebuilt (a fact arrived, the tips went off or on): the
-    // stack's height may have changed with the band standing still, which no
-    // ResizeObserver here sees, so the fit is decided again.
+    // The hint's own buttons (Help, the Transcript detail link); the hint
+    // passes every other click through to the background.
+    this.on(this, 'click', (e) => {
+      if (/** @type {Element|null} */ (e.target instanceof Element ? e.target : null)?.closest('conversation-empty-hint')) {
+        handleEmptyHintClick(e);
+      }
+    });
+    // The tips under the hint changed (a fact arrived, the tips went off or
+    // on): the stack's height may have changed with the band standing still,
+    // which no ResizeObserver here sees, so the fit is decided again.
     this.on(this, EMPTY_HINT_TIPS_CHANGED_EVENT, () => {
       const hint = this.querySelector('conversation-empty-hint');
       if (hint && !hint.classList.contains('hidden')) this._positionEmptyHint();
@@ -1708,15 +1713,16 @@ class ConversationArea extends JugglerElement {
    *
    * A new conversation is not an empty one: it is seeded with standing context
    * items before the first message, so only CONVERSATIONAL items count. A
-   * thread column is opened from work that has already happened, so it always
-   * has history whatever its items say.
+   * thread column is opened from work that has already happened, and a group
+   * column from a folded item, so each always has history whatever its items
+   * say — a quiet preamble's column lists nothing but standing context.
    * @param {Array<any>} [items] - The column's items, before display grouping.
    *   Defaults to the message thread's own.
    * @returns {boolean} True once the column holds a conversational item.
    * @private
    */
   _hasConversationalHistory(items) {
-    if (this._threadYMap) return true;
+    if (this._threadYMap || this._isGroupColumn) return true;
     for (const item of items || this._messageThread?.items || []) {
       if (isConversationalItemType(item?.get?.('type'))) return true;
     }
@@ -1743,7 +1749,7 @@ class ConversationArea extends JugglerElement {
 
     const hasHistory = this._hasConversationalHistory(items);
     hint.classList.toggle('hidden', hasHistory);
-    // The tip strip learns where it is; the engine decides which tips apply.
+    // The tips learn where they are; the engine decides which apply.
     // Whether the project has instruction files is known for a conversation
     // seeded on this page; one created before a reload is asked here (once).
     const tips = /** @type {any} */ (hint.querySelector('empty-hint-tips'));
@@ -1826,10 +1832,9 @@ class ConversationArea extends JugglerElement {
     const bandBottom = scrollerRect.bottom;
     const bandHeight = bandBottom - bandTop;
 
-    // The rolling tip at the stack's foot is the first thing to give: a band
-    // that holds the composer gestures only without it sheds the tip and keeps
-    // the gestures. Measured whole first, so a band that has grown back gets
-    // the tip back.
+    // The tips are the first thing to give: a band that holds the rest only
+    // without them sheds the tips and keeps the gestures and Help. Measured
+    // whole first, so a band that has grown back gets the tips back.
     hint.classList.remove('no-room-for-tips');
     let fits = bandHeight - stack.offsetHeight >= EMPTY_HINT_CLEARANCE_PX;
     if (!fits && stack.querySelector('.empty-hint-tips:not([hidden])')) {

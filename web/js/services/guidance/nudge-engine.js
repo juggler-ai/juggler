@@ -44,7 +44,6 @@
  * @module services/guidance/nudge-engine
  */
 
-import keyShortcutManager from '../key-shortcut-manager.js';
 import {
   cachedUserPref, setUserPref, cachedProjectPref, setProjectPref, notifyPrefChanged, reconcilePref,
 } from '../prefs.js';
@@ -105,8 +104,7 @@ const BACK_OFF_AFTER = 2;
  * @property {(action: NudgeAction) => void} runAction - Carry out a built-in action.
  * @property {() => boolean} shown - Whether tips and teaching hints are on.
  * @property {(on: boolean) => void} setShown - Switch them on or off.
- * @property {(id: string) => boolean} isTipLearnt - Whether a tip has been learnt by doing.
- * @property {(ctx: NudgeContext) => NudgeEntry[]} tips - The tips in the rotation here, lead ones first.
+ * @property {(ctx: NudgeContext) => NudgeEntry[]} tips - The tips that apply here.
  */
 
 /**
@@ -411,23 +409,13 @@ export function createNudgeEngine({
     },
 
     /**
-     * @param {string} id - A tip's id.
-     * @returns {boolean} Whether it has been learnt by doing.
-     */
-    isTipLearnt(id) {
-      const entry = catalogue.find((e) => e.id === id);
-      return !!entry && retired(entry);
-    },
-
-    /**
-     * The tips in the rotation here: every tip whose `when` (if any) holds, the
-     * `lead` ones first, otherwise in catalogue order.
+     * The tips that apply here: every tip whose `when` (if any) holds, in
+     * catalogue order.
      * @param {NudgeContext} ctx
      * @returns {NudgeEntry[]} The tip entries.
      */
     tips(ctx) {
-      const live = catalogue.filter((e) => e.kind === 'tip' && (!e.when || e.when(ctx, /** @type {any} */ (u), facts)));
-      return [...live.filter((e) => e.lead), ...live.filter((e) => !e.lead)];
+      return catalogue.filter((e) => e.kind === 'tip' && (!e.when || e.when(ctx, /** @type {any} */ (u), facts)));
     },
   };
 }
@@ -531,48 +519,24 @@ export function guidanceShown() { return appEngine.shown(); }
 export function setGuidanceShown(on) { appEngine.setShown(on); }
 
 /**
- * @param {string} id
- * @returns {boolean} Whether a tip has been learnt by doing.
- */
-export function isTipLearnt(id) { return appEngine.isTipLearnt(id); }
-
-/**
  * A tip ready for display.
  * @typedef {object} Tip
  * @property {string} id - The catalogue entry's id.
- * @property {'shortcut'|'feature'} kind - Shortcut tips render a live key glyph.
  * @property {string} title - English; the view translates it.
  * @property {string} body - English; the view translates it.
- * @property {string} [shortcutId] - The KeyShortcutManager id, formatted live by the view.
- * @property {true} [lead] - The strip opens on it.
  * @property {NudgeAction[]} [actions] - Its buttons; each runs a `command`.
  */
 
 /**
- * Every tip in the rotation for a context, in priority order, with shortcut
- * titles read live from the shortcut table. A tip for a shortcut not bound on
- * this platform is dropped: it exists to teach a keystroke, and there is none
- * to teach.
- * @param {NudgeContext} [ctx] - Where the strip is; a tip with a `when` needs one.
+ * Every tip that applies in a context, in priority order.
+ * @param {NudgeContext} [ctx] - Where the starting hint is; a tip with a `when` needs one.
  * @returns {Tip[]} The tips.
  */
 export function allTips(ctx = {}) {
-  /** @type {Tip[]} */
-  const tips = [];
-  for (const entry of appEngine.tips(ctx)) {
-    if (!entry.shortcutId) {
-      tips.push({
-        id: entry.id, kind: 'feature', title: entry.title ?? '', body: entry.body,
-        ...(entry.lead ? { lead: true } : {}),
-        ...(entry.actions?.length ? { actions: entry.actions } : {}),
-      });
-      continue;
-    }
-    const def = keyShortcutManager.all().find((d) => d.id === entry.shortcutId);
-    if (!def || keyShortcutManager.getBindings(entry.shortcutId).length === 0) continue;
-    tips.push({ id: entry.id, kind: 'shortcut', title: def.label, body: entry.body, shortcutId: entry.shortcutId });
-  }
-  return tips;
+  return appEngine.tips(ctx).map((entry) => ({
+    id: entry.id, title: entry.title ?? '', body: entry.body,
+    ...(entry.actions?.length ? { actions: entry.actions } : {}),
+  }));
 }
 
 // Ask for this person's (and this project's) state at boot. Reads are

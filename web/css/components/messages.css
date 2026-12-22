@@ -98,25 +98,20 @@ conversation-empty-hint.no-room {
    flex-shrink:0 keeps it content-sized — a frame too short for it must be
    detectable from JS, not absorbed as a silent clip.
 
-   Colour is how it reads at a glance: the heading at full strength, each key
-   cap tinted by its group (--empty-hint-accent: blue for what the composer
-   does, purple for moving between conversations) so the key column scans as
-   two sets, the labels a step brighter than the incidental lines, and the
-   tip strip lit by its amber bulb. */
+   Colour is how it reads at a glance: the heading at full strength, the key
+   caps neutral, the labels a step brighter than the incidental lines, and the
+   Help button the one control. */
 .empty-hint-stack {
-    --empty-hint-accent: var(--accent-blue);
-
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: var(--space-12);
+    gap: var(--space-16);
     flex-shrink: 0;
     max-width: 100%;
 }
 
 .empty-hint-lead {
     margin: 0;
-    padding: var(--space-16) 0;
 }
 
 .empty-hint-lead--title {
@@ -142,22 +137,17 @@ conversation-empty-hint.no-room {
     display: contents;
 }
 
-.empty-hint-row--nav {
-    --empty-hint-accent: var(--accent-purple);
-}
-
+/* A plain key, as Settings › Keyboard shortcuts draws one: a raised face
+   on the page's own neutrals, its heavier lower edge the only depth. */
 .empty-hint-key {
     justify-self: end;
     min-width: 2rem;
     padding: var(--space-2) var(--space-8);
-    border: 1px solid color-mix(in srgb, var(--empty-hint-accent) 45%, transparent);
-    border-bottom-width: 0.125rem;
+    border: 1px solid var(--border-color);
+    border-bottom: 0.125rem solid color-mix(in srgb, var(--border-color) 60%, var(--text-tertiary));
     border-radius: var(--radius-lg);
-    background: color-mix(in srgb, var(--empty-hint-accent) 12%, var(--bg-primary));
-
-    /* Toward the page's own text colour: lighter on dark, darker on light, so
-       the glyph holds its contrast in both themes. */
-    color: color-mix(in srgb, var(--empty-hint-accent) 75%, var(--text-primary));
+    background: var(--bg-raised);
+    color: var(--text-primary);
     text-align: center;
 
     /* System UI stack: reliably carries the ↵ ⇧ glyphs (unlike the mono font). */
@@ -181,65 +171,54 @@ conversation-empty-hint.no-room {
     }
 }
 
-/* The rolling tip at the foot of the hint (empty-hint-tips.js): a lightbulb on
-   a short centred hairline that labels the strip and sets it apart from the
-   composer gestures above, then the tip between a ‹ and a › that step through
-   the rest. The strip has a set width (the tip takes whatever the buttons
-   leave) and the tip enough height for the longest one, so stepping neither
-   moves the buttons nor re-centres the whole stack. The width must not come
-   from the text: a strip sized by its tip stretches to the column for a long
-   one and shrinks for a short one, so the group lurches off-centre and the
-   buttons slide out from under the pointer. In a column narrower than the set
-   width the strip gives up the difference and the tip wraps, so it never runs
-   past the hint's margins. The hint as a whole passes clicks through to the
-   background; the buttons take theirs back. */
+/* The way into the help guide (empty-hint-stack.js): the one button in the
+   hint, set a little further from the composer gestures than they are from
+   each other, so the two read as separate groups. The hint passes clicks
+   through; this takes its back. */
+.empty-hint-help {
+    --btn-glyph: 1.125rem;
+
+    margin-top: var(--space-8);
+    padding: var(--space-8) var(--space-16);
+    pointer-events: auto;
+}
+
+/* The foot line naming the Transcript detail control; its name is a link that
+   rings the control, so it takes its clicks back too. */
+.empty-hint-detail {
+    margin: 0;
+}
+
+.empty-hint-detail__link {
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--text-secondary);
+    font: inherit;
+    text-decoration: underline;
+    text-decoration-color: var(--border-color);
+    text-underline-offset: 0.2em;
+    pointer-events: auto;
+}
+
+.empty-hint-detail__link:where(:hover) {
+    color: var(--text-primary);
+    text-decoration-color: currentcolor;
+}
+
+/* The tips that apply here (empty-hint-tips.js) — a project with no AGENTS.md
+   — as a card each, set off from the composer gestures above. A set width, so
+   the card does not stretch to the column for long copy; in a narrower column
+   it gives up the difference and wraps. */
 .empty-hint-tips {
     display: flex;
     flex-direction: column;
-    gap: var(--space-6);
-    width: 31rem;
+    gap: var(--space-8);
+    width: 28rem;
     max-width: 100%;
-    padding-top: var(--space-4);
 }
 
-.empty-hint-tips__badge {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: var(--space-8);
-}
-
-.empty-hint-tips__badge::before,
-.empty-hint-tips__badge::after {
-    content: '';
-    width: 1.5rem;
-    height: 0.0625rem;
-    background: color-mix(in srgb, var(--accent-yellow) 45%, transparent);
-}
-
-.empty-hint-tips__badge .icon-lightbulb {
-    width: 1.125rem;
-    height: 1.125rem;
-    color: var(--accent-yellow);
-}
-
-.empty-hint-tips__row {
-    display: flex;
-    align-items: center;
-    gap: var(--space-8);
-}
-
-/* The window the tips slide through. The incoming tip is in flow and sets the
-   height; the outgoing one is lifted out over it while it slides away, and
-   clipped at the window's edges rather than drawn across the buttons. */
-.empty-hint-tips__viewport {
-    position: relative;
-    flex: 1 1 0;
-    min-width: 0;
-    overflow: hidden;
-}
-
-/* The band holds the hint only without the tip (see _positionEmptyHint):
+/* The band holds the hint only without the tips (see _positionEmptyHint):
    display:none, so the stack the fit test re-measures really is shorter. */
 conversation-empty-hint.no-room-for-tips .empty-hint-tips {
     display: none;
@@ -249,20 +228,12 @@ conversation-empty-hint.no-room-for-tips .empty-hint-tips {
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
-    min-height: 6.5rem;
+    padding: var(--space-12) var(--space-16);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-xl);
+    background: var(--bg-secondary);
     font-size: var(--font-size-sm);
     line-height: var(--leading-tight);
-}
-
-/* A rotation holding a tip with buttons: room for its copy and its button
-   row on every tip, so a step never changes the strip's height. */
-.empty-hint-tips--tall .empty-hint-tips__tip {
-    min-height: 9.5rem;
-}
-
-.empty-hint-tips__tip--leaving {
-    position: absolute;
-    inset: 0 0 auto;
 }
 
 .empty-hint-tips__title {
@@ -285,27 +256,6 @@ conversation-empty-hint.no-room-for-tips .empty-hint-tips {
 
 .empty-hint-tips__action {
     pointer-events: auto;
-}
-
-/* The same keycap as the rows above, inline so the title wraps around it. */
-.empty-hint-tips__key {
-    display: inline-block;
-    min-width: 0;
-    margin-right: var(--space-8);
-    font-weight: var(--font-weight-normal);
-}
-
-/* Chrome (resting transparency, hover fill, press dip) is the header bar's
-   .btn-ghost, which the buttons also carry; this is only their box. */
-.empty-hint-tips__nav {
-    pointer-events: auto;
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 2rem;
-    height: 2rem;
-    padding: 0;
 }
 
 /* Guidance (juggler-nudge.js): one hint at a time — its copy, then its buttons

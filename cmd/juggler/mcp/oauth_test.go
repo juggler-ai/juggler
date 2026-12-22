@@ -36,6 +36,7 @@ type fakeOAuth struct {
 	registered  int
 	refreshes   int
 	acceptedTok []string // access tokens the MCP endpoint accepted, in order
+	answers     []string // what the token endpoint answered, in order
 }
 
 func newFakeOAuth(t *testing.T) *fakeOAuth {
@@ -100,15 +101,18 @@ func newFakeOAuth(t *testing.T) *fakeOAuth {
 			_ = r.ParseForm()
 			f.lock()
 			defer f.unlock()
-			switch r.Form.Get("grant_type") {
+			grant := r.Form.Get("grant_type")
+			switch grant {
 			case "authorization_code":
 				if !f.codes[r.Form.Get("code")] {
+					f.answers = append(f.answers, grant+" "+r.Form.Get("code")+": invalid_grant")
 					writeOAuthError(w, "invalid_grant")
 					return
 				}
 				delete(f.codes, r.Form.Get("code"))
 			case "refresh_token":
 				if !f.refresh[r.Form.Get("refresh_token")] {
+					f.answers = append(f.answers, grant+" "+r.Form.Get("refresh_token")+": invalid_grant")
 					writeOAuthError(w, "invalid_grant")
 					return
 				}
@@ -121,6 +125,7 @@ func newFakeOAuth(t *testing.T) *fakeOAuth {
 			f.n++
 			at, rt := fmt.Sprintf("access-%d", f.n), fmt.Sprintf("refresh-%d", f.n)
 			f.access[at], f.refresh[rt] = true, true
+			f.answers = append(f.answers, grant+": "+at)
 			// Expiring within oauth2's early-expiry margin, so every later use
 			// refreshes: the refresh path is exercised on the next connect.
 			writeJSONBody(w, map[string]any{"access_token": at, "token_type": "Bearer", "refresh_token": rt, "expires_in": 1})
@@ -153,6 +158,13 @@ func (f *fakeOAuth) counts() (registered, refreshes int) {
 	return f.registered, f.refreshes
 }
 
+// report is what the fake did, for a failure to print.
+func (f *fakeOAuth) report() string {
+	f.lock()
+	defer f.unlock()
+	return fmt.Sprintf("registered %d, refreshes %d, token answers %q, accepted %q", f.registered, f.refreshes, f.answers, f.acceptedTok)
+}
+
 // revokeAll invalidates every token the server has issued.
 func (f *fakeOAuth) revokeAll() {
 	f.lock()
@@ -177,10 +189,10 @@ func consent(t *testing.T, authURL string) string {
 	return loc
 }
 
-func waitStatus(t *testing.T, m *Manager, name, want string) ServerStatus {
+func waitStatus(t *testing.T, f *fakeOAuth, m *Manager, name, want string) ServerStatus {
 	t.Helper()
 	if !waitFor(t, 15*time.Second, func() bool { return statusOf(m, name).Status == want }) {
-		t.Fatalf("server %q never reached %q: %+v", name, want, statusOf(m, name))
+		t.Fatalf("server %q never reached %q: %+v; the fake: %s", name, want, statusOf(m, name), f.report())
 	}
 	return statusOf(m, name)
 }
@@ -197,7 +209,7 @@ func TestOAuthSignInLifecycle(t *testing.T) {
 
 	m := startManager(t, NewManager())
 	m.Reconcile("")
-	if s := waitStatus(t, m, "remote", statusUnauthorized); s.SignedIn || !s.CanSignIn || !strings.Contains(s.Error, "sign-in required") {
+	if s := waitStatus(t, f, m, "remote", statusUnauthorized); s.SignedIn || !s.CanSignIn || !strings.Contains(s.Error, "sign-in required") {
 		t.Fatalf("before any sign-in: want not signed in, sign-in offered and said so; got %+v", s)
 	}
 	if reg, _ := f.counts(); reg != 0 {
@@ -225,7 +237,7 @@ func TestOAuthSignInLifecycle(t *testing.T) {
 		t.Fatalf("loopback callback: %v", err)
 	}
 	_ = resp.Body.Close()
-	if s := waitStatus(t, m, "remote", statusRunning); !s.SignedIn || s.SigningIn {
+	if s := waitStatus(t, f, m, "remote", statusRunning); !s.SignedIn || s.SigningIn {
 		t.Fatalf("after sign-in: %+v", s)
 	}
 	saved := loadOAuth(f.rs.URL)
@@ -238,7 +250,7 @@ func TestOAuthSignInLifecycle(t *testing.T) {
 	// its expired token and saving the new one for the next.
 	m2 := startManager(t, NewManager())
 	m2.Reconcile("")
-	waitStatus(t, m2, "remote", statusRunning)
+	waitStatus(t, f, m2, "remote", statusRunning)
 	if _, refreshes := f.counts(); refreshes == 0 {
 		t.Fatal("the saved token was not refreshed")
 	}
@@ -252,7 +264,7 @@ func TestOAuthSignInLifecycle(t *testing.T) {
 	registered, _ := f.counts()
 	m3 := startManager(t, NewManager())
 	m3.Reconcile("")
-	waitStatus(t, m3, "remote", statusUnauthorized)
+	waitStatus(t, f, m3, "remote", statusUnauthorized)
 	if reg, _ := f.counts(); reg != registered {
 		t.Fatal("a revoked sign-in registered a new client by itself")
 	}
@@ -264,7 +276,7 @@ func TestOAuthSignInLifecycle(t *testing.T) {
 	if loadOAuth(f.rs.URL) != nil {
 		t.Fatal("sign-out left the saved sign-in")
 	}
-	if s := waitStatus(t, m3, "remote", statusUnauthorized); s.SignedIn {
+	if s := waitStatus(t, f, m3, "remote", statusUnauthorized); s.SignedIn {
 		t.Fatalf("still signed in after sign-out: %+v", s)
 	}
 }
@@ -355,7 +367,7 @@ func TestOAuthSignInByPastedAddress(t *testing.T) {
 	writeGlobalConfig(t, map[string]ServerConfig{"remote": {Transport: "http", URL: f.rs.URL}})
 	m := startManager(t, NewManager())
 	m.Reconcile("")
-	waitStatus(t, m, "remote", statusUnauthorized)
+	waitStatus(t, f, m, "remote", statusUnauthorized)
 
 	authURL, err := m.SignIn(t.Context(), "remote")
 	if err != nil {
@@ -365,7 +377,7 @@ func TestOAuthSignInByPastedAddress(t *testing.T) {
 	if err := m.CompleteSignIn("remote", "  "+landed+"\n"); err != nil {
 		t.Fatalf("CompleteSignIn: %v", err)
 	}
-	waitStatus(t, m, "remote", statusRunning)
+	waitStatus(t, f, m, "remote", statusRunning)
 	if err := m.CompleteSignIn("remote", landed); err == nil {
 		t.Error("a second paste into a finished sign-in was accepted")
 	}
@@ -378,14 +390,14 @@ func TestOAuthSignInCancel(t *testing.T) {
 	writeGlobalConfig(t, map[string]ServerConfig{"remote": {Transport: "http", URL: f.rs.URL}})
 	m := startManager(t, NewManager())
 	m.Reconcile("")
-	waitStatus(t, m, "remote", statusUnauthorized)
+	waitStatus(t, f, m, "remote", statusUnauthorized)
 	if _, err := m.SignIn(t.Context(), "remote"); err != nil {
 		t.Fatalf("SignIn: %v", err)
 	}
 	if err := m.CancelSignIn("remote"); err != nil {
 		t.Fatalf("CancelSignIn: %v", err)
 	}
-	s := waitStatus(t, m, "remote", statusUnauthorized)
+	s := waitStatus(t, f, m, "remote", statusUnauthorized)
 	if s.SigningIn || !strings.Contains(s.Error, "cancelled") {
 		t.Fatalf("after cancel: %+v", s)
 	}

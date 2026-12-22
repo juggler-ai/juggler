@@ -299,6 +299,13 @@ class TerminalView {
   async start() {
     const { Terminal, FitAddon, Unicode11Addon, WebLinksAddon } = await loadXterm();
     if (this.disposed) return;
+    // xterm.js measures its cell once, as it opens, and not again when a webfont
+    // lands, so a face still loading would leave the grid sized by its fallback
+    // and the box reported in cells of the wrong width. Loaded or failed, the
+    // face no longer changes under it after this.
+    const { fontFamily, fontSize } = this.font();
+    await document.fonts?.load(`${fontSize}px ${fontFamily}`).catch(() => {});
+    if (this.disposed) return;
     const term = new Terminal({
       ...terminalOptions({ mac: isMac() }),
       theme: themeFrom(this.root),

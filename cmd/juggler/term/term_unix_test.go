@@ -8,6 +8,7 @@ package term
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -28,24 +29,52 @@ func TestTerminalSeesWhatARealShellRuns(t *testing.T) {
 	if _, err := reg.Ensure("real", EnsureOptions{Dir: t.TempDir()}); err != nil {
 		t.Fatal(err)
 	}
+	v := newRecorder()
+	if err := reg.Attach("real", "v", v.deliver); err != nil {
+		t.Fatal(err)
+	}
+	v.waitFor(t, "the shell's prompt", func(evs []Event) bool { return strings.Contains(liveData(evs), "$ ") })
+	// Each change in what the shell says it runs is logged as it is seen, so a
+	// wait that stalls past the watchdog has already said where it stood.
+	foreground := func() string {
+		reg.mu.Lock()
+		term := reg.terms["real"]
+		reg.mu.Unlock()
+		term.mu.Lock()
+		proc := term.proc
+		term.mu.Unlock()
+		if proc == nil {
+			return "no shell"
+		}
+		if j, ok := proc.Foreground(); ok {
+			return fmt.Sprintf("group %d %q", j.id, j.command)
+		}
+		return "the shell's own group"
+	}
 	until := func(what string, ok func() bool) {
 		t.Helper()
 		deadline, has := t.Deadline()
+		seen := ""
 		for !ok() {
+			if now := fmt.Sprintf("told %q; foreground: %s", busy.said(), foreground()); now != seen {
+				t.Logf("waiting for %s: %s", what, now)
+				seen = now
+			}
 			if has && time.Until(deadline) < time.Second {
-				t.Fatalf("never saw %s; told %q", what, busy.said())
+				t.Fatalf("never saw %s; %s", what, seen)
 			}
 			reg.checkBusy()
 			time.Sleep(10 * time.Millisecond)
 		}
 	}
-	until("the shell's prompt", func() bool { return reg.List()[0].Running })
 	if err := reg.Input("real", "v", "sleep 300\r"); err != nil {
 		t.Fatal(err)
 	}
-	until("sleep running", func() bool { return busy.said() == "busy sleep 300" })
+	// Looked at between the shell's fork and its exec, the job reads as the
+	// shell first, and is told again as what it execs.
+	until("sleep running", func() bool { return strings.HasSuffix(busy.said(), "busy sleep 300") })
 	busy.stop("sleep 300")
-	until("sleep stopped", func() bool { return busy.said() == "busy sleep 300, done sleep 300" })
+	until("sleep stopped", func() bool { return strings.HasSuffix(busy.said(), "busy sleep 300, done sleep 300") })
 }
 
 // useRealShell makes the shell at path the only shell there is, for this test.

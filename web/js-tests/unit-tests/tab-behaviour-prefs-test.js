@@ -128,8 +128,9 @@ function fakeSession(ids) {
  * `conversation:changed` — the feed a live conversation fires on every write its
  * turn makes, streaming content included.
  * @param {string} convId
- * @returns {{conv: any, sess: any, tick: () => void}} The conversation stub, the
- *   stand-in session (with a `bumps` log), and the activity pump.
+ * @returns {{conv: any, sess: any, tick: () => void, emit: (e: any) => void}} The
+ *   conversation stub, the stand-in session (with a `bumps` log), the activity
+ *   pump, and a way to publish any other session event.
  */
 function attentionHarness(convId) {
   /** @type {((e: any) => void)[]} */
@@ -153,10 +154,11 @@ function attentionHarness(convId) {
     bumpConversation(/** @type {string} */ id) { sess.bumps.push(id); },
   };
   initAttention(/** @type {any} */ (sess));
-  const tick = () => {
-    for (const fn of listeners) fn({ type: 'conversation:changed', data: { conversationId: convId } });
+  const emit = (/** @type {any} */ e) => {
+    for (const fn of listeners) fn(e);
   };
-  return { conv, sess, tick };
+  const tick = () => emit({ type: 'conversation:changed', data: { conversationId: convId } });
+  return { conv, sess, tick, emit };
 }
 
 // A thread whose single tool-action is parked on an approval.
@@ -410,6 +412,62 @@ export async function runTests() {
       } finally {
         __attention.setFocusedForTest(null);
       }
+    });
+
+    // ── The excuse for a turn that sent the user away ─────────────────────
+    // The counter bump and the idle frame are separate observations, landing in
+    // either order; the excuse must cover the rest whichever comes first.
+    for (const idleFirst of [false, true]) {
+      await run(`a followed focus request excuses its turn’s rest (${idleFirst ? 'idle' : 'counter'} first); the next turn alerts`, () => {
+        const convId = idleFirst ? 'conv_excuse_idle' : 'conv_excuse_count';
+        flags.push(convId);
+        const { conv, tick, emit } = attentionHarness(convId);
+        conv.processing = true;
+        tick(); // seeded mid-turn
+        const before = __attention.alertsFor(convId);
+        emit({ type: 'conversation:focus-followed', data: { id: 'conv_elsewhere', from: convId } });
+
+        if (idleFirst) {
+          conv.processing = false;
+          tick();
+          conv.completedTurns = 1;
+          tick();
+        } else {
+          conv.completedTurns = 1;
+          tick();
+          conv.processing = false;
+          tick();
+        }
+        assert(__attention.alertsFor(convId) === before,
+          `the turn that sent the user away must not alert when it rests — got ${__attention.alertsFor(convId) - before}`);
+
+        conv.processing = true;
+        tick();
+        conv.completedTurns = 2;
+        conv.processing = false;
+        tick();
+        assert(__attention.alertsFor(convId) === before + 1,
+          `the next turn's rest is news — expected one alert, got ${__attention.alertsFor(convId) - before}`);
+      });
+    }
+
+    await run('a rest that never bumps the counter does not carry its excuse into the next turn', () => {
+      const convId = 'conv_excuse_nobump';
+      flags.push(convId);
+      const { conv, tick, emit } = attentionHarness(convId);
+      conv.processing = true;
+      tick();
+      const before = __attention.alertsFor(convId);
+      emit({ type: 'conversation:focus-followed', data: { id: 'conv_elsewhere', from: convId } });
+      conv.processing = false;
+      tick(); // came to rest with no completed turn to excuse
+      conv.processing = true;
+      tick(); // the next turn starts
+      conv.completedTurns = 1;
+      conv.processing = false;
+      tick();
+      assert(__attention.alertsFor(convId) === before + 1,
+        `the next turn's rest must alert — got ${__attention.alertsFor(convId) - before}`);
     });
   } finally {
     // Restore every pref touched and drop the mounted tabs. The prefs live in

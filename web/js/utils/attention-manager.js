@@ -441,12 +441,15 @@ const prevTurns = new Map();
 const alertsByConversation = new Map();
 /**
  * Conversations whose next come-to-rest is not news: each sent the user away
- * with a followed focus request while its turn was still running. An entry is
- * consumed by the conversation's next observation at rest, and dropped early if
- * the user looks at it again.
- * @type {Set<string>}
+ * with a followed focus request while its turn was still running, mapped to
+ * whether it has been seen at rest since. An entry is spent by that rest's turn
+ * edge — which the idle frame and the counter bump raise between them, in either
+ * order, so the first observation at rest may not be it. One seen at rest that
+ * starts running again had a rest with no turn to excuse, and goes then rather
+ * than swallow the next. Dropped early if the user looks at it again.
+ * @type {Map<string, {rested: boolean}>}
  */
-const excusedRest = new Set();
+const excusedRest = new Map();
 /**
  * Test seam: overrides the focus check when set.
  * @type {boolean|null}
@@ -529,9 +532,12 @@ function onActivity(convId) {
   const turnEdge = seeded && turns > /** @type {number} */ (hadTurns) && !processing;
   const wantsUser = awaitingEdge || turnEdge;
   // The turn that sent the user elsewhere has come to rest: that edge is excused
-  // (an approval edge is not), and the excuse is spent either way.
+  // (an approval edge is not), and the excuse is spent by it.
+  const excuse = excusedRest.get(convId);
+  if (excuse && processing && excuse.rested) excusedRest.delete(convId);
+  else if (excuse && !processing) excuse.rested = true;
   const excused = turnEdge && !awaitingEdge && excusedRest.has(convId);
-  if (!processing) excusedRest.delete(convId);
+  if (turnEdge) excusedRest.delete(convId);
 
   // Float the tab on these two edges and on nothing else. The tab list is not a
   // progress bar: a running turn writes to its conversation several times a
@@ -562,7 +568,7 @@ function onActivity(convId) {
  */
 function excuseRestAfterFollow(convId) {
   const conv = session?.conversations.get(convId);
-  if (conv?.llmState?.isConversationProcessing(convId)) excusedRest.add(convId);
+  if (conv?.llmState?.isConversationProcessing(convId)) excusedRest.set(convId, { rested: false });
 }
 
 /**

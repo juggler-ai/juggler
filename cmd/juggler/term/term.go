@@ -745,12 +745,16 @@ func (t *Terminal) checkBusy() {
 	}
 }
 
-// sameJob reports whether a and b are the same job, or both none.
+// sameJob reports whether b is the job a was told as, or both are none. A
+// group whose command line changed is told again: a shell forks each command
+// before it execs it, and the fork, which already leads the foreground group,
+// reads as the shell until then. A line that could not be read (b's command
+// "") changes nothing.
 func sameJob(a, b *job) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	return a.id == b.id
+	return a.id == b.id && (b.command == "" || b.command == a.command)
 }
 
 // clearJob forgets the shell's job, the shell having ended.

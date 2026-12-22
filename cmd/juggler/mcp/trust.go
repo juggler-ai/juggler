@@ -90,10 +90,11 @@ func trustFingerprint(projectRoot, name string, sc ServerConfig) string {
 }
 
 // readTrusted returns the trusted fingerprints. A missing or unreadable store
-// trusts nothing.
+// trusts nothing; a read meeting a save's rename (on Windows, a transient
+// refusal) is retried rather than taken for one.
 func readTrusted() map[string]bool {
 	out := map[string]bool{}
-	data, err := os.ReadFile(trustPath())
+	data, err := atomicio.RobustReadFile(trustPath())
 	if err != nil {
 		return out
 	}

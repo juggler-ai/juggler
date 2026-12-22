@@ -529,8 +529,10 @@ func setProcGroup(cmd *exec.Cmd) {
 }
 
 // contained holds the job object each running command's tree belongs to, keyed
-// by the command that leads it. An entry lives from startContained to
-// releaseContainment, which is the window in which a kill can be asked for.
+// by the command that leads it, nil for one that could not be contained. An
+// entry lives from startContained to releaseContainment, which is the window in
+// which a kill can be asked for; a command with no entry has been reaped, and
+// its pid may name something else.
 //
 // containedGate is a size-1 semaphore guarding the map (the project forbids
 // sync.Mutex; channels are the house style). Reads take it too — they are map
@@ -564,6 +566,11 @@ func startContained(cmd *exec.Cmd) error {
 		return err
 	}
 	defer resumeProcess(cmd.Process.Pid)
+	// Listed at once, uncontained, so a cancel landing before the job is made
+	// still takes the (suspended) process, by walking its tree.
+	containedGate <- struct{}{}
+	contained[cmd] = nil
+	<-containedGate
 
 	child, err := childcontain.Adopt(cmd)
 	if err != nil {
@@ -642,11 +649,16 @@ func terminateTree(task stoppingTask, _ time.Duration) {
 // however their parents have fared.
 //
 // Only a command that could not be contained falls back to walking the tree, and
-// only that fallback needs the leader alive to walk down from.
+// only that fallback needs the leader alive to walk down from. A command already
+// released is left alone: it has been reaped, and `taskkill /T` on its pid would
+// take whatever now holds that number, and its children.
 func killProcessGroup(cmd *exec.Cmd) {
 	containedGate <- struct{}{}
-	child := contained[cmd]
+	child, listed := contained[cmd]
 	<-containedGate
+	if !listed {
+		return
+	}
 	if child != nil {
 		if err := child.Terminate(); err != nil {
 			jlog.Error("ops: cannot terminate contained shell tree: %v", err)

@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"juggler/internal/atomicio"
 	"juggler/internal/httpx"
 	"juggler/internal/jlog"
 	"juggler/internal/userpaths"
@@ -121,9 +122,13 @@ func oauthPath() string {
 	return filepath.Join(userpaths.ConfigDir(), oauthFileName)
 }
 
+// readOAuthStore reads the saved sign-ins, none when there are none. Reads take
+// no lock, so a read can meet a save's rename, which Windows answers with a
+// transient refusal: read as "none", that would send a connect out with no
+// token and leave the server waiting for a sign-in it already has.
 func readOAuthStore() oauthStore {
 	store := oauthStore{Servers: map[string]*oauthRecord{}}
-	data, err := os.ReadFile(oauthPath())
+	data, err := atomicio.RobustReadFile(oauthPath())
 	if err != nil {
 		return store
 	}

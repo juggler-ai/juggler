@@ -295,9 +295,16 @@ export async function runTests() {
 
   await test('the terminal draws at the size the server says, from where it says it, whatever its box', async () => {
     const m = mount({ termId: 'term11' });
+    // What the box is measured from, for a failure to name: the root size moves
+    // with zoom (body and text alike), the face's status with a font landing.
+    const measuredFrom = () => JSON.stringify({
+      root: getComputedStyle(document.documentElement).fontSize,
+      mono: [...document.fonts].filter((f) => f.family.includes('JetBrains')).map((f) => `${f.weight} ${f.status}`),
+    });
     try {
       await waitFor(() => m.stream()?.sizes.length ? m.stream() : null, 'the pin to report its box');
       const box = m.stream().sizes.at(-1);
+      const atMount = measuredFrom();
       m.stream().handlers.output({ termId: 'term11', reset: true, data: 'x', cols: 20, rows: 5 });
       await waitFor(() => m.stream().drawn === 1 || null, 'the replay to be drawn');
       // Printed at 20 columns, a move to column 50 stops at 20; the size then
@@ -316,7 +323,8 @@ export async function runTests() {
       // so claiming the terminal never asks for more than the box holds.
       m.controller.show();
       const claimed = m.stream().sizes.at(-1);
-      assert(claimed[2] && claimed[0] === box[0] && claimed[1] === box[1], `claimed at its own box: ${JSON.stringify(m.stream().sizes)}`);
+      assert(claimed[2] && claimed[0] === box[0] && claimed[1] === box[1],
+        `claimed at its own box: ${JSON.stringify(m.stream().sizes)}; measured at mount from ${atMount}, at show from ${measuredFrom()}`);
     } finally {
       m.teardown();
     }

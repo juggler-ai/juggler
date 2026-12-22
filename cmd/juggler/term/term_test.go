@@ -488,6 +488,36 @@ func TestTerminalTellsWhatItsShellIsRunning(t *testing.T) {
 	}
 }
 
+// A shell forks a command before it execs it, and the fork already leads the
+// foreground group: looked at in between, the job reads as the shell. What it
+// execs is told in its place, under the same group; a command line that could
+// not be read changes nothing.
+func TestTerminalTellsWhatAJobExecs(t *testing.T) {
+	started := withFakeShell(t)
+	busy := newBusyLog()
+	reg := NewRegistry(Config{OnBusy: busy.onBusy})
+	defer reg.Shutdown()
+	if _, err := reg.Ensure("t1", EnsureOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	proc := <-started
+
+	proc.running(&job{id: 20, command: "/bin/sh"})
+	reg.checkBusy()
+	proc.running(&job{id: 20, command: "sleep 300"})
+	reg.checkBusy()
+	proc.running(&job{id: 20, command: ""})
+	reg.checkBusy()
+	if info := reg.List()[0]; !info.Busy || info.Command != "sleep 300" {
+		t.Fatalf("listed as %+v", info)
+	}
+	proc.running(nil)
+	reg.checkBusy()
+	if got, want := busy.said(), "busy /bin/sh, done /bin/sh, busy sleep 300, done sleep 300"; got != want {
+		t.Fatalf("told %q, want %q", got, want)
+	}
+}
+
 // Stopping a command interrupts it, and kills it only if the shell is still
 // running it once it has had its grace.
 func TestTerminalStopInterruptsThenKills(t *testing.T) {

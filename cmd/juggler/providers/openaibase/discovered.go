@@ -79,9 +79,30 @@ func (c *Client) effectiveThinkingSpec() ThinkingSpec {
 // images. The listing wins for the reason its limits do — it describes the
 // server that will serve the request.
 func (c *Client) withholdsImages() bool {
-	if !c.textOnly {
+	return imagesWithheld(c.textOnly, c.discovered, c.model)
+}
+
+// imagesWithheld is the rule withholdsImages applies, shared with the
+// registration's ProviderInfo.ImagesWithheld so what is published is what is
+// sent: a model declared text-only is withheld images unless the listing said
+// it takes them.
+func imagesWithheld(textOnly bool, discovered *discoveredModels, model string) bool {
+	if !textOnly {
 		return false
 	}
-	m, ok := c.discovered.lookup(c.model)
+	m, ok := discovered.lookup(model)
 	return !ok || !m.images
+}
+
+// declaresTextOnly reports whether the descriptor declares that model takes no
+// image (ImagesWithheldFn, else InputModalitiesFn). A descriptor that declares
+// neither declares nothing.
+func (d *Descriptor) declaresTextOnly(model string) bool {
+	switch {
+	case d.ImagesWithheldFn != nil:
+		return d.ImagesWithheldFn(model)
+	case d.InputModalitiesFn != nil:
+		return !slices.Contains(d.InputModalitiesFn(model), "image")
+	}
+	return false
 }

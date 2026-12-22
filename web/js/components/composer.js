@@ -57,6 +57,7 @@ import {
   handleFiles,
   handleTextFiles,
   handleVideoFiles,
+  stagedImageRefusal,
   stagedVideoRefusal,
   pasteImagesFromAsyncClipboard,
   renderAttachmentChips,
@@ -1641,6 +1642,13 @@ class Composer extends JugglerElement {
     if (videoRefusal) {
       this.showWarning(videoRefusal);
       return 'video not accepted';
+    }
+    // Likewise an image, for a model whose provider would strip it: the model
+    // would see only a note that it was not sent.
+    const imageRefusal = stagedImageRefusal(this);
+    if (imageRefusal) {
+      this.showWarning(imageRefusal);
+      return 'image not accepted';
     }
 
     // Held for the whole resolve-and-dispatch body below. Released in the

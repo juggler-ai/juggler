@@ -139,9 +139,10 @@ line you already had and cuts the assertion that says what broke.
   What can still fall behind — a family renamed, a model named outright — is
   checked by `TestTierHintsPickNewestCatalogued` (every run, against the
   catalogs), by `TestCatalogDrift` (live lists), and by `make models-sync`,
-  which writes no snapshot until `TestModelTiersAgainstModelsDev` and
+  which writes no snapshot until `TestModelTiersAgainstModelsDev`,
   `TestThinkingLevelsAgainstModelsDev` (the hand-kept reasoning-level sets)
-  pass against the catalogue it fetched.
+  and `TestImageInputAgainstModelsDev` (the rules deciding which models are
+  withheld images) pass against the catalogue it fetched.
 - Suite timings are load-sensitive. A browser test that fails in a full run and
   passes alone is not a regression in the code it asserts on — re-run the exact
   subtest in isolation before investigating it. It is not automatically "just

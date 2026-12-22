@@ -11,6 +11,8 @@ the current release). The project follows semantic versioning.
 - Git History: crowded rows wrap to two lines, keeping every tag and the message
 - Fixed Running tasks pin's graphs restarting whenever another pin was shown
 - Fixed Claude Sonnet 5.6 failing every request when thinking is set to off
+- Fixed images never reaching GLM-5.4, GLM-5.3 Flash and GPT Daybreak models
+- Attaching an image for a model that can't see images now says so
 
 ## [0.9.0] - 2026-12-21
 

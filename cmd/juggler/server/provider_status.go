@@ -35,6 +35,12 @@ type ModelWithContext struct {
 	// set under a user override; a UI asking "is the effective window a guess?"
 	// checks ProviderContextWindow == nil as well.
 	WindowAssumed bool `json:"windowAssumed,omitempty"`
+	// ImagesWithheld is set when the provider strips every image from this
+	// model's requests (provider.ProviderInfo.ImagesWithheld). The composer
+	// refuses an image for it, so the user is told rather than the model
+	// silently never seeing what was sent. Unlike InputModalities it is never
+	// set by convention: an unset flag means images are sent.
+	ImagesWithheld bool `json:"imagesWithheld,omitempty"`
 	// ProviderContextWindow and ProviderMaxOutputTokens carry the numbers the
 	// provider itself reported, and are set only when a user override
 	// (models.limits in the global settings) replaced one in the fields above.
@@ -210,6 +216,7 @@ func publishedModels(pInfo provider.ProviderInfo, modelInfos []provider.ModelInf
 			FromAPI:              modelInfo.FromAPI,
 			WindowAssumed:        modelInfo.WindowAssumed,
 			InputModalities:      provider.PublishedInputModalities(pInfo, modelInfo.ID, modelInfo.InputModalities),
+			ImagesWithheld:       pInfo.WithholdsImages(modelInfo.ID),
 			ThinkingLevels:       modelInfo.ThinkingLevels,
 			DefaultThinkingLevel: modelInfo.DefaultThinkingLevel,
 			ServiceTiers:         modelInfo.ServiceTiers,
@@ -238,6 +245,7 @@ func modelContextFallbacks(pInfo provider.ProviderInfo, settings core.GlobalSett
 			ContextWindow:    pInfo.ModelContextWindows[id],
 			FromAPI:          false,
 			WindowAssumed:    pInfo.StaticWindowsAssumed,
+			ImagesWithheld:   pInfo.WithholdsImages(id),
 			Hidden:           settings.IsModelHidden(pInfo.Name, id),
 			StreamsLiveUsage: pInfo.StreamsLiveUsage,
 			OwnContextBy:     pInfo.OwnContextBy,

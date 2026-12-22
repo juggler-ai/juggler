@@ -5,6 +5,8 @@
 package mistral
 
 import (
+	"strings"
+
 	"juggler/cmd/juggler/msg"
 	"juggler/cmd/juggler/providers/openaibase"
 )
@@ -38,11 +40,19 @@ func Register() {
 }
 
 // inputModalities reports the input modalities a Mistral model accepts.
-// Vision-capable models accept text and images; the code-focused and tiny
-// models are text-only (nil).
+// Mistral's own chat lines take images; the code-focused (Codestral,
+// Devstral), tiny and audio (Voxtral) lines are text-only (nil), matched by
+// family so a dated id is covered. Of the GLM models Mistral hosts, GLM-5.2 and
+// GLM-5.3 are text-only and the later ones and the Flash take images, as on
+// z.ai. TestImageInputAgainstModelsDev checks this against models.dev.
 func inputModalities(modelID string) []string {
-	switch modelID {
-	case "codestral-latest", "devstral-medium-latest", "mistral-tiny-latest":
+	m := strings.ToLower(modelID)
+	switch {
+	case strings.HasPrefix(m, "codestral"),
+		strings.HasPrefix(m, "devstral"),
+		strings.HasPrefix(m, "voxtral"),
+		strings.HasPrefix(m, "mistral-tiny"),
+		m == "zai-glm-5-2", m == "zai-glm-5-3":
 		return nil
 	default:
 		return []string{"text", "image"}

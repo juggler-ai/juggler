@@ -811,11 +811,12 @@ test-go: go-build test-build
 ## touches the network. It fetches the full catalogue first and checks every
 ## hand-kept model fact against it: the built-in limit tables
 ## (TestModelsDevDrift), the cheap/standard/default model hints
-## (TestModelTiersAgainstModelsDev) and the hand-kept reasoning-level sets
-## (TestThinkingLevelsAgainstModelsDev). Only when all pass is the snapshot
-## written, so its "fetched" date also says when those facts last matched the
-## vendors' current lines. A failure names a limit or a tier rule that has
-## fallen behind: fix it, or record why ours is right in the test's allowlist,
+## (TestModelTiersAgainstModelsDev), the hand-kept reasoning-level sets
+## (TestThinkingLevelsAgainstModelsDev) and the rules deciding which models
+## are sent images (TestImageInputAgainstModelsDev). Only when all pass is the
+## snapshot written, so its "fetched" date also says when those facts last
+## matched the vendors' current lines. A failure names a limit or a rule that
+## has fallen behind: fix it, or record why ours is right in the test's allowlist,
 ## and run it again. The generator prints what the refresh changed; review the
 ## diff and commit it. Run it before every release.
 MODELS_DEV_RAW=$(BUILD_DIR)/models-dev-api.json
@@ -823,8 +824,8 @@ models-sync:
 	@mkdir -p $(BUILD_DIR)
 	@echo "── models.dev catalogue ──"
 	@cd cmd/juggler/providers/modelsdev && go run ./gen -o '' -raw $(abspath $(MODELS_DEV_RAW))
-	@echo "── built-in tables, tier hints and reasoning levels against models.dev ──"
-	@JUGGLER_MODELSDEV_API=$(abspath $(MODELS_DEV_RAW)) $(GOTEST) -count=1 -run '^(TestModelsDevDrift|TestModelTiersAgainstModelsDev|TestThinkingLevelsAgainstModelsDev)$$' -v ./cmd/juggler/providers/audit
+	@echo "── built-in tables, tier hints, reasoning levels and image input against models.dev ──"
+	@JUGGLER_MODELSDEV_API=$(abspath $(MODELS_DEV_RAW)) $(GOTEST) -count=1 -run '^(TestModelsDevDrift|TestModelTiersAgainstModelsDev|TestThinkingLevelsAgainstModelsDev|TestImageInputAgainstModelsDev)$$' -v ./cmd/juggler/providers/audit
 	@echo "── models.dev snapshot ──"
 	@cd cmd/juggler/providers/modelsdev && go run ./gen -o snapshot.json -from $(abspath $(MODELS_DEV_RAW))
 

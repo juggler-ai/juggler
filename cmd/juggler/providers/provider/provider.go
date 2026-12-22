@@ -1169,11 +1169,26 @@ type ProviderInfo struct {
 	// "video" is never published among its models' input modalities
 	// (PublishedInputModalities), which is what the composer offers video by.
 	VideoInput func(model string) bool
+	// ImagesWithheld reports whether the provider's converters strip every
+	// image from model's requests, replacing them with a note, because it
+	// takes no image input. It must be the very decision the converters make,
+	// not the published InputModalities label: that label calls an
+	// uncatalogued model text-only by convention, while the converters still
+	// send it images. The composer refuses an image for a model this answers
+	// true for, and `make models-sync` audits it against models.dev. Nil ⇒ the
+	// provider never withholds images.
+	ImagesWithheld func(model string) bool
 }
 
 // AcceptsVideoInput reports whether the provider sends video to model.
 func (p ProviderInfo) AcceptsVideoInput(model string) bool {
 	return p.VideoInput != nil && p.VideoInput(model)
+}
+
+// WithholdsImages reports whether the provider strips images from model's
+// requests (ImagesWithheld).
+func (p ProviderInfo) WithholdsImages(model string) bool {
+	return p.ImagesWithheld != nil && p.ImagesWithheld(model)
 }
 
 // Successor names a provider better suited than the asking one to the server

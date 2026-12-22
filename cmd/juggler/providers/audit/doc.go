@@ -26,6 +26,7 @@
 // the catalogs (tier_catalog_test.go, every run), against the live lists (the
 // drift audit), and against models.dev (tier_modelsdev_test.go). The hand-kept
 // reasoning-level sets are checked against models.dev too
-// (thinking_modelsdev_test.go). `make models-sync` runs both models.dev
-// audits before it writes the snapshot.
+// (thinking_modelsdev_test.go), and so are the rules that decide which models
+// are withheld images (image_modelsdev_test.go). `make models-sync` runs every
+// models.dev audit before it writes the snapshot.
 package audit

@@ -856,5 +856,8 @@ func Info() provider.ProviderInfo {
 		// each chunk, re-emitted as a transient usage chunk, so the footer meter
 		// can grow against it live through a turn.
 		StreamsLiveUsage: true,
+		// The converter drops every image for a model SupportsImageInput
+		// refuses (convertMessagesToGeminiContents).
+		ImagesWithheld: func(model string) bool { return !SupportsImageInput(model) },
 	}
 }

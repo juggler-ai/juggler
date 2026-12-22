@@ -46,7 +46,7 @@ function pushVisionAndTextProviders(wsService) {
       name: 'text-co',
       displayName: 'Text Co',
       modelsWithContext: [
-        { id: 'txt-1', contextWindow: 200000, maxOutputTokens: 8192, fromAPI: false, inputModalities: [] }
+        { id: 'txt-1', contextWindow: 200000, maxOutputTokens: 8192, fromAPI: false, inputModalities: [], imagesWithheld: true }
       ]
     }
   ]);
@@ -106,7 +106,7 @@ const compactionAttachmentStandinTest = {
  */
 const rewindRestoresAttachmentsTest = {
   name: 'rewind-restores-attachments',
-  description: 'Rewinding to a user message that carried an image attachment restores the attachment into the composer (pending + chip) and re-sending carries it through, regardless of the current model (capability is never gated client-side).',
+  description: 'Rewinding to a user message that carried an image attachment restores the attachment into the composer (pending + chip) and re-sending carries it through; rewound onto a model whose provider withholds images, it is still restored, and the send is refused with a notice.',
   fixture: 'unit-test-fixture',
   llmResponses: [
     textResponse('first.'),
@@ -204,13 +204,28 @@ const rewindRestoresAttachmentsTest = {
         throw new Error(`Re-sent user item lost the attachment; got ${JSON.stringify(second.atts)}`);
       }
 
-      // 5. No client-side capability gating: restoring onto a text-only model
-      //    still stages the attachment. An incapable model rejects the image at
-      //    send time (provider error), rather than the UI silently dropping it.
+      // 5. Restoring onto a model whose provider withholds images still stages
+      //    the attachment — the rewind loses nothing — but the send is refused
+      //    with a notice, rather than the image being stripped on the way out.
       conversation.setModelConfig({ provider: 'text-co', model: 'txt-1' });
       const staged2 = composer.setPendingAttachments([{ ...ref }]);
       if (staged2 !== 1 || composer._pendingAttachments.length !== 1 || composer._pendingAttachments[0].id !== ref.id) {
-        throw new Error(`Text-only model must still stage restored attachments; staged=${staged2}, pending=${composer._pendingAttachments.length}`);
+        throw new Error(`A rewind onto a text-only model must still stage restored attachments; staged=${staged2}, pending=${composer._pendingAttachments.length}`);
+      }
+      const realShowWarning = composer.showWarning;
+      /** @type {string[]} */
+      const shown = [];
+      composer.showWarning = (/** @type {string} */ m) => { shown.push(m); };
+      try {
+        const blocked = await composer.sendMessage();
+        if (blocked !== 'image not accepted' || shown.length !== 1 || !shown[0].includes('pixel.png')) {
+          throw new Error(`Sending an image to a model that withholds images must be refused with a notice; blocked=${blocked}, shown=${JSON.stringify(shown)}`);
+        }
+      } finally {
+        composer.showWarning = realShowWarning;
+      }
+      if (composer._pendingAttachments.length !== 1) {
+        throw new Error('A refused send must leave the image staged');
       }
     } finally {
       wsService._emit('providers-update', prior);

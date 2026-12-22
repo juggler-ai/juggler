@@ -7,7 +7,6 @@ package openaibase
 import (
 	"context"
 	"encoding/json"
-	"slices"
 	"strings"
 	"time"
 
@@ -274,6 +273,13 @@ func Build(d Descriptor) (provider.ProviderInfo, provider.ProviderInitializer) {
 	// One per registration, shared by every client it initializes: the listing
 	// runs on one client and the turns on others.
 	discovered := &discoveredModels{}
+	if d.ImagesWithheldFn != nil || d.InputModalitiesFn != nil {
+		// The answer every client of this registration acts on
+		// (Client.withholdsImages), the listing included.
+		info.ImagesWithheld = func(model string) bool {
+			return imagesWithheld(d.declaresTextOnly(model), discovered, model)
+		}
+	}
 	initializer := func(cfg provider.Config) (provider.Provider, error) {
 		if cfg.APIKey == "" && d.APIKeyDefault != "" {
 			cfg.APIKey = d.APIKeyDefault
@@ -333,12 +339,7 @@ func Build(d Descriptor) (provider.ProviderInfo, provider.ProviderInitializer) {
 			base.quirks.CacheBreakpoints = d.CacheBreakpointsFn(cfg.Model)
 		}
 		// A model the descriptor declares text-only is never sent an image.
-		switch {
-		case d.ImagesWithheldFn != nil:
-			base.textOnly = d.ImagesWithheldFn(cfg.Model)
-		case d.InputModalitiesFn != nil:
-			base.textOnly = !slices.Contains(d.InputModalitiesFn(cfg.Model), "image")
-		}
+		base.textOnly = d.declaresTextOnly(cfg.Model)
 		client := &openAICompatClient{
 			Client:     base,
 			desc:       d,

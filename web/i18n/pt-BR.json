@@ -9,6 +9,8 @@
   "\"{name}\" is a video, and the automatic model choice may not accept video input. Choose a model that does, such as {alternative}, to send it.": "“{name}” é um vídeo, e a escolha automática de modelo pode não aceitar entrada de vídeo. Para enviá-lo, escolha um modelo que aceite, como {alternative}.",
   "\"{name}\" is a video, and {model} doesn't accept video input. Attach screenshots of the moments that matter instead.": "“{name}” é um vídeo, e {model} não aceita entrada de vídeo. Anexe capturas de tela dos momentos importantes.",
   "\"{name}\" is a video, and {model} doesn't accept video input. Switch to a model that does, such as {alternative}, to send it.": "“{name}” é um vídeo, e {model} não aceita entrada de vídeo. Para enviá-lo, mude para um modelo que aceite, como {alternative}.",
+  "\"{name}\" is an image, and {model} doesn't accept image input. Switch to a model that does to send it.": "“{name}” é uma imagem, e {model} não aceita entrada de imagem. Para enviá-la, mude para um modelo que aceite.",
+  "\"{name}\" is an image, and {model} doesn't accept image input. Switch to a model that does, such as {alternative}, to send it.": "“{name}” é uma imagem, e {model} não aceita entrada de imagem. Para enviá-la, mude para um modelo que aceite, como {alternative}.",
   "\"{name}\" is in a video format that can't be attached. Convert it to MP4, MOV or WebM.": "“{name}” está em um formato de vídeo que não pode ser anexado. Converta-o para MP4, MOV ou WebM.",
   "\"{name}\" is reserved.": "“{name}” é reservado.",
   "\"{name}\" is still uploading. Send once it has finished.": "\"{name}\" ainda está sendo enviado. Envie quando terminar.",

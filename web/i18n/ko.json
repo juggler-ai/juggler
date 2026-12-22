@@ -9,6 +9,8 @@
   "\"{name}\" is a video, and the automatic model choice may not accept video input. Choose a model that does, such as {alternative}, to send it.": "\"{name}\"은(는) 동영상이며, 자동으로 선택되는 모델은 동영상 입력을 지원하지 않을 수 있습니다. 보내려면 {alternative}처럼 동영상을 지원하는 모델을 선택하세요.",
   "\"{name}\" is a video, and {model} doesn't accept video input. Attach screenshots of the moments that matter instead.": "\"{name}\"은(는) 동영상이며, {model}은(는) 동영상 입력을 지원하지 않습니다. 대신 중요한 장면의 스크린샷을 첨부하세요.",
   "\"{name}\" is a video, and {model} doesn't accept video input. Switch to a model that does, such as {alternative}, to send it.": "\"{name}\"은(는) 동영상이며, {model}은(는) 동영상 입력을 지원하지 않습니다. 보내려면 {alternative}처럼 동영상을 지원하는 모델로 전환하세요.",
+  "\"{name}\" is an image, and {model} doesn't accept image input. Switch to a model that does to send it.": "\"{name}\"은(는) 이미지이며, {model}은(는) 이미지 입력을 지원하지 않습니다. 보내려면 이미지를 지원하는 모델로 전환하세요.",
+  "\"{name}\" is an image, and {model} doesn't accept image input. Switch to a model that does, such as {alternative}, to send it.": "\"{name}\"은(는) 이미지이며, {model}은(는) 이미지 입력을 지원하지 않습니다. 보내려면 {alternative}처럼 이미지를 지원하는 모델로 전환하세요.",
   "\"{name}\" is in a video format that can't be attached. Convert it to MP4, MOV or WebM.": "\"{name}\"은(는) 첨부할 수 없는 동영상 형식입니다. MP4, MOV 또는 WebM으로 변환하세요.",
   "\"{name}\" is reserved.": "\"{name}\"은(는) 예약되어 있습니다.",
   "\"{name}\" is still uploading. Send once it has finished.": "\"{name}\"을(를) 아직 업로드하는 중입니다. 완료된 후 보내세요.",

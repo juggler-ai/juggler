@@ -146,17 +146,19 @@ func TestGLMVersion(t *testing.T) {
 	}
 }
 
-// TestInputModalities: only GLM's vision line ("v" straight after the version)
-// accepts images. The text line — GLM-5.3 included — answers any request
-// carrying an image with a 400, so it must be declared text-only for the
-// request builder to withhold tool-result images from it.
+// TestInputModalities: which GLM models take images follows no naming rule —
+// GLM-5.3 is text-only while GLM-5.3-Flash and GLM-5.4 take images — so the
+// models.dev snapshot decides for a model it lists. A text-only model answers
+// any request carrying an image with a 400, and a multimodal one wrongly
+// declared text-only has the user's image silently stripped. Ids the snapshot
+// does not list (glm-9.9*) fall back to the vision line's naming rule.
 func TestInputModalities(t *testing.T) {
-	for _, m := range []string{"glm-4.6v", "glm-4.6v-flash", "glm-4.6v-flashx", "glm-4.5v", "GLM-4.6V"} {
+	for _, m := range []string{"glm-5.4", "glm-5.3-flash", "glm-4.6v", "glm-4.6v-flash", "glm-4.5v", "GLM-4.6V", "glm-9.9v", "glm-9.9v-flash"} {
 		if got := inputModalities(m); !slices.Contains(got, "image") {
 			t.Errorf("inputModalities(%q) = %v, want image input", m, got)
 		}
 	}
-	for _, m := range []string{"glm-5.3", "glm-5.3-flash", "glm-5.2", "glm-4.6", "glm-4.5-air", "glm-4-32b-0414-128k", ""} {
+	for _, m := range []string{"glm-5.3", "glm-5.2", "glm-4.6", "glm-4.5-air", "glm-4-32b-0414-128k", "glm-9.9", "glm-9.9-vast", ""} {
 		if got := inputModalities(m); got != nil {
 			t.Errorf("inputModalities(%q) = %v, want nil (text-only)", m, got)
 		}

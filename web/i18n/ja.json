@@ -9,6 +9,8 @@
   "\"{name}\" is a video, and the automatic model choice may not accept video input. Choose a model that does, such as {alternative}, to send it.": "「{name}」は動画ですが、自動で選ばれるモデルは動画入力に対応していない可能性があります。送信するには、{alternative} など動画に対応したモデルを選んでください。",
   "\"{name}\" is a video, and {model} doesn't accept video input. Attach screenshots of the moments that matter instead.": "「{name}」は動画ですが、{model} は動画入力に対応していません。代わりに重要な場面のスクリーンショットを添付してください。",
   "\"{name}\" is a video, and {model} doesn't accept video input. Switch to a model that does, such as {alternative}, to send it.": "「{name}」は動画ですが、{model} は動画入力に対応していません。送信するには、{alternative} など動画に対応したモデルに切り替えてください。",
+  "\"{name}\" is an image, and {model} doesn't accept image input. Switch to a model that does to send it.": "「{name}」は画像ですが、{model} は画像入力に対応していません。送信するには、画像に対応したモデルに切り替えてください。",
+  "\"{name}\" is an image, and {model} doesn't accept image input. Switch to a model that does, such as {alternative}, to send it.": "「{name}」は画像ですが、{model} は画像入力に対応していません。送信するには、{alternative} など画像に対応したモデルに切り替えてください。",
   "\"{name}\" is in a video format that can't be attached. Convert it to MP4, MOV or WebM.": "「{name}」は添付できない動画形式です。MP4、MOV、WebM のいずれかに変換してください。",
   "\"{name}\" is reserved.": "「{name}」は予約されています。",
   "\"{name}\" is still uploading. Send once it has finished.": "「{name}」はまだアップロード中です。完了してから送信してください。",

@@ -53,3 +53,30 @@ func TestPublishedModelsOmitVideoTheProviderCannotSend(t *testing.T) {
 		t.Fatalf("published %+v, want image kept and video dropped", models)
 	}
 }
+
+// The composer refuses an image by the published imagesWithheld, so it must be
+// the provider's own withholding decision, on listed and fallback models alike
+// — and never inferred from a model published with no modalities.
+func TestPublishedModelsCarryImagesWithheld(t *testing.T) {
+	info := provider.ProviderInfo{
+		Name:                "p",
+		ModelContextWindows: map[string]int{"blind": 1000, "sees": 1000},
+		ImagesWithheld:      func(model string) bool { return model == "blind" },
+	}
+	listed := []provider.ModelInfo{{ID: "blind"}, {ID: "sees"}}
+	for name, models := range map[string][]ModelWithContext{
+		"listed":   publishedModels(info, listed, core.GlobalSettings{}),
+		"fallback": modelContextFallbacks(info, core.GlobalSettings{}),
+	} {
+		got := map[string]bool{}
+		for _, m := range models {
+			got[m.ID] = m.ImagesWithheld
+		}
+		if !got["blind"] || got["sees"] {
+			t.Errorf("%s: imagesWithheld %v, want only blind", name, got)
+		}
+	}
+	if m := publishedModels(provider.ProviderInfo{Name: "q"}, listed, core.GlobalSettings{}); m[0].ImagesWithheld || m[1].ImagesWithheld {
+		t.Errorf("a provider that never withholds images published %+v", m)
+	}
+}

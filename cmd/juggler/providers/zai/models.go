@@ -5,9 +5,11 @@
 package zai
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
+	"juggler/cmd/juggler/providers/modelsdev"
 	"juggler/cmd/juggler/providers/openaibase"
 	"juggler/cmd/juggler/providers/utils"
 )
@@ -96,13 +98,36 @@ var (
 	maxOutputCaps     = utils.ModelCaps{Default: DefaultMaxOutputTokens, Overrides: ModelMaxOutputTokens}
 )
 
-// inputModalities reports the input modalities a GLM model accepts. Only the
-// vision line takes images, and it names itself with a "v" straight after the
-// version (glm-4.6v, glm-4.6v-flash, glm-4.5v); every other model — GLM-5.3
-// included — is text-only, and z.ai answers a request carrying an image with a
-// 400. Declaring that is what keeps the request builder from forwarding a
-// tool's image to a model that cannot take it.
+// catalogueURLs are the base URLs models.dev catalogues z.ai's models under:
+// the coding plan this provider serves, then the general API, which lists the
+// same models and more of them.
+var catalogueURLs = []string{"https://api.z.ai/api/coding/paas/v4", "https://api.z.ai/api/paas/v4"}
+
+// inputModalities reports the input modalities a GLM model accepts. A
+// text-only model is withheld images (z.ai answers a request carrying one with
+// a 400), so this decides whether the user's image reaches the model at all.
+//
+// The compiled-in models.dev snapshot answers first: which GLM models take
+// images follows no naming rule (GLM-5.3 is text-only, GLM-5.3-Flash and
+// GLM-5.4 are not), and the snapshot is refreshed before every release, with
+// TestImageInputAgainstModelsDev holding this to it. A model it does not list
+// falls back to the one rule that holds: the vision line names itself with a
+// "v" straight after the version (glm-4.6v, glm-4.6v-flash, glm-5v-turbo).
 func inputModalities(modelID string) []string {
+	for _, url := range catalogueURLs {
+		if m, ok := modelsdev.Embedded().Lookup(url, modelID); ok {
+			if slices.Contains(m.Input, "image") {
+				return []string{"text", "image"}
+			}
+			return nil
+		}
+	}
+	return namedVisionModalities(modelID)
+}
+
+// namedVisionModalities is inputModalities' fallback for a model the snapshot
+// does not list: ["text","image"] for a glm-<version>v id, else text-only.
+func namedVisionModalities(modelID string) []string {
 	rest, found := strings.CutPrefix(strings.ToLower(modelID), "glm-")
 	if !found {
 		return nil

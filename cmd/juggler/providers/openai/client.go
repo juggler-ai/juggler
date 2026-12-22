@@ -57,9 +57,11 @@ func inputModalities(modelID string) []string {
 // mainline gpt model from visionGeneration onwards takes images, so that line
 // is drawn by generation and covers ids newer than this code; the families
 // below it are named individually. Vision families: gpt-4o*, gpt-4.1*,
-// gpt-4-turbo*, gpt-5 and later, chatgpt-4o*, o4-mini, and the full o1/o3
-// reasoning models. Text-only exceptions handled by exclusion: gpt-4 base,
-// gpt-3.5, o1-mini, o1-preview, o3-mini.
+// gpt-4-turbo*, gpt-5 and later, chatgpt-4o*, o4-mini, the full o1/o3
+// reasoning models, and the unversioned gpt-daybreak-* previews, which carry no
+// generation number to draw the line by. Text-only exceptions handled by
+// exclusion: gpt-4 base, gpt-3.5, o1-mini, o1-preview, o3-mini.
+// TestImageInputAgainstModelsDev checks this against models.dev.
 func supportsVision(modelID string) bool {
 	m := strings.ToLower(modelID)
 	if openaibase.GPTGeneration(m) >= visionGeneration {
@@ -70,7 +72,8 @@ func supportsVision(modelID string) bool {
 		strings.HasPrefix(m, "chatgpt-4o"),
 		strings.HasPrefix(m, "gpt-4.1"),
 		strings.HasPrefix(m, "gpt-4-turbo"),
-		strings.HasPrefix(m, "o4-mini"):
+		strings.HasPrefix(m, "o4-mini"),
+		strings.HasPrefix(m, "gpt-daybreak-"):
 		return true
 	// o1 / o3 full reasoning models support vision; their -mini and o1-preview
 	// variants are text-only. Match the bare id and dated ids (o1-2024-…),

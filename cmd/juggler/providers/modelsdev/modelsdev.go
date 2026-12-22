@@ -29,8 +29,8 @@ import (
 )
 
 // snapshot.json is written only by `make models-sync`, which first audits the
-// built-in tables, tier hints and reasoning levels against the catalogue it
-// fetched.
+// built-in tables, tier hints, reasoning levels and image-input rules against
+// the catalogue it fetched.
 //
 //go:embed snapshot.json
 var snapshotJSON []byte

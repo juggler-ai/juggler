@@ -9,6 +9,8 @@
   "\"{name}\" is a video, and the automatic model choice may not accept video input. Choose a model that does, such as {alternative}, to send it.": "\"{name}\" 是视频，而自动选择的模型可能不接受视频输入。要发送它，请选择一个接受视频的模型，例如 {alternative}。",
   "\"{name}\" is a video, and {model} doesn't accept video input. Attach screenshots of the moments that matter instead.": "\"{name}\" 是视频，而 {model} 不接受视频输入。请改为附加关键时刻的截图。",
   "\"{name}\" is a video, and {model} doesn't accept video input. Switch to a model that does, such as {alternative}, to send it.": "\"{name}\" 是视频，而 {model} 不接受视频输入。要发送它，请切换到接受视频的模型，例如 {alternative}。",
+  "\"{name}\" is an image, and {model} doesn't accept image input. Switch to a model that does to send it.": "\"{name}\" 是图片，而 {model} 不接受图片输入。要发送它，请切换到接受图片的模型。",
+  "\"{name}\" is an image, and {model} doesn't accept image input. Switch to a model that does, such as {alternative}, to send it.": "\"{name}\" 是图片，而 {model} 不接受图片输入。要发送它，请切换到接受图片的模型，例如 {alternative}。",
   "\"{name}\" is in a video format that can't be attached. Convert it to MP4, MOV or WebM.": "\"{name}\" 的视频格式无法附加。请将其转换为 MP4、MOV 或 WebM。",
   "\"{name}\" is reserved.": "\"{name}\" 是保留名称。",
   "\"{name}\" is still uploading. Send once it has finished.": "“{name}”仍在上传。上传完成后再发送。",

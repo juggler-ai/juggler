@@ -9,6 +9,8 @@
   "\"{name}\" is a video, and the automatic model choice may not accept video input. Choose a model that does, such as {alternative}, to send it.": "„{name}“ ist ein Video, und die automatische Modellwahl akzeptiert möglicherweise keine Videoeingaben. Wähle zum Senden ein Modell, das es tut, etwa {alternative}.",
   "\"{name}\" is a video, and {model} doesn't accept video input. Attach screenshots of the moments that matter instead.": "„{name}“ ist ein Video, und {model} akzeptiert keine Videoeingaben. Hänge stattdessen Screenshots der entscheidenden Momente an.",
   "\"{name}\" is a video, and {model} doesn't accept video input. Switch to a model that does, such as {alternative}, to send it.": "„{name}“ ist ein Video, und {model} akzeptiert keine Videoeingaben. Wechsle zum Senden zu einem Modell, das es tut, etwa {alternative}.",
+  "\"{name}\" is an image, and {model} doesn't accept image input. Switch to a model that does to send it.": "„{name}“ ist ein Bild, und {model} akzeptiert keine Bildeingaben. Wechsle zum Senden zu einem Modell, das es tut.",
+  "\"{name}\" is an image, and {model} doesn't accept image input. Switch to a model that does, such as {alternative}, to send it.": "„{name}“ ist ein Bild, und {model} akzeptiert keine Bildeingaben. Wechsle zum Senden zu einem Modell, das es tut, etwa {alternative}.",
   "\"{name}\" is in a video format that can't be attached. Convert it to MP4, MOV or WebM.": "„{name}“ hat ein Videoformat, das nicht angehängt werden kann. Wandle es in MP4, MOV oder WebM um.",
   "\"{name}\" is reserved.": "„{name}“ ist reserviert.",
   "\"{name}\" is still uploading. Send once it has finished.": "„{name}“ wird noch hochgeladen. Senden Sie, sobald der Upload abgeschlossen ist.",

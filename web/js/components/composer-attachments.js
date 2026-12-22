@@ -215,10 +215,10 @@ function takesVideo(model) {
  * and what to do: switch to a model that takes video when one is available,
  * else attach screenshots.
  *
- * Unlike an image, a video's capability IS checked here: no model the user is
- * likely to be on takes video, so letting the provider refuse at send time
- * would make every video a failed turn — and leave it in the history to be
- * withheld on every turn after.
+ * Video is checked by what the model is published to take, where an image is
+ * checked by what the server withholds ({@link imageRefusal}): no model the
+ * user is likely to be on takes video, so a model not known to take it is
+ * refused, while most models take images and one not known to is sent them.
  * @param {any} composer - Composer instance
  * @param {string} name - The video's file name
  * @returns {string|null} The refusal, or null when the model takes video.
@@ -253,6 +253,63 @@ function videoRefusal(composer, name) {
       { name, alternative })
     : t('"{name}" is a video, and none of the models available here accept video input. Attach screenshots of the moments that matter instead.',
       { name });
+}
+
+/**
+ * Why an image cannot be sent to this composer's model, as the notice to show,
+ * or null when it can. Refused only where the server would strip it — the
+ * model's published `imagesWithheld`, the very decision its provider's
+ * converters act on — since a stripped image reaches the model only as a note
+ * saying it was not sent, and the user would learn of it from a model that says
+ * it cannot see. A model not known to withhold images is sent them, so an
+ * automatic model choice is never refused.
+ * @param {any} composer - Composer instance
+ * @param {string} name - The image's file name
+ * @returns {string|null} The refusal, or null when the model takes images.
+ */
+function imageRefusal(composer, name) {
+  const { provider, model } = sendTarget(composer);
+  if (!provider) return null;
+  const providers = providersCache.get();
+  const entry = providers.find((p) => p.name === provider)?.modelsWithContext?.find((m) => m.id === model);
+  if (!entry?.imagesWithheld) return null;
+  const label = modelLabelFromList(providers, provider, model);
+  /** @type {string} */
+  let alternative = '';
+  const own = providers.find((p) => p.name === provider);
+  const takesImages = (/** @type {any} */ m) => !m.imagesWithheld && !m.hidden
+    && Array.isArray(m.inputModalities) && m.inputModalities.includes('image');
+  // The same provider's vision model first: it is the nearest switch.
+  for (const p of [own, ...providers.filter((x) => x !== own)]) {
+    if (!p || !p.available || p.decisionOnly) continue;
+    const found = (p.modelsWithContext || []).find(takesImages);
+    if (found) {
+      alternative = modelLabelFromList(providers, p.name, found.id);
+      break;
+    }
+  }
+  return alternative
+    ? t('"{name}" is an image, and {model} doesn\'t accept image input. Switch to a model that does, such as {alternative}, to send it.',
+      { name, model: label, alternative })
+    : t('"{name}" is an image, and {model} doesn\'t accept image input. Switch to a model that does to send it.',
+      { name, model: label });
+}
+
+/**
+ * The refusal for the first staged image the current model would not be sent,
+ * or null when every staged image can go. A send is blocked on it: the image
+ * was staged for a model that took it, or restored by a rewind, and the target
+ * does not take images.
+ * @param {any} composer - Composer instance
+ * @returns {string|null} The refusal to show, or null.
+ */
+export function stagedImageRefusal(composer) {
+  for (const a of composer._pendingAttachments) {
+    if (isVideoRef(a)) continue;
+    const refusal = imageRefusal(composer, a.filename || t('image'));
+    if (refusal) return refusal;
+  }
+  return null;
 }
 
 /**
@@ -319,12 +376,11 @@ export async function pasteImagesFromAsyncClipboard(composer) {
  * successful upload onto _pendingAttachments. Non-image files are ignored;
  * oversized files (single or aggregate) are rejected with a warning.
  *
- * Image attachments are staged regardless of the current model's *capability*
- * — that is never gated client-side for images; a model that can't accept
- * them rejects the request at send time. (Video is the exception, checked in
- * {@link handleVideoFiles}.) Image *size* IS gated here, to the send target's
- * per-provider limit ({@link maxImageBytes}), so an image the provider would
- * reject never enters the conversation in the first place.
+ * An image for a model whose provider would strip it is refused first, with the
+ * notice that says so ({@link imageRefusal}), at any size. Image *size* is
+ * gated too, to the send target's per-provider limit ({@link maxImageBytes}),
+ * so an image the provider would reject never enters the conversation in the
+ * first place. (Video is checked in {@link handleVideoFiles}.)
  * @param {any} composer - Composer instance
  * @param {FileList|File[]} fileList
  */
@@ -335,6 +391,11 @@ export function handleFiles(composer, fileList) {
   const maxPerImage = maxImageBytes(composer);
 
   for (const file of files) {
+    const refusal = imageRefusal(composer, file.name);
+    if (refusal) {
+      composer.showWarning(refusal);
+      continue;
+    }
     if (file.size > maxPerImage) {
       composer.showWarning(t(
         '"{name}" is too large ({size} MB, max {max} MB per image for the current model).',

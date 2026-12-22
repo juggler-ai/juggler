@@ -30,6 +30,13 @@ func TestGeminiThinkingSpec(t *testing.T) {
 		t.Errorf("2.5 flash medium = (%d,%v), want (8192,true)", b, ok)
 	}
 
+	// 2.5 Flash-Lite still takes a budget on generateContent, and does not
+	// think unless asked.
+	lite := geminiThinkingSpecFor("gemini-2.5-flash-lite")
+	if b, ok := lite.budgetFor("off"); !ok || b != 0 || lite.def != "off" {
+		t.Errorf("2.5 flash-lite off = (%d,%v), default %q; want (0,true), default off", b, ok, lite.def)
+	}
+
 	// Non-2.5: no control.
 	for _, m := range []string{"models/gemini-2.0-flash", "models/gemini-1.5-pro"} {
 		spec := geminiThinkingSpecFor(m)
@@ -58,7 +65,10 @@ func TestGeminiThinkingLevels(t *testing.T) {
 	minimalToHigh := []string{"minimal", "low", "medium", "high"}
 	lowToHigh := []string{"low", "medium", "high"}
 	lowToXhigh := []string{"low", "medium", "high", "xhigh"}
+	minimalToXhigh := []string{"minimal", "low", "medium", "high", "xhigh"}
 	cases := map[string][]string{
+		"gemini-helium":                      minimalToXhigh,
+		"models/gemini-helium":               minimalToXhigh,
 		"models/gemini-3.1-pro-preview":      lowToHigh,
 		"gemini-3.1-pro-preview-customtools": lowToHigh,
 		"gemini-3-flash-preview":             minimalToHigh,
@@ -90,6 +100,12 @@ func TestGeminiThinkingLevels(t *testing.T) {
 	}
 	if _, ok := geminiThinkingSpecFor("gemini-3.8-flash").configFor("minimal"); ok {
 		t.Error("3.8 Flash rejects minimal; it must not be sent")
+	}
+	if config, ok := geminiThinkingSpecFor("gemini-helium").configFor("minimal"); !ok || config.ThinkingLevel != genai.ThinkingLevelMinimal || config.ThinkingBudget != nil {
+		t.Errorf("Helium at minimal = %+v, %v; want thinkingLevel MINIMAL, no budget", config, ok)
+	}
+	if spec := geminiThinkingSpecFor("gemini-helium"); spec.def != "high" {
+		t.Errorf("Helium default = %q, want the documented high", spec.def)
 	}
 	if config, ok := geminiThinkingSpecFor("gemini-4-neon").configFor("xhigh"); !ok || config.ThinkingLevel != genai.ThinkingLevelXhigh {
 		t.Errorf("4 Neon at xhigh = %+v, %v; want thinkingLevel XHIGH", config, ok)

@@ -17,6 +17,7 @@ func TestGetContextWindow(t *testing.T) {
 		model string
 		want  int
 	}{
+		{"gemini-helium", 1048576},
 		{"gemini-3.8-flash", 1048576},
 		{"gemini-3.5-flash", 1048576},
 		{"gemini-3.1-pro-preview", 1048576},
@@ -37,9 +38,14 @@ func TestGetContextWindow(t *testing.T) {
 // model shares. Without it, a listing that could not be fetched leaves the
 // output limit unknown and admission falls back to the reserve derived from the
 // window, which is sized for the window rather than for what these models write.
+//
+// Carbon is in the list because its 32768 is a non-streaming cap only; sized at
+// it, a streamed Carbon turn (the only kind this client sends) would be cut off
+// at half what the model can write.
 func TestGetMaxOutputTokens(t *testing.T) {
 	for _, model := range []string{
 		"gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-2.5-pro", "models/gemini-3.1-pro-preview",
+		"gemini-helium", "gemini-4-carbon", "gemini-4-argon",
 	} {
 		if got := GetMaxOutputTokens(model); got != 65536 {
 			t.Errorf("GetMaxOutputTokens(%q) = %d, want the documented 65536", model, got)

@@ -37,9 +37,13 @@ var thinkingLevels = map[string]genai.ThinkingLevel{
 // models, by the id prefix each answers for, most specific first, with the
 // default Google states. Source: the Gemini API thinking guide's per-model
 // table, each row confirmed by the model's own page or release guide.
-// A level a model does not take is an error from the API (3.7 and 3.8 Flash
-// and every Gemini 4 model reject "minimal"), so a set is never guessed: a
+// A level a model does not take is an error from the API (3.8 Flash and every
+// Gemini 4 model but Helium reject "minimal"), so a set is never guessed: a
 // model not listed here gets no control and runs at its own default.
+//
+// A retired id Google routes to a current model (models.go) keeps the set it
+// was documented with, which in every case is its target's: Argon's is
+// Carbon's, 3.7 Flash's is 3.8 Flash's, 3.5 Flash's is 3.6 Flash's.
 var levelSpecs = []struct {
 	prefix string
 	levels []string
@@ -56,15 +60,20 @@ var levelSpecs = []struct {
 	{"gemini-4-carbon", []string{"low", "medium", "high"}, "medium"},
 	{"gemini-4-argon", []string{"low", "medium", "high"}, "medium"},
 	{"gemini-4-neon", []string{"low", "medium", "high", "xhigh"}, "high"},
+	{"gemini-helium", []string{"minimal", "low", "medium", "high", "xhigh"}, "high"},
 	{"gemini-4-hydrogen", []string{"low", "medium", "high", "xhigh"}, "high"},
 }
 
 // geminiThinkingSpecFor classifies a Gemini model id into its thinking support.
-// The 2.5 family reasons within a token budget: Flash / Flash-Lite can disable
-// it (budget 0 ⇒ "off"), while Pro always thinks (no "off"). Gemini 3.x and 4
-// take a thinking level instead (levelSpecs). Older families (2.0, 1.5) expose
-// no thinking control. Model ids arrive as "models/gemini-…"; both bare and
-// prefixed ids work.
+// Gemini 3.x and 4 take a thinking level (levelSpecs). The 2.5 family reasons
+// within a token budget instead — generateContent's thinking guide still
+// documents thinkingBudget for 2.5 and says 2.5 does not take thinkingLevel —
+// where Flash / Flash-Lite can disable it (budget 0 ⇒ "off") and Pro always
+// thinks (no "off"). 2.5 Pro and 2.5 Flash are routed to 3.x models (models.go)
+// and keep the budget control their id was documented with: the request shape
+// every existing 2.5 caller sends. Older families (2.0, 1.5) expose no thinking
+// control. Model ids arrive as "models/gemini-…"; both bare and prefixed ids
+// work.
 func geminiThinkingSpecFor(model string) thinkingSpec {
 	m := baseModelID(model)
 	for _, spec := range levelSpecs {
@@ -98,11 +107,17 @@ func geminiThinkingSpecFor(model string) thinkingSpec {
 		}
 	}
 	// Flash / Flash-Lite: budget 0 disables (so "off" is a real, enforceable
-	// choice); max budget 24576. The default budget is dynamic (the model
-	// decides), not off, so def is left empty ⇒ the UI shows a plain "Default".
+	// choice); max budget 24576. Flash-Lite does not think unless asked, so
+	// its default is "off". Flash's default was dynamic (the model decides),
+	// and the 3.5 Flash-Lite that now serves its id picks its own level, so
+	// def is left empty ⇒ the UI shows a plain "Default".
+	def := ""
+	if strings.Contains(m, "flash-lite") {
+		def = "off"
+	}
 	return thinkingSpec{
 		levels: []string{"off", "low", "medium", "high", "max"},
-		def:    "",
+		def:    def,
 		budgets: map[string]int32{
 			"off":    0,
 			"low":    2048,

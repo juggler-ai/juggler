@@ -19,41 +19,55 @@ import (
 // an exact 1048576 rather than a rounded 1000000, and separately from the
 // output limit below.
 var ModelContextWindows = map[string]int{
-	// Gemini 4, named by codename rather than Pro/Flash. Limits as models.dev
-	// states them, which TestModelsDevDrift keeps checked.
+	// Gemini 4, named by codename rather than Pro/Flash; Helium carries no
+	// generation number in its id. Limits as models.dev states them, which
+	// TestModelsDevDrift keeps checked.
 	"gemini-4-carbon":   1048576,
 	"gemini-4-neon":     1048576,
+	"gemini-helium":     1048576,
 	"gemini-4-hydrogen": 1048576,
-	"gemini-4-argon":    1048576,
 
 	// Gemini 3.x.
 	"gemini-3.8-flash":       1048576,
-	"gemini-3.7-flash":       1048576,
 	"gemini-3.6-flash":       1048576,
-	"gemini-3.5-flash":       1048576,
 	"gemini-3.5-flash-lite":  1048576,
 	"gemini-3.1-pro-preview": 1048576,
 	"gemini-3.1-flash-lite":  1048576,
 	"gemini-3-flash-preview": 1048576,
 
-	// Gemini 2.5 — still served, no shutdown announced.
-	"gemini-2.5-pro":        1048576,
-	"gemini-2.5-flash":      1048576,
+	// Gemini 2.5 Flash-Lite: served until further notice, but only to projects
+	// that have used a 2.5 model before.
 	"gemini-2.5-flash-lite": 1048576,
+
+	// Retired ids Google still accepts and routes to a current model (its
+	// deprecations page), so a conversation saved on one keeps its limits. Each
+	// is sized as the model it lands on: gemini-4-argon → gemini-4-carbon (from
+	// 2026-12-15, existing projects only), gemini-3.7-flash → gemini-3.8-flash,
+	// gemini-3.5-flash → gemini-3.6-flash, gemini-2.5-pro → gemini-3.8-flash and
+	// gemini-2.5-flash → gemini-3.5-flash-lite (both from 2026-12-01).
+	"gemini-4-argon":   1048576,
+	"gemini-3.7-flash": 1048576,
+	"gemini-3.5-flash": 1048576,
+	"gemini-2.5-pro":   1048576,
+	"gemini-2.5-flash": 1048576,
 }
 
 // ModelMaxOutputTokens maps Gemini model ids to their documented output
-// ceiling. Every text model shares 65536 except Gemini 4 Carbon and Argon.
+// ceiling: 65536 for every text model.
+//
+// Gemini 4 Carbon (and Argon, which routes to it) caps a non-streaming call at
+// 32768 but a streaming one at 65536. This client only streams
+// (GenerateContentStream), so 65536 is the ceiling it meets; a non-streaming
+// call on Carbon would have to be sized at 32768.
 //
 // Without these, a listing that could not be fetched leaves the output limit
 // unknown, and admission falls back to the reserve derived from the window —
 // a figure sized for the window, not for what the model can write.
 var ModelMaxOutputTokens = map[string]int{
-	// Carbon and Argon write half what the rest of the line does, so an
-	// unlisted one would be sized above its ceiling: a 400 on every request.
-	"gemini-4-carbon":        32768,
-	"gemini-4-argon":         32768,
+	"gemini-4-carbon":        65536,
+	"gemini-4-argon":         65536,
 	"gemini-4-neon":          65536,
+	"gemini-helium":          65536,
 	"gemini-4-hydrogen":      65536,
 	"gemini-3.8-flash":       65536,
 	"gemini-3.7-flash":       65536,

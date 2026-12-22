@@ -204,6 +204,14 @@ class Composer extends JugglerElement {
     /** @type {string|null} @private */
     this._restoredThreadKey = null;
 
+    // The text this box last read from or wrote to its thread's draft. A flush
+    // writes only when the box holds something else: more than one box can be
+    // bound to a thread (a group column's hidden box shares its parent's), and
+    // one that has only ever shown the restored draft must not write that stale
+    // copy over what was typed in another.
+    /** @type {string} @private */
+    this._syncedDraftText = '';
+
     // The conversation state the placeholder currently on screen was picked
     // for. A bucket can hold several lines and the pick is random, so re-picking
     // on every doc update would leave the empty box reshuffling its own text
@@ -1138,6 +1146,7 @@ class Composer extends JugglerElement {
   _persistDraft(text) {
     if (!this._messageThread) return;
     const value = (text !== undefined) ? text : this.getText();
+    this._syncedDraftText = value;
     /** @type {import('../utils/attachments.js').DroppedFileEntry[]} */
     const textFiles = [];
     for (const entry of this._pendingTextFiles) {
@@ -1163,7 +1172,11 @@ class Composer extends JugglerElement {
   /**
    * Immediately persist the live textarea value, bypassing the debounce. Used by
    * page/native-window teardown, where the debounced timer may not get another
-   * turn before the webview is destroyed.
+   * turn before the webview is destroyed, and by parking a tab and losing focus.
+   *
+   * Nothing is written when no save is pending and the text is what this box
+   * last read from or wrote to the draft: the draft already says it, and
+   * another box bound to the same thread may have written since.
    *
    * Returns the conversation id when there were unsaved keystrokes — a debounce
    * was pending, so this call is what rescued them — and null otherwise. Quit
@@ -1180,6 +1193,7 @@ class Composer extends JugglerElement {
       clearTimeout(pendingSave);
       this._draftSaveTimeoutId = null;
     }
+    if (pendingSave === null && this.getText() === this._syncedDraftText) return null;
     this._persistDraft();
     return pendingSave !== null ? (this._messageThread?.conversationId ?? null) : null;
   }
@@ -1826,6 +1840,7 @@ class Composer extends JugglerElement {
     if (this._messageThread) {
       this._messageThread.draft = null;
     }
+    this._syncedDraftText = '';
 
     // Clear input; callers manage focus explicitly.
     this.setText('');
@@ -2007,6 +2022,7 @@ class Composer extends JugglerElement {
         if (textarea.value !== draftText) {
           textarea.value = draftText;
         }
+        this._syncedDraftText = draftText;
         // Rebuild (or tear down) the token mirror for the newly-bound thread.
         this._syncPasteMirror();
         // Baseline the reconciler on the restored text (trusted).

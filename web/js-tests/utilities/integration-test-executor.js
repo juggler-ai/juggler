@@ -91,6 +91,7 @@ import { runTests as runMessageHistoryTests } from '../unit-tests/message-histor
 import { runTests as runPromptHistoryPopupTests } from '../unit-tests/prompt-history-popup-test.js';
 import { runTests as runPasteTokenTests } from '../unit-tests/paste-token-test.js';
 import { runTests as runDraftTabSwitchTests } from '../unit-tests/draft-tab-switch-test.js';
+import { runTests as runDuplicateComposerDraftTests } from '../unit-tests/duplicate-composer-draft-test.js';
 import { runTests as runEditPermissionTests } from '../unit-tests/edit-permission-test.js';
 import { runTests as runExecuteActionTests } from '../unit-tests/execute-action-test.js';
 import { runTests as runFileSystemApiTests } from '../unit-tests/filesystem-api-test.js';
@@ -749,6 +750,7 @@ const UNIT_TEST_SUITES = [
   { name: 'unit:prompt-history-popup', run: runPromptHistoryPopupTests },
   { name: 'unit:paste-token', run: runPasteTokenTests },
   { name: 'unit:draft-tab-switch', run: runDraftTabSwitchTests },
+  { name: 'unit:duplicate-composer-draft', run: runDuplicateComposerDraftTests },
   { name: 'unit:edit-permission', run: runEditPermissionTests },
   { name: 'unit:execute-action', run: runExecuteActionTests },
   { name: 'unit:filesystem-api', run: runFileSystemApiTests },

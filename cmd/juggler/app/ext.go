@@ -61,6 +61,9 @@ Develop and install Juggler Extensions.
 Commands:
   init <name>        Scaffold a new extension in ./<name> (manifest + a working
                      sample tool, strategy and command + README).
+  init --soundscape <name>
+                     Scaffold one that provides only a soundscape: the kit's
+                     starter, to tune in the Soundscape Lab.
   validate [path]    Check the manifest at [path] (default .) the same way the
                      server does: required fields, engineApi compat, and that
                      every provides glob resolves to real files.
@@ -75,6 +78,7 @@ Commands:
 
 Examples:
   juggler ext init code-review
+  juggler ext init --soundscape rain
   juggler ext validate ./code-review
   juggler ext i18n extract ./code-review
   juggler ext link ./code-review
@@ -92,14 +96,24 @@ func userExtensionDir() string {
 }
 
 // extInit scaffolds a loadable extension directory with a manifest, a working
-// sample context item, strategy and command, and a README. The result loads
+// sample context item, strategy and command, and a README; with --soundscape,
+// one that provides only a soundscape, the kit's starter. The result loads
 // immediately once linked (juggler ext link ./<name>).
 func extInit(args []string) int {
-	if len(args) != 1 || strings.TrimSpace(args[0]) == "" {
-		fmt.Fprintln(os.Stderr, "Usage: juggler ext init <name>")
+	soundscape := false
+	var names []string
+	for _, a := range args {
+		if a == "--soundscape" {
+			soundscape = true
+		} else {
+			names = append(names, a)
+		}
+	}
+	if len(names) != 1 || strings.TrimSpace(names[0]) == "" || strings.HasPrefix(names[0], "-") {
+		fmt.Fprintln(os.Stderr, "Usage: juggler ext init [--soundscape] <name>")
 		return 2
 	}
-	name := strings.TrimSpace(args[0])
+	name := strings.TrimSpace(names[0])
 	dest, err := filepath.Abs(name)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "juggler ext init: %v\n", err)
@@ -112,6 +126,13 @@ func extInit(args []string) int {
 
 	base := filepath.Base(dest)
 	files := scaffoldExtension(base)
+	if soundscape {
+		files, err = scaffoldSoundscapeExtension(base)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "juggler ext init: %v\n", err)
+			return 1
+		}
+	}
 	for rel, content := range files {
 		full := filepath.Join(dest, rel)
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
@@ -125,6 +146,10 @@ func extInit(args []string) int {
 	}
 
 	fmt.Printf("Scaffolded extension %q at %s\n", base, dest)
+	if soundscape {
+		fmt.Printf("\nNext steps:\n  juggler ext link %s\n  # then start juggler and open the Soundscape Lab\n", name)
+		return 0
+	}
 	fmt.Printf("\nNext steps:\n  juggler ext link %s\n  # then start juggler and save a file to hot-reload\n", name)
 	return 0
 }
@@ -156,7 +181,7 @@ func validateExtensionDir(dir string) (extmanifest.Manifest, []string, error) {
 		return m, nil, err
 	}
 	fsys := os.DirFS(dir)
-	for _, globs := range [][]string{m.Provides.ContextItems, m.Provides.Strategies, m.Provides.Commands, m.Provides.InfoCards, m.Provides.FileViewers, m.Provides.PinboardItems, m.Provides.PinboardItemMeta, m.Provides.WorkspaceProviders, m.Provides.Hooks, m.Provides.SearchBackends, m.Provides.SystemPromptPresets} {
+	for _, globs := range [][]string{m.Provides.ContextItems, m.Provides.Strategies, m.Provides.Commands, m.Provides.InfoCards, m.Provides.FileViewers, m.Provides.PinboardItems, m.Provides.PinboardItemMeta, m.Provides.WorkspaceProviders, m.Provides.Hooks, m.Provides.SearchBackends, m.Provides.Soundscapes, m.Provides.SystemPromptPresets} {
 		expanded, err := extmanifest.ExpandGlobs(fsys, globs)
 		if err != nil {
 			return m, nil, err
@@ -223,7 +248,7 @@ func extValidate(args []string) int {
 	caps := len(m.Provides.ContextItems) + len(m.Provides.Strategies) + len(m.Provides.Commands) +
 		len(m.Provides.InfoCards) + len(m.Provides.FileViewers) + len(m.Provides.PinboardItems) +
 		len(m.Provides.WorkspaceProviders) + len(m.Provides.Hooks) + len(m.Provides.SearchBackends) +
-		len(m.Provides.SystemPromptPresets)
+		len(m.Provides.Soundscapes) + len(m.Provides.SystemPromptPresets)
 	fmt.Printf("✓ %s (%s) — %s, %d capability glob(s), compatible with host engineApi %s\n",
 		m.Name, m.Version, m.ID, caps, hostEngineAPIVersion())
 	for _, w := range warnings {
@@ -622,7 +647,8 @@ export default HelloCommandType;
 		"scratch copy, a remote directory — `workspaces/*-workspace-provider.js`),\n"+
 		"`hooks` (policy and notes around every tool call, `hooks/*-hook.js`),\n"+
 		"`searchBackends` (services the WebSearch tool can search with,\n"+
-		"`search-backends/*-backend.js`), `systemPromptPresets` (identity\n"+
+		"`search-backends/*-backend.js`), `soundscapes` (voices for ambient\n"+
+		"activity sounds, `sounds/*-soundscape.js`), `systemPromptPresets` (identity\n"+
 		"presets the user can pick for a conversation, `presets/*.md`), a\n"+
 		"`systemPrompt` module, and `tests`. Delete whatever you don't need — a\n"+
 		"`provides` glob that matches nothing is a load error, so remove its\n"+

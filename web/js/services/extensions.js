@@ -57,6 +57,7 @@ import { loadExtensionCatalogs } from './extension-catalogs.js';
  * @property {string[]} workspaceProviders - Served URLs of workspace-provider modules
  * @property {string[]} hooks - Served URLs of tool-hook modules
  * @property {string[]} searchBackends - Served URLs of web-search backend modules
+ * @property {string[]} soundscapes - Served URLs of soundscape modules
  * @property {string} [systemPrompt] - Served URL of the extension's system-prompt contribution module (omitted when none declared)
  * @property {ServedExtensionPreset[]} [systemPromptPresets] - The extension's identity presets, parsed by the server
  */
@@ -165,6 +166,7 @@ const TYPE_TO_KEY = /** @type {const} */ ({
   'workspace-provider': 'workspaceProviders',
   hook: 'hooks',
   'search-backend': 'searchBackends',
+  'soundscape': 'soundscapes',
 });
 
 /**

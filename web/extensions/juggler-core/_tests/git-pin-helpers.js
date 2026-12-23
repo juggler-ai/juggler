@@ -31,7 +31,7 @@ __scriptGitClients((services, signal) => services.git ?? gitClient(services, sig
 export function pickerChoices(picker) {
   const button = /** @type {HTMLElement} */ (picker);
   button.click();
-  const menu = document.querySelector('.git-select-menu');
+  const menu = document.querySelector('.menu-select-menu');
   /** @type {{value: string, label: string, title: string, group: string}[]} */
   const choices = [];
   let group = '';
@@ -41,7 +41,7 @@ export function pickerChoices(picker) {
       continue;
     }
     // Says more are still being found; not a choice.
-    if (el.classList.contains('git-select-menu__pending')) continue;
+    if (el.classList.contains('menu-select-pending')) continue;
     const row = /** @type {HTMLElement} */ (el);
     choices.push({ value: row.dataset.value || '', label: row.textContent || '', title: row.title, group });
   }
@@ -57,7 +57,7 @@ export function pickerChoices(picker) {
 export function pick(picker, value) {
   const button = /** @type {HTMLElement} */ (picker);
   button.click();
-  const row = /** @type {HTMLElement|null} */ (document.querySelector(`.git-select-menu [data-value="${CSS.escape(value)}"]`));
+  const row = /** @type {HTMLElement|null} */ (document.querySelector(`.menu-select-menu [data-value="${CSS.escape(value)}"]`));
   if (!row) {
     button.click();
     throw new Error(`the picker offers no ${value}`);

@@ -398,7 +398,16 @@ import { runTests as runThreadTileStateTests } from '../unit-tests/thread-tile-s
 import { runTests as runRunRecordsTests } from '../unit-tests/run-records-test.js';
 import { runTests as runExpandFoldGuardTests } from '../unit-tests/expand-fold-guard-test.js';
 import { runTests as runToolGroupingTests } from '../unit-tests/tool-grouping-test.js';
-import { runTests as runChimeRecoveryTests } from '../unit-tests/chime-recovery-test.js';
+import { runTests as runAudioEngineTests } from '../unit-tests/audio-engine-test.js';
+import { runTests as runSonicActivityModelTests } from '../unit-tests/sonic-activity-model-test.js';
+import { runTests as runSonicRoomTests } from '../unit-tests/sonic-room-test.js';
+import { runTests as runSonicPreviewTests } from '../unit-tests/sonic-preview-test.js';
+import { runTests as runSonicActivityFeedTests } from '../unit-tests/sonic-activity-feed-test.js';
+import { runTests as runSoundtrackTests } from '../unit-tests/soundtrack-test.js';
+import { runTests as runSonicSamplesTests } from '../unit-tests/sonic-samples-test.js';
+import { runTests as runSoundscapeKitTests } from '../unit-tests/soundscape-kit-test.js';
+import { runTests as runSoundscapeConformanceTests } from '../unit-tests/soundscape-conformance-test.js';
+import { runTests as runSoundscapeLabTests } from '../unit-tests/soundscape-lab-test.js';
 import { runTests as runChimeVoiceTests } from '../unit-tests/chime-voice-test.js';
 import { runTests as runTabBehaviourPrefsTests } from '../unit-tests/tab-behaviour-prefs-test.js';
 import { runTests as runTabCycleSettleTests } from '../unit-tests/tab-cycle-settle-test.js';
@@ -1083,7 +1092,16 @@ const UNIT_TEST_SUITES = [
   // Exclusive not for focus but for the shared origin: this suite writes the
   // tool-grouping localStorage preference, which every lane's renderer reads.
   { name: 'unit:tool-grouping', run: runToolGroupingTests, needsExclusiveRun: true },
-  { name: 'unit:chime-recovery', run: runChimeRecoveryTests },
+  { name: 'unit:audio-engine', run: runAudioEngineTests },
+  { name: 'unit:sonic-activity-model', run: runSonicActivityModelTests },
+  { name: 'unit:sonic-room', run: runSonicRoomTests },
+  { name: 'unit:sonic-preview', run: runSonicPreviewTests },
+  { name: 'unit:sonic-activity-feed', run: runSonicActivityFeedTests },
+  { name: 'unit:soundtrack', run: runSoundtrackTests },
+  { name: 'unit:sonic-samples', run: runSonicSamplesTests },
+  { name: 'unit:soundscape-kit', run: runSoundscapeKitTests },
+  { name: 'unit:soundscape-conformance', run: runSoundscapeConformanceTests },
+  { name: 'unit:soundscape-lab', run: runSoundscapeLabTests },
   { name: 'unit:chime-voice', run: runChimeVoiceTests },
   // Exclusive for the shared origin: this suite writes the attention prefs, and
   // one of them (tabReorder) gates every lane's Session.bumpConversation.
@@ -1451,7 +1469,7 @@ function classSet(value) {
  * deletes bulldoze live sibling conversations mid-turn.
  * @param {{name: string, run: function(any): Promise<{passed: number, failed: number, errors: string[]}>}} suite
  * @param {any} ctx
- * @returns {Promise<{passed: number, failed: number, errors: string[], budgetWarning?: string}>} Suite results after cleanup, with {@link suiteBudgetWarning}'s verdict on its time.
+ * @returns {Promise<{passed: number, failed: number, errors: string[], budgetWarning?: string, notes?: string[]}>} Suite results after cleanup, with {@link suiteBudgetWarning}'s verdict on its time.
  */
 async function runUnitSuiteWithConvCleanup(suite, ctx) {
   setCurrentTestName(suite.name);
@@ -1521,7 +1539,7 @@ async function runUnitSuiteWithConvCleanup(suite, ctx) {
       };
       arm();
     });
-    /** @type {{value: {passed: number, failed: number, errors: string[], budgetWarning?: string}} | {stopped: string}} */
+    /** @type {{value: {passed: number, failed: number, errors: string[], budgetWarning?: string, notes?: string[]}} | {stopped: string}} */
     let settled;
     try {
       settled = await Promise.race([
@@ -1713,7 +1731,7 @@ async function waitForEngineConnected() {
  * Run a specific test by name — handles both integration tests and unit test suites.
  * @param {string} testName - Name of the test to run
  * @param {TestContext} ctx - Test context with fixtureDir
- * @returns {Promise<{passed: number, failed: number, errors: string[], budgetWarning?: string}>} Test results; a unit suite's carry its {@link suiteBudgetWarning}
+ * @returns {Promise<{passed: number, failed: number, errors: string[], budgetWarning?: string, notes?: string[]}>} Test results; a unit suite's carry its {@link suiteBudgetWarning}
  */
 export async function runTestByName(testName, ctx) {
   installFetchTracking();

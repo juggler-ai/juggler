@@ -248,7 +248,7 @@ function localizeHeaderMarkup(root = document) {
     ['header-zoom', null, t('Font size')],
     ['zoom-out-button', t('Decrease font size'), t('Decrease font size')],
     ['zoom-in-button', t('Increase font size'), t('Increase font size')],
-    ['bell-button', t('Toggle notification sounds'), t('Toggle notification sounds')],
+    ['bell-button', null, t('Sounds')],
     ['help-button', t('Help'), t('Help and keyboard shortcuts')],
     ['settings-button', t('Settings'), t('Settings')],
     ['header-overflow-button', t('More'), t('More controls')],

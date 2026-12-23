@@ -5,7 +5,7 @@
   "author": "Juggler Team",
   "homepage": "https://juggler.studio",
   "license": "Apache-2.0",
-  "engineApi": "^1.8.0",
+  "engineApi": "^1.9.0",
   "permissions": [
     "filesystem.read",
     "filesystem.write",
@@ -48,6 +48,7 @@
     "pinboardItemMeta": ["pins/*-pin.meta.js"],
     "fileViewers": ["viewers/*-file-viewer.js"],
     "workspaceProviders": ["workspaces/*-workspace-provider.js"],
+    "soundscapes": ["sounds/*-soundscape.js"],
     "systemPrompt": "system-prompt-contribution.js",
     "tests": ["_tests/*-test.js"],
     "integrationTests": ["_tests/integration/*-tests.js"]

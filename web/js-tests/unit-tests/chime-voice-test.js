@@ -22,7 +22,7 @@
 
 import { assert } from '../utilities/test-helpers.js';
 import { mapChimeParams, chimePatterns, chimeSounds, randomChimeVoice, CHIME_DEFAULTS } from '../../js/utils/chime-synth.js';
-import { DEFAULT_ATTENTION_PREFS } from '../../js/utils/attention-manager.js';
+import { DEFAULT_ATTENTION_PREFS } from '../../js/utils/attention-prefs.js';
 
 /**
  * @typedef {object} TestResult
@@ -171,7 +171,7 @@ export async function runTests() {
     // hears until they find the setting is the same as no chime, so this default
     // is a product decision. Audio unlock is handled on the first gesture of the
     // session (attention-manager's arming), not by making the user switch it on.
-    assert(DEFAULT_ATTENTION_PREFS.sound === true, 'expected sound on by default');
+    assert(DEFAULT_ATTENTION_PREFS.soundMode === 'chimes', 'expected the chime on by default');
   });
 
   return { passed, failed, errors };

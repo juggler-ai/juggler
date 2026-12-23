@@ -472,12 +472,12 @@ export async function runTests(_ctx) {
     await waitFor(() => picker.getAttribute('aria-busy') === 'true', 'the picker to say it is busy');
     assert(!picker.disabled, 'one repository known so far is not one repository: the picker opens');
     picker.click();
-    const menu = /** @type {HTMLElement} */ (document.querySelector('.git-select-menu'));
-    assert(Boolean(menu?.querySelector('.git-select-menu__pending')), 'the open menu ends with a row saying more are coming');
+    const menu = /** @type {HTMLElement} */ (document.querySelector('.menu-select-menu'));
+    assert(Boolean(menu?.querySelector('.menu-select-pending')), 'the open menu ends with a row saying more are coming');
     // The answer lands with the menu open: it fills in where it is.
     m.setStatus({ root: '/tmp/proj', repos: [{ path: '' }, { path: 'sub' }] });
     await nextTask();
-    assert(!menu.querySelector('.git-select-menu__pending'), 'the pending row goes once they are all found');
+    assert(!menu.querySelector('.menu-select-pending'), 'the pending row goes once they are all found');
     assert(Boolean(menu.querySelector('[data-value="sub"]')), 'and the repository found is listed in the open menu');
     picker.click();
     assert(picker.getAttribute('aria-busy') === null, `the picker stops turning: ${picker.getAttribute('aria-busy')}`);

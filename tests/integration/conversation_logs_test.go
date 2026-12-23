@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"juggler/internal/ingress"
 	"juggler/internal/jlog"
 	"juggler/internal/logpaths"
 	"juggler/internal/srcroot"
@@ -59,8 +60,15 @@ func TestServerWritesNestedProjectLog(t *testing.T) {
 	}
 
 	cmd := exec.Command(binary, "--session-child", "--exit-with-parent", "--port", "0", "--project", proj)
-	cmd.Env = sessionChildEnv(os.Environ()) // includes JUGGLER_LOG_DIR
+	// The lifecycle variable makes the child report each startup phase on
+	// stdout, as it does for the machine server; it stops when its standard
+	// input closes, so that is a pipe held open until the test ends.
+	cmd.Env = helpers.EnvWithOverride(sessionChildEnv(os.Environ()), ingress.LifecycleEnv, "1") // includes JUGGLER_LOG_DIR
 	helpers.SetProcGroupAttr(cmd)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatalf("stdin pipe: %v", err)
+	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatalf("stdout pipe: %v", err)
@@ -69,37 +77,74 @@ func TestServerWritesNestedProjectLog(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start %s: %v", binary, err)
 	}
+	exited := make(chan struct{})
+	go func() {
+		_, _ = cmd.Process.Wait()
+		close(exited)
+	}()
 	defer func() {
+		_ = stdin.Close()
 		helpers.SignalGroup(cmd, syscall.SIGTERM)
-		done := make(chan struct{})
-		go func() { _ = cmd.Wait(); close(done) }()
 		select {
-		case <-done:
+		case <-exited:
 		case <-time.After(10 * time.Second):
 			helpers.SignalGroup(cmd, syscall.SIGKILL)
 		}
 	}()
 
-	addrCh := make(chan string, 1)
+	lines := make(chan string, 256)
 	go func() {
+		defer close(lines)
 		sc := bufio.NewScanner(stdout)
 		for sc.Scan() {
-			if after, ok := strings.CutPrefix(sc.Text(), "JUGGLER_ADDR="); ok {
-				addrCh <- after
-				return
-			}
+			lines <- sc.Text()
 		}
 	}()
-	select {
-	case <-addrCh:
-	case <-time.After(45 * time.Second):
-		t.Fatalf("timeout waiting for JUGGLER_ADDR")
-	}
+	awaitChildAddr(t, lines, exited)
 
 	// initLogging runs before the address is printed, so the header is already
 	// on disk at the derived nested path.
 	content := waitForHeader(t, want)
 	assertHeader(t, "nested", content, proj)
+}
+
+// childQuietSteps is how many ticks make up awaitChildAddr's quiet window.
+const childQuietSteps = 20
+
+// awaitChildAddr waits for a session child's JUGGLER_ADDR line among lines,
+// for as long as it goes on printing, and returns the address. It fails at
+// once if the child exits first, and when childProgressWindow passes with no
+// line, where the machine server would have killed it. That window is counted
+// in ticks this test received: a time.Ticker drops the ticks a receiver
+// missed, so a stall of the whole machine, in which neither the child nor the
+// test runs, adds one tick however long it lasts.
+func awaitChildAddr(t *testing.T, lines <-chan string, exited <-chan struct{}) string {
+	t.Helper()
+	tick := time.NewTicker(childProgressWindow / childQuietSteps)
+	defer tick.Stop()
+	quiet := 0
+	var last string
+	for {
+		select {
+		case line, ok := <-lines:
+			if !ok {
+				lines = nil
+				continue
+			}
+			quiet = 0
+			last = line
+			if a, ok := strings.CutPrefix(line, "JUGGLER_ADDR="); ok {
+				return strings.TrimSpace(a)
+			}
+		case <-exited:
+			t.Fatalf("session child exited before printing its address (its last line: %q)", last)
+		case <-tick.C:
+			if quiet++; quiet < childQuietSteps || len(lines) > 0 {
+				continue
+			}
+			t.Fatalf("session child printed nothing for %s while starting (its last line: %q); the machine server would have killed it", childProgressWindow, last)
+		}
+	}
 }
 
 // TestPerConversationLogsAreSeparate proves the separation seam that the worker

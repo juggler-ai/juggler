@@ -109,6 +109,9 @@
     <link rel="stylesheet" href="{{.BasePath}}/v{{.StaticVersion}}/css/patterns/tints.css">
     <link rel="stylesheet" href="{{.BasePath}}/v{{.StaticVersion}}/css/patterns/surfaces.css">
     <link rel="stylesheet" href="{{.BasePath}}/v{{.StaticVersion}}/css/patterns/fields.css">
+    <link rel="stylesheet" href="{{.BasePath}}/v{{.StaticVersion}}/css/patterns/rotary.css">
+    <link rel="stylesheet" href="{{.BasePath}}/v{{.StaticVersion}}/css/patterns/menu-select.css">
+    <link rel="stylesheet" href="{{.BasePath}}/v{{.StaticVersion}}/css/patterns/segmented.css">
     <link rel="stylesheet" href="{{.BasePath}}/v{{.StaticVersion}}/css/patterns/labels.css">
     <link rel="stylesheet" href="{{.BasePath}}/v{{.StaticVersion}}/css/patterns/text.css">
 
@@ -140,7 +143,7 @@
     <link rel="stylesheet" href="{{.BasePath}}/v{{.StaticVersion}}/css/components/escape-arm-cue.css">
     <link rel="stylesheet" href="{{.BasePath}}/v{{.StaticVersion}}/css/components/help-spotlight.css">
     <link rel="stylesheet" href="{{.BasePath}}/v{{.StaticVersion}}/css/components/find-bar.css">
-    <link rel="stylesheet" href="{{.BasePath}}/v{{.StaticVersion}}/css/components/transcript-menu.css">
+    <link rel="stylesheet" href="{{.BasePath}}/v{{.StaticVersion}}/css/components/mode-menu.css">
     <link rel="stylesheet" href="{{.BasePath}}/v{{.StaticVersion}}/css/components/slash-commands.css">
     <link rel="stylesheet" href="{{.BasePath}}/v{{.StaticVersion}}/css/components/workspace-dialogs.css">
     <link rel="stylesheet" href="{{.BasePath}}/v{{.StaticVersion}}/css/components/conversation-export.css">
@@ -217,6 +220,8 @@
             "juggler/workspace-provider": "{{.BasePath}}/v{{.StaticVersion}}/sdk/workspace-provider.js",
             "juggler/hook-type": "{{.BasePath}}/v{{.StaticVersion}}/sdk/hook-type.js",
             "juggler/search-backend": "{{.BasePath}}/v{{.StaticVersion}}/sdk/search-backend.js",
+            "juggler/soundscape": "{{.BasePath}}/v{{.StaticVersion}}/sdk/soundscape.js",
+            "juggler/soundscape-kit": "{{.BasePath}}/v{{.StaticVersion}}/sdk/soundscape-kit.js",
             "juggler/file-source": "{{.BasePath}}/v{{.StaticVersion}}/sdk/file-source.js",
             "juggler/ops": "{{.BasePath}}/v{{.StaticVersion}}/sdk/ops.js",
             "juggler/sandbox": "{{.BasePath}}/v{{.StaticVersion}}/sdk/sandbox.js",
@@ -359,7 +364,7 @@
                 });
                 return;
             }
-            let passed = false, details = '', errors = [], budgetWarning = '';
+            let passed = false, details = '', errors = [], budgetWarning = '', notes = [];
             try {
                 const result = await runTestByName(name, { fixtureDir: projectPath });
                 ({ passed, errors } = suiteVerdict(name, result));
@@ -368,11 +373,14 @@
                 // a passing one prints nothing, so this is how a suite outgrowing
                 // its budget is heard of.
                 budgetWarning = result.budgetWarning || '';
+                // What a suite measured and wants seen whether it passed or
+                // not (a soundscape's bus peaks): logged by the Go runner.
+                notes = result.notes || [];
             } catch (err) {
                 errors = [String(err)];
                 details = String(err);
             }
-            await postJSON(apiUrl('/test/result'), { name, passed, details, errors, budgetWarning });
+            await postJSON(apiUrl('/test/result'), { name, passed, details, errors, budgetWarning, notes });
         }
 
         if (urlParams.has('list') || urlParams.has('test') || urlParams.has('lane')) {

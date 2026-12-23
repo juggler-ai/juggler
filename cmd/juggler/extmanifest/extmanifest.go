@@ -28,7 +28,7 @@ import (
 
 // DefaultEngineAPIVersion is the fallback host SDK version used when it cannot be
 // read from web/sdk/version.js. Keep in lockstep with ENGINE_API_VERSION there.
-const DefaultEngineAPIVersion = "1.8.0"
+const DefaultEngineAPIVersion = "1.9.0"
 
 // ManifestFileName is the well-known manifest filename at an extension root.
 const ManifestFileName = "juggler.extension.json"
@@ -76,6 +76,11 @@ type Provides struct {
 	// unconfigured or blocked. Loaded in both realms: the settings list them in
 	// the viewer, and only the engine, where WebSearch runs, calls one.
 	SearchBackends []string `json:"searchBackends,omitempty"`
+	// Soundscapes declares the soundscapes the extension contributes — the voices
+	// of ambient activity sounds, chosen in Settings → Notifications. Viewer-only,
+	// like info cards and pins: sound plays where someone is listening, and the
+	// engine never asks for one.
+	Soundscapes []string `json:"soundscapes,omitempty"`
 	// SystemPrompt is a single module path (not a glob) whose default export
 	// `({enabledPluginIds}) => string` contributes terse, durable guidance to
 	// the system prompt — the extension's voice on how to use its tools. It is
@@ -222,6 +227,7 @@ func Validate(m Manifest, engineVersion string) error {
 		len(m.Provides.WorkspaceProviders) == 0 &&
 		len(m.Provides.Hooks) == 0 &&
 		len(m.Provides.SearchBackends) == 0 &&
+		len(m.Provides.Soundscapes) == 0 &&
 		len(m.Provides.SystemPromptPresets) == 0 &&
 		strings.TrimSpace(m.Provides.SystemPrompt) == "" {
 		return fmt.Errorf("manifest %q provides no capabilities", m.ID)

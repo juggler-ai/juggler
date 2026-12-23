@@ -221,7 +221,7 @@ func anyEntry(runEntry) bool { return true }
 // failed claim means that thread already has a turn running, so the reducer
 // leaves the work for the next reconcile tick.
 func (w *ConversationWorker) claimLLM(threadItemID string) bool {
-	return w.patchRunIf(threadItemID,
+	claimed := w.patchRunIf(threadItemID,
 		// Succeed from idle or "awaiting_llm"; fail if already "calling_llm".
 		entryNotCallingLLM,
 		func(entry runEntry, _ map[string]any) {
@@ -241,6 +241,10 @@ func (w *ConversationWorker) claimLLM(threadItemID string) bool {
 			}
 		},
 	)
+	if claimed {
+		w.activityHints.noteClaim(threadItemID)
+	}
+	return claimed
 }
 
 // releaseLLM clears one thread's claim without touching any other

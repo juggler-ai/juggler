@@ -3,8 +3,8 @@
 //   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   AGPL-3.0-or-later - see LICENSE
 
 /**
- * Settings → Notifications: the attention toggles, the chime controls and the
- * Tabs section.
+ * Settings → Notifications: the Sounds menu (kept in step with the header
+ * bell), the chime controls, Soundtrack's controls and the Dock/tab switch.
  *
  * Under the en-XA pseudo-locale every word the tab shows — row names and
  * descriptions, the chime menus and their entries, the rotary, the buttons, and
@@ -19,6 +19,7 @@
 
 import { assert } from '../utilities/test-helpers.js';
 import { NotificationsTab, buildToggleRow } from '../../js/components/settings/notifications-tab.js';
+import { getAttentionPrefs, saveAttentionPrefs } from '../../js/utils/attention-prefs.js';
 import { fetchJson } from '../../js/services/http.js';
 import { apiUrl } from '../../js/utils/api-url.js';
 import {
@@ -108,28 +109,60 @@ export async function runTests(_ctx) {
     const previous = setLocale(PSEUDO_LOCALE);
     const root = document.documentElement;
     const savedWindowMode = root.dataset.windowMode;
+    const savedMode = getAttentionPrefs().soundMode;
     try {
       // The out-of-app signal row is worded for the desktop app or for a
-      // browser; both wordings are checked.
+      // browser; both wordings are checked, ambient sounds on in one and off
+      // in the other.
       for (const windowMode of ['1', '']) {
         if (windowMode) root.dataset.windowMode = windowMode;
         else delete root.dataset.windowMode;
+        saveAttentionPrefs({ soundMode: windowMode ? 'chimes' : 'soundtrack' });
         const { host, tab } = mount();
         try {
           const shown = shownStrings(host);
           assert(shown.length >= 20, `expected the tab's text, found ${shown.length} strings`);
           const raw = shown.filter((s) => !isPseudoLocalized(s));
           assert(raw.length === 0, `plain English under en-XA (windowMode ${JSON.stringify(windowMode)}): ${JSON.stringify(raw)}`);
+          const mode = /** @type {HTMLSelectElement|null} */ (host.querySelector('#notifications-sound-mode'));
+          assert(mode !== null, 'the tab has no Sounds menu');
+          assert(mode?.value === (windowMode ? 'chimes' : 'soundtrack'), `the Sounds menu shows ${mode?.value}`);
         } finally {
           tab.dispose();
           host.remove();
         }
       }
     } finally {
+      saveAttentionPrefs({ soundMode: savedMode });
       if (savedWindowMode === undefined) delete root.dataset.windowMode;
       else root.dataset.windowMode = savedWindowMode;
       setLocale(previous);
       unregisterCatalog('notifications-tab-test');
+    }
+  });
+
+  await run('one Sounds menu sets the mode and follows the bell; no sound switch is left', async () => {
+    const savedMode = getAttentionPrefs().soundMode;
+    saveAttentionPrefs({ soundMode: 'chimes' });
+    const { host, tab } = mount();
+    try {
+      const mode = /** @type {HTMLSelectElement|null} */ (host.querySelector('#notifications-sound-mode'));
+      if (!mode) throw new Error('the tab has no Sounds menu');
+      assert(Array.from(mode.options).map((o) => o.value).join() === 'off,chimes,soundtrack',
+        `expected the three modes, got ${Array.from(mode.options).map((o) => o.value).join()}`);
+      assert(mode.value === 'chimes', `the menu should show the mode in force, got ${mode.value}`);
+      mode.value = 'soundtrack';
+      mode.dispatchEvent(new Event('change'));
+      assert(getAttentionPrefs().soundMode === 'soundtrack', `choosing Soundtrack should set it, got ${getAttentionPrefs().soundMode}`);
+      // The bell, or another window, changes the mode.
+      saveAttentionPrefs({ soundMode: 'off' });
+      assert(mode.value === 'off', `the menu should follow a change made elsewhere, got ${mode.value}`);
+      const switches = host.querySelectorAll('input.provider-toggle');
+      assert(switches.length === 1, `only the Dock/tab switch should remain, found ${switches.length} switches`);
+    } finally {
+      tab.dispose();
+      host.remove();
+      saveAttentionPrefs({ soundMode: savedMode });
     }
   });
 

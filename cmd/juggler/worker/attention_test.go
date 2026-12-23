@@ -20,6 +20,15 @@ import (
 
 var attentionT0 = time.Date(2026, 11, 6, 9, 30, 0, 0, time.UTC)
 
+// attentionNow is w's attention at now as run.look works it out, prev being
+// what it was last found to be; the walk is the one a worker without a feed
+// takes, so the test never touches the actor's activity tracker.
+func attentionNow(w *ConversationWorker, prev attention.Entry, now time.Time) attention.Entry {
+	var e attention.Entry
+	w.doc.withYDoc(func() { e = w.attentionLocked(firstPendingLocked(w.doc.getItems())) })
+	return settleAttention(e, prev, now)
+}
+
 func pendingBash(t *testing.T, command string) ConversationItem {
 	t.Helper()
 	return ConversationItem{
@@ -43,7 +52,7 @@ func TestAttentionWaitingOnApproval(t *testing.T) {
 	}
 	defer w.releaseLLM("")
 
-	got := w.attentionNow(attention.Entry{}, attentionT0.Add(time.Hour))
+	got := attentionNow(w, attention.Entry{}, attentionT0.Add(time.Hour))
 	want := attention.Entry{State: attention.Waiting, Wait: attention.Approval, Since: attentionT0, Excerpt: "bash: rm -rf build"}
 	if got != want {
 		t.Fatalf("attention = %+v, want %+v", got, want)
@@ -68,7 +77,7 @@ func TestAttentionWaitingOnQuestionInASubThread(t *testing.T) {
 	}
 	w.doc.InsertMessage(0, ConversationItem{Type: ItemTypeThread, ItemID: "t-sub", Items: nested})
 
-	got := w.attentionNow(attention.Entry{}, attentionT0.Add(time.Hour))
+	got := attentionNow(w, attention.Entry{}, attentionT0.Add(time.Hour))
 	want := attention.Entry{State: attention.Waiting, Wait: attention.Question, Since: attentionT0, Excerpt: "Which database should I use? Postgres or SQLite?"}
 	if got != want {
 		t.Fatalf("attention = %+v, want %+v", got, want)
@@ -88,7 +97,7 @@ func TestAttentionWaitingOutranksWorking(t *testing.T) {
 	}
 	defer w.releaseLLM("")
 
-	if got := w.attentionNow(attention.Entry{}, attentionT0); got.State != attention.Waiting {
+	if got := attentionNow(w, attention.Entry{}, attentionT0); got.State != attention.Waiting {
 		t.Fatalf("state = %q, want waiting", got.State)
 	}
 }
@@ -98,21 +107,21 @@ func TestAttentionWorking(t *testing.T) {
 	m := NewManager()
 	defer m.Shutdown()
 	w := m.GetOrCreate("conv-working", "user:test")
-	if got := w.attentionNow(attention.Entry{}, attentionT0); got != (attention.Entry{State: attention.Idle}) {
+	if got := attentionNow(w, attention.Entry{}, attentionT0); got != (attention.Entry{State: attention.Idle}) {
 		t.Fatalf("an idle conversation: attention = %+v, want idle", got)
 	}
 	if !w.claimLLM("") {
 		t.Fatal("precondition: claimLLM should succeed")
 	}
-	first := w.attentionNow(attention.Entry{State: attention.Idle}, attentionT0)
+	first := attentionNow(w, attention.Entry{State: attention.Idle}, attentionT0)
 	if first != (attention.Entry{State: attention.Working, Since: attentionT0}) {
 		t.Fatalf("a claimed turn: attention = %+v, want working since %v", first, attentionT0)
 	}
-	if again := w.attentionNow(first, attentionT0.Add(time.Minute)); again != first {
+	if again := attentionNow(w, first, attentionT0.Add(time.Minute)); again != first {
 		t.Fatalf("still working a minute on: attention = %+v, want %+v", again, first)
 	}
 	w.releaseLLM("")
-	if got := w.attentionNow(first, attentionT0.Add(2*time.Minute)); got.State != attention.Idle {
+	if got := attentionNow(w, first, attentionT0.Add(2*time.Minute)); got.State != attention.Idle {
 		t.Fatalf("after the turn: state = %q, want idle", got.State)
 	}
 }
@@ -126,14 +135,14 @@ func TestAttentionFailed(t *testing.T) {
 	w.doc.InsertMessage(0, ConversationItem{Type: ItemTypeUser, ItemID: "u1", Content: "hello"})
 	w.doc.InsertMessage(1, ConversationItem{Type: ItemTypeError, ItemID: "e1", Summary: "The provider rejected the API key.", Content: "401 Unauthorized", Timestamp: attentionT0.Format(time.RFC3339)})
 
-	got := w.attentionNow(attention.Entry{}, attentionT0.Add(time.Hour))
+	got := attentionNow(w, attention.Entry{}, attentionT0.Add(time.Hour))
 	want := attention.Entry{State: attention.Failed, Since: attentionT0, Excerpt: "The provider rejected the API key."}
 	if got != want {
 		t.Fatalf("attention = %+v, want %+v", got, want)
 	}
 
 	w.doc.InsertMessage(2, ConversationItem{Type: ItemTypeUser, ItemID: "u2", Content: "try again"})
-	if got := w.attentionNow(got, attentionT0.Add(time.Hour)); got.State != attention.Idle {
+	if got := attentionNow(w, got, attentionT0.Add(time.Hour)); got.State != attention.Idle {
 		t.Fatalf("after a later message: state = %q, want idle", got.State)
 	}
 }

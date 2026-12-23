@@ -47,11 +47,8 @@ import {
   assert
 } from '../utilities/test-helpers.js';
 import { handleNewToolAction } from '../../js/model/conversation-tool-actions.js';
-import {
-  hasPendingApprovalInTree,
-  hasUnattendedPendingApprovalInTree
-} from '../../js/model/thread-navigation.js';
-import { createToolActionMessage, TOOL_STATES } from '../../sdk/lib/message.js';
+import { hasPendingApprovalInTree } from '../../js/model/thread-navigation.js';
+import { createToolActionMessage, itemField, TOOL_STATES } from '../../sdk/lib/message.js';
 
 /**
  * @typedef {object} TestResult
@@ -618,19 +615,26 @@ export async function runTests(_ctx) {
     // =======================================================================
     // Test 11: a call a reviewer holds is not awaiting the user
     //
-    // The attention alert (chime, flash, dock bounce) is raised from inside the
-    // transaction that parks a call, by walking the tree for a pending one —
-    // so a call this hook is about to review has to be marked under review by
-    // that same transaction, or the user is interrupted for a call the reviewer
-    // then silently approves. The observations here are taken from the doc
-    // change itself, which is the only place the difference is visible: by the
-    // time the gate returns, the mark is present either way.
+    // The attention alert (chime, flash, dock bounce) is raised from the
+    // server's activity feed, which reads a pending call under review
+    // (`reviewStatus.busy`) as not yet waiting on the user — so a call this
+    // hook is about to review has to be marked under review by the transaction
+    // that parks it, or the worker can see it parked and unmarked, and the user
+    // is interrupted for a call the reviewer then silently approves. The
+    // observations here are taken from the doc change itself, which is the only
+    // place the difference is visible: by the time the gate returns, the mark
+    // is present either way.
     // =======================================================================
     try {
       const conversation = await createGateTestConversation(session);
       const mt = conversation.rootMessageThread;
 
       const toolUseId = insertUnstartedBash(conversation, 'review-attention-1', 'echo attention');
+      /** @returns {boolean} Whether the call is parked with no review in flight, as the server reads it. */
+      const unattended = () => {
+        const item = mt.items.find((/** @type {any} */ i) => i?.get?.('toolUseId') === toolUseId);
+        return hasPendingApprovalInTree(mt.items) && !itemField(item?.get('reviewStatus'), 'busy');
+      };
       /** @type {(v?: any) => void} */
       let releaseHook = () => {};
       const gate = new Promise((res) => { releaseHook = res; });
@@ -645,7 +649,7 @@ export async function runTests(_ctx) {
         if (e.type !== 'conversation:changed' || e.data?.conversationId !== conversation.id) return;
         seen.push({
           parked: hasPendingApprovalInTree(mt.items),
-          unattended: hasUnattendedPendingApprovalInTree(mt.items)
+          unattended: unattended()
         });
       });
 
@@ -666,7 +670,7 @@ export async function runTests(_ctx) {
         await gate;
         await new Promise((r) => setTimeout(r, 0));
 
-        assert(hasUnattendedPendingApprovalInTree(mt.items) === true,
+        assert(unattended(),
           'a call left parked by a finished review must read as awaiting the user');
         assert(seen.some((o) => o.unattended),
           'the end of the review must itself be observable, or the held-back alert never fires');

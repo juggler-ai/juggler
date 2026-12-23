@@ -5,7 +5,7 @@
 
 import PinboardItemType from 'juggler/pinboard-item-type';
 import { translator, formatNumber, markForTranslation, markUntranslated, serverText } from 'juggler/i18n';
-import { createElement, createReviewPanel, errorText, injectStylesOnce, shortcutMatches } from 'juggler/ui';
+import { createMenuSelect, createElement, createReviewPanel, errorText, injectStylesOnce, shortcutMatches } from 'juggler/ui';
 import { pinEmpty } from '../lib/pin-empty.js';
 import {
   branchPhrase,
@@ -38,7 +38,6 @@ import { createCommandLog } from './git/command-log.js';
 import { createHead } from './git/head.js';
 import { createHistoryPlace } from './git/history-place.js';
 import { inlineError } from './git/inline-error.js';
-import { createMenuSelect } from './git/menu-select.js';
 import { hasSidebar, markHeight, measureMode } from './git/layout.js';
 import { reviewFile } from './git/manifest.js';
 import { branchOf, createOperationBanner } from './git/operation-banner.js';
@@ -770,7 +769,7 @@ class GitPin extends PinboardItemType {
       // not as an expression in the custom field.
       const named = visit ? '' : ownName();
       const custom = !visit && !scopePreset(scope) && !named;
-      /** @type {import('./git/menu-select.js').MenuChoice[]} */
+      /** @type {import('juggler/ui').MenuChoice[]} */
       const choices = SCOPE_PRESETS.filter((preset) => offerTurn || preset.id !== TURN_SCOPE)
         .map((preset) => ({ value: preset.id, label: t(preset.label), detail: t(preset.description), title: t(preset.description) }));
       // The expression in force is Custom…, with its field; the others asked
@@ -1825,13 +1824,13 @@ class GitPin extends PinboardItemType {
     // the strip's right end the toast: one place for it whatever is shown,
     // where it covers no action in any place.
     const switcher = createElement('div', 'git-pin__places');
-    const tabList = createElement('div', 'git-pin__tabs');
+    const tabList = createElement('div', 'segmented git-pin__tabs');
     tabList.setAttribute('role', 'tablist');
     switcher.append(tabList, toast.element);
     /** @type {Record<string, HTMLButtonElement>} */
     const tabs = {};
     for (const p of PLACES) {
-      const tab = /** @type {HTMLButtonElement} */ (createElement('button', 'git-pin__place-btn'));
+      const tab = /** @type {HTMLButtonElement} */ (createElement('button', 'segmented-btn git-pin__place-btn'));
       tab.append(createElement('span', 'git-pin__place-label', t(p.label)));
       tab.title = t(p.hint);
       tab.type = 'button';

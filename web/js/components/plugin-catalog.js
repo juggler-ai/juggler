@@ -10,6 +10,7 @@ import pinboardItemRegistry from '../registries/pinboard-item-registry.js';
 import fileViewerRegistry from '../registries/file-viewer-registry.js';
 import hookRegistry from '../registries/hook-registry.js';
 import searchBackendRegistry from '../registries/search-backend-registry.js';
+import soundscapeRegistry from '../registries/soundscape-registry.js';
 import { reloadRegistries, REGISTRIES_RELOADED } from '../registries/reload-registries.js';
 import {
   fetchExtensions,
@@ -31,7 +32,7 @@ import { t, markForTranslation, markUntranslated, htmlSlots, withHtml } from '..
 /**
  * @typedef {object} CapCard
  * @property {string} url - Served URL of the capability module
- * @property {'context-item'|'strategy'|'command'|'info-card'|'file-viewer'|'pinboard-item'|'hook'|'search-backend'|'system-prompt-preset'} itemType - Capability type
+ * @property {'context-item'|'strategy'|'command'|'info-card'|'file-viewer'|'pinboard-item'|'hook'|'search-backend'|'soundscape'|'system-prompt-preset'} itemType - Capability type
  * @property {string|null} id - Capability id (null if it failed to register)
  * @property {string} name - Display name
  * @property {string} description - Short description
@@ -65,6 +66,7 @@ const CAP_TYPES = /** @type {const} */ ([
   ['pinboardItems', 'pinboard-item'],
   ['hooks', 'hook'],
   ['searchBackends', 'search-backend'],
+  ['soundscapes', 'soundscape'],
 ]);
 
 /**
@@ -83,6 +85,7 @@ const ALL_REGISTRIES = /** @type {ReadonlyArray<readonly [any, string]>} */ ([
   [pinboardItemRegistry, 'pinboard-item'],
   [hookRegistry, 'hook'],
   [searchBackendRegistry, 'search-backend'],
+  [soundscapeRegistry, 'soundscape'],
 ]);
 
 /** Human labels for an extension's provenance. */
@@ -120,6 +123,7 @@ const CAP_SECTIONS = /** @type {ReadonlyArray<readonly [string, string]>} */ ([
   ['pinboard-item', markForTranslation('Pinboard Items')],
   ['hook', markForTranslation('Hooks')],
   ['search-backend', markForTranslation('Search Backends')],
+  ['soundscape', markForTranslation('Soundscapes')],
   ['system-prompt-preset', markForTranslation('Identity Presets')],
 ]);
 
@@ -146,6 +150,7 @@ const TYPE_LABELS = /** @type {Record<string, string>} */ ({
   'pinboard-item': markForTranslation('Pinboard Item'),
   hook: markForTranslation('Hook'),
   'search-backend': markForTranslation('Search Backend'),
+  'soundscape': markForTranslation('Soundscape'),
   'system-prompt-preset': markForTranslation('Identity Preset'),
 });
 
@@ -349,7 +354,7 @@ export function buildExtensionCards(extensions, entriesByPath, failedByPath, dis
         const selfDisabled = !!capId && disabledIds.has(capId);
         caps.push({
           url,
-          itemType: /** @type {'context-item'|'strategy'|'command'|'info-card'|'file-viewer'|'pinboard-item'|'hook'|'search-backend'} */ (itemType),
+          itemType: /** @type {'context-item'|'strategy'|'command'|'info-card'|'file-viewer'|'pinboard-item'|'hook'|'search-backend'|'soundscape'} */ (itemType),
           id: capId,
           name: reg?.manifest?.name || remembered?.entry.name || url.split('/').pop() || url,
           description: reg?.manifest?.description || '',
@@ -1597,6 +1602,7 @@ class PluginCatalog extends JugglerElement {
     if (cap.itemType === 'pinboard-item') return pinboardItemRegistry.getIncludingDisabled(cap.id);
     if (cap.itemType === 'hook') return hookRegistry.getIncludingDisabled(cap.id);
     if (cap.itemType === 'search-backend') return searchBackendRegistry.getIncludingDisabled(cap.id);
+    if (cap.itemType === 'soundscape') return soundscapeRegistry.getIncludingDisabled(cap.id);
     return contextItemRegistry.getIncludingDisabled(cap.id);
   }
 

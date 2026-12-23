@@ -124,7 +124,7 @@ func newTopicHub(send func(clientID string, frame any), topics ...topic) *topicH
 // first use.
 func (s *Server) topicHub() *topicHub {
 	s.topicsOnce.Do(func() {
-		s.topics = newTopicHub(s.viewerSendToClient, s.gitTopic(), s.jobsTopic(), s.machineTopic(), s.fileTopic())
+		s.topics = newTopicHub(s.viewerSendToClient, s.gitTopic(), s.jobsTopic(), s.machineTopic(), s.fileTopic(), s.activityTopic())
 	})
 	return s.topics
 }

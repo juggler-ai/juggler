@@ -41,14 +41,12 @@ import Session from '../../js/model/session.js';
 import ConversationRegistry from '../../js/model/conversation-registry.js';
 import Conversation from '../../js/model/conversation.js';
 import {
-  getAttentionPrefs,
   initAttention,
   setNotifyEnabled,
-  setSoundEnabled,
   setTabHighlightEnabled,
-  setTabReorderEnabled,
   __attention,
 } from '../../js/utils/attention-manager.js';
+import { getAttentionPrefs, saveAttentionPrefs, setTabReorderEnabled } from '../../js/utils/attention-prefs.js';
 import '../../js/components/conversation-bar.js';
 
 /**
@@ -122,48 +120,80 @@ function fakeSession(ids) {
   return stub;
 }
 
+/** @typedef {import('../../js/services/sonic/activity-feed.js').FeedEvent} FeedEvent */
+
 /**
- * A stand-in session wired to the real attention manager, with a spying
- * `bumpConversation` in place of the session's. `tick()` publishes one
- * `conversation:changed` — the feed a live conversation fires on every write its
- * turn makes, streaming content included.
- * @param {string} convId
- * @returns {{conv: any, sess: any, tick: () => void, emit: (e: any) => void}} The
- *   conversation stub, the stand-in session (with a `bumps` log), the activity
- *   pump, and a way to publish any other session event.
+ * A stand-in session wired to the real attention manager, which listens to a
+ * fake activity feed, with a spying `bumpConversation` in place of the
+ * session's. The session holds no conversation at all: the feed is the
+ * server's, and speaks of conversations this window never loaded as of any.
+ * The feed starts from an empty picture, as a project at rest does.
+ * The chime is a fake too, heard as a count, and whether this window owns the
+ * project's sound is `owns`. The Soundtrack room is a fake that records the
+ * calls it is asked to play, and takes them if `roomLive`.
+ * @param {string} convId - The conversation the helpers speak of.
+ * @param {{ owns?: boolean, roomLive?: boolean }} [options]
+ * @returns {{sess: any, emit: (e: any) => void, live: (...events: Partial<FeedEvent>[]) => void,
+ *   seed: (...events: Partial<FeedEvent>[]) => void, stopped: () => boolean, chimes: () => number,
+ *   calls: string[]}} The stand-in session (with a `bumps` log), a way to
+ *   publish a session event, a live batch and a silent one of the conversation's
+ *   root desk (a sub-thread's with `desk`), whether the manager stopped
+ *   listening, the chimes played, and the room's calls as `conv:detail`.
  */
-function attentionHarness(convId) {
+function attentionHarness(convId, { owns = true, roomLive = false } = {}) {
   /** @type {((e: any) => void)[]} */
   const listeners = [];
-  const conv = {
-    id: convId,
-    processing: false,
-    completedTurns: 0,
-    llmState: { isConversationProcessing: () => conv.processing },
-    rootMessageThread: { items: /** @type {any[]} */ ([]) },
-    isAwaitingApproval: Conversation.prototype.isAwaitingApproval,
-  };
   const sess = {
-    conversations: new Map([[convId, conv]]),
+    conversations: new Map(),
     /** @type {string|null} */
     visibleConversationId: null,
     /** @type {string[]} */
     bumps: [],
-    onLLMStatusChange() { /* the doc feed alone is enough to drive both edges */ },
     subscribe(/** @type {(e: any) => void} */ fn) { listeners.push(fn); },
     bumpConversation(/** @type {string} */ id) { sess.bumps.push(id); },
   };
-  initAttention(/** @type {any} */ (sess));
+  /** @type {import('../../js/services/sonic/activity-feed.js').ActivityListener|null} */
+  let feed = null;
+  let off = false;
+  let chimes = 0;
+  /** @type {string[]} */
+  const calls = [];
+  initAttention(/** @type {any} */ (sess), {
+    listen: (l) => {
+      feed = l;
+      return () => { off = true; };
+    },
+    owner: { chimes: owns },
+    chime: () => { chimes++; },
+    call: (conv, detail) => {
+      calls.push(`${conv}:${detail}`);
+      return roomLive;
+    },
+  });
+  let t = 0;
+  /**
+   * @param {boolean} silent
+   * @param {boolean} reset
+   * @param {Partial<FeedEvent>[]} events
+   */
+  const send = (silent, reset, events) => {
+    const evs = /** @type {FeedEvent[]} */ (events.map((ev) => ({ t: ++t, desk: convId, conv: convId, ...ev })));
+    feed?.onBatch({ reset, silent, events: evs });
+  };
+  send(true, true, []);
   const emit = (/** @type {any} */ e) => {
     for (const fn of listeners) fn(e);
   };
-  const tick = () => emit({ type: 'conversation:changed', data: { conversationId: convId } });
-  return { conv, sess, tick, emit };
+  return {
+    sess,
+    emit,
+    live: (...events) => send(false, false, events),
+    seed: (...events) => send(true, false, events),
+    stopped: () => off,
+    chimes: () => chimes,
+    calls,
+  };
 }
-
-// A thread whose single tool-action is parked on an approval.
-/** @type {any[]} */
-const awaitingItems = [{ get: (/** @type {string} */ k) => ({ type: 'tool-action', state: 'pending' }[k]) }];
 
 /**
  * @returns {Promise<{passed: number, failed: number, errors: string[]}>} Aggregated test results.
@@ -202,7 +232,7 @@ export async function runTests() {
   setNotifyEnabled(false);
   // The edge cases run the real alert path rather than flashForTest, so silence
   // the chime for the duration too.
-  setSoundEnabled(false);
+  saveAttentionPrefs({ soundMode: 'off' });
 
   try {
     // The attention prefs are machine preferences: a remote viewer's sound
@@ -214,11 +244,11 @@ export async function runTests() {
       const ownKey = 'juggler-attention@viewer';
       const wasOwn = localStorage.getItem(ownKey);
       try {
-        setSoundEnabled(true);
-        assert(JSON.parse(localStorage.getItem(ownKey) || 'null')?.sound === true,
+        saveAttentionPrefs({ soundMode: 'chimes' });
+        assert(JSON.parse(localStorage.getItem(ownKey) || 'null')?.soundMode === 'chimes',
           'a remote viewer\u2019s choice must be stored under its own key, not shared through settings.json');
-        setSoundEnabled(false);
-        assert(getAttentionPrefs().sound === false, 'and read back from there');
+        saveAttentionPrefs({ soundMode: 'off' });
+        assert(getAttentionPrefs().soundMode === 'off', 'and read back from there');
       } finally {
         if (wasMode === undefined) delete root.dataset.windowMode;
         else root.dataset.windowMode = wasMode;
@@ -359,115 +389,193 @@ export async function runTests() {
     });
 
     // ── What a bump is FOR: the edges, not the churn ──────────────────────
-    await run('a running turn’s own writes move nothing; coming to rest floats the tab once', () => {
+    await run('a running turn’s own activity moves nothing; coming to rest floats the tab once', () => {
       const convId = 'conv_bump_stream';
       flags.push(convId);
-      const { conv, sess, tick } = attentionHarness(convId);
+      const { sess, live } = attentionHarness(convId);
 
-      tick(); // first observation seeds the baselines — never an edge
-      conv.processing = true;
-      // The firehose: a streaming message rewrites its content several times a
-      // second, and every write reaches this feed. The list must not move.
-      for (let i = 0; i < 8; i++) tick();
-      assert(sess.bumps.length === 0, `mid-turn writes must not reorder tabs — got ${sess.bumps.length} bumps`);
+      live({ e: 'phase', v: 'preparing' });
+      // The churn: a streaming turn's flow and tool calls arrive several times a
+      // second, and none of them may move the list.
+      for (let i = 0; i < 8; i++) live({ e: 'flow', tps: 40 + i });
+      live({ e: 'tool.start', id: 'a', cat: 'read' }, { e: 'tool.end', id: 'a', ok: true });
+      assert(sess.bumps.length === 0, `mid-turn activity must not reorder tabs — got ${sess.bumps.length} bumps`);
 
-      conv.completedTurns = 1;
-      conv.processing = false;
-      tick();
+      live({ e: 'turn', result: 'done' });
       assert(sess.bumps.join() === convId, `the finished turn must float its tab — got [${sess.bumps.join()}]`);
 
-      tick();
-      tick();
+      live({ e: 'phase', v: 'idle' });
       assert(sess.bumps.length === 1, 'a conversation at rest must not keep bumping');
     });
 
-    await run('parking on an approval floats the tab mid-turn', () => {
+    await run('parking on an approval floats the tab mid-turn; a second one while it waits does not', () => {
       const convId = 'conv_bump_await';
       flags.push(convId);
-      const { conv, sess, tick } = attentionHarness(convId);
+      const { sess, live } = attentionHarness(convId);
 
-      conv.processing = true;
-      tick(); // seeded while busy, with nothing awaiting
+      live({ e: 'phase', v: 'preparing' });
       assert(sess.bumps.length === 0, 'precondition: a busy conversation has not bumped');
 
-      conv.rootMessageThread.items = awaitingItems;
-      tick();
+      live({ e: 'waiting', id: 'w1', kind: 'approval' });
       assert(sess.bumps.join() === convId, `an approval parking must float its tab — got [${sess.bumps.join()}]`);
+      live({ e: 'waiting', id: 'w2', kind: 'approval', desk: `${convId}/t1` });
+      assert(sess.bumps.length === 1, 'a second call parking while one already waits is no new edge');
+      live({ e: 'waiting.clear', id: 'w1' }, { e: 'waiting.clear', id: 'w2' });
+      live({ e: 'waiting', id: 'w3', kind: 'question' });
+      assert(sess.bumps.length === 2, 'once nothing waits, the next call to park is news again');
+    });
+
+    // The point of reading the server's feed: a conversation this window has
+    // never loaded — a background tab never opened — alerts like any other.
+    await run('a conversation this window never loaded alerts when a call parks in a sub-thread', () => {
+      const convId = 'conv_unloaded_wait';
+      flags.push(convId);
+      const { sess, live } = attentionHarness(convId);
+      const before = __attention.alertsFor(convId);
+      assert(!sess.conversations.has(convId), 'precondition: the window holds nothing of it');
+
+      live({ e: 'desk.start', desk: `${convId}/t1`, parent: convId }, { e: 'phase', v: 'preparing', desk: `${convId}/t1` });
+      live({ e: 'waiting', id: 'w1', kind: 'approval', desk: `${convId}/t1` });
+      assert(__attention.alertsFor(convId) === before + 1,
+        `expected one alert for the parked call — got ${__attention.alertsFor(convId) - before}`);
+      assert(__attention.isFlagged(convId), 'the conversation must be flagged');
+    });
+
+    await run('what a silent batch describes was already going on: no alert, but its baseline counts', () => {
+      const convId = 'conv_seeded_wait';
+      flags.push(convId);
+      const { sess, live, seed } = attentionHarness(convId);
+      const before = __attention.alertsFor(convId);
+
+      seed({ e: 'phase', v: 'preparing' }, { e: 'waiting', id: 'w1', kind: 'approval' });
+      assert(__attention.alertsFor(convId) === before && sess.bumps.length === 0, 'a seed must not alert or bump');
+      live({ e: 'waiting', id: 'w2', kind: 'approval' });
+      assert(__attention.alertsFor(convId) === before, 'a call parking beside one already waiting is no new edge');
+      live({ e: 'waiting.clear', id: 'w1' }, { e: 'waiting.clear', id: 'w2' }, { e: 'turn', result: 'done' });
+      assert(__attention.alertsFor(convId) === before + 1, 'the turn ending after it is news');
+    });
+
+    await run('the conversation\u2019s end takes its flag with it', () => {
+      const convId = 'conv_ended';
+      const { live } = attentionHarness(convId);
+      live({ e: 'turn', result: 'done' });
+      assert(__attention.isFlagged(convId), 'precondition: flagged');
+      live({ e: 'desk.end' });
+      assert(!__attention.isFlagged(convId), 'a removed conversation must not stay flagged');
     });
 
     await run('the conversation on screen floats too, without alerting', () => {
       const convId = 'conv_bump_watched';
-      const { conv, sess, tick } = attentionHarness(convId);
+      const { sess, live } = attentionHarness(convId);
       sess.visibleConversationId = convId;
       __attention.setFocusedForTest(true);
       try {
-        tick();
         // This conversation's own tally, not the window-wide count: the manager
-        // alerts for every conversation in a session, and lanes share one.
+        // alerts for every conversation in a project, and lanes share one.
         const alerts = __attention.alertsFor(convId);
-        conv.completedTurns = 1;
-        tick();
+        const edges = __attention.edgesFor(convId);
+        live({ e: 'phase', v: 'preparing' });
+        live({ e: 'turn', result: 'done' });
         assert(sess.bumps.join() === convId, `the watched conversation’s tab must float too — got [${sess.bumps.join()}]`);
+        assert(__attention.edgesFor(convId) === edges + 1, 'the edge must still be heard');
         assert(__attention.alertsFor(convId) === alerts, 'the conversation being watched must not raise an alert');
       } finally {
         __attention.setFocusedForTest(null);
       }
     });
 
+    // Every window of a project hears the same feed, so every one reaches the
+    // same alert: the one that owns the project's sound chimes, and every one
+    // flags its tab.
+    await run('only the window that owns the sound chimes; every window flags', () => {
+      saveAttentionPrefs({ soundMode: 'chimes' });
+      try {
+        const heard = 'conv_owner_chimes';
+        const unheard = 'conv_other_window';
+        flags.push(heard, unheard);
+        const owner = attentionHarness(heard, { owns: true });
+        owner.live({ e: 'turn', result: 'done' });
+        assert(owner.chimes() === 1, `the owner chimed ${owner.chimes()} times`);
+        const other = attentionHarness(unheard, { owns: false });
+        other.live({ e: 'turn', result: 'done' });
+        assert(other.chimes() === 0, `a window that does not own the sound chimed ${other.chimes()} times`);
+        assert(__attention.isFlagged(unheard), 'a window that does not own the sound must still flag the tab');
+      } finally {
+        saveAttentionPrefs({ soundMode: 'off' });
+      }
+    });
+
+    // In Soundtrack mode an alert is a cue in the room, in the voice of the set
+    // playing, and the chime stands in when there is no room to hear it: one
+    // still loading, one switched off after faults, a connection down.
+    await run('in Soundtrack mode an alert calls in the room, and chimes when the room cannot', () => {
+      saveAttentionPrefs({ soundMode: 'soundtrack' });
+      try {
+        const called = 'conv_room_call';
+        const fallen = 'conv_room_down';
+        flags.push(called, fallen);
+        const room = attentionHarness(called, { roomLive: true });
+        room.live({ e: 'desk.start', desk: `${called}/t1`, parent: called }, { e: 'waiting', id: 'w1', kind: 'question', desk: `${called}/t1` });
+        room.live({ e: 'waiting.clear', id: 'w1', desk: `${called}/t1` }, { e: 'turn', result: 'failed' });
+        assert(room.calls.join() === `${called}:question,${called}:failed`, `the room was asked for [${room.calls.join()}]`);
+        assert(room.chimes() === 0, `the room took the call and the chime played too (${room.chimes()})`);
+        const none = attentionHarness(fallen, { roomLive: false });
+        none.live({ e: 'turn', result: 'done' });
+        assert(none.chimes() === 1, `with no room to hear it the alert chimed ${none.chimes()} times`);
+      } finally {
+        saveAttentionPrefs({ soundMode: 'off' });
+      }
+    });
+
+    await run('initialising again stops the listening it replaces', () => {
+      const first = attentionHarness('conv_reinit_a');
+      attentionHarness('conv_reinit_b');
+      assert(first.stopped(), 'the earlier feed listener was left running');
+    });
+
     // ── The excuse for a turn that sent the user away ─────────────────────
-    // The counter bump and the idle frame are separate observations, landing in
-    // either order; the excuse must cover the rest whichever comes first.
-    for (const idleFirst of [false, true]) {
-      await run(`a followed focus request excuses its turn’s rest (${idleFirst ? 'idle' : 'counter'} first); the next turn alerts`, () => {
-        const convId = idleFirst ? 'conv_excuse_idle' : 'conv_excuse_count';
-        flags.push(convId);
-        const { conv, tick, emit } = attentionHarness(convId);
-        conv.processing = true;
-        tick(); // seeded mid-turn
-        const before = __attention.alertsFor(convId);
-        emit({ type: 'conversation:focus-followed', data: { id: 'conv_elsewhere', from: convId } });
-
-        if (idleFirst) {
-          conv.processing = false;
-          tick();
-          conv.completedTurns = 1;
-          tick();
-        } else {
-          conv.completedTurns = 1;
-          tick();
-          conv.processing = false;
-          tick();
-        }
-        assert(__attention.alertsFor(convId) === before,
-          `the turn that sent the user away must not alert when it rests — got ${__attention.alertsFor(convId) - before}`);
-
-        conv.processing = true;
-        tick();
-        conv.completedTurns = 2;
-        conv.processing = false;
-        tick();
-        assert(__attention.alertsFor(convId) === before + 1,
-          `the next turn's rest is news — expected one alert, got ${__attention.alertsFor(convId) - before}`);
-      });
-    }
-
-    await run('a rest that never bumps the counter does not carry its excuse into the next turn', () => {
-      const convId = 'conv_excuse_nobump';
+    await run('a followed focus request excuses its turn’s rest; the next turn alerts', () => {
+      const convId = 'conv_excuse';
       flags.push(convId);
-      const { conv, tick, emit } = attentionHarness(convId);
-      conv.processing = true;
-      tick();
+      const { live, emit } = attentionHarness(convId);
+      live({ e: 'phase', v: 'streaming' });
       const before = __attention.alertsFor(convId);
       emit({ type: 'conversation:focus-followed', data: { id: 'conv_elsewhere', from: convId } });
-      conv.processing = false;
-      tick(); // came to rest with no completed turn to excuse
-      conv.processing = true;
-      tick(); // the next turn starts
-      conv.completedTurns = 1;
-      conv.processing = false;
-      tick();
+
+      live({ e: 'turn', result: 'done' });
+      assert(__attention.alertsFor(convId) === before,
+        `the turn that sent the user away must not alert when it rests — got ${__attention.alertsFor(convId) - before}`);
+      assert(__attention.edgesFor(convId) > 0, 'precondition: the rest was heard');
+
+      live({ e: 'phase', v: 'preparing' });
+      live({ e: 'turn', result: 'done' });
+      assert(__attention.alertsFor(convId) === before + 1,
+        `the next turn's rest is news — expected one alert, got ${__attention.alertsFor(convId) - before}`);
+    });
+
+    await run('a rest that ends no turn does not carry its excuse into the next turn', () => {
+      const convId = 'conv_excuse_nobump';
+      flags.push(convId);
+      const { live, emit } = attentionHarness(convId);
+      live({ e: 'phase', v: 'streaming' });
+      const before = __attention.alertsFor(convId);
+      emit({ type: 'conversation:focus-followed', data: { id: 'conv_elsewhere', from: convId } });
+      live({ e: 'phase', v: 'idle' }); // came to rest with no turn ended: a pause
+      live({ e: 'phase', v: 'preparing' }); // the next turn starts
+      live({ e: 'turn', result: 'done' });
       assert(__attention.alertsFor(convId) === before + 1,
         `the next turn's rest must alert — got ${__attention.alertsFor(convId) - before}`);
+    });
+
+    await run('a focus request from a conversation at rest excuses nothing', () => {
+      const convId = 'conv_excuse_idle';
+      flags.push(convId);
+      const { live, emit } = attentionHarness(convId);
+      const before = __attention.alertsFor(convId);
+      emit({ type: 'conversation:focus-followed', data: { id: 'conv_elsewhere', from: convId } });
+      live({ e: 'phase', v: 'preparing' });
+      live({ e: 'turn', result: 'done' });
+      assert(__attention.alertsFor(convId) === before + 1, 'an excuse taken at rest swallowed the next turn');
     });
   } finally {
     // Restore every pref touched and drop the mounted tabs. The prefs live in
@@ -475,7 +583,7 @@ export async function runTests() {
     // needsExclusiveRun.
     setTabHighlightEnabled(prefs.tabHighlight);
     setTabReorderEnabled(prefs.tabReorder);
-    setSoundEnabled(prefs.sound);
+    saveAttentionPrefs({ soundMode: prefs.soundMode });
     for (const tab of tabs) {
       const id = tab.dataset.conversationId;
       if (id) __attention.clearForTest(id);

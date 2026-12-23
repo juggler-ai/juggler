@@ -156,37 +156,7 @@ export function walkThreads(items, callback) {
  * @returns {boolean} True if any descendant tool-action is pending approval.
  */
 export function hasPendingApprovalInTree(items) {
-  return anyPendingApproval(items, true);
-}
-
-/**
- * The narrower sibling of {@link hasPendingApprovalInTree}: whether a subtree
- * contains a tool-action that is parked AND has nobody but the user left to
- * resolve it — i.e. no strategy reviewer currently has it in hand.
- *
- * A parked call a strategy's `onToolPending` reviewer is still working on may
- * yet be approved without the user ever seeing it, so it is not (yet) something
- * to interrupt them about. This is the question the attention alert asks, as
- * opposed to the highlight, which marks everything parked.
- * @param {unknown} items - Items to
- *   search (plain JS array or Y.Array).
- * @returns {boolean} True if any descendant tool-action is parked with no
- *   review in flight.
- */
-export function hasUnattendedPendingApprovalInTree(items) {
-  return anyPendingApproval(items, false);
-}
-
-/**
- * Whether a tool-action's `reviewStatus` says a strategy reviewer is in flight
- * for it. The field is a Y.Map in the doc and a plain object in the fixtures
- * that stand in for one, so read it both ways.
- * @param {ItemView} item - A tool-action item (Y.Map or plain).
- * @returns {boolean} True while a review is running on this call.
- * @private
- */
-function isUnderReview(item) {
-  return !!itemField(item.get('reviewStatus'), 'busy');
+  return firstPendingApproval(items) !== null;
 }
 
 /**
@@ -198,30 +168,16 @@ function isUnderReview(item) {
  * @returns {string|null} The approval's itemId, or null when nothing is parked.
  */
 export function findFirstPendingApprovalId(items) {
-  return firstPendingApproval(items, true)?.get('itemId') ?? null;
-}
-
-/**
- * Shared walk behind the two pending-approval predicates.
- * @param {unknown} items - Items to search.
- * @param {boolean} countUnderReview - Whether a parked call a strategy reviewer
- *   currently has in hand counts.
- * @returns {boolean} True if any descendant tool-action qualifies.
- * @private
- */
-function anyPendingApproval(items, countUnderReview) {
-  return firstPendingApproval(items, countUnderReview) !== null;
+  return firstPendingApproval(items)?.get('itemId') ?? null;
 }
 
 /**
  * The first descendant tool-action awaiting approval, depth-first.
  * @param {unknown} items - Items to search.
- * @param {boolean} countUnderReview - Whether a parked call a strategy reviewer
- *   currently has in hand counts.
- * @returns {ItemView|null} The qualifying tool-action item, or null.
+ * @returns {ItemView|null} The tool-action item, or null.
  * @private
  */
-function firstPendingApproval(items, countUnderReview) {
+function firstPendingApproval(items) {
   for (const item of arrayItems(items)) {
     if (!isItemView(item)) continue;
     const type = item.get('type');
@@ -229,15 +185,13 @@ function firstPendingApproval(items, countUnderReview) {
       const state = item.get('state');
       // 'awaiting_approval' is a legacy/defensive alias for PENDING that some
       // callers still stamp; treat it as pending here too.
-      if (state === TOOL_STATES.PENDING || state === 'awaiting_approval') {
-        if (countUnderReview || !isUnderReview(item)) return item;
-      }
+      if (state === TOOL_STATES.PENDING || state === 'awaiting_approval') return item;
     } else if (type === MESSAGE_TYPES.PROVIDER_ASK) {
       // A question a provider put to the user mid-turn: nobody but the user
       // can answer it.
       if (item.get('state') === TOOL_STATES.PENDING) return item;
     } else if (type === 'thread') {
-      const found = firstPendingApproval(item.get('items'), countUnderReview);
+      const found = firstPendingApproval(item.get('items'));
       if (found) return found;
     }
   }

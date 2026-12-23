@@ -595,6 +595,7 @@ func (r *run) finishStrategyRun() {
 
 		r.storeState(StateIdle)
 		r.releaseLLM(r.t.thread.itemID)
+		r.activityHints.noteOutcome(r.t.thread.itemID, activityOutcomePaused)
 		r.sendStatus("idle", "")
 		r.t.processingStartedAt.Store(0)
 		r.t.approvalWaitStartedAt.Store(0)
@@ -606,6 +607,9 @@ func (r *run) finishStrategyRun() {
 
 	wasCancelled := r.loadState() == StateCancelling
 	completedThreadID := r.t.thread.itemID // capture before clearing
+	if wasCancelled {
+		r.activityHints.noteOutcome(completedThreadID, activityOutcomeCancelled)
+	}
 
 	// The run this loop just ran is over: record how it came out. This is
 	// the completion signal a parked caller waits on, and the source of the
@@ -868,6 +872,7 @@ func (r *run) callLLMWithRetry(req json.RawMessage) (*LLMResponse, error) {
 		r.log.Info("Retryable LLM error (%v), retrying in %v (attempt %d/%d, %v of %v budget spent)",
 			err, wait.Round(time.Millisecond), attempt+1, attempts, r.t.retrySpent.Round(time.Second), MaxLLMRetryWindow)
 
+		r.activityHints.noteRetry(r.t.thread.itemID, time.Now().Add(wait))
 		r.sendRetryingStatus(rErr.retryStatus(attempt+1, attempts, r.t.retrySpent))
 		r.batcher.Flush()
 

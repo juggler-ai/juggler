@@ -223,33 +223,30 @@ app-container {
     left: 1.125rem;
 }
 
-/* Notification Sounds (bell) Button — inline SVG bell (inherits the shared
-   header icon sizing/colour). When sounds are off, a diagonal slash crosses the
-   bell and the icon dims, so the "sounds off" state reads at a glance. The
-   .bell-slash span is the slash; it's invisible until .is-muted. */
-.bell-button .bell-slash {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: 1.5rem;
-    height: 0.125rem;
-    background-color: var(--text-secondary);
-    transform: translate(-50%, -50%) rotate(-45deg);
-    transform-origin: center;
-    opacity: 0;
-    pointer-events: none;
+/* Sounds (bell) Button — opens the menu of sound modes. The button carries a
+   glyph per mode and shows the one in force (`data-mode`): a dimmed, crossed
+   bell for no sound, the bell for chimes, a note sending out waves for
+   Soundtrack. Each paints like any other header icon. */
+:where(.bell-button:not([data-mode="off"])) .bell-glyph:where([data-mode="off"]),
+:where(.bell-button:not([data-mode="chimes"])) .bell-glyph:where([data-mode="chimes"]),
+:where(.bell-button:not([data-mode="soundtrack"])) .bell-glyph:where([data-mode="soundtrack"]) {
+    display: none;
 }
 
-.bell-button.is-muted svg {
+/* While the Soundscape Lab plays, in any window, live Soundtrack is muted: the
+   note dims and is crossed, as the bell is for no sound — on the button, and on
+   the copy the sound menu's Unmute row shows. Every other copy of the note (the
+   menu's soundscape rows) is uncrossed. */
+.bell-glyph-mute {
+    display: none;
+}
+
+:where(.bell-button[data-lab-muted], .mode-menu__glyph[data-lab-muted]) .bell-glyph-mute {
+    display: inline;
+}
+
+:where(.bell-button[data-lab-muted], .mode-menu__glyph[data-lab-muted]) .bell-glyph-note {
     opacity: 0.5;
-}
-
-.bell-button.is-muted .bell-slash {
-    opacity: 1;
-}
-
-.bell-button.is-muted:hover .bell-slash {
-    background-color: var(--text-primary);
 }
 
 /* Transcript Detail Button — opens the menu of transcript modes. The button

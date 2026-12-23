@@ -158,6 +158,24 @@ func TestExtensionsSearchBackendOnly(t *testing.T) {
 		[]string{"/extensions/juggler-core/search-backends/acme-backend.js"})
 }
 
+// TestExtensionsSoundscapeOnly pins that a soundscape is a capability in its own
+// right: an extension that ships nothing but a set must load, not be rejected
+// as providing nothing, and its sets must be served.
+func TestExtensionsSoundscapeOnly(t *testing.T) {
+	manifest := `{
+	  "id":"@you/bells","name":"bells","version":"1.0.0","engineApi":"^1.0.0",
+	  "provides":{"soundscapes":["sounds/*-soundscape.js"]}
+	}`
+	fsys := coreFS(manifest, "1.0.0")
+	fsys["extensions/juggler-core/sounds/bells-soundscape.js"] = &fstest.MapFile{Data: []byte("//")}
+	ext := loadOne(t, fsys)
+	if ext.Error != "" {
+		t.Fatalf("unexpected error: %s", ext.Error)
+	}
+	assertURLs(t, "soundscapes", ext.Capabilities.Soundscapes,
+		[]string{"/extensions/juggler-core/sounds/bells-soundscape.js"})
+}
+
 // TestExtensionsSystemPromptPresetsOnly pins that identity presets are a
 // capability in their own right — an extension that ships nothing but presets
 // must load — and that the server serves them parsed, ids namespaced by the
@@ -668,5 +686,46 @@ func TestExtensionsReloadUnwiredRefuses(t *testing.T) {
 	api.HandleReload(rec, httptest.NewRequest(http.MethodPost, "/api/extensions/reload", nil))
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusServiceUnavailable)
+	}
+}
+
+func TestBuiltinExtensionURLEpoch(t *testing.T) {
+	// Served from disk, an edited built-in is re-imported only if its URLs
+	// change: ES module identity is keyed by URL. The epoch rides in the
+	// extension's own directory segment, so a relative import that climbs out
+	// of the extension (into web/js) still resolves to the one URL the host
+	// loaded it at, and no host module is instantiated twice. At epoch 0 the
+	// URLs are the canonical ones the browser harness imports built-ins at.
+	api := NewExtensionsAPI(builtinOnlyFS(), "", "")
+	urls := func() string {
+		ext := findExt(runHandler(t, api), "@juggler/core")
+		if ext == nil {
+			t.Fatal("@juggler/core not discovered")
+		}
+		return strings.Join(ext.Capabilities.ContextItems, " ")
+	}
+	const canonical = "/extensions/juggler-core/context-items/"
+	if got := urls(); !strings.Contains(got, canonical) || strings.Contains(got, "@e") {
+		t.Errorf("before any bump the URLs are %q, want the canonical %s…", got, canonical)
+	}
+
+	api.BumpBuiltinEpoch()
+	got := urls()
+	if !strings.Contains(got, "/extensions/juggler-core@e1/context-items/") {
+		t.Fatalf("after a bump the URLs are %q, want the epoch in the extension's segment", got)
+	}
+	if user := api.UserExtensionURLPrefix(); user != UserExtensionURLBase+"e0/" {
+		t.Errorf("a built-in bump moved the user prefix to %q", user)
+	}
+
+	for _, c := range []struct{ in, want string }{
+		{"/extensions/juggler-core@e1/pins/a.js", "/extensions/juggler-core/pins/a.js"},
+		{"extensions/juggler-core@e12/a.js", "extensions/juggler-core/a.js"},
+		{"/extensions/juggler-core/pins/a.js", "/extensions/juggler-core/pins/a.js"},
+		{"/js/services/x@e1/a.js", "/js/services/x@e1/a.js"},
+	} {
+		if out := TrimBuiltinExtEpoch(c.in); out != c.want {
+			t.Errorf("TrimBuiltinExtEpoch(%q) = %q, want %q", c.in, out, c.want)
+		}
 	}
 }

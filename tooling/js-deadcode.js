@@ -246,6 +246,16 @@ const DYNAMIC_IMPORTS = [
     why: 'the SDK worker twins sdk-worker-twins.json lists',
   },
   {
+    file: 'web/js-tests/unit-tests/soundscape-conformance-test.js', expr: 'prefix + path',
+    targets: (tree) => tree.manifestModules(true).filter((f) => f.endsWith('-conformance-test.js')), names: ['SOUNDSCAPE'],
+    why: 'each shipped soundscape\'s `<id>-conformance` suite, which /api/test/extension-tests lists from the manifests, read for the soundscape it checks',
+  },
+  {
+    file: 'web/js-tests/unit-tests/soundscape-kit-test.js', expr: 'url',
+    targets: [], names: '*',
+    why: 'a blob URL of the example in soundscape-kit.js\'s header, made at run time: never a module of this tree',
+  },
+  {
     file: 'web/js-tests/utilities/test-scorer.js', expr: 'modulePath',
     targets: (tree) => benchmarkTestModules(tree.root), names: ['runTests'],
     why: 'the scoring.test_module a benchmark task (tests/benchmarks/tasks) names for unit_test or integration_test scoring',

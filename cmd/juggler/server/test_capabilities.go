@@ -36,4 +36,8 @@ type testCapabilities struct {
 	// (js-tests/utilities/app-test-mode.js), which drives a pool slot and
 	// publishes the hooks the harness reads from a hosted shell.
 	harnessPage bool
+	// fixedBuiltins leaves the built-in extensions unwatched when they are served
+	// from disk: the harness imports them at their canonical URLs, and an edit
+	// made while a suite runs must not reload every lane under a new epoch.
+	fixedBuiltins bool
 }

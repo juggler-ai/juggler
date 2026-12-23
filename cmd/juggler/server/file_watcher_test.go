@@ -215,3 +215,52 @@ func TestHandleReloadExtensions(t *testing.T) {
 		t.Fatal("no plugin-changed broadcast after reload")
 	}
 }
+
+// TestBuiltinEditBustsBuiltinEpoch covers a change under web/extensions served
+// from disk: it must move the built-in extensions' URL epoch (or the reload
+// re-runs the cached built-in modules and the edit never plays) and announce
+// plugin-changed, while leaving the user extensions' epoch alone.
+func TestBuiltinEditBustsBuiltinEpoch(t *testing.T) {
+	s := &Server{
+		router:        mux.NewRouter(),
+		staticVersion: "test",
+		serverAPIs: serverAPIs{extensionsAPI: handlers.NewExtensionsAPI(fstest.MapFS{
+			"extensions/core/juggler.extension.json":             {Data: []byte(`{"id": "@juggler/core", "name": "Core", "version": "1.0.0", "engineApi": "^1.0.0", "provides": {"contextItems": ["context-items/*-context-item.js"]}}`)},
+			"extensions/core/context-items/read-context-item.js": {Data: []byte("//")},
+			"sdk/version.js": {Data: []byte("export const ENGINE_API_VERSION = '1.0.0';")},
+		}, t.TempDir(), t.TempDir())},
+		wsFleet: wsFleet{hub: newClientHub()},
+	}
+	builtinURL := func() string {
+		for _, ext := range s.extensionsAPI.List() {
+			if ext.Manifest.ID == "@juggler/core" && len(ext.Capabilities.ContextItems) == 1 {
+				return ext.Capabilities.ContextItems[0]
+			}
+		}
+		t.Fatal("@juggler/core and its one context item not discovered")
+		return ""
+	}
+	before := builtinURL()
+	client := testRoleClient("v1", ClientRoleViewer, "local")
+	s.hub.register(client)
+	nextClientsCount(t, client) // drain the join notification
+	userBefore := s.extensionsAPI.UserExtensionURLPrefix()
+
+	s.broadcastPluginChanged(filepath.FromSlash("/web/extensions/juggler-core/sounds/orrery-soundscape.js"), false, true)
+
+	if after := builtinURL(); after == before {
+		t.Errorf("built-in URL still %q after a built-in edit — the module cache would replay stale code", after)
+	}
+	if after := s.extensionsAPI.UserExtensionURLPrefix(); after != userBefore {
+		t.Errorf("a built-in edit moved the user prefix from %q to %q", userBefore, after)
+	}
+	select {
+	case msg := <-client.send:
+		m, ok := frameMap(msg.json)
+		if !ok || m["type"] != "plugin-changed" {
+			t.Errorf("broadcast = %v, want plugin-changed", msg.json)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("no plugin-changed broadcast after a built-in edit")
+	}
+}

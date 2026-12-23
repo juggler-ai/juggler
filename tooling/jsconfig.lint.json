@@ -49,7 +49,6 @@
     "../web/js-tests/unit-tests/cache-miss-warning-test.js", // 16
     "../web/js-tests/unit-tests/cancel-settle-test.js", // 1
     "../web/js-tests/unit-tests/capability-name-readers-test.js", // 5
-    "../web/js-tests/unit-tests/chime-recovery-test.js", // 1
     "../web/js-tests/unit-tests/click-select-holds-place-test.js", // 5
     "../web/js-tests/unit-tests/clipboard-test.js", // 21
     "../web/js-tests/unit-tests/column-fit-test.js", // 13

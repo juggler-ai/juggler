@@ -66,6 +66,8 @@
 				"app-container",
 				"app-main",
 				"bell-button",
+				"bell-glyph-mute",
+				"bell-glyph-note",
 				"col-resize-handle",
 				"column-container",
 				"column-viewport",
@@ -289,6 +291,28 @@
 			"owns": [
 				"--field-*",
 				"field-input*"
+			]
+		},
+		{
+			"file": "patterns/rotary.css",
+			"layer": "patterns",
+			"owns": [
+				"--rotary-*",
+				"rotary*"
+			]
+		},
+		{
+			"file": "patterns/menu-select.css",
+			"layer": "patterns",
+			"owns": [
+				"menu-select*"
+			]
+		},
+		{
+			"file": "patterns/segmented.css",
+			"layer": "patterns",
+			"owns": [
+				"segmented*"
 			]
 		},
 		{
@@ -698,11 +722,13 @@
 			]
 		},
 		{
-			"file": "components/transcript-menu.css",
+			"file": "components/mode-menu.css",
 			"layer": "components",
 			"owns": [
-				"tool-grouping-menu",
-				"tool-grouping-menu__*"
+				"mode-menu",
+				"mode-menu__*",
+				"sound-menu",
+				"tool-grouping-menu"
 			]
 		},
 		{
@@ -910,6 +936,10 @@
 	],
 	"$public": "The host's styling API for extensions and the SDK: the only web/css classes code under web/extensions may set or style (lint-css-arch extension-styling; README ▸ Extensions). Each entry says what an extension uses it for. A class not covered here is the host's to rename.",
 	"public": [
+		{
+			"pattern": "segmented*",
+			"why": "README ▸ Pickers and segmented controls: the track, its buttons and the compact size"
+		},
 		{
 			"pattern": "btn",
 			"why": "README ▸ Buttons: the app button, its sizes and roles"

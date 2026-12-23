@@ -213,6 +213,14 @@ type ConversationWorker struct {
 	attentionIndex *attentionIndex
 	// attentionPublished is what was last published to attentionIndex.
 	attentionPublished attentionPublication
+	// activityIndex is the Manager's activity index this worker publishes its
+	// activity deltas to (activity_feed.go), set before Start; nil for a worker
+	// built without a Manager.
+	activityIndex *activityIndex
+	// activity turns the worker's looks at its doc into deltas. Actor only.
+	activity activityTracker
+	// activityHints is what runs note about themselves for the activity feed.
+	activityHints *activityHints
 
 	done    chan struct{}
 	stopped chan struct{}
@@ -396,8 +404,9 @@ func NewConversationWorker(conversationID, authorID string) *ConversationWorker 
 		liveness:       newLivenessClock(),
 		// Unbounded, order-preserving intake, its pump's lifetime tied to the
 		// worker's; Send enqueues here so it never drops.
-		inbox:        newWorkerInbox(done),
-		workingEvery: workingNoticeInterval,
+		inbox:         newWorkerInbox(done),
+		workingEvery:  workingNoticeInterval,
+		activityHints: newActivityHints(),
 
 		strategyHookTimeout:   defaultStrategyHookTimeout,
 		retryBackoffLimit:     defaultRetryBackoffLimit,

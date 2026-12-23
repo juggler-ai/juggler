@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strings"
 
+	"juggler/cmd/juggler/server/handlers"
 	"juggler/web"
 )
 
@@ -30,6 +31,8 @@ var workerSDKImports = map[string]string{
 	"juggler/workspace-provider":     "/sdk/workspace-provider.js",
 	"juggler/hook-type":              "/sdk/hook-type.js",
 	"juggler/search-backend":         "/sdk/search-backend.js",
+	"juggler/soundscape":             "/sdk/soundscape.js",
+	"juggler/soundscape-kit":         "/sdk/soundscape-kit.js",
 	"juggler/file-source":            "/sdk/file-source.js",
 	"juggler/ops":                    "/sdk/ops.js",
 	"juggler/sandbox":                "/sdk/sandbox.js",
@@ -105,7 +108,7 @@ func (s *Server) readWorkerModule(moduleURL string) ([]byte, error) {
 		return os.ReadFile(filepath.Join(userDir, filepath.FromSlash(rel)))
 	}
 
-	return s.assets.read(path, web.Files)
+	return s.assets.read(handlers.TrimBuiltinExtEpoch(path), web.Files)
 }
 
 // userExtEpochRe matches the leading reload-epoch segment ("e12/") of a
@@ -137,6 +140,25 @@ func stripUserExtEpoch(h http.Handler) http.Handler {
 		if u.RawPath != "" {
 			u.RawPath = trimUserExtEpoch(u.RawPath)
 		}
+		r2.URL = &u
+		h.ServeHTTP(w, &r2)
+	})
+}
+
+// stripBuiltinExtEpoch wraps h so a built-in extension URL's reload epoch
+// (handlers.TrimBuiltinExtEpoch) is removed from the request path before the
+// file server resolves it against web/ on disk.
+func stripBuiltinExtEpoch(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		trimmed := handlers.TrimBuiltinExtEpoch(r.URL.Path)
+		if trimmed == r.URL.Path {
+			h.ServeHTTP(w, r)
+			return
+		}
+		r2 := *r
+		u := *r.URL
+		u.Path = trimmed
+		u.RawPath = ""
 		r2.URL = &u
 		h.ServeHTTP(w, &r2)
 	})

@@ -10,23 +10,25 @@ the current release). The project follows semantic versioning.
 - First-run setup spots Ollama or LM Studio and says what's left to start them
 - Fixed a failed bin or delete hiding a conversation that still exists
 - Quiet transcript mode folds each turn's work away, leaving messages and answers
-- Fixed GitHub pin's Refresh leaving an open run's jobs out of date
-- Fixed a typed message sometimes vanishing when switching conversations
-- Git History: crowded rows wrap to two lines, keeping every tag and the message
-- Fixed Running tasks pin's graphs restarting whenever another pin was shown
+- Soundtrack: hear your agents working as ambient sound; turn it on from the bell
 - Fixed Claude Sonnet 5.6 failing every request when thinking is set to off
 - Fixed grep and symbol search being several times slower than needed on Windows
 - Fixed images never reaching GLM-5.4, GLM-5.3 Flash and GPT Daybreak models
+- Gemini Helium supported, with its five thinking levels from minimal to xhigh
+- Git History: crowded rows wrap to two lines, keeping every tag and the message
+- Fixed GitHub pin's Refresh leaving an open run's jobs out of date
+- New conversations warn when project memory is large, and say how to trim it
 - Attaching an image for a model that can't see images now says so
+- Fixed a typed message sometimes vanishing when switching conversations
+- Fixed Running tasks pin's graphs restarting whenever another pin was shown
 - Says when macOS blocks Juggler from the local network, with a link to fix it
 - New conversations offer a large Help button in place of rotating tips
-- Gemini Helium supported, with its five thinking levels from minimal to xhigh
 - ACP agents ask permission in the conversation, see images and resume after restarts
-- New conversations warn when project memory is large, and say how to trim it
 - The agent is told when project memory grows past 40,000 characters
 - Fixed project memory facts being saved with their date twice
 - Fixed closed pinboard windows reopening at launch in windows on a paired server
 - Fixed a project's window sometimes stuck on "Opening…", mostly on remote servers
+- Alerts now sound for conversations whose tabs haven't been opened yet
 
 ## [0.9.0] - 2026-12-21
 

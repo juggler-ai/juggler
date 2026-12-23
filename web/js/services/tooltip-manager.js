@@ -11,6 +11,9 @@
  * already present across the markup, so no element needs to change. On hover the
  * native `title` is stashed away (suppressing the OS tooltip) and restored on
  * leave, keeping the attribute the source of truth for accessibility tools.
+ * The browser shows the native tooltip of the nearest element that still has a
+ * title, so the titles of the anchor's ancestors (a titled row around a titled
+ * button) are held back too while the anchor is adopted.
  *
  * One delegated listener at the document root handles every current and future
  * titled element (dynamically-rendered nodes included). A single reused surface
@@ -78,6 +81,13 @@ class TooltipManager {
      * @private
      */
     this._stash = new WeakMap();
+    /**
+     * Titled ancestors of the current anchor, with the titles held back from
+     * them so the browser has none to fall back on.
+     * @type {{ el: Element, text: string }[]}
+     * @private
+     */
+    this._hushed = [];
     /** @private */
     this._installed = false;
   }
@@ -239,6 +249,14 @@ class TooltipManager {
       anchor.removeAttribute('title');
       anchor.setAttribute('data-has-tooltip', '');
     }
+    // With the anchor's own title gone, the browser would show the nearest
+    // titled ancestor's instead.
+    for (let el = anchor.parentElement; el; el = el.parentElement) {
+      const above = el.getAttribute('title');
+      if (above === null) continue;
+      this._hushed.push({ el, text: above });
+      el.removeAttribute('title');
+    }
 
     const now = typeof performance !== 'undefined' ? performance.now() : 0;
     if (now - this._lastHide < WARM_WINDOW) {
@@ -278,6 +296,10 @@ class TooltipManager {
       this._stash.delete(anchor);
     }
     anchor.removeAttribute('data-has-tooltip');
+    // Its ancestors' titles come back by the same rule.
+    for (const { el, text: above } of this._hushed.splice(0)) {
+      if (!el.hasAttribute('title')) el.setAttribute('title', above);
+    }
   }
 
   /**

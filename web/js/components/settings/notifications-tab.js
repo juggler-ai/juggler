@@ -9,18 +9,41 @@
 //   warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the LICENSE file or
 //   <https://www.gnu.org/licenses/agpl-3.0.html> for full terms.
 
+import { setNotifyEnabled, previewChime } from '../../utils/attention-manager.js';
 import {
   getAttentionPrefs,
-  setSoundEnabled,
-  setNotifyEnabled,
+  setSoundMode,
   setChimeParam,
   resetChimeParams,
   randomizeChimeParams,
-  previewChime,
+  setSoundtrackPrefs,
+  SOUND_MODES,
   ATTENTION_PREFS_EVENT,
-} from '../../utils/attention-manager.js';
+} from '../../utils/attention-prefs.js';
 import { chimePatterns, chimeSounds } from '../../utils/chime-synth.js';
-import { t } from '../../../sdk/lib/i18n.js';
+import { unlockAudio } from '../../utils/audio-engine.js';
+import { availableSoundscapes, resolveSoundscape } from '../../services/sonic/soundscapes.js';
+import { startPreview, stopPreview, setPreviewVolume, isPreviewing } from '../../services/sonic/preview.js';
+import { labPort } from '../../services/sonic/lab-port.js';
+import { liveMute } from '../../services/sonic/live-mute.js';
+import { buildSelectRow } from './appearance-tab.js';
+import { createRotary } from '../rotary.js';
+import { t, translator } from '../../../sdk/lib/i18n.js';
+import { SOUND_PURPOSES } from '../../../sdk/soundscape.js';
+
+/** The sounds Settings asks you to know: the ones that ask something of you, by purpose id. */
+const SOUNDS_TO_KNOW = Object.freeze(['call-question', 'call-approval', 'done', 'failed']);
+
+/**
+ * A sound mode's name in the Sounds menu.
+ * @param {import('../../utils/attention-prefs.js').SoundMode} mode - The mode.
+ * @returns {string} Its name, in the UI language.
+ */
+function soundModeLabel(mode) {
+  if (mode === 'chimes') return t('Chimes');
+  if (mode === 'soundtrack') return t('Soundtrack');
+  return t('No sound');
+}
 
 /** Numbers the toggle rows' checkbox ids, which must be unique per document. */
 let toggleRowCount = 0;
@@ -74,12 +97,16 @@ export function buildToggleRow(name, description, checked, onChange) {
 }
 
 /**
- * Notifications tab: this machine's attention prefs (sound, notify) with abstract
- * rotary controls for the chime voice. What a conversation's tab may do to get
- * noticed is on the Conversations tab (conversations-tab.js). All values
- * are read synchronously from the attention-manager's cache, so it renders
- * eagerly with no server fetch, and keeps its controls in sync with the header bell via
- * ATTENTION_PREFS_EVENT.
+ * Notifications tab: this machine's attention prefs. First the Sounds menu —
+ * no sound, chimes, or Soundtrack, the same choice as the header bell's menu —
+ * then the chime's voice (also what plays in Soundtrack mode when the room can't be
+ * heard), Soundtrack's soundscape, volume and Preview
+ * (services/sonic/soundtrack.js), the Sounds to know with the way to the
+ * Soundscape Lab, and the out-of-app signal switch. What a
+ * conversation's tab may do to get noticed is on the Conversations tab
+ * (conversations-tab.js). All values are read synchronously from the prefs
+ * cache, so it renders eagerly with no server fetch, and keeps its controls in
+ * sync with the header bell via ATTENTION_PREFS_EVENT.
  */
 export class NotificationsTab {
   /**
@@ -108,19 +135,28 @@ export class NotificationsTab {
   }
 
   /**
-   * Element disconnected: drop the prefs listener. connect() takes it again.
+   * Element disconnected: drop the prefs listeners and stop a playing ambient
+   * preview. connect() takes the listeners again.
    */
   dispose() {
+    this._unlisten();
+    stopPreview();
+  }
+
+  /**
+   * Drop the prefs listeners.
+   * @private
+   */
+  _unlisten() {
     this._attentionPrefsOff?.();
     this._attentionPrefsOff = null;
   }
 
   /**
-   * Render the Notifications tab: this machine's attention prefs (sound,
-   * notify) and abstract rotary controls for the chime voice. Reads initial values from {@link getAttentionPrefs} (cached, no
-   * server fetch) and keeps every control in sync with prefs changed elsewhere
-   * via {@link ATTENTION_PREFS_EVENT} — so the sound toggle and the header bell
-   * always reflect the same `sound` pref.
+   * Render the Notifications tab. Reads initial values from
+   * {@link getAttentionPrefs} (cached, no server fetch) and keeps every control
+   * in sync with prefs changed elsewhere via {@link ATTENTION_PREFS_EVENT} — so
+   * the Sounds menu and the header bell always show the same mode.
    * @private
    */
   renderNotificationsForm() {
@@ -130,21 +166,36 @@ export class NotificationsTab {
 
     container.innerHTML = '';
 
+    // ── What this machine hears ───────────────────────────────────────
+    // The same pref the header bell's menu sets; either follows the other
+    // through ATTENTION_PREFS_EVENT.
+    const modeRow = buildSelectRow({
+      id: 'notifications-sound-mode',
+      name: t('Sounds'),
+      description: t('What this computer plays when agents work or need you. One window plays at a time. Also set from the header bell.'),
+      options: SOUND_MODES.map((mode) => ({ value: mode, label: soundModeLabel(mode) })),
+      value: prefs.soundMode,
+    });
+    modeRow.select.addEventListener('change', () => {
+      // Choosing what to hear wins over the Soundscape Lab's mute, in any window.
+      liveMute().requestRelease();
+      setSoundMode(/** @type {import('../../utils/attention-prefs.js').SoundMode} */ (modeRow.select.value));
+    });
+    container.appendChild(modeRow.row);
+
+    // ── Chime voice controls (abstract, 0..1) ──────────────────────────
+    const chimeRow = this._buildChimeControlsRow(prefs.chime);
+    container.appendChild(chimeRow.row);
+
+    // ── Soundtrack: the soundscape, its volume, a preview ───────────────
+    const soundtrack = this._buildSoundtrackRow(container);
+    const toKnow = this._buildSoundsToKnowRow(container);
+
     // The conversation's tab in the bar ALWAYS flashes when it needs you — that's
     // not a setting. This toggle governs only the extra out-of-app signal, which
     // differs by mode: a Dock-icon bounce in the desktop app, or a marker on this
     // browser tab's title in a browser. The copy names whichever one applies.
     const desktopApp = document.documentElement.dataset.windowMode === '1';
-
-    // ── On/off toggles ────────────────────────────────────────────────
-    // The sound toggle is the same `sound` pref the header bell drives; flipping
-    // either updates the other live via ATTENTION_PREFS_EVENT.
-    const soundRow = buildToggleRow(
-      t('Play notification sounds'),
-      t('Chime when a conversation you’re not viewing needs you. Also toggled by the header bell.'),
-      prefs.sound,
-      (on) => setSoundEnabled(on),
-    );
     const notifyRow = buildToggleRow(
       desktopApp ? t('Bounce the Dock icon') : t('Flash the browser tab'),
       desktopApp
@@ -153,26 +204,200 @@ export class NotificationsTab {
       prefs.notify,
       (on) => setNotifyEnabled(on),
     );
-    container.appendChild(soundRow.row);
     container.appendChild(notifyRow.row);
-
-    // ── Chime voice controls (abstract, 0..1) ──────────────────────────
-    const chimeRow = this._buildChimeControlsRow(prefs.chime);
-    container.appendChild(chimeRow.row);
 
     // Keep this tab's controls in sync when prefs change elsewhere (the header
     // bell, or another open settings panel). The listener writes to the controls
     // this render drew, so a render replaces it.
-    this.dispose();
+    this._unlisten();
     this._onAttentionPrefs = () => {
       const p = getAttentionPrefs();
-      soundRow.input.checked = p.sound;
+      modeRow.select.value = p.soundMode;
       notifyRow.input.checked = p.notify;
       chimeRow.controls.pattern.setValue(p.chime.pattern);
       chimeRow.controls.sound.setValue(p.chime.sound);
       chimeRow.controls.volume.setValue(p.chime.volume);
+      soundtrack.sync(p);
+      toKnow.sync();
     };
     this.connect();
+  }
+
+  /**
+   * Build Soundtrack's row: a soundscape menu, a volume rotary, and a Preview
+   * button that plays a scripted turn (and stops it). The Preview plays in any
+   * sound mode, so a soundscape can be heard before Soundtrack is chosen.
+   * @param {Element} container - Where to append it.
+   * @returns {{sync: (p: import('../../utils/attention-prefs.js').AttentionPrefs) => void}} Re-syncs the controls.
+   * @private
+   */
+  _buildSoundtrackRow(container) {
+    const prefs = getAttentionPrefs().soundtrack;
+    const soundscapes = availableSoundscapes();
+    const chosen = resolveSoundscape(prefs.soundscape, soundscapes);
+
+    const row = document.createElement('div');
+    row.className = 'settings-group provider-field chime-controls-field';
+    const info = document.createElement('div');
+    info.className = 'provider-info';
+    const name = document.createElement('div');
+    name.className = 'provider-name';
+    name.textContent = t('Soundtrack');
+    const desc = document.createElement('div');
+    desc.className = 'provider-description';
+    desc.textContent = t('Quiet music that follows what your agents are doing, with a call when one needs you. Preview plays a short made-up turn.');
+    info.appendChild(name);
+    info.appendChild(desc);
+
+    const ctrl = document.createElement('div');
+    ctrl.className = 'provider-control chime-controls';
+    const menus = document.createElement('div');
+    menus.className = 'chime-menus';
+    const soundscapeMenu = this._buildChimeSelect(t('Soundscape'), soundscapes.map((s) => ({ id: s.key, name: s.name })), chosen?.key ?? '', (v) => {
+      liveMute().requestRelease();
+      setSoundtrackPrefs({ soundscape: v });
+      if (isPreviewing()) play();
+    });
+    soundscapeMenu.select.disabled = soundscapes.length === 0;
+    menus.appendChild(soundscapeMenu.el);
+    ctrl.appendChild(menus);
+
+    const actions = document.createElement('div');
+    actions.className = 'chime-actions';
+    const volume = createRotary({ label: t('Volume'), value: prefs.volume, onInput: (v) => {
+      setSoundtrackPrefs({ volume: v });
+      setPreviewVolume(v);
+    } });
+    actions.appendChild(volume.element);
+
+    const previewBtn = document.createElement('button');
+    previewBtn.type = 'button';
+    previewBtn.className = 'btn btn-sm btn-primary chime-preview-btn';
+    previewBtn.disabled = soundscapes.length === 0;
+    const label = () => { previewBtn.textContent = isPreviewing() ? t('Stop') : t('Preview'); };
+    // Play the chosen soundscape from the start.
+    const play = () => {
+      const p = getAttentionPrefs().soundtrack;
+      const chosenNow = resolveSoundscape(p.soundscape, availableSoundscapes());
+      if (!chosenNow) return;
+      startPreview({ SoundscapeClass: chosenNow.SoundscapeClass, soundscapeId: chosenNow.key, volume: p.volume, onEnd: label });
+      label();
+    };
+    previewBtn.addEventListener('click', () => {
+      unlockAudio();
+      if (isPreviewing()) stopPreview();
+      else play();
+      label();
+    });
+    label();
+    actions.appendChild(previewBtn);
+
+    // The Soundscape Lab, on the chosen soundscape. Not where there is no lab (the sessions page).
+    const lab = labPort();
+    if (lab?.canOpen() && soundscapes.length > 0) {
+      const labBtn = document.createElement('button');
+      labBtn.type = 'button';
+      labBtn.className = 'btn btn-sm btn-secondary';
+      labBtn.textContent = t('Soundscape Lab');
+      labBtn.title = t('Hear every sound the soundscape makes and what each means, or tune one');
+      labBtn.addEventListener('click', () => {
+        const choice = resolveSoundscape(getAttentionPrefs().soundtrack.soundscape, availableSoundscapes());
+        lab.open(choice ? { soundscape: choice.key } : {});
+        /** @type {{close?: () => void}} */ (/** @type {unknown} */ (this.host)).close?.();
+      });
+      actions.appendChild(labBtn);
+    }
+    ctrl.appendChild(actions);
+
+    row.appendChild(info);
+    row.appendChild(ctrl);
+    container.appendChild(row);
+
+    return {
+      sync: (p) => {
+        soundscapeMenu.setValue(resolveSoundscape(p.soundtrack.soundscape, availableSoundscapes())?.key ?? '');
+        volume.setValue(p.soundtrack.volume);
+      },
+    };
+  }
+
+  /**
+   * Build Sounds to know: the few sounds of the chosen soundscape you must act
+   * on, one play button each, played alone through the Soundscape Lab; and the
+   * way to the lab's Explore, for every other sound. Nothing is drawn where no
+   * soundscape loads or there is no lab (the sessions page).
+   * @param {Element} container - Where to append it.
+   * @returns {{sync: () => void}} Re-reads the chosen soundscape's own labels.
+   * @private
+   */
+  _buildSoundsToKnowRow(container) {
+    const lab = labPort();
+    if (!lab || availableSoundscapes().length === 0) return { sync: () => {} };
+    const chosen = () => resolveSoundscape(getAttentionPrefs().soundtrack.soundscape, availableSoundscapes());
+
+    const row = document.createElement('div');
+    row.className = 'settings-group provider-field chime-controls-field';
+    const info = document.createElement('div');
+    info.className = 'provider-info';
+    const name = document.createElement('div');
+    name.className = 'provider-name';
+    name.textContent = t('Sounds to know');
+    const desc = document.createElement('div');
+    desc.className = 'provider-description';
+    desc.textContent = t('The sounds that ask something of you, in the chosen soundscape. Each plays alone.');
+    info.appendChild(name);
+    info.appendChild(desc);
+
+    const ctrl = document.createElement('div');
+    ctrl.className = 'provider-control chime-controls';
+    const actions = document.createElement('div');
+    actions.className = 'chime-actions';
+    /** @type {{button: HTMLButtonElement, purpose: import('juggler/soundscape').SoundPurpose}[]} */
+    const buttons = [];
+    for (const id of SOUNDS_TO_KNOW) {
+      const purpose = SOUND_PURPOSES.find((p) => p.id === id);
+      if (!purpose) continue;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn btn-sm btn-secondary';
+      button.textContent = t(purpose.name);
+      button.addEventListener('click', () => {
+        const choice = chosen();
+        if (!choice) return;
+        unlockAudio();
+        lab.hearOnce(choice, purpose);
+      });
+      buttons.push({ button, purpose });
+      actions.appendChild(button);
+    }
+    if (lab.canOpen()) {
+      const explore = document.createElement('button');
+      explore.type = 'button';
+      explore.className = 'btn btn-sm btn-ghost';
+      explore.textContent = t('Explore all the sounds →');
+      explore.addEventListener('click', () => {
+        const choice = chosen();
+        lab.open({ mode: 'explore', ...(choice ? { soundscape: choice.key } : {}) });
+        /** @type {{close?: () => void}} */ (/** @type {unknown} */ (this.host)).close?.();
+      });
+      actions.appendChild(explore);
+    }
+    ctrl.appendChild(actions);
+    row.appendChild(info);
+    row.appendChild(ctrl);
+    container.appendChild(row);
+
+    // Each button's tooltip says what the sound means, with the soundscape's own word for it.
+    const sync = () => {
+      const choice = chosen();
+      const own = translator(choice?.extensionId ?? '@juggler/core');
+      for (const { button, purpose } of buttons) {
+        const label = choice?.SoundscapeClass.MANIFEST?.sounds?.[purpose.id];
+        button.title = label ? t('{label}: {meaning}', { label: own(label), meaning: t(purpose.meaning) }) : t(purpose.meaning);
+      }
+    };
+    sync();
+    return { sync };
   }
 
   /**
@@ -193,7 +418,7 @@ export class NotificationsTab {
     name.textContent = t('Chime');
     const desc = document.createElement('div');
     desc.className = 'provider-description';
-    desc.textContent = t('Pick a pattern and sound, set the volume, and preview it.');
+    desc.textContent = t('Plays when a conversation needs you, and in Soundtrack mode when its call can’t be heard. Pick a pattern and sound, set the volume, and preview it.');
     info.appendChild(name);
     info.appendChild(desc);
 
@@ -218,8 +443,8 @@ export class NotificationsTab {
     // The volume rotary sits with the preview/reset buttons on the action row.
     const actions = document.createElement('div');
     actions.className = 'chime-actions';
-    const volume = this._buildChimeRotary(t('Volume'), chime.volume, (v) => setChimeParam('volume', v), () => previewChime());
-    actions.appendChild(volume.el);
+    const volume = createRotary({ label: t('Volume'), value: chime.volume, onInput: (v) => setChimeParam('volume', v), onRelease: () => previewChime() });
+    actions.appendChild(volume.element);
 
     const previewBtn = document.createElement('button');
     previewBtn.type = 'button';
@@ -297,106 +522,5 @@ export class NotificationsTab {
     wrap.appendChild(label);
     wrap.appendChild(select);
     return { el: wrap, select, setValue };
-  }
-
-  /**
-   * Build one drag-up/down rotary chime control.
-   * @param {string} name
-   * @param {number} value
-   * @param {(v: number) => void} onInput
-   * @param {() => void} onRelease
-   * @returns {{el: HTMLElement, input: HTMLInputElement, setValue: (v: number) => void}} The wrapper, hidden range input, and setter.
-   * @private
-   */
-  _buildChimeRotary(name, value, onInput, onRelease) {
-    const wrap = document.createElement('label');
-    wrap.className = 'chime-rotary';
-
-    const knob = document.createElement('span');
-    knob.className = 'chime-rotary-knob';
-    const outer = document.createElement('span');
-    outer.className = 'chime-rotary-outer';
-    const inner = document.createElement('span');
-    inner.className = 'chime-rotary-inner';
-    const tick = document.createElement('span');
-    tick.className = 'chime-rotary-tick';
-    knob.appendChild(outer);
-    knob.appendChild(inner);
-    knob.appendChild(tick);
-
-    const input = document.createElement('input');
-    input.type = 'range';
-    input.className = 'chime-rotary-input u-visually-hidden';
-    input.min = '0';
-    input.max = '1';
-    input.step = '0.01';
-    input.value = String(value);
-    input.setAttribute('aria-label', name);
-    input.setAttribute('orient', 'vertical');
-
-    const label = document.createElement('span');
-    label.className = 'chime-rotary-label';
-    label.textContent = name;
-
-    const setValue = (/** @type {number} */ v) => {
-      const clamped = Math.max(0, Math.min(1, v));
-      input.value = String(clamped);
-      knob.style.setProperty('--settings-chime-rotary-angle', `${120 + (clamped * 300)}deg`);
-    };
-
-    let dragStartY = 0;
-    let dragStartValue = 0;
-    let dragging = false;
-    /** @type {number | null} */
-    let activePointerId = null;
-
-    input.addEventListener('input', () => {
-      setValue(Number(input.value));
-      onInput(Number(input.value));
-    });
-
-    input.addEventListener('change', () => onRelease());
-
-    // The move/end listeners live on window, not the knob, so a drag keeps
-    // tracking the finger after it leaves the small dial — pointer capture is
-    // unreliable in the mobile WebView, so we don't depend on it to hold.
-    const onMove = (/** @type {PointerEvent} */ e) => {
-      if (e.pointerId !== activePointerId) return;
-      const dy = dragStartY - e.clientY;
-      if (Math.abs(dy) > 2) dragging = true;
-      const next = dragStartValue + (dy / 140);
-      setValue(next);
-      onInput(Number(input.value));
-    };
-    const endDrag = (/** @type {PointerEvent} */ e) => {
-      if (e.pointerId !== activePointerId) return;
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', endDrag);
-      window.removeEventListener('pointercancel', endDrag);
-      if (knob.hasPointerCapture(activePointerId)) knob.releasePointerCapture(activePointerId);
-      activePointerId = null;
-      if (e.type === 'pointercancel') return;
-      if (!dragging) input.focus();
-      onRelease();
-    };
-
-    knob.addEventListener('pointerdown', (e) => {
-      if (activePointerId !== null) return;
-      activePointerId = e.pointerId;
-      dragging = false;
-      dragStartY = e.clientY;
-      dragStartValue = Number(input.value);
-      try { knob.setPointerCapture(e.pointerId); } catch { /* capture is best-effort */ }
-      window.addEventListener('pointermove', onMove);
-      window.addEventListener('pointerup', endDrag);
-      window.addEventListener('pointercancel', endDrag);
-      e.preventDefault();
-    });
-
-    setValue(value);
-    wrap.appendChild(knob);
-    wrap.appendChild(input);
-    wrap.appendChild(label);
-    return { el: wrap, input, setValue };
   }
 }

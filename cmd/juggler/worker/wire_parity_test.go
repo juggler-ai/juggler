@@ -72,6 +72,7 @@ type wireManifest struct {
 			DiffData             []string `json:"diffData"`
 			BackgroundTask       []string `json:"backgroundTask"`
 			DroppedFile          []string `json:"droppedFile"`
+			ReviewStatus         []string `json:"reviewStatus"`
 			SystemPromptData     []string `json:"systemPromptData"`
 			ImportedFrom         []string `json:"importedFrom"`
 		} `json:"docKeys"`
@@ -643,6 +644,7 @@ func TestWireParityDocKeys(t *testing.T) {
 		"diffData":             keys.DiffData,
 		"backgroundTask":       keys.BackgroundTask,
 		"droppedFile":          keys.DroppedFile,
+		"reviewStatus":         keys.ReviewStatus,
 		"systemPromptData":     keys.SystemPromptData,
 		"importedFrom":         keys.ImportedFrom,
 	}

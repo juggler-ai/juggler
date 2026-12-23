@@ -83,13 +83,12 @@
  */
 
 import { formatDate, markForTranslation, translator } from 'juggler/i18n';
-import { contextMenuFor, copyToClipboard, createElement, createReviewPanel, errorText, openMenuAt } from 'juggler/ui';
+import { createMenuSelect, contextMenuFor, copyToClipboard, createElement, createReviewPanel, errorText, openMenuAt } from 'juggler/ui';
 import { createActions, menuRows } from './actions.js';
 import { createBusy } from './busy.js';
 import { inlineError } from './inline-error.js';
 import { graphCell } from './graph-cell.js';
 import { createHistoryList, LINE_PX, ROW_PX, TALL_PX } from './history-list.js';
-import { createMenuSelect } from './menu-select.js';
 import { chipIndex, detailActions, menuFor, scopeGroups, scopeQuery } from './history-model.js';
 import { icon } from './icons.js';
 import { measureMode } from './layout.js';
@@ -649,10 +648,10 @@ export function createHistoryPlace(host) {
   // when it is opened; the button needs only the fixed scopes and the one chosen.
   /**
    * @param {boolean} full - With every ref, rather than the fixed scopes alone.
-   * @returns {import('./menu-select.js').MenuChoice[]} The choices, grouped.
+   * @returns {import('juggler/ui').MenuChoice[]} The choices, grouped.
    */
   const scopeChoices = (full) => {
-    /** @type {import('./menu-select.js').MenuChoice[]} */
+    /** @type {import('juggler/ui').MenuChoice[]} */
     const choices = [];
     const groups = scopeGroups(state());
     for (const group of full ? groups : groups.slice(0, 1)) {

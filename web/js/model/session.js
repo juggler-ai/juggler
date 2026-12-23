@@ -24,7 +24,7 @@ import { isEngine } from '../../sdk/lib/client-role.js';
 import { extractErrorMessage } from '../../sdk/lib/error-utils.js';
 import { recordTape } from '../utils/event-tape.js';
 import { startActionTimer } from '../utils/slow-action.js';
-import { isTabReorderEnabled } from '../utils/attention-manager.js';
+import { isTabReorderEnabled } from '../utils/attention-prefs.js';
 import { approvePermittedPendingApprovals } from './conversation-tool-actions.js';
 import { isWorkspaceUsable, patchWorkspace, patchWorkspaceSettings, listWorkspaces, reorderWorkspaces } from '../services/workspaces.js';
 import { placeForNewConversation, placementForNewConversation, takesTheHead } from '../services/workspace-provisioning.js';

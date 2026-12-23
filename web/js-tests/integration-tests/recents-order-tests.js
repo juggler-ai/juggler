@@ -18,12 +18,15 @@
  * in just beneath them.
  *
  * The headless harness doesn't load app.js, so `initAttention(session)` — the
- * production wiring for that edge feed — is called by the tests that need it.
+ * production wiring for those edges, which come from the server's activity
+ * feed — is called by the tests that need it, which wait for the edge itself
+ * (`__attention.edgesFor`) before reading the order it moved.
  * @module integration-tests/recents-order-tests
  */
 
 import { textResponse, toolUseResponse } from '../utilities/integration-test-runner.js';
 import { initAttention, __attention } from '../../js/utils/attention-manager.js';
+import { waitFor } from '../utilities/test-helpers.js';
 
 /**
  * Return the live session order (top→bottom) restricted to THIS test's own
@@ -226,11 +229,11 @@ const turnEndBumpsWithBusyBarrierTest = {
     const [A, B, C, D] = own;
     const session = harness.innerHarness.session;
 
-    // Wire the edge feed, then seed its baseline for D while D is still
-    // mid-turn, so the completion below is read as an edge rather than as a
-    // first sighting.
+    // Wire the edge feed while D is still mid-turn, and let it take up the
+    // feed's picture, so the completion below is heard as news.
     initAttention(session);
-    session.events.notify('conversation:changed', { conversationId: D });
+    await __attention.whenListening();
+    const edges = __attention.edgesFor(D);
 
     // Release D first while A remains marked busy. Prevent A's tab from being the
     // visible conversation so the switch itself doesn't affect the order being
@@ -240,6 +243,7 @@ const turnEndBumpsWithBusyBarrierTest = {
     harness.innerHarness.switchConversation(D);
     harness.innerHarness.releaseMock();
     await harness.waitForTurnComplete();
+    await waitFor(() => __attention.edgesFor(D) > edges, `the feed's turn edge for ${D}`);
 
     const live = ownOrder(harness).live;
     const pos = (/** @type {string} */ id) => live.indexOf(id);
@@ -300,7 +304,8 @@ const streamingLeavesDraggedOrderTest = {
     const session = harness.innerHarness.session;
 
     initAttention(session);
-    session.events.notify('conversation:changed', { conversationId: D });
+    await __attention.whenListening();
+    const edges = __attention.edgesFor(D);
 
     // The user drags D below their other tabs while its turn is running. Moving
     // each of the others to sit immediately before D is the drag, expressed
@@ -321,6 +326,7 @@ const streamingLeavesDraggedOrderTest = {
     // Coming to rest is the edge that floats it.
     harness.innerHarness.releaseMock();
     await harness.waitForTurnComplete();
+    await waitFor(() => __attention.edgesFor(D) > edges, `the feed's turn edge for ${D}`);
     const settled = ownOrder(harness).live;
     const pos = (/** @type {string} */ id) => settled.indexOf(id);
     if (!(pos(D) < pos(A) && pos(D) < pos(B) && pos(D) < pos(C))) {

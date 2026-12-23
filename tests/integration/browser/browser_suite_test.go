@@ -558,6 +558,7 @@ func runOneBrowserTest(t *testing.T, srv testServerEntry) (abandoned bool) {
 		Details       string   `json:"details"`
 		Errors        []string `json:"errors"`
 		BudgetWarning string   `json:"budgetWarning"`
+		Notes         []string `json:"notes"`
 	}
 	if err := pollResultWhileProgressing(srv, name, &result); err != nil {
 		// A dead server makes the queue audit unanswerable, so the audit's own
@@ -574,6 +575,10 @@ func runOneBrowserTest(t *testing.T, srv testServerEntry) (abandoned bool) {
 		return true
 	}
 
+	// A suite's measurements, shown under -v whether it passed or not.
+	for _, note := range result.Notes {
+		t.Log(note)
+	}
 	if !result.Passed {
 		// The server's own account of the failure — fixture copies and deletes,
 		// engine reconnects — is in its server.log and nowhere else.

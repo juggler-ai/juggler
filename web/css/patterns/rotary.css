@@ -1,0 +1,127 @@
+/*
+ *     ▄▄ ▄▄ ▄▄  ▄▄▄▄  ▄▄▄▄ ▄▄    ▄▄▄▄▄ ▄▄▄▄
+ *     ██ ██ ██ ██ ▄▄ ██ ▄▄ ██    ██▄▄  ██▄█▄   Copyright (c) 2026 Julian Storer
+ *   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   AGPL-3.0-or-later - see LICENSE
+ */
+
+@layer patterns {
+/* The app's level control (js/components/rotary.js): a dial over a hidden range
+   input, turned by dragging up or down. Shared by Settings' volumes and the
+   Soundscape Lab's levels, so every level in the app is turned the same way.
+
+   `.rotary` stands the dial over its label; `.rotary-sm` is a compact dial
+   with its label and value beside it, for a row or a toolbar. The dial's
+   geometry is the custom properties on `.rotary-knob`; `--rotary-angle` is
+   set from JS as the value moves. */
+.rotary {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-6);
+    color: var(--text-primary);
+    font-size: var(--font-size-sm);
+    user-select: none;
+}
+
+.rotary-sm {
+    flex-direction: row;
+    gap: var(--space-8);
+    font-size: var(--font-size-xs);
+}
+
+.rotary-knob {
+    --rotary-angle: 120deg;
+    --rotary-colour: color-mix(in srgb, var(--text-primary) 65%, transparent);
+    --rotary-size: 3.4rem;
+    --rotary-ring: 0.16rem;
+    --rotary-inset: 0.5rem;
+
+    flex: none;
+    width: var(--rotary-size);
+    height: var(--rotary-size);
+    border-radius: 50%;
+    position: relative;
+    display: block;
+    cursor: var(--cursor-row-resize);
+
+    /* Claim the touch gesture so a vertical drag turns the dial instead of
+       scrolling the panel — without this the browser fires pointercancel the
+       moment a finger moves and the dial never responds to touch. */
+    touch-action: none;
+}
+
+.rotary-sm .rotary-knob {
+    --rotary-size: 1.75rem;
+    --rotary-ring: 0.125rem;
+    --rotary-inset: 0.3125rem;
+}
+
+.rotary:hover .rotary-knob {
+    --rotary-colour: var(--text-primary);
+}
+
+.rotary-outer {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: conic-gradient(from 210deg, var(--rotary-colour) 0 300deg, transparent 300deg 360deg);
+
+    /* Feather the inner edge across ~1px so the mask boundary gets antialiased.
+       Coincident stops (a hard cliff) rasterise without supersampling in Blink —
+       most visibly in the Windows WebView — leaving the inner circle jagged. */
+    mask: radial-gradient(farthest-side, transparent calc(100% - var(--rotary-ring)), var(--mask-opaque) calc(100% - var(--rotary-ring) + 0.0625rem));
+}
+
+.rotary-inner {
+    position: absolute;
+    inset: var(--rotary-inset);
+    border: var(--rotary-ring) solid var(--rotary-colour);
+    border-radius: 50%;
+}
+
+.rotary-tick {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: calc(var(--rotary-size) * 0.43);
+    height: var(--rotary-ring);
+    border-radius: var(--radius-pill);
+    background: var(--rotary-colour);
+    transform: translateY(-50%) rotate(var(--rotary-angle));
+    transform-origin: 0 50%;
+}
+
+.rotary-input {
+    pointer-events: none;
+}
+
+/* The input is the focus target but is invisible, so the ring it earns from the
+   keyboard is drawn on the knob, which is round and is the thing being turned. */
+.rotary:has(.rotary-input:focus-visible) .rotary-knob {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
+}
+
+.rotary-text {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+}
+
+.rotary-sm .rotary-text {
+    align-items: flex-start;
+}
+
+.rotary-label {
+    color: var(--text-secondary);
+    line-height: 1;
+}
+
+.rotary-value {
+    color: var(--text-primary);
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+}
+}

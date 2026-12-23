@@ -175,6 +175,9 @@ func (s *Server) startPluginWatcher() {
 	// user-command dirs does not.
 	watched := map[string]bool{}
 	extDirs := map[string]bool{}
+	// builtinDirs is the built-in extension tree, watched only when it is served
+	// from disk: an event there busts the built-in epoch instead.
+	builtinDirs := map[string]bool{}
 	total := 0
 	var awaited []*awaitedDir
 	for _, dir := range dirs {
@@ -186,7 +189,10 @@ func (s *Server) startPluginWatcher() {
 			continue
 		}
 		var ext map[string]bool
-		if dir.isExtension {
+		switch {
+		case dir.builtin:
+			ext = builtinDirs
+		case dir.isExtension:
 			ext = extDirs
 		}
 		n := addPluginTree(watcher, dir.path, watched, ext)
@@ -209,14 +215,16 @@ func (s *Server) startPluginWatcher() {
 		// timer per event (rather than Reset) keeps the fired-but-undrained case
 		// from delivering a stale tick.
 		var (
-			debounce    <-chan time.Time
-			timer       *time.Timer
-			pendingPath string
-			pendingExt  bool
+			debounce       <-chan time.Time
+			timer          *time.Timer
+			pendingPath    string
+			pendingExt     bool
+			pendingBuiltin bool
 		)
-		schedule := func(path string, isExt bool) {
+		schedule := func(path string, isExt, isBuiltin bool) {
 			pendingPath = path
 			pendingExt = pendingExt || isExt
+			pendingBuiltin = pendingBuiltin || isBuiltin
 			if timer != nil {
 				timer.Stop()
 			}
@@ -234,7 +242,7 @@ func (s *Server) startPluginWatcher() {
 						// The awaited directory appeared, perhaps already holding
 						// the file whose write made it: watch it and reload.
 						addPluginTree(watcher, arrived, watched, nil)
-						schedule(arrived, false)
+						schedule(arrived, false, false)
 					}
 					continue
 				}
@@ -244,24 +252,28 @@ func (s *Server) startPluginWatcher() {
 				}
 				action := classifyPluginEvent(event.Name, event.Op, isDir)
 				isExt := isExtensionEvent(event.Name, extDirs)
+				isBuiltin := isExtensionEvent(event.Name, builtinDirs)
 				// A freshly linked/added extension dir's files already exist, so
 				// start watching its subtree for subsequent edits.
 				if action.watchTree {
 					var ext map[string]bool
-					if isExt {
+					switch {
+					case isBuiltin:
+						ext = builtinDirs
+					case isExt:
 						ext = extDirs
 					}
 					addPluginTree(watcher, event.Name, watched, ext)
 				}
 				if action.broadcast {
-					schedule(event.Name, isExt)
+					schedule(event.Name, isExt, isBuiltin)
 				}
 
 			case <-debounce:
 				debounce, timer = nil, nil
 				jlog.Info("[PluginWatcher] Plugin changed: %s", pendingPath)
-				s.broadcastPluginChanged(pendingPath, pendingExt)
-				pendingPath, pendingExt = "", false
+				s.broadcastPluginChanged(pendingPath, pendingExt, pendingBuiltin)
+				pendingPath, pendingExt, pendingBuiltin = "", false, false
 
 			case err, ok := <-watcher.Errors:
 				if !ok {
@@ -280,10 +292,14 @@ func (s *Server) startPluginWatcher() {
 // registries. bustCache advances the extension URL epoch first, so the catalog
 // the clients refetch hands out URLs the JS module cache has never seen and the
 // edited file is actually re-imported — without it a reload re-runs the stale
-// module records and appears to do nothing.
-func (s *Server) broadcastPluginChanged(path string, bustCache bool) {
+// module records and appears to do nothing. bustBuiltin does the same for the
+// built-in extensions' epoch, when their on-disk tree changed.
+func (s *Server) broadcastPluginChanged(path string, bustCache, bustBuiltin bool) {
 	if bustCache && s.extensionsAPI != nil {
 		s.extensionsAPI.BumpEpoch()
+	}
+	if bustBuiltin && s.extensionsAPI != nil {
+		s.extensionsAPI.BumpBuiltinEpoch()
 	}
 	s.broadcastToAll(pluginChangedFrame{Type: framePluginChanged, Path: path})
 }
@@ -328,6 +344,12 @@ func (s *Server) pluginWatchDirs() []pluginWatchDir {
 		}
 	}
 	watch(core.UserHookDir(), false)
+	// Served from disk, the built-in extensions are code being worked on too:
+	// an edit reloads them as one to a user extension does. Not on a test
+	// server (testCapabilities.fixedBuiltins), and never created.
+	if dir := s.extensionsAPI.BuiltinExtensionDir(); dir != "" && !s.test.fixedBuiltins {
+		dirs = append(dirs, pluginWatchDir{path: dir, builtin: true})
+	}
 	return dirs
 }
 
@@ -337,6 +359,9 @@ func (s *Server) pluginWatchDirs() []pluginWatchDir {
 type pluginWatchDir struct {
 	path        string
 	isExtension bool
+	// builtin marks the built-in extension tree, served from disk: its edits
+	// bust the built-in epoch (ExtensionsAPI.BumpBuiltinEpoch).
+	builtin bool
 	// await marks a directory that does not exist and is not to be created:
 	// it is watched for from its nearest existing ancestor (awaitedDir).
 	await bool

@@ -329,8 +329,10 @@ export async function pickFile(title = '', dir = '') {
  * the browser decides where it goes. Either way the bytes go no further than
  * this machine: to the local host, or into a Blob.
  * @param {string} name - The suggested file name.
- * @param {string|Uint8Array<ArrayBuffer>} content - The file's contents: text, or raw bytes.
- * @param {string} [mime] - Its type, for a browser download.
+ * @param {string|Uint8Array<ArrayBuffer>|Blob} content - The file's contents: text, or
+ *   raw bytes, or bytes as a Blob, written exactly.
+ * @param {string} [mime] - Its type, for a browser download of text or raw bytes; a
+ *   Blob keeps its own.
  * @returns {Promise<string|null>} Where it went — the chosen path in the desktop
  *   app, the file name for a browser download — or null if the user cancelled.
  * @throws {Error} When the desktop host could not save it.
@@ -344,7 +346,7 @@ export async function saveFile(name, content, mime = 'text/plain') {
     if (!resp.ok) throw new Error(data?.error || `Save failed (${resp.status})`);
     return data && typeof data.path === 'string' && data.path ? data.path : null;
   }
-  const href = URL.createObjectURL(new Blob([content], { type: mime }));
+  const href = URL.createObjectURL(content instanceof Blob ? content : new Blob([content], { type: mime }));
   const link = document.createElement('a');
   link.href = href;
   link.download = name;

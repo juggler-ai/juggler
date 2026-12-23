@@ -11,6 +11,7 @@ import fileViewerRegistry from './file-viewer-registry.js';
 import workspaceProviderRegistry from './workspace-provider-registry.js';
 import hookRegistry from './hook-registry.js';
 import searchBackendRegistry from './search-backend-registry.js';
+import soundscapeRegistry from './soundscape-registry.js';
 import { resetExtensionsCache } from '../services/extensions.js';
 import { resetUserCommandsCache } from '../services/user-commands.js';
 import { resetUserHooksCache } from '../services/user-hooks.js';
@@ -194,6 +195,8 @@ export async function initAllRegistries() {
         // removed: their whole lifecycle is user-driven, and the engine resolves
         // a workspace from the session's row without asking whoever made it.
         workspaceProviderRegistry.init(),
+        // Soundscapes play where someone is listening; the engine never asks.
+        soundscapeRegistry.init(),
       );
     }
     // allSettled, then rethrow the first failure: a throw must not end the wait
@@ -298,6 +301,7 @@ export function collectFailedModules() {
     infoCardRegistry,
     pinboardItemRegistry,
     workspaceProviderRegistry,
+    soundscapeRegistry,
   ];
   for (const reg of registries) {
     for (const { path, error } of reg.getFailedModules()) {
@@ -362,6 +366,7 @@ async function resetAndReinitRegistries() {
     infoCardRegistry.reset();
     pinboardItemRegistry.reset();
     workspaceProviderRegistry.reset();
+    soundscapeRegistry.reset();
   }
   const hold = rebuildHoldForTests;
   rebuildHoldForTests = null;

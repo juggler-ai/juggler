@@ -3,8 +3,9 @@
 //   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   AGPL-3.0-or-later - see LICENSE
 
 /**
- * Unit tests for the text `UIEventManager` (`js/services/ui-event-manager.js`)
- * puts on screen: the header theme, bell and tool-grouping buttons' tooltips,
+ * Unit tests for `UIEventManager` (`js/services/ui-event-manager.js`): the bell's
+ * menu of sound modes, the Help shortcuts, and the text it puts on screen: the
+ * header theme, bell and tool-grouping buttons' tooltips, the bell's menu,
  * the "…" overflow menu's rows, the add-context-item menu (its `AI assistant
  * files` row, a capability's manifest name, the menu's own name) and the
  * notice adding the assistant files raises — all in the UI language.
@@ -24,6 +25,8 @@ import pinboardView from '../../js/services/pinboard-view.js';
 import pinboardItemRegistry from '../../js/registries/pinboard-item-registry.js';
 import { transcriptModePref } from '../../js/utils/tool-grouping-pref.js';
 import { isPseudoLocalized } from '../../sdk/lib/i18n.js';
+import { getSoundMode, saveAttentionPrefs } from '../../js/utils/attention-prefs.js';
+import { registerSettingsOpener } from '../../js/services/settings-launcher.js';
 
 const UIEventManager = uiEventManagerModule.default;
 
@@ -116,7 +119,13 @@ export async function runTests() {
         // The bell and tool-grouping buttons, in the state the pref holds.
         manager._setupBellButton();
         manager._setupToolGroupingButton();
-        collect('bell button', [host.querySelector('#bell-button')?.getAttribute('title') || '']);
+        const bellButton = /** @type {HTMLElement} */ (host.querySelector('#bell-button'));
+        collect('bell button', [bellButton.getAttribute('title') || '']);
+        bellButton.click();
+        const soundMenu = /** @type {HTMLElement} */ (document.querySelector('.sound-menu'));
+        assert(!!soundMenu, 'the bell did not open its menu');
+        collect('sound menu', shownStrings(soundMenu));
+        bellButton.click();
         collect(`tool-grouping button, ${transcriptModePref()}`,
           [host.querySelector('#tool-grouping-button')?.getAttribute('title') || '']);
         // Every mode's tooltip, without changing the real pref.
@@ -180,6 +189,57 @@ export async function runTests() {
     assert(raw.length === 0, `plain English under en-XA: ${JSON.stringify(raw)}`);
     const added = shown.find(([where]) => where === 'notice, 3 files');
     assert(!!added && added[1].includes('3'), `the added count must be in the notice, got ${JSON.stringify(added)}`);
+  });
+
+  await run('the bell opens a menu of sounds: a row sets the mode, the last opens Notifications settings', async () => {
+    const host = document.createElement('div');
+    host.innerHTML = '<button id="bell-button"></button>';
+    document.body.appendChild(host);
+    const before = getSoundMode();
+    saveAttentionPrefs({ soundMode: 'off' });
+    /** @type {Array<string|undefined>} */
+    const opened = [];
+    const restoreOpener = registerSettingsOpener((tab) => { opened.push(tab); });
+    const manager = /** @type {any} */ (
+      new UIEventManager({ onSendMessage: () => {}, onContextItemAction: async () => {} })
+    );
+    const bell = /** @type {HTMLElement} */ (host.querySelector('#bell-button'));
+    /** @returns {HTMLElement|null} The open menu of sounds, if any. */
+    const menu = () => document.querySelector('.sound-menu [role="menu"]');
+    try {
+      manager._setupBellButton();
+      assert(bell.getAttribute('aria-haspopup') === 'menu', 'the bell should say it opens a menu');
+      assert(bell.dataset.mode === 'off', `the bell should show the mode in force, got ${bell.dataset.mode}`);
+      bell.click();
+      const list = menu();
+      if (!list) throw new Error('the bell opened no menu');
+      assert(bell.getAttribute('aria-expanded') === 'true', 'the bell should say its menu is open');
+      const rows = /** @type {HTMLElement[]} */ (Array.from(list.querySelectorAll('[role="menuitemradio"]')));
+      assert(rows.map((r) => r.dataset.mode).join() === 'off,chimes,soundtrack',
+        `expected a row per mode, got ${rows.map((r) => r.dataset.mode).join()}`);
+      assert(rows.map((r) => r.getAttribute('aria-checked')).join() === 'true,false,false',
+        'the mode in force should be the checked row');
+      const soundtrack = rows[2];
+      if (!soundtrack) throw new Error('no Soundtrack row');
+      soundtrack.click();
+      assert(getSoundMode() === 'soundtrack', `choosing Soundtrack should set the mode, got ${getSoundMode()}`);
+      assert(bell.dataset.mode === 'soundtrack', 'the bell should show Soundtrack');
+      assert(!menu(), 'choosing a mode should close the menu');
+
+      bell.click();
+      const settings = /** @type {HTMLElement|null} */ (menu()?.querySelector('[role="menuitem"]') ?? null);
+      if (!settings) throw new Error('the menu has no settings row');
+      settings.click();
+      assert(JSON.stringify(opened) === JSON.stringify(['notifications']),
+        `the settings row should open the Notifications tab, got ${JSON.stringify(opened)}`);
+      assert(!menu(), 'the settings row should close the menu');
+    } finally {
+      manager.destroy();
+      document.querySelector('.sound-menu')?.remove();
+      host.remove();
+      restoreOpener();
+      saveAttentionPrefs({ soundMode: before });
+    }
   });
 
   await run('? opens the Help pin where it was left, and Mod+/ opens it on the shortcuts', async () => {

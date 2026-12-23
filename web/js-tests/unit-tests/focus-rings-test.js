@@ -179,8 +179,8 @@ export async function runTests() {
 
   // The rotary's focus target is a hidden range input, so the ring it would get
   // is invisible: the knob has to wear it instead.
-  check('the chime rotary rings its knob while its hidden input has keyboard focus', () => {
-    const ring = rules.filter(rule => /\.chime-rotary-input:focus-visible\).*\.chime-rotary-knob$/.test(rule.selectorText));
+  check('the rotary rings its knob while its hidden input has keyboard focus', () => {
+    const ring = rules.filter(rule => /\.rotary-input:focus-visible\).*\.rotary-knob$/.test(rule.selectorText));
     assert(ring.length === 1, `expected one rule ringing the knob, found ${ring.length}`);
     assert(ring[0].style.getPropertyValue('outline') === 'var(--focus-ring)',
       `outline is "${ring[0].style.getPropertyValue('outline')}"`);

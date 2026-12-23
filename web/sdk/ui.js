@@ -85,6 +85,16 @@ export { createReviewPanel } from '../js/components/review-panel.js';
 export { createFileView } from '../js/components/file-view.js';
 export { createPathInput } from '../js/components/path-input.js';
 
+// The app's level control: a dial dragged up or down, over a hidden range input
+export { createRotary } from '../js/components/rotary.js';
+
+// The app's picker: a field naming the choice, opening the app's own menu of
+// them rather than the platform's <select> list
+export { createMenuSelect } from '../js/components/menu-select.js';
+/** @typedef {import('../js/components/menu-select.js').MenuChoice} MenuChoice */
+/** @typedef {import('../js/components/menu-select.js').MenuSelect} MenuSelect */
+/** @typedef {import('../js/components/rotary.js').Rotary} Rotary */
+
 // Syntax highlighting (Prism-backed, safe fallback)
 export { highlightCode, highlightCodeLines, createHighlightedCode } from './lib/syntax-highlight.js';
 
@@ -144,6 +154,9 @@ export { copyToClipboard } from './lib/clipboard.js';
 
 // A link opened in the system browser from the desktop app, a new tab elsewhere
 export { openExternalURL } from './lib/window-control.js';
+
+// A file saved where the user chooses: the desktop app's Save dialog, a download elsewhere
+export { saveFile } from './lib/window-control.js';
 
 // What "reveal" is called on this platform (Finder, Explorer, file manager)
 export { revealLabel } from '../js/components/reveal-button.js';

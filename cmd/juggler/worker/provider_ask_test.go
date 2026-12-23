@@ -201,7 +201,7 @@ func TestPendingAskNeedsTheUser(t *testing.T) {
 		Type: ItemTypeProviderAsk, ItemID: "ask-1", State: StatePending, Data: data,
 		Timestamp: time.Now().Format(time.RFC3339),
 	})
-	e := w.attentionNow(attention.Entry{}, time.Now())
+	e := attentionNow(w, attention.Entry{}, time.Now())
 	if e.State != attention.Waiting || e.Wait != attention.Approval || e.Excerpt == "" {
 		t.Fatalf("attention = %+v, want waiting with what is asked", e)
 	}

@@ -54,12 +54,18 @@ import { openSettings } from './services/settings-launcher.js';
 import { COMMANDS_SETTINGS_TAB } from './services/command-manager-entry.js';
 import { startSetupWizard, ONBOARDING_DISMISSED_PREF } from './components/onboarding/setup-wizard.js';
 import { getUserPref, setUserPref, notifyPrefChanged } from './services/prefs.js';
+import { provideSoundscapes, soundscapeKey } from './services/sonic/soundscapes.js';
+import { startSoundtrack, refreshSoundtrack } from './services/sonic/soundtrack.js';
+import { hearOnce } from './services/sonic/lab.js';
+import { registerLabPort } from './services/sonic/lab-port.js';
+import { drawnConversationOrder } from './services/workspace-provisioning.js';
 import {
   reloadRegistries,
   initAllRegistries,
   collectFailedModules,
   newlyFailedModules,
   anyLocalConversationBusy,
+  REGISTRIES_RELOADED,
 } from './registries/reload-registries.js';
 import commandRegistry from './registries/command-registry.js';
 import actionExecutor from './services/action-executor.js';
@@ -73,6 +79,7 @@ import { registerConversationShortcuts } from './components/shortcut-bindings.js
 import { recordUsage } from './services/guidance/usage-signals.js';
 import { provideFeatureKnowledge, provideActionSupport, GUIDANCE_CHANGED_EVENT } from './services/guidance/nudge-engine.js';
 import pinboardItemRegistry from './registries/pinboard-item-registry.js';
+import soundscapeRegistry from './registries/soundscape-registry.js';
 import { whenRegistriesReady } from './registries/registry-ready.js';
 import { FEATURES } from './services/guidance/feature-catalogue.js';
 import { isFeatureKnown } from './services/guidance/feature-ranker.js';
@@ -651,6 +658,11 @@ class JugglerApp {
       // Alert (chime + tab flash + dock/tab notification) when a conversation needs
       // attention while unwatched.
       initAttention(session);
+
+      // Ambient activity sounds, while switched on: one window of the project
+      // plays them, with the conversations placed left to right as the
+      // sidebar draws them.
+      startSoundtrack(session, () => drawnConversationOrder(session));
 
       // Attach the conversation-level keyboard command handlers (new/bin/jump/
       // toggle-file-editing) and install the global shortcut dispatcher.
@@ -1318,6 +1330,26 @@ provideFeatureKnowledge((featureId) => isFeatureKnown(FEATURES, featureId, appHe
 // registries have loaded.
 provideActionSupport((action) => action.run !== 'open-help' || !!pinboardItemRegistry.getType('help'));
 void whenRegistriesReady().then(() => notifyPrefChanged(GUIDANCE_CHANGED_EVENT));
+// The soundscapes Settings offers for ambient activity sounds, read through the
+// registry when asked, so an extension switched on or off is seen.
+provideSoundscapes(() => soundscapeRegistry.getAll().map(({ id, class: SoundscapeClass }) => ({
+  key: soundscapeKey(soundscapeRegistry.getExtensionId(id), id),
+  name: SoundscapeClass.MANIFEST?.name ?? id,
+  SoundscapeClass,
+  extensionId: soundscapeRegistry.getExtensionId(id),
+  modulePath: soundscapeRegistry.getModulePath(id),
+})));
+// The soundscapes load with the registries; a window switched on before then
+// starts playing now. A reload may bring a new class under the same key (an
+// author's edit), which replaces the room.
+void whenRegistriesReady().then(refreshSoundtrack);
+document.addEventListener(REGISTRIES_RELOADED, refreshSoundtrack);
+// Settings' Sounds to know and its way to the Soundscape Lab.
+registerLabPort({
+  hearOnce,
+  canOpen: () => !!pinboardItemRegistry.getType('soundscape-lab'),
+  open: (config) => { void pinboardView.add('soundscape-lab', config, { asUse: false }); },
+});
 // It can change without the usage record changing.
 for (const name of [FEATURE_PROBES_CHANGED_EVENT, GUIDE_CHANGED_EVENT]) {
   window.addEventListener(name, () => notifyPrefChanged(GUIDANCE_CHANGED_EVENT));

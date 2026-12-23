@@ -10,8 +10,9 @@
  * instead. This popup gives them back as themselves: the folded controls are
  * moved into a strip at the top of the popup while it is open, and put back
  * where they were when it closes. So they keep their handlers, their state
- * (the theme's glyph, the bell's mute) and their tooltips, and pressing one
- * leaves the popup open — zoom is pressed again and again. The popup hangs off
+ * (the theme's glyph, the bell's mode) and their tooltips, and pressing one
+ * leaves the popup open — zoom is pressed again and again; the bell's menu
+ * opens over it. The popup hangs off
  * the button at every width, a phone's included, rather than becoming a sheet:
  * it is a handful of buttons, and is about the button it came from.
  *

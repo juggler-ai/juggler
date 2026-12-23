@@ -33,43 +33,57 @@ const askUserQuestionTool = "AskUserQuestion"
 // entry trails the conversation by at most that.
 const attentionMinGap = 250 * time.Millisecond
 
-// attentionNow is the conversation's attention at now, prev being what it was
-// last found to be: a turn already working keeps the time it was first seen,
-// and a state with no time of its own on record takes now.
-func (w *ConversationWorker) attentionNow(prev attention.Entry, now time.Time) attention.Entry {
-	var pending, lastRoot *ycrdt.YMap
-	var running bool
-	var e attention.Entry
-	w.doc.withYDoc(func() {
-		items := w.doc.getItems()
-		walkAllItems(items, "", func(m *ycrdt.YMap, _ string) bool {
-			if t := yMapString(m, keyType); (t == ItemTypeToolAction || t == ItemTypeProviderAsk) && yMapString(m, keyState) == StatePending {
-				pending = m
-				return true
-			}
-			return false
-		})
-		running = w.subtreeHasActiveRunLocked("")
-		if items != nil {
-			if n := int(items.GetLength()); n > 0 {
-				lastRoot, _ = items.Get(ycrdt.Number(n - 1)).(*ycrdt.YMap)
-			}
+// isPendingForUser is whether m is a tool call, or a provider's question, parked
+// in the pending state. Caller holds ycrdtMu.
+func isPendingForUser(m *ycrdt.YMap) bool {
+	t := yMapString(m, keyType)
+	return (t == ItemTypeToolAction || t == ItemTypeProviderAsk) && yMapString(m, keyState) == StatePending
+}
+
+// firstPendingLocked is the first pending tool call or provider question in
+// the item tree, nil for none. Caller holds ycrdtMu.
+func firstPendingLocked(items *ycrdt.YArray) *ycrdt.YMap {
+	var pending *ycrdt.YMap
+	walkAllItems(items, "", func(m *ycrdt.YMap, _ string) bool {
+		if isPendingForUser(m) {
+			pending = m
+			return true
 		}
-		switch {
-		case pending != nil:
-			e = pendingAttention(pending)
-		case running:
-			e = attention.Entry{State: attention.Working}
-		case lastRoot != nil && yMapString(lastRoot, keyType) == ItemTypeError:
-			text := yMapString(lastRoot, keySummary)
-			if text == "" {
-				text = yMapString(lastRoot, keyContent)
-			}
-			e = attention.Entry{State: attention.Failed, Since: itemTime(lastRoot), Excerpt: attention.Excerpt(text)}
-		default:
-			e = attention.Entry{State: attention.Idle}
-		}
+		return false
 	})
+	return pending
+}
+
+// attentionLocked is the conversation's attention, given the first pending
+// tool call in its item tree (nil for none), with no time settled for a state
+// that has none of its own on record (settleAttention). Caller holds ycrdtMu.
+func (w *ConversationWorker) attentionLocked(pending *ycrdt.YMap) attention.Entry {
+	if pending != nil {
+		return pendingAttention(pending)
+	}
+	if w.subtreeHasActiveRunLocked("") {
+		return attention.Entry{State: attention.Working}
+	}
+	var lastRoot *ycrdt.YMap
+	if items := w.doc.getItems(); items != nil {
+		if n := int(items.GetLength()); n > 0 {
+			lastRoot, _ = items.Get(ycrdt.Number(n - 1)).(*ycrdt.YMap)
+		}
+	}
+	if lastRoot != nil && yMapString(lastRoot, keyType) == ItemTypeError {
+		text := yMapString(lastRoot, keySummary)
+		if text == "" {
+			text = yMapString(lastRoot, keyContent)
+		}
+		return attention.Entry{State: attention.Failed, Since: itemTime(lastRoot), Excerpt: attention.Excerpt(text)}
+	}
+	return attention.Entry{State: attention.Idle}
+}
+
+// settleAttention is e at now, prev being what the conversation's attention
+// was last found to be: a turn already working keeps the time it was first
+// seen, and a state with no time of its own on record takes now.
+func settleAttention(e, prev attention.Entry, now time.Time) attention.Entry {
 	if e.State == attention.Idle {
 		return e
 	}
@@ -80,6 +94,31 @@ func (w *ConversationWorker) attentionNow(prev attention.Entry, now time.Time) a
 		}
 	}
 	return e
+}
+
+// look walks the conversation's item tree once, for both of what is worked
+// out from it: the activity feed's transitions, published when the worker has
+// a feed, and the attention it returns, prev being what that was last found to
+// be. Actor only.
+func (r *run) look(prev attention.Entry, now time.Time) attention.Entry {
+	feed := r.activityIndex != nil
+	var obs activityObservation
+	var e attention.Entry
+	r.doc.withYDoc(func() {
+		var pending *ycrdt.YMap
+		if feed {
+			obs, pending = r.observeActivityLocked(&r.activity)
+		} else {
+			pending = firstPendingLocked(r.doc.getItems())
+		}
+		e = r.attentionLocked(pending)
+	})
+	if feed {
+		if deltas, seed := r.activity.observe(r.conversationID, obs, now); len(deltas) > 0 {
+			r.activityIndex.publish(r.projectPath, r.conversationID, deltas, seed)
+		}
+	}
+	return settleAttention(e, prev, now)
 }
 
 // pendingAttention is the waiting entry for the pending tool call, or
@@ -158,7 +197,7 @@ func (r *run) refreshAttention(tick bool) {
 		return
 	}
 	p.stale, p.at = false, now
-	e := r.attentionNow(p.entry, now)
+	e := r.look(p.entry, now)
 	if p.valid && e == p.entry {
 		return
 	}

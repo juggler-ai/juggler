@@ -12,22 +12,17 @@
  * actively watching never alerts, and an alert that does fire stands until the
  * conversation is viewed.
  *
- * Both edges are deterministic, and each for its own reason. Awaiting-approval
- * is a tool-action `state` in the doc: the manager detects it from the
- * `conversation:changed` the writing transaction emits, which is delivered
- * synchronously inside that transaction — so the alert is already raised when
- * `waitForApproval`, which resolves from a continuation of the same change,
- * next runs. Nothing else would do it: no status change is guaranteed to follow
- * the write that parks a turn on an approval. For turn-end, the worker bumps
- * the durable `completedTurns` counter and publishes idle, and the manager
- * holds that edge until the conversation is observed at rest, so it survives
- * whichever of the two lands first.
+ * Both edges come from the server's activity feed — a call parking for the
+ * user (`waiting`), a root turn ending (`turn`) — which reaches the window on
+ * its own topic, apart from the doc. So every case waits for the edge itself
+ * (`__attention.edgesFor`, which counts an edge whether or not it alerted)
+ * before asserting what it did, rather than for the doc state that caused it.
  *
  * Driving the seam from `customAssertions`:
  *  - The headless harness doesn't load app.js, so `initAttention(session)` is
  *    never called for us — we call it ourselves (the production API) after the
- *    conversation exists but BEFORE the turn starts, so its first observation
- *    seeds the baseline (no alert on load) and the later awaiting edge fires.
+ *    conversation exists but BEFORE the turn starts, and waits for the feed's
+ *    picture (`__attention.whenListening`), so the turn is heard as news.
  *  - `window.__attention.setFocusedForTest(false|true)` forces "not looking" /
  *    "looking"; cleanup restores real detection with `setFocusedForTest(null)`.
  *  - The out-of-app notification is disabled for the duration so the shared
@@ -35,20 +30,21 @@
  *    flash are unaffected.
  *
  * Every count here is `__attention.alertsFor(convId)`, never the window-wide
- * `alertCount`. The manager is wired to the SESSION and alerts for any
- * conversation in it, and the lanes of a test subprocess share one session — so
- * the total also counts a sibling lane's turn reaching an awaiting or turn-end
- * edge, which has nothing to do with what these tests assert.
+ * `alertCount`. The manager hears the whole project's feed and alerts for any
+ * conversation in it, and every lane runs on the one test server — so the total
+ * also counts a sibling lane's turn reaching an awaiting or turn-end edge,
+ * which has nothing to do with what these tests assert.
  * @module integration-tests/attention-alert-tests
  */
 
 import { textResponse, toolUseResponse } from '../utilities/integration-test-runner.js';
 import {
   initAttention,
-  getAttentionPrefs,
   setNotifyEnabled,
   __attention
 } from '../../js/utils/attention-manager.js';
+import { getAttentionPrefs } from '../../js/utils/attention-prefs.js';
+import { waitFor } from '../utilities/test-helpers.js';
 
 const ATTENTION_TOOL_ID = 'call_attention_1';
 
@@ -86,20 +82,20 @@ async function runAwaitingTurn(conversation, { harness }, looking) {
     // no awaited timer.
     if (looking) session.switchConversation(convId);
 
-    // Wire the observer while idle so its first status fire (start/preparing,
-    // awaiting=false) seeds the per-conversation baseline without alerting.
+    // Wire it while idle, and let it take up the feed's picture first.
     initAttention(session);
+    await __attention.whenListening();
     const baseline = __attention.alertsFor(convId);
+    const edges = __attention.edgesFor(convId);
 
     // Trigger a tool_use that requires approval, through the real composer.
     await harness.driver.typeAndSend('Run the attention echo');
     harness.consumeResponse();
     await harness.awaitPendingSend();
 
-    // Awaiting-approval is now reached in the doc, and the manager's edge ran
-    // synchronously inside the transaction that put it there — before this
-    // resolves.
+    // Awaiting-approval is reached in the doc; the feed's edge follows.
     await harness.waitForApproval(ATTENTION_TOOL_ID, 3000);
+    await waitFor(() => __attention.edgesFor(convId) > edges, `the feed's waiting edge for ${convId}`);
 
     const result = {
       delta: __attention.alertsFor(convId) - baseline,
@@ -209,8 +205,7 @@ const attentionSuppressedWhenLookingTest = {
  * The other alert edge: a turn that simply FINISHES while the user is elsewhere.
  * Nothing is waiting on them — the conversation has come to rest, which is the
  * whole news — so this is the edge that makes a background tab worth glancing at,
- * and it is driven by the durable `completedTurns` counter the worker bumps at
- * the idle transition rather than by any approval state.
+ * and it is driven by the feed's `turn` rather than by any approval state.
  *
  * The same test pins the alert's lifetime: it holds until the conversation is
  * viewed. Nothing expires it, so a turn that ended while the user was away is
@@ -242,14 +237,17 @@ const attentionFiresOnTurnEndTest = {
     __attention.setFocusedForTest(false);
 
     try {
-      // Wire while idle so the first observation seeds the baseline silently.
+      // Wire while idle, and let it take up the feed's picture first.
       initAttention(session);
+      await __attention.whenListening();
       const baseline = __attention.alertsFor(convId);
+      const edges = __attention.edgesFor(convId);
 
       await harness.driver.typeAndSend('Say something and stop');
       harness.consumeResponse();
       await harness.awaitPendingSend();
       await harness.waitForTurnComplete();
+      await waitFor(() => __attention.edgesFor(convId) > edges, `the feed's turn edge for ${convId}`);
 
       const delta = __attention.alertsFor(convId) - baseline;
       if (delta !== 1) {
@@ -316,7 +314,9 @@ const attentionExcusesTurnEndAfterFollowTest = {
 
     try {
       initAttention(session);
+      await __attention.whenListening();
       const baseline = __attention.alertsFor(convId);
+      let edges = __attention.edgesFor(convId);
 
       let sinceTurn = conversation.completedTurns;
       await harness.driver.typeAndSend('Open a new conversation');
@@ -332,6 +332,8 @@ const attentionExcusesTurnEndAfterFollowTest = {
 
       harness.releaseMock();
       await harness.waitForTurnComplete(6000, sinceTurn);
+      await waitFor(() => __attention.edgesFor(convId) > edges, `the feed's turn edge for ${convId}`);
+      edges = __attention.edgesFor(convId);
 
       const excused = __attention.alertsFor(convId) - baseline;
       if (excused !== 0) {
@@ -347,6 +349,7 @@ const attentionExcusesTurnEndAfterFollowTest = {
       harness.consumeResponse();
       await harness.awaitPendingSend();
       await harness.waitForTurnComplete(6000, sinceTurn);
+      await waitFor(() => __attention.edgesFor(convId) > edges, `the feed's second turn edge for ${convId}`);
 
       const later = __attention.alertsFor(convId) - baseline;
       if (later !== 1) {

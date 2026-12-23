@@ -250,6 +250,9 @@ func (e runEntry) clearDescription() { delete(e, runFieldDescription) }
 
 func (e runEntry) setPhase(phase string) { e[runFieldPhase] = phase }
 
+// outputTokens is the run's output token count so far.
+func (e runEntry) outputTokens() int { return int(docInt64(e[runFieldOutputTokens])) }
+
 // mergeTokens records the token counts that are positive, leaving the others
 // as the last chunk that reported them left them.
 func (e runEntry) mergeTokens(outputTokens, inputTokens, cachedTokens int) {

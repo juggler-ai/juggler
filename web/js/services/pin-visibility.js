@@ -7,8 +7,8 @@
  * `visibility` on its context.
  *
  * Several things can put a pin out of sight at once: the board put away,
- * another tab in front of a retained pin, the window in the background, the pin
- * scrolled out of view. Each is a reason of its own, set and cleared by
+ * another tab in front of a retained pin, the window in the background, the
+ * board's body scrolled out of view. Each is a reason of its own, set and cleared by
  * whatever knows about it, and the pin is in sight only while none holds. A pin
  * is told only when the answer changes, so one reason beginning while another
  * already holds is no news.

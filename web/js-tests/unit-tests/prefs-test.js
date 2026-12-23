@@ -479,6 +479,50 @@ export async function runTests(_ctx) {
       }
     });
 
+    await run('a sound mode chosen in another window reaches this one', async () => {
+      // Soundtrack plays only once a window hears the mode say so; chosen in
+      // another window, or read late at boot, it hears that only if it follows them.
+      reset();
+      const { followAttentionPrefs, getAttentionPrefs, ATTENTION_PREFS_EVENT } = await import('../../js/utils/attention-prefs.js');
+      let announced = 0;
+      const onAnnounced = () => { announced++; };
+      window.addEventListener(ATTENTION_PREFS_EVENT, onAnnounced);
+      try {
+        await followAttentionPrefs();
+        announced = 0;
+        adoptGlobalSettings({ ui: { 'juggler-attention': { soundMode: 'soundtrack' } } });
+        eq(announced, 1, 'announcements of the change');
+        eq(getAttentionPrefs().soundMode, 'soundtrack', 'the mode as this window reads it');
+      } finally {
+        window.removeEventListener(ATTENTION_PREFS_EVENT, onAnnounced);
+        adoptGlobalSettings({ ui: {} });
+      }
+    });
+
+    await run('the chime switch saved before sound modes reads as a mode, and is still written', async () => {
+      // A shipped build saved only `sound`, the chime's on/off; it must come
+      // through as the mode it meant, and a build that knows only `sound` (a
+      // downgrade, or a window not yet reloaded) must still read the mode right.
+      reset();
+      const { getAttentionPrefs, setSoundMode } = await import('../../js/utils/attention-prefs.js');
+      try {
+        adoptGlobalSettings({ ui: { 'juggler-attention': { sound: false } } });
+        eq(getAttentionPrefs().soundMode, 'off', 'the chime switched off');
+        adoptGlobalSettings({ ui: { 'juggler-attention': { sound: true } } });
+        eq(getAttentionPrefs().soundMode, 'chimes', 'the chime switched on');
+        adoptGlobalSettings({ ui: { 'juggler-attention': { sound: false, soundMode: 'soundtrack' } } });
+        eq(getAttentionPrefs().soundMode, 'soundtrack', 'a mode, over the switch it replaced');
+        adoptGlobalSettings({ ui: { 'juggler-attention': { soundMode: 'loud' } } });
+        eq(getAttentionPrefs().soundMode, 'chimes', 'a mode this build does not know');
+        setSoundMode('off');
+        eq(prefs.cachedMachinePref('juggler-attention', null)?.sound, false, 'the switch written for off');
+        setSoundMode('soundtrack');
+        eq(prefs.cachedMachinePref('juggler-attention', null)?.sound, true, 'the switch written for Soundtrack');
+      } finally {
+        adoptGlobalSettings({ ui: {} });
+      }
+    });
+
     // While the socket is down no broadcast can arrive, and the document is read
     // once for the life of the page — so without an explicit re-read a window that
     // reconnected would hold whatever it had before the drop, indefinitely.

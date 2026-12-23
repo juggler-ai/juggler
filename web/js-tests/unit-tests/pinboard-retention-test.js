@@ -324,6 +324,44 @@ export async function runTests() {
       }
     });
 
+    await run('scrolling within a pin taller than the board never takes what is watched out of view', () => {
+      // A lane barely paints, so no observer is left to report: what the board
+      // watches is read from a stand-in observer, and its box measured against
+      // the body's after the pin is scrolled to its end. Layout answers that
+      // synchronously.
+      const RealObserver = window.IntersectionObserver;
+      /** @type {Element[]} */
+      const watched = [];
+      window.IntersectionObserver = /** @type {any} */ (class {
+        observe(/** @type {Element} */ target) { watched.push(target); }
+        disconnect() {}
+      });
+      const tallPin = { id: 'pin_tall', type: 'plain-probe', config: {} };
+      // Held to a height, as the panel holds it, so the body is what scrolls.
+      const sized = content.style.cssText;
+      content.style.cssText = 'display:flex;flex-direction:column;height:400px;';
+      try {
+        content.setPin(tallPin, active);
+        const slot = bodies.get('pin_tall');
+        const filler = document.createElement('div');
+        filler.style.height = '5000px';
+        slot.appendChild(filler);
+        const body = /** @type {HTMLElement} */ (content.querySelector('.pinboard-content__body'));
+        assert(body.scrollHeight > body.clientHeight * 2, `the pin must be far taller than the board: ${body.scrollHeight} vs ${body.clientHeight}`);
+        const target = watched.at(-1);
+        assert(target && target.contains(slot), 'the board watches something holding the pin');
+        body.scrollTop = body.scrollHeight;
+        const port = body.getBoundingClientRect();
+        const box = target.getBoundingClientRect();
+        const overlap = Math.min(box.bottom, port.bottom) - Math.max(box.top, port.top);
+        assert(overlap > 0,
+          `scrolled to its end, the pin is on screen, so what is watched must still overlap the body (overlap ${overlap})`);
+      } finally {
+        window.IntersectionObserver = RealObserver;
+        content.style.cssText = sized;
+      }
+    });
+
     await run('a retained pin hears an active-context change while it is hidden', () => {
       const updates = tally('pin_kept').updates;
       content.setPin(plainPin, active);

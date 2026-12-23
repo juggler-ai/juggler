@@ -3,27 +3,29 @@
 //   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   AGPL-3.0-or-later - see LICENSE
 
 /**
- * Chime-synth context-recovery unit tests.
+ * Audio-engine unit tests: context recovery and idle parking.
  *
- * The desktop app reuses one process-lifetime AudioContext for every
- * notification chime. In the WKWebView the app runs in, macOS can park that
- * context: `suspended` under autoplay policy until a user gesture, or
- * `interrupted` (a non-standard WebKit state) after an output-device change,
- * sleep/wake, or another app grabbing audio. A parked context schedules chimes
- * against a clock that isn't advancing — i.e. silence — so recovery matters.
+ * The viewer reuses one process-lifetime AudioContext for every sound (the
+ * attention chime, ambient activity sounds). In the WKWebView the desktop app
+ * runs in, macOS can park that context: `suspended` under autoplay policy until
+ * a user gesture, or `interrupted` (a non-standard WebKit state) after an
+ * output-device change, sleep/wake, or another app grabbing audio. A parked
+ * context schedules sounds against a clock that isn't advancing — i.e. silence
+ * — so recovery matters.
  *
  * `wakeContext` is the play-time safety net: it resumes on any non-`running`
  * state (`suspended` autoplay start, or a genuine `interrupted` after a real
- * device change), so a chime fired against a parked context still tries. When
+ * device change), so a sound fired against a parked context still tries. When
  * resume() *can't* clear a wedged session, `isContextWedged` is the predicate the
  * gesture path (unlockAudio) uses to rebuild the context from scratch instead.
  * These tests exercise both against fake contexts (a real one can't be driven
- * into `interrupted`, and headless runs have no real output device).
- * @module unit-tests/chime-recovery-test
+ * into `interrupted`, and headless runs have no real output device). Leases
+ * decide when the context may park: only once the last holder lets go.
+ * @module unit-tests/audio-engine-test
  */
 
 import { assert, nextTask } from '../utilities/test-helpers.js';
-import { wakeContext, isContextWedged, rearmAudio, recoverThenSchedule, shouldAutoResume, audioSink } from '../../js/utils/chime-synth.js';
+import { wakeContext, isContextWedged, rearmAudio, recoverThenSchedule, shouldAutoResume, audioSink, createLeases } from '../../js/utils/audio-engine.js';
 
 /**
  * @typedef {object} TestResult
@@ -212,6 +214,23 @@ export async function runTests() {
     assert(ac.resumeCalls === 0, 'a closed context is wedged — rebuilt (and failed), never resumed');
   });
 
+  // A room that autoplay would not let start must not stay unbuilt until the
+  // user happens to touch the sound setting again: what gave up is handed back,
+  // so it can wait for the context to run (whenAudioRuns). A chime passes no
+  // onGiveUp, and stays given up: a chime minutes late is wrong.
+  await run('recoverThenSchedule hands back what it gave up on, on every way of giving up', async () => {
+    /** @type {string[]} */ const handed = [];
+    const stuck = fakeDriveContext('suspended');
+    recoverThenSchedule(/** @type {any} */ (stuck), () => {}, () => null, { retries: 2, defer: immediateDefer, onGiveUp: () => handed.push('stuck') });
+    const refused = fakeDriveContext('suspended', { reject: true });
+    recoverThenSchedule(/** @type {any} */ (refused), () => {}, () => null, { retries: 2, defer: immediateDefer, onGiveUp: () => handed.push('refused') });
+    recoverThenSchedule(/** @type {any} */ (fakeDriveContext('closed')), () => {}, () => null, { defer: immediateDefer, onGiveUp: () => handed.push('unbuildable') });
+    const fine = fakeDriveContext('suspended', { resumeTo: 'running' });
+    recoverThenSchedule(/** @type {any} */ (fine), () => {}, () => null, { defer: immediateDefer, onGiveUp: () => handed.push('fine') });
+    await nextTask();
+    assert(handed.sort().join() === 'refused,stuck,unbuildable', `handed back: [${handed.join()}]`);
+  });
+
   // ── idle-suspend guard: the one decision the whole idle-park feature turns on ──
   // shouldAutoResume is what the automatic wake paths (onstatechange, rearmAudio)
   // consult so a context WE parked for idleness stays parked, while an OS/policy
@@ -250,9 +269,28 @@ export async function runTests() {
       destination,
       createMediaStreamDestination() { streamDests++; return { context: this, stream: null }; },
     };
+    /** @type {unknown} */
     const node = audioSink(/** @type {any} */ (ac), false);
     assert(node === destination, 'off Apple the chime must connect to ac.destination');
     assert(streamDests === 0, `off Apple no MediaStream destination may be built, got ${streamDests}`);
+  });
+
+  // ── leases: the context parks only once the last holder lets go ─────────────
+  // A chime and the ambient room can overlap; parking when the chime's motif
+  // ends would silence the room mid-sound. Releasing twice must not count twice.
+
+  await run('createLeases calls onIdle only when the last lease is released, once', () => {
+    let idle = 0;
+    const leases = createLeases(() => { idle++; });
+    const releaseChime = leases.acquire('chime');
+    const releaseRoom = leases.acquire('room');
+    releaseChime();
+    assert(idle === 0, `parked while the room still held a lease (onIdle called ${idle}×)`);
+    releaseChime();
+    assert(idle === 0, 'a second release of the same lease must not count again');
+    releaseRoom();
+    assert(idle === 1, `expected one park after the last release, got ${idle}`);
+    assert(leases.size() === 0, `expected no leases held, got ${leases.size()}`);
   });
 
   return { passed, failed, errors };

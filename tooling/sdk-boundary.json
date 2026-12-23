@@ -38,11 +38,13 @@
       "imports": [
         "web/js/components/diff-viewer.js",
         "web/js/components/file-view.js",
+        "web/js/components/menu-select.js",
         "web/js/components/modal-dialog.js",
         "web/js/components/path-input.js",
         "web/js/components/project-picker.js",
         "web/js/components/reveal-button.js",
         "web/js/components/review-panel.js",
+        "web/js/components/rotary.js",
         "web/js/services/context-menu-service.js",
         "web/js/services/key-shortcut-manager.js",
         "web/js/services/nearest-context-item.js",
@@ -137,6 +139,10 @@
         "web/js/vendor/xterm/addon-web-links.mjs",
         "web/js/vendor/xterm/xterm.mjs"
       ]
+    },
+    "web/extensions/juggler-core/pins/soundscape-lab-pin.js": {
+      "why": "the lab is a host feature: it plays through the host's room and audio engine (the lab service) the host's situations, lists the soundscapes the host offers, and reads and sets the user's sound mode and Soundtrack prefs",
+      "imports": ["web/js/services/sonic/lab.js", "web/js/services/sonic/scenarios.js", "web/js/services/sonic/soundscapes.js", "web/js/utils/attention-prefs.js", "web/js/utils/audio-engine.js"]
     },
     "web/extensions/juggler-core/strategies/auto-approve-strategy-type.js": {
       "why": "reads the host's file-editing permission toggle",

@@ -289,6 +289,29 @@ select; its header comment is the reference.
   rule. A component class on a field carries only what is its own — width,
   flex, a monospace face, alignment — never the box, the size or a state.
 
+## Levels
+
+`patterns/rotary.css` is the app's one level control, drawn by `createRotary`
+(`js/components/rotary.js`, and `juggler/ui` for extensions): a dial dragged up
+or down over a hidden range input. Never a bare `<input type="range">`.
+
+- **The default dial stands over its label**; `size: 'sm'` (`.rotary-sm`) is
+  the compact one, label and value beside it, for a row or a toolbar.
+- **A value readout comes from `format`**, which also gives the input its
+  `aria-valuetext`.
+
+## Pickers and segmented controls
+
+- **A choice from a list is `createMenuSelect`** (`js/components/menu-select.js`,
+  `juggler/ui`; `patterns/menu-select.css`): a field naming the choice that
+  opens the app's own menu. Use it over a bare `<select>` wherever the list is
+  short enough to show, since the platform draws a `<select>`'s list in its own
+  style.
+- **A few mutually exclusive views or modes is `.segmented`** of
+  `.segmented-btn` (`patterns/segmented.css`); `.segmented-sm` is compact. The
+  one in force is `aria-selected="true"` on a tab, `aria-pressed="true"` on a
+  toggle.
+
 ## Menus
 
 `patterns/menus.css` is the app's one menu; its header comment is the

@@ -29,6 +29,8 @@
       "juggler/workspace-provider": ["../web/sdk/workspace-provider.js"],
       "juggler/hook-type": ["../web/sdk/hook-type.js"],
       "juggler/search-backend": ["../web/sdk/search-backend.js"],
+      "juggler/soundscape": ["../web/sdk/soundscape.js"],
+      "juggler/soundscape-kit": ["../web/sdk/soundscape-kit.js"],
       "juggler/file-source": ["../web/sdk/file-source.js"],
       "juggler/ops": ["../web/sdk/ops.js"],
       "juggler/sandbox": ["../web/sdk/sandbox.js"],

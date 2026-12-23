@@ -15,6 +15,9 @@
  * same measurement. A name under an open rename editor offers nothing: the
  * editor lies over it, and the name it would describe is the one being changed.
  *
+ * A titled control inside a titled row shows its own tooltip alone: the row's
+ * native title is held back while the control's tooltip is up.
+ *
  * Driven through `tooltipManager.textFor`, the synchronous seam the hover path
  * resolves through — lanes do not paint, so the surface itself never animates
  * in here.
@@ -177,6 +180,35 @@ export async function runTests() {
           `the enclosing title stands, got ${JSON.stringify(tooltipManager.textFor(inner))}`);
       } finally {
         outer.remove();
+      }
+    });
+
+    await check('a titled control inside a titled row hushes the row while its tooltip is up', () => {
+      // The browser shows the native tooltip of the nearest element still
+      // carrying a title: with only the control's stashed, the row's would
+      // come up beside the app's.
+      const row = document.createElement('div');
+      row.title = 'The row';
+      const middle = document.createElement('div');
+      middle.title = 'A group';
+      const button = document.createElement('button');
+      button.title = 'The control';
+      middle.appendChild(button);
+      row.appendChild(middle);
+      container.appendChild(row);
+      try {
+        tooltipManager.showFor(button);
+        try {
+          assert(document.querySelector('.app-tooltip')?.textContent === 'The control', 'the control’s own tooltip shows');
+          assert(!row.hasAttribute('title') && !middle.hasAttribute('title') && !button.hasAttribute('title'),
+            'no element around the pointer keeps a native title while the app tooltip is up');
+        } finally {
+          document.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+        }
+        assert(row.title === 'The row' && middle.title === 'A group' && button.title === 'The control',
+          `dismissing it puts every title back, got ${JSON.stringify([row.title, middle.title, button.title])}`);
+      } finally {
+        row.remove();
       }
     });
   } finally {

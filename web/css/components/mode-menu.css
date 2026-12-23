@@ -5,45 +5,45 @@
  */
 
 @layer components {
-/* The header's transcript-detail menu (services/ui-event-manager.js): the modes
-   a transcript is drawn in. It is hosted on <body>, so these rules are
-   unscoped. Each row is two columns — the mode's glyph as the header button
-   shows it, in a fixed column so the three line up, then the mode's name over
-   a line saying what it shows. The mode in force is the filled
-   `.menu-item-selected` row; there is no tick. */
-.tool-grouping-menu__item {
+/* The header's mode menus (services/ui-event-manager.js): the transcript's
+   detail (.tool-grouping-menu) and the sounds (.sound-menu). They are hosted
+   on <body>, so these rules are unscoped. Each mode's row is two columns — the
+   mode's glyph as the header button shows it, in a fixed column so the rows
+   line up, then the mode's name over a line saying what it does. The mode in
+   force is the filled `.menu-item-selected` row; there is no tick. */
+.mode-menu__item {
     display: grid;
     grid-template-columns: 1.75rem 1fr;
     align-items: center;
     column-gap: var(--space-10);
 }
 
-.tool-grouping-menu__glyph {
+.mode-menu__glyph {
     display: flex;
     align-items: center;
     justify-content: center;
 }
 
-.tool-grouping-menu__glyph > svg {
+.mode-menu__glyph > svg {
     width: 1.75rem;
     height: 1.75rem;
     fill: currentcolor;
 }
 
-.tool-grouping-menu__text {
+.mode-menu__text {
     display: flex;
     flex-direction: column;
     min-width: 0;
 }
 
-.tool-grouping-menu__description {
+.mode-menu__description {
     color: var(--text-secondary);
     font-size: var(--font-size-sm);
 }
 
 /* On the filled row, the line takes the row's on-accent colour, dimmed, rather
    than a grey that would sink into the accent. */
-.menu-item-selected .tool-grouping-menu__description {
+.menu-item-selected .mode-menu__description {
     color: inherit;
     opacity: 0.8;
 }

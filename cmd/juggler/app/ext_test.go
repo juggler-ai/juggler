@@ -121,6 +121,54 @@ func TestExtInitProducesDiscoverableExtension(t *testing.T) {
 	}
 }
 
+// TestExtInitSoundscapeProducesDiscoverableSoundscape scaffolds a soundscape
+// extension and proves the real extensions handler discovers it with one
+// soundscape and nothing else, and that the starter is the kit's example,
+// renamed and without the recording a scaffold never ships.
+func TestExtInitSoundscapeProducesDiscoverableSoundscape(t *testing.T) {
+	container := t.TempDir()
+	extDir := filepath.Join(container, "Soft_Rain")
+	if code := extInit([]string{"--soundscape", extDir}); code != 0 {
+		t.Fatalf("extInit exit code = %d, want 0", code)
+	}
+	starter, err := os.ReadFile(filepath.Join(extDir, "sounds", "soft-rain-soundscape.js"))
+	if err != nil {
+		t.Fatalf("starter not written: %v", err)
+	}
+	code := string(starter)
+	for _, want := range []string{"id: 'soft-rain', name: 'Soft_Rain'", "from 'juggler/soundscape-kit'", "createPacer", "createRecaller"} {
+		if !strings.Contains(code, want) {
+			t.Errorf("starter lacks %q:\n%s", want, code)
+		}
+	}
+	if strings.Contains(code, "SAMPLES") || strings.Contains(code, " * ") {
+		t.Errorf("starter kept the recording or the comment's margin:\n%s", code)
+	}
+
+	builtinFS := fstest.MapFS{
+		"sdk/version.js": {Data: []byte("export const ENGINE_API_VERSION = '1.0.0';")},
+	}
+	api := handlers.NewExtensionsAPI(builtinFS, "", container)
+	rec := httptest.NewRecorder()
+	api.HandleListExtensions(rec, httptest.NewRequest(http.MethodGet, "/api/extensions", nil))
+	var exts []handlers.Extension
+	if err := json.Unmarshal(rec.Body.Bytes(), &exts); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	var found *handlers.Extension
+	for i := range exts {
+		if exts[i].Manifest.ID == "@local/Soft_Rain" {
+			found = &exts[i]
+		}
+	}
+	if found == nil || found.Error != "" {
+		t.Fatalf("scaffolded soundscape not discovered cleanly: %+v", found)
+	}
+	if len(found.Capabilities.Soundscapes) != 1 || len(found.Capabilities.ContextItems) != 0 {
+		t.Errorf("expected one soundscape and nothing else, got %+v", found.Capabilities)
+	}
+}
+
 // TestExtInitRefusesExisting ensures init never clobbers an existing directory.
 func TestExtInitRefusesExisting(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "exists")

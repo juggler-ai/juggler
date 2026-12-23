@@ -37,10 +37,9 @@
  */
 
 import { markForTranslation, translator } from 'juggler/i18n';
-import { createElement } from 'juggler/ui';
+import { createMenuSelect, createElement } from 'juggler/ui';
 import { spinner } from './busy.js';
 import { icon } from './icons.js';
-import { createMenuSelect } from './menu-select.js';
 import { commandOf, progressText, runningLabel } from './primary.js';
 
 /** @typedef {import('./primary.js').Primary} Primary */

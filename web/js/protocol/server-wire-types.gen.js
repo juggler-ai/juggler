@@ -369,6 +369,17 @@
  */
 
 /**
+ * activityEvent is one batch of the project's activity deltas.
+ * @typedef {object} ActivityEvent
+ * @property {'activity'} type
+ * @property {string} epoch
+ * @property {number} rev
+ * @property {number} [now]
+ * @property {boolean} [seed]
+ * @property {ActivityDelta[]} events
+ */
+
+/**
  * fileChangeEvent is one change to a watched file, coalesced: a burst of
  * writes arrives as a few of these, the last saying what happened last.
  * @typedef {object} FileChangeEvent
@@ -648,6 +659,36 @@
  * @typedef {object} GitChangeRepo
  * @property {string} path
  * @property {string[]} kinds
+ */
+
+/**
+ * ActivityDelta is one transition of a conversation's activity: the wire shape
+ * of the activity topic's events (see the activity model in
+ * web/js/services/sonic/activity-model.js, which they feed).
+ *
+ * E is one of thread.start (Parent: the enclosing thread, "" the root),
+ * thread.end, phase (V: preparing, thinking, streaming, tools, compacting,
+ * idle), flow (TPS), retry (Backoff seconds, when known), tool.start (ID, Tool,
+ * Sig), tool.end (ID, Tool, Fail or Cancelled), waiting (ID, Kind: question or
+ * approval — a pending call no strategy reviewer is deciding), waiting.clear
+ * (ID), or turn (Result: done, failed, cancelled);
+ * the index adds conv.end when a conversation is removed.
+ * @typedef {object} ActivityDelta
+ * @property {number} t
+ * @property {string} conv
+ * @property {string} [thread]
+ * @property {string} e
+ * @property {string} [v]
+ * @property {number} [tps]
+ * @property {string} [id]
+ * @property {string} [tool]
+ * @property {string} [sig]
+ * @property {boolean} [fail]
+ * @property {boolean} [cancelled]
+ * @property {string} [kind]
+ * @property {number} [backoff]
+ * @property {string} [result]
+ * @property {string} [parent]
  */
 
 /**

@@ -110,6 +110,9 @@ const (
 	// The answer the browser writes to a tool action's approval form; cleared
 	// with the form when the action is asked again (reaskFields).
 	keyApprovalResponse = "approvalResponse"
+	// A parked tool action's transient review indicator, written by the viewer
+	// while a strategy's reviewer decides it (reviewBusy).
+	keyReviewStatus = "reviewStatus"
 )
 
 // Keys of the processingState frame that are not a run entry's own fields
@@ -283,4 +286,10 @@ const (
 // Keys of a dropped-file item's data (docKeys.droppedFile).
 const (
 	keyHidden = "hidden"
+)
+
+// Keys of a tool action's reviewStatus that the worker reads
+// (docKeys.reviewStatus): whether a reviewer is deciding it.
+const (
+	keyBusy = "busy"
 )

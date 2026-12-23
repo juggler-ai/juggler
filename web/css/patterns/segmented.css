@@ -1,0 +1,56 @@
+/*
+ *     ▄▄ ▄▄ ▄▄  ▄▄▄▄  ▄▄▄▄ ▄▄    ▄▄▄▄▄ ▄▄▄▄
+ *     ██ ██ ██ ██ ▄▄ ██ ▄▄ ██    ██▄▄  ██▄█▄   Copyright (c) 2026 Julian Storer
+ *   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   AGPL-3.0-or-later - see LICENSE
+ */
+
+@layer patterns {
+/* The app's segmented control: a few buttons on a sunken track, the one in
+   force raised on it. Shared by the Git pin's places and the Soundscape Lab's
+   tabs and Solo / In context toggles.
+
+   `.segmented` is the track and `.segmented-btn` each button. What is in force
+   is the ARIA the role calls for: `aria-selected` on a tab, `aria-pressed` on
+   a toggle. `.segmented-sm` is the compact one, for a section head. */
+.segmented {
+    display: inline-flex;
+    gap: var(--space-2);
+    padding: var(--space-2);
+    border-radius: var(--radius-lg);
+    background: var(--bg-tertiary);
+}
+
+.segmented-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    padding: var(--space-2) var(--space-10);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    color: var(--text-secondary);
+    cursor: pointer;
+    border: 0;
+    border-radius: var(--radius-md);
+    background: none;
+}
+
+.segmented-btn:where(:hover) {
+    color: var(--text-primary);
+}
+
+.segmented-btn:where([aria-selected="true"], [aria-pressed="true"]) {
+    font-weight: var(--font-weight-semibold);
+    color: var(--text-primary);
+    background: var(--bg-secondary);
+    box-shadow: var(--shadow-sm);
+}
+
+.segmented-sm {
+    border-radius: var(--radius-md);
+}
+
+.segmented-sm > .segmented-btn {
+    font-size: var(--font-size-xs);
+    border-radius: var(--radius-sm);
+}
+}

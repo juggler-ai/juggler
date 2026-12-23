@@ -28,7 +28,7 @@ func (s *Server) StartMCP() {
 	// changed, not any extension file, so the module cache is left alone: the
 	// reload re-reads the snapshot from the server.
 	mcp.SetChangeHook(func() {
-		s.broadcastPluginChanged("config/mcp", false)
+		s.broadcastPluginChanged("config/mcp", false, false)
 	})
 	mcp.StartDiscovery(s.ProjectPath())
 }

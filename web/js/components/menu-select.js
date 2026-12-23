@@ -1,23 +1,42 @@
 //     ▄▄ ▄▄ ▄▄  ▄▄▄▄  ▄▄▄▄ ▄▄    ▄▄▄▄▄ ▄▄▄▄
 //     ██ ██ ██ ██ ▄▄ ██ ▄▄ ██    ██▄▄  ██▄█▄   Copyright (c) 2026 Julian Storer
-//   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   Apache-2.0 - see LICENSE
-// SPDX-License-Identifier: Apache-2.0
+//   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   AGPL-3.0-or-later - see LICENSE
 
 /**
- * The Git pin's picker: a button naming the current choice, which opens the
- * app's own menu of the choices — the chosen one filled, as every picker in
- * the app shows it — rather than the platform's `<select>` menu. Choices may
- * fall in groups, each under a plain header. As a platform menu button, it
- * opens on the press, and a drag released on a choice picks it.
+ * The app's picker: a button naming the current choice, which opens the app's
+ * own menu of the choices — the chosen one filled, as every picker in the app
+ * shows it — rather than the platform's `<select>` menu, which the app cannot
+ * style. Choices may fall in groups, each under a plain header. As a platform
+ * menu button, it opens on the press, and a drag released on a choice picks
+ * it. Styled by `css/patterns/menu-select.css`; extensions reach it through
+ * `juggler/ui`.
  *
  * Like a `<select>`, `value` is what is chosen and `set` changes the choices
  * without telling anyone; only a pick by the user calls `onChoose`.
- * @module pins/git/menu-select
+ * @module components/menu-select
  */
 
-import { attachMenuKeyboard, attachMenuTrigger, createElement, focusMenuChoice, focusMenuItem, presentPopup } from 'juggler/ui';
-import { spinner } from './busy.js';
-import { icon } from './icons.js';
+import { createElement } from '../../sdk/lib/html.js';
+import { attachMenuKeyboard, attachMenuTrigger, focusMenuChoice, focusMenuItem } from '../utils/menu-roles.js';
+import { presentPopup } from '../utils/popup-surface.js';
+
+/** @returns {Element} The picker's chevron. */
+function chevron() {
+  const holder = document.createElement('span');
+  holder.innerHTML = '<svg class="menu-select-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg>';
+  return /** @type {Element} */ (holder.firstElementChild);
+}
+
+/** @returns {HTMLElement} A small spinner standing for what is still being found. */
+function spinner() {
+  const el = document.createElement('juggler-spinner');
+  el.className = 'menu-select-spinner';
+  // Not the status region the element makes itself by default: what it
+  // stands in says it, as `aria-busy` or in words.
+  el.setAttribute('role', 'none');
+  el.setAttribute('aria-hidden', 'true');
+  return el;
+}
 
 /**
  * @typedef {object} MenuChoice
@@ -43,24 +62,29 @@ import { icon } from './icons.js';
  */
 
 /**
- * @param {{className: string, label: string, onChoose: (value: string) => void,
- *   expand?: () => MenuChoice[], bare?: boolean}} options - The button's class, its accessible
+ * @param {{className?: string, label: string, onChoose: (value: string) => void,
+ *   expand?: () => MenuChoice[], bare?: boolean, size?: 'xs'|'sm'}} options - The button's own class, its accessible
  *   name, and what a pick does; with `expand`, the choices to list, asked each
  *   time the menu opens — for a list that may run to thousands, built only when
  *   someone looks. `set`'s choices then only name the chosen one on the button.
- *   A `bare` button is not drawn as a field: `className` alone styles it.
+ *   A `bare` button is not drawn as a field: `className` alone styles it. `size`
+ *   is the field's (default `xs`, the compact one).
  * @returns {MenuSelect} The picker.
  */
-export function createMenuSelect({ className, label, onChoose, expand, bare = false }) {
-  const button = /** @type {HTMLButtonElement} */ (createElement('button', bare ? className : `git-select field-input field-input-xs ${className}`));
+export function createMenuSelect({ className = '', label, onChoose, expand, bare = false, size = 'xs' }) {
+  const button = document.createElement('button');
+  if (bare) button.className = className;
+  else if (size === 'sm') button.className = 'menu-select field-input field-input-sm';
+  else button.className = 'menu-select field-input field-input-xs';
+  if (className && !bare) button.classList.add(...className.split(/\s+/));
   button.type = 'button';
   button.setAttribute('aria-haspopup', 'menu');
   button.setAttribute('aria-expanded', 'false');
   button.setAttribute('aria-label', label);
-  const text = createElement('span', 'git-select__text text-truncate');
-  const chevron = icon('chev');
+  const text = createElement('span', 'menu-select-text text-truncate');
+  const chev = chevron();
   const turning = spinner();
-  button.append(text, chevron);
+  button.append(text, chev);
 
   /** @type {MenuChoice[]} */
   let choices = [];
@@ -79,8 +103,8 @@ export function createMenuSelect({ className, label, onChoose, expand, bare = fa
     button.dataset.value = chosen;
     if (pending) button.setAttribute('aria-busy', 'true');
     else button.removeAttribute('aria-busy');
-    const glyph = pending ? turning : chevron;
-    if (!glyph.isConnected) (pending ? chevron : turning).replaceWith(glyph);
+    const glyph = pending ? turning : chev;
+    if (!glyph.isConnected) (pending ? chev : turning).replaceWith(glyph);
   };
 
   const close = () => {
@@ -116,8 +140,8 @@ export function createMenuSelect({ className, label, onChoose, expand, bare = fa
       row.dataset.value = choice.value;
       row.tabIndex = -1;
       if (choice.detail) {
-        const words = createElement('span', 'git-select-menu__words');
-        words.append(createElement('span', 'text-truncate', choice.label), createElement('span', 'git-select-menu__detail', choice.detail));
+        const words = createElement('span', 'menu-select-words');
+        words.append(createElement('span', 'text-truncate', choice.label), createElement('span', 'menu-select-detail', choice.detail));
         row.append(words);
       } else {
         row.append(createElement('span', 'text-truncate', choice.label));
@@ -134,7 +158,7 @@ export function createMenuSelect({ className, label, onChoose, expand, bare = fa
       rows.push(row);
     }
     if (pending) {
-      const row = createElement('li', 'menu-item git-select-menu__pending');
+      const row = createElement('li', 'menu-item menu-select-pending');
       row.setAttribute('role', 'none');
       row.setAttribute('aria-busy', 'true');
       row.append(spinner(), createElement('span', 'text-truncate', pending));
@@ -149,7 +173,7 @@ export function createMenuSelect({ className, label, onChoose, expand, bare = fa
       close();
       return;
     }
-    const menu = createElement('menu', 'dropdown-menu is-open git-select-menu');
+    const menu = createElement('menu', 'dropdown-menu is-open menu-select-menu');
     menu.setAttribute('role', 'menu');
     menu.setAttribute('aria-label', label);
     const current = fill(menu);
@@ -157,7 +181,7 @@ export function createMenuSelect({ className, label, onChoose, expand, bare = fa
     release = presentPopup({
       surface: menu,
       anchor: button,
-      id: 'git-select',
+      id: 'menu-select',
       gap: 4,
       onClose: () => {
         if (release) close();

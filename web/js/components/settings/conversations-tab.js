@@ -14,9 +14,8 @@ import { isDefaultFileEditingOn, setDefaultFileEditingOn } from '../../services/
 import { setAutoNameEnabledCached } from '../../services/auto-name-setting.js';
 import { setReplySuggestionsEnabledCached } from '../../services/reply-suggestions-setting.js';
 import { getDefaultStrategyId, setDefaultStrategyId } from '../../services/default-strategy.js';
-import {
-  getAttentionPrefs, setTabHighlightEnabled, setTabReorderEnabled, ATTENTION_PREFS_EVENT,
-} from '../../utils/attention-manager.js';
+import { getAttentionPrefs, setTabReorderEnabled, ATTENTION_PREFS_EVENT } from '../../utils/attention-prefs.js';
+import { setTabHighlightEnabled } from '../../utils/attention-manager.js';
 import { fillStrategySelect } from './strategy-options.js';
 import * as settingsApi from '../../services/settings-api.js';
 import { getAppSession } from '../../utils/app-session.js';

@@ -101,7 +101,8 @@
         "$comment": "Keys the worker reads or writes on item maps that ConversationItem does not declare.",
         "keys": [
           "compactionAccounting", "compactionUnsummarized", "contextTokens", "resultFedTurn", "resultTokens",
-          "runningEpoch", "runningStartedAt", "notBefore", "hold", "sendId", "queuedCompaction", "approvalResponse"
+          "runningEpoch", "runningStartedAt", "notBefore", "hold", "sendId", "queuedCompaction", "approvalResponse",
+          "reviewStatus"
         ]
       },
       "modelConfig": ["model", "provider", "serviceTier", "thinking"],
@@ -138,6 +139,7 @@
       "diffData": ["oldRef", "newRef"],
       "backgroundTask": ["taskId", "status", "exitCode", "stopped"],
       "droppedFile": ["hidden"],
+      "reviewStatus": ["busy"],
       "systemPromptData": ["text", "selectedPresetId", "isModified"],
       "importedFrom": ["kind", "id", "digest"]
     }

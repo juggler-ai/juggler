@@ -14,7 +14,7 @@ high-level so it doesn't drift from the code.
 
 ## Capabilities
 
-An extension bundles any mix of nine capability types — each a class you
+An extension bundles any mix of ten capability types — each a class you
 `export default`, extending an SDK base class and declaring a `static MANIFEST`:
 
 | Capability | What it does | Base class (SDK module) | Built-in examples |
@@ -28,6 +28,7 @@ An extension bundles any mix of nine capability types — each a class you
 | **Workspace Provider** | Makes and looks after a place a conversation works in | `juggler/workspace-provider` | — |
 | **Hook** | Policy and notes around every tool call, and before the agent finishes, whatever the strategy — deny, ask, allow, or tell the model something | `juggler/hook-type` | — |
 | **Search Backend** | A service the `WebSearch` tool can search with — an API, a self-hosted server | `juggler/search-backend` | `duckduckgo`, `tavily`, `searxng` |
+| **Soundscape** | The voices of ambient activity sounds — what working, waiting and finishing sound like | `juggler/soundscape` | `orrery` |
 
 An extension may **also** contribute a **system-prompt contribution** — not a
 class but a single module whose default export adds terse, durable guidance to
@@ -140,6 +141,7 @@ core extension does (`context-items/edit/`, `context-items/execute/`).
     "workspaceProviders": ["workspaces/*-workspace-provider.js"],
     "hooks":        ["hooks/*-hook.js"],
     "searchBackends": ["search-backends/*-backend.js"],
+    "soundscapes":    ["sounds/*-soundscape.js"],
     "systemPrompt": "system-prompt-contribution.js",  // optional; single module path
     "systemPromptPresets": ["presets/*.md"],          // optional; identity presets (needs engineApi ^1.4.0)
     "i18n":         "i18n",                           // optional; directory of <locale>.json translations
@@ -153,7 +155,7 @@ core extension does (`context-items/edit/`, `context-items/execute/`).
 |-------|----------|-------|
 | `id` | Yes | Scoped, e.g. `@you/name`. The unit of enable/disable. |
 | `name`, `version` | Yes | Display name and semver. |
-| `provides` | Yes | At least one capability. `contextItems`/`strategies`/`commands`/`infoCards`/`pinboardItems`/`fileViewers`/`workspaceProviders`/`hooks`/`searchBackends` are root-relative globs; `systemPrompt` is a single module path (see [System-prompt contribution](#system-prompt-contribution)); `systemPromptPresets` is a root-relative glob of Markdown files (see [Identity presets](#identity-presets); needs `engineApi` `^1.4.0`); `i18n` is a directory of translation catalogues (see [Translating your extension](#translating-your-extension); needs `engineApi` `^1.1.0`); `tests` and `integrationTests` are test-only (see [Testing your extension](#testing-your-extension)). `i18n`, `tests` and `integrationTests` do not count as capabilities. None may escape the extension root. |
+| `provides` | Yes | At least one capability. `contextItems`/`strategies`/`commands`/`infoCards`/`pinboardItems`/`fileViewers`/`workspaceProviders`/`hooks`/`searchBackends`/`soundscapes` are root-relative globs; `systemPrompt` is a single module path (see [System-prompt contribution](#system-prompt-contribution)); `systemPromptPresets` is a root-relative glob of Markdown files (see [Identity presets](#identity-presets); needs `engineApi` `^1.4.0`); `i18n` is a directory of translation catalogues (see [Translating your extension](#translating-your-extension); needs `engineApi` `^1.1.0`); `tests` and `integrationTests` are test-only (see [Testing your extension](#testing-your-extension)). `i18n`, `tests` and `integrationTests` do not count as capabilities. None may escape the extension root. |
 | `engineApi` | Recommended | Semver range (`^1.0.0`, `1.2.3`, or `*`). Omitting it disables the compat check and earns a validation warning. The host SDK version lives in `web/sdk/version.js`. |
 | `permissions` | As needed | **Declares** the host access this extension's code uses. Surfaced to the user in the catalog and the install prompt — a disclosure, not a sandbox (see [Trust model](#trust-model)). See the vocabulary below. |
 | `settings` | As needed | User-configurable values, rendered in the extensions catalog. See [Settings and secrets](#settings-and-secrets). |
@@ -259,6 +261,7 @@ The full set of specifiers, and what each is for:
 | `juggler/workspace-provider` | `WorkspaceProvider` — the workspace lifecycle base class |
 | `juggler/hook-type` | `HookType` — the tool-hook base class, and `validateHookManifest` |
 | `juggler/search-backend` | `SearchBackend` — the web-search backend base class; `SearchBlockedError`, `SearchNotConfiguredError` |
+| `juggler/soundscape` | `Soundscape` — the soundscape base class; `SOUND_STATES`, `SOUND_TOOL_CATEGORIES`, `SOUND_SIGNALS` |
 | `juggler/file-source` | `FileSource`/`FileAccess` types, `toDescriptor`, `fetchFileBytes` — what a file viewer is handed |
 | `juggler/ops` | The privileged host operations (below) |
 | `juggler/ui` | Render/format helpers — `createElement`, `smartTruncate`, markdown, syntax highlighting, `FormattingHelpers` |
@@ -1417,6 +1420,233 @@ Full reference: **`web/sdk/search-backend.js`**. Examples:
 `web/extensions/search-backends/` (DuckDuckGo, Tavily, Brave, SearXNG,
 DeepSeek, Bocha, Zhipu, Exa).
 
+### Soundscape — the voices of ambient activity sounds
+
+Ambient activity sounds let you hear what your conversations are doing without
+looking: work goes on quietly, and the moments that need you — a question, a
+failure, a finished turn — stand out. Each conversation is a **desk** in one
+room. A soundscape is what the room sounds like; the user picks one in
+**Settings → Notifications** or from the bell menu. To write one, start with
+**[Writing a soundscape](writing-a-soundscape.md)**: it works in the
+Soundscape Lab, where every sound is a button. This section is the reference.
+
+The room decides *what* happens and *when*; a soundscape decides only *how it
+sounds*. The room turns each desk's activity into calls on your soundscape, and
+owns the policy every soundscape gets alike: which tool gestures play (it coalesces bursts,
+spaces them out, and thins a crowd), when signals start (staggered, never
+piled up), ducking routine sound under a signal, crowd scaling as desks join,
+per-desk mute, fade, stop, and a limiter on the sum.
+
+A soundscape has two levels. `createEnsemble(host)` makes one instance for the
+room — whatever the desks share (a harmony, a tempo, a bed) lives there — and
+the ensemble's `createPerformer(seed, options)` makes one instrument per desk.
+
+```javascript
+// sounds/bells-soundscape.js
+import Soundscape from 'juggler/soundscape';
+
+export default class BellsSoundscape extends Soundscape {
+  static MANIFEST = {
+    id: 'bells',
+    name: 'Bells',
+    version: '1.0.0',
+    description: 'A small bell for each signal, and silence while work goes on'
+  };
+
+  createEnsemble({ ctx }) {
+    const ring = (bus, when, hz) => {
+      const osc = ctx.createOscillator();
+      const env = ctx.createGain();
+      osc.frequency.value = hz;
+      env.gain.setValueAtTime(0.3, when);
+      env.gain.exponentialRampToValueAtTime(0.001, when + 1.5);
+      osc.connect(env).connect(bus);
+      osc.start(when);
+      osc.stop(when + 1.5);
+    };
+    return {
+      createPerformer: (seed, { buses }) => ({
+        setState() {},
+        gesture() {},
+        signal: (kind, when) => {
+          // A wait is called by `call`; `waiting` and `answered` only say so.
+          if (kind === 'waiting' || kind === 'answered') return;
+          ring(buses.signal, when, kind === 'failed' ? 220 : 880);
+        },
+        setLevels() {},
+        restore() {},
+        dispose() {}
+      }),
+      advance() {},
+      roomChanged() {},
+      dispose() {}
+    };
+  }
+}
+```
+
+Bells shows the interface and nothing more: it is silent while agents work,
+which breaks the liveness rule below, so Check fails it. A real soundscape
+starts from the kit's starter (`juggler ext init --soundscape <name>`).
+
+**What a performer is told:**
+
+- **`setState(state, when, { prev, detail })`** — the desk's dominant state
+  changed: `waiting`, `retrying`, `stalled`, `long`, a tool category (`run`,
+  `edit`, `web`, `search`, `read`, `other`), `compacting`, `thinking`,
+  `writing`, `preparing` or `idle` (`SOUND_STATES`). Play an unknown state as
+  `other`.
+- **`gesture(kind, when, detail)`** — `start:<category>` as a tool starts,
+  `end:<category>` as it ends, with `{ ok, long }`. Only the ones the room
+  lets through reach you. List the ones you have sounds for in
+  `MANIFEST.gestures` (`['start:*', 'end:run']`): the room sends only those,
+  so a gesture you would ignore never uses up the budget of one you play.
+- **`signal(kind, when, detail)`** — `call` (`question` | `approval` for a
+  wait, `done` | `failed` | `cancelled` for a finished turn): the user is
+  wanted, and the one signal that is an alert, so play the call here and
+  nowhere else. Then `waiting` (`question` | `approval`, which must not
+  call), `answered`, `stalled`, `frustrated` (`{ strain }`), `done`,
+  `failed`, `cancelled` (`SOUND_SIGNALS`).
+- **`setLevels(busyness, strain, when)`** — how busy the desk is (0..1) and how
+  strained (0 or more: the same thing keeps failing).
+- **`restore(snapshot, when)`** — take up a state **silently**, with no entry
+  and no signal: after a resync, or when someone starts listening to a desk
+  already at work.
+
+The ensemble hears `roomChanged({ working, waiting }, when)` — counts, never
+which desks — and `advance(until)`.
+
+**Two rules keep a soundscape renderable offline**, so the settings preview, level
+checks and tests all run the code that ships:
+
+- **Schedule only at the times you are given.** Every call carries an audio
+  time; `advance(until)` asks for everything due before `until`. Never read
+  `ctx.currentTime`, and never use timers. `host.ctx` may be an
+  `OfflineAudioContext`.
+- **Connect only to the buses you are handed** — per desk `buses.texture`
+  (continuous work sound; scaled and ducked by the room), `buses.gesture`
+  and `buses.signal` (never ducked), and the room's `host.bed`. Never
+  `ctx.destination`. Bring your own reverb in front of a bus, so its tail
+  follows what the room does to that bus.
+
+`seed` is stable for a conversation: derive the desk's character (register,
+timbre, tempo) from it alone, with `host.rng(seed)`, so a desk sounds the same
+every time. A sub-thread's options carry its parent's seed and its depth, so it
+can sound related.
+
+A soundscape that throws repeatedly is switched off for the session and the room falls
+silent; the attention chime is unaffected. The room's limits hold only for
+sound that goes through its buses: that is a contract, not a sandbox.
+
+The user's choice is stored as `<extension id>/<id>` (`@you/bells/bells`),
+so renaming either drops them back to the default soundscape.
+`provides.soundscapes` needs `engineApi` `^1.9.0`.
+
+**Recordings.** A soundscape may ship files, named by slot in `static SAMPLES`
+and resolved from its own module:
+`static SAMPLES = { rain: new URL('./rain/rain.webm', import.meta.url).href }`.
+They are decoded before `createEnsemble` runs and reach it as
+`host.samples.get(slot)` (an `AudioBuffer`, or null when the file is missing
+or would not decode, so always have a synthesised stand-in). Use Opus in WebM
+at 48 kHz: it is the one compressed format every Juggler web view decodes
+with nothing extra installed (the reasons are in `web/sdk/soundscape.js`).
+
+**Preparing the context.** A soundscape that runs its own DSP (an
+AudioWorklet, WASM compiled from Faust, Rust or C++) loads it in
+`static async prepare(ctx)`, which every host awaits with the recordings,
+once per context, before `createEnsemble`: Soundtrack, the settings preview,
+the Soundscape Lab and `checkSoundscape`, on live and offline contexts alike.
+
+```javascript
+import Soundscape from 'juggler/soundscape';
+
+export default class GrainSoundscape extends Soundscape {
+  // MANIFEST and createEnsemble as usual; createEnsemble can now make
+  // new AudioWorkletNode(host.ctx, 'grain').
+  static async prepare(ctx) {
+    try {
+      await ctx.audioWorklet.addModule(new URL('./grain-worklet.js', import.meta.url));
+    } catch (err) {
+      // A reload prepares the same context again, where the processor is already registered.
+      if (!(err instanceof DOMException)) throw err;
+    }
+  }
+}
+```
+
+A `prepare` that fails is logged, and the soundscape is built anyway, to fail
+where it uses what was not prepared.
+
+#### The soundscape kit: `juggler/soundscape-kit`
+
+Everything generic a soundscape needs, so yours is only its mapping from
+activity to sound, and it keeps the rules every soundscape shares:
+
+- **Levels:** `LEVELS` (call −13, signal −20, quiet −23, gesture and texture
+  −25, colour −28, bed −34 dB) and `level(cls, extraDb)`. Take every level from
+  here and yours will be as loud as the others. `PEAK_LIMITS` is the most one
+  desk may peak on each bus.
+- **Pitch:** the shared key (D, `KEY_PC`), `SCALES`, `CHORDS`, `scaleNotes`,
+  `nearest`, `deskRegister` (a desk's own run of notes, from its seed) and
+  `relation` (a sub-thread takes its parent's material, higher).
+- **Sound:** `noise` (seeded white, pink or brown, as loud in any band at
+  every sample rate, so a level measured offline is the level heard), `burst`
+  (filtered noise with an envelope), `ping` (a falling sine or a resonant
+  click), `thump` (a low falling sine with a body of noise a little higher,
+  which is what a laptop speaker plays of it), `tone` (a short held note: a
+  beep, a console tone, a buzzer; a square or sawtooth keeps no harmonic above
+  the band), `strike` (struck notes,
+  `TIMBRES` or your own), `hold` (tones, drones, noise washes), `lfo` (a slow
+  swing on any parameter: a chug in a gain, a filter that wanders; its rate
+  and depth can move), `wander` (a seeded random swing on any parameter, the
+  same at every sample rate: water surging, a gust, a pulse that drifts),
+  `makeRoom` (an impulse response) and `routeInto` (dry
+  plus reverb into one bus). They fold pitch, partials, attack and noise into
+  the band for you.
+- **Recordings:** `sampleOr(host, slot, synth)` returns one sound that plays
+  the recording when there is one and the stand-in otherwise; `play` plays a
+  buffer. Either gives a `Voice` whose `rate(r, at)` and `level(gain, at)`
+  move a loop's speed and gain (an engine's revs following the room); a
+  stand-in that returned only its end time ignores them.
+- **Manners:** `createPacer` keeps the liveness rule (while an agent runs its
+  desk is never silent for more than `LIVENESS_GAP` seconds, `STALLED_GAP`
+  while stalled, and is quiet while it waits or idles); `createRecaller` plays
+  the call and repeats it `RECALLS` times, `RECALL_EVERY` seconds apart.
+
+```javascript
+import { routeInto, makeRoom, strike, level, scaleNotes, SCALES, createPacer } from 'juggler/soundscape-kit';
+
+// Inside createEnsemble(host) → createPerformer(seed, { buses }):
+const room = makeRoom(host.ctx, { size: 1.5, seed: 'mine' });
+const tex = routeInto(buses.texture, room);
+const notes = scaleNotes(SCALES.pentatonic, 62, 74);
+const r = host.rng(`mine:${seed}`);
+const pacer = createPacer({ step: (t) => {
+  strike(host.ctx, tex, { when: t, midi: r.pick(notes), vel: level('colour'), timbre: 'wood' });
+  return t + r.range(4, 7);
+} });
+// setState: pacer.set(state, when);  advance(until): pacer.tick(until);
+```
+
+A complete soundscape built on the kit is in the header of
+`web/sdk/soundscape-kit.js`.
+
+**Check.** `checkSoundscape(Class)` in the kit renders a soundscape offline
+against every rule the host holds soundscapes to (liveness, silence while
+waiting and after the recalls, a silent restore, sound for every declared
+gesture and signal, levels within `PEAK_LIMITS`, and the offline rules) and
+resolves to `{ failures, passed, failed, peaks }`, each failure in plain words
+("Silent for 11.2 s while edit, 3.0 s in (the limit is 8 s)"). The Soundscape
+Lab's **Check** button runs it on the soundscape it plays; your own test can
+call it too. Every built-in soundscape is held to it by a conformance suite: a
+built-in soundscape `<id>` needs `_tests/<id>-conformance-test.js` beside it
+exporting `SOUNDSCAPE` and `runTests = () => conformanceTests(SOUNDSCAPE)`
+(`web/js-tests/utilities/soundscape-conformance.js`);
+`unit:soundscape-conformance` fails until it exists.
+
+Full reference: **`web/sdk/soundscape.js`** and **`web/sdk/soundscape-kit.js`**.
+Example: Orrery, `web/extensions/juggler-core/sounds/`.
+
 ### System-prompt contribution
 
 Add durable guidance to the prompt. Not a class: a **single module** named by the manifest's `provides.systemPrompt`
@@ -1931,7 +2161,7 @@ id disables everything it bundles:
   reference.
 - **API source of truth** — `web/sdk/`: `context-item.js`, `strategy-type.js`,
   `command-type.js`, `info-card-type.js`, `pinboard-item-type.js`,
-  `file-viewer.js`, `hook-type.js`, `search-backend.js`, `ops.js`, `ui.js`, `version.js`. Read the JSDoc headers.
+  `file-viewer.js`, `hook-type.js`, `search-backend.js`, `soundscape.js`, `ops.js`, `ui.js`, `version.js`. Read the JSDoc headers.
 - **Conversation API** — `web/js/model/message-thread.js` (grep `@plugin-api`).
 - **Worked examples** — `examples/extensions/` (small extensions covering every
   capability type) and `web/extensions/juggler-core/` (the built-in extension —

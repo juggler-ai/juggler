@@ -212,8 +212,9 @@ func TestRunRefusedByTheChildFailsWithItsReason(t *testing.T) {
 // A run that outlives its deadline exits 4 and lets go of the child's request,
 // which is what tells the child the run was abandoned.
 func TestRunThatOutlivesItsTimeoutExits4AndLetsGo(t *testing.T) {
-	abandoned := make(chan struct{})
+	entered, abandoned := make(chan struct{}), make(chan struct{})
 	addr := standInChild(t, func(_ http.ResponseWriter, r *http.Request) {
+		close(entered)
 		drainLikeTheChild(r)
 		<-r.Context().Done()
 		close(abandoned)
@@ -225,10 +226,18 @@ func TestRunThatOutlivesItsTimeoutExits4AndLetsGo(t *testing.T) {
 	if code != exitRunTimeout || res.Status != server.OneShotTimedOut || res.ErrorText == "" {
 		t.Fatalf("code %d, result %+v; want exit 4, status timeout, and the deadline it missed", code, res)
 	}
+	// The deadline bounds the whole request, so on a loaded machine it can
+	// pass before the request reaches the child at all; then there is
+	// nothing for the child to be let go of.
+	select {
+	case <-entered:
+	default:
+		return
+	}
 	select {
 	case <-abandoned:
 	case <-time.After(childBudget):
-		t.Fatal("the child's request was never let go")
+		t.Fatal("the child's request reached it and was never let go: the run did not close its connection when its deadline passed")
 	}
 }
 

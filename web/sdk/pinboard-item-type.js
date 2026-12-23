@@ -222,8 +222,9 @@ import { validateManifest } from './lib/manifest.js';
 /**
  * Whether a mounted pin can be seen, as the host knows it. Out of sight is any
  * of: the board put away, another tab in front of a retained pin, the window in
- * the background, the pin scrolled out of view — the host tracks each, and the
- * pin is in sight only while none holds. What to do about an absence is the
+ * the background, the board scrolled out of view — the host tracks each, and the
+ * pin is in sight only while none holds. Scrolling within the pin's own content
+ * never puts it out of sight. What to do about an absence is the
  * pin's choice: a pin that re-reads after a long one decides how long is long.
  * @typedef {object} PinVisibility
  * @property {() => boolean} isVisible - Whether it is in sight now

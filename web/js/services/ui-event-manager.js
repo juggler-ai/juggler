@@ -40,7 +40,112 @@ function transcriptModeText(mode) {
   }
   return { name: t('Detailed'), description: t('Every step, as it happened') };
 }
-import { toggleSound, isSoundEnabled, ATTENTION_PREFS_EVENT } from '../utils/attention-manager.js';
+
+/**
+ * The header bell's tooltip for a sound mode.
+ * @param {import('../utils/attention-prefs.js').SoundMode} mode - The mode in force.
+ * @returns {string} The tooltip, in the UI language.
+ */
+function soundModeTitle(mode) {
+  return t('Sounds: {mode, select, chimes {Chimes} soundtrack {Soundtrack} other {No sound}}', { mode });
+}
+
+/**
+ * A sound mode's name and what it does, for the bell's menu.
+ * @param {import('../utils/attention-prefs.js').SoundMode} mode - The mode.
+ * @returns {{name: string, description: string}} Its row's text, in the UI language.
+ */
+function soundModeText(mode) {
+  if (mode === 'chimes') {
+    return { name: t('Chimes'), description: t('A chime when an agent needs you or finishes') };
+  }
+  if (mode === 'soundtrack') {
+    return { name: t('Soundtrack'), description: t('Hear your agents working, with a call when one needs you') };
+  }
+  return { name: t('No sound'), description: t('Alerts show on screen only') };
+}
+
+/**
+ * The list of a header mode menu: its heading, then a radio row per mode —
+ * the mode's glyph, as its button shows it while that mode is in force, beside
+ * its name and what it does. The mode in force is the picker's value: a filled
+ * row (`.menu-item-selected`, patterns/menus.css), said to a screen reader by
+ * `aria-checked`. The caller adds any further rows, then gives the list its
+ * roles and keyboard.
+ * @template {string} M
+ * @param {object} spec
+ * @param {string} spec.title - The heading, in the UI language.
+ * @param {readonly M[]} spec.modes - The modes, in order.
+ * @param {M} spec.current - The mode in force.
+ * @param {(mode: M) => {name: string, description: string}} spec.text - A mode's row text.
+ * @param {(mode: M) => Element|null} spec.glyph - The button's glyph for a mode; the row shows a copy.
+ * @param {(mode: M) => void} spec.choose - Run when a row is chosen.
+ * @returns {HTMLMenuElement} The list.
+ */
+function modeMenuList({ title, modes, current, text, glyph, choose }) {
+  const list = document.createElement('menu');
+  list.appendChild(menuCaption(title));
+  for (const mode of modes) {
+    const row = modeMenuRow({ ...text(mode), checked: mode === current, glyph: glyph(mode), choose: () => choose(mode) });
+    row.dataset.mode = mode;
+    list.appendChild(row);
+  }
+  return list;
+}
+
+/**
+ * A caption over a menu's rows.
+ * @param {string} title - Its text, in the UI language.
+ * @returns {HTMLLIElement} The caption.
+ */
+function menuCaption(title) {
+  const heading = document.createElement('li');
+  heading.className = 'menu-header menu-header-plain caps-label';
+  heading.textContent = title;
+  return heading;
+}
+
+/**
+ * One row of a header mode menu: a glyph beside a name and what it does. A
+ * radio row when `checked` is given, a plain item otherwise.
+ * @param {object} spec
+ * @param {string} spec.name - Its name, in the UI language.
+ * @param {string} spec.description - What it does, in the UI language.
+ * @param {boolean} [spec.checked] - Whether it is the choice in force; omit for a plain item.
+ * @param {Element|null} spec.glyph - The glyph to show a copy of.
+ * @param {() => void} spec.choose - Run when it is chosen.
+ * @returns {HTMLLIElement} The row.
+ */
+function modeMenuRow({ name, description, checked, glyph, choose }) {
+  const row = document.createElement('li');
+  row.className = checked ? 'menu-item menu-item-selected mode-menu__item' : 'menu-item mode-menu__item';
+  if (checked !== undefined) {
+    row.setAttribute('role', 'menuitemradio');
+    row.setAttribute('aria-checked', String(checked));
+  }
+  const mark = document.createElement('span');
+  mark.className = 'mode-menu__glyph';
+  mark.setAttribute('aria-hidden', 'true');
+  if (glyph) mark.appendChild(glyph.cloneNode(true));
+  const words = document.createElement('span');
+  words.className = 'mode-menu__text';
+  const label = document.createElement('span');
+  label.className = 'menu-item-name';
+  label.textContent = name;
+  const detail = document.createElement('span');
+  detail.className = 'mode-menu__description';
+  detail.textContent = description;
+  words.append(label, detail);
+  row.append(mark, words);
+  row.addEventListener('click', (e) => {
+    e.stopPropagation();
+    choose();
+  });
+  return row;
+}
+import { getAttentionPrefs, getSoundMode, setSoundMode, chooseSoundscape, SOUND_MODES, ATTENTION_PREFS_EVENT } from '../utils/attention-prefs.js';
+import { liveMute } from './sonic/live-mute.js';
+import { availableSoundscapes, resolveSoundscape } from './sonic/soundscapes.js';
 import {
   TRANSCRIPT_MODES,
   transcriptModePref,
@@ -78,6 +183,12 @@ class UIEventManager {
 
     /** @type {Array<{element: EventTarget, event: string, handler: EventListenerOrEventListenerObject, options?: boolean|AddEventListenerOptions}>} @private */
     this._listeners = [];
+    /**
+     * Stops the bell following the lab's mute.
+     * @type {(() => void)|undefined}
+     * @private
+     */
+    this._offLabMute = undefined;
 
     /** @type {import('../model/session.js').default|null} @private */
     this._session = null;
@@ -292,38 +403,173 @@ class UIEventManager {
   }
 
   /**
-   * Setup the bell button — the header on/off for notification sounds. Mirrors
-   * the theme button: a header toggle backed by a per-machine pref.
-   * The click toggles the `sound` pref (and unlocks audio for the session); the
-   * crossed-bell styling stays in sync with the settings panel's checkbox via
-   * the shared prefs-changed event. Crossed bell = sounds off.
+   * Setup the bell button — the header's choice of what this machine hears:
+   * no sound, chimes on alerts, or Soundtrack (the agents' ambient sounds, with
+   * alerts as calls in it). The button shows the mode in force as its glyph
+   * and opens a menu: No sound, Chimes, then Soundtrack as a row per installed
+   * soundscape (the one playing checked; choosing one sets Soundtrack and the
+   * soundscape at once), ending in a row that opens the Notifications
+   * settings. While the lab mutes live Soundtrack, the menu says so first,
+   * with Unmute. Any choice there releases the lab's mute, in
+   * whichever window holds it (`requestRelease`). Backed by the per-machine
+   * attention pref and re-reflected from its changed event, so Settings and the
+   * bell stay in step. Choosing is a gesture, so it unlocks audio too.
    * @private
    */
   _setupBellButton() {
-    const bellButton = document.getElementById('bell-button');
+    const bellButton = /** @type {HTMLButtonElement|null} */ (document.getElementById('bell-button'));
     if (!bellButton) {
       console.error('[UIEventManager] Bell button not found');
       return;
     }
+    bellButton.setAttribute('aria-haspopup', 'menu');
+    bellButton.setAttribute('aria-expanded', 'false');
+    bellButton.removeAttribute('aria-pressed');
 
-    const reflect = () => {
-      const on = isSoundEnabled();
-      bellButton.classList.toggle('is-muted', !on);
-      bellButton.setAttribute('title', t('Toggle notification sounds on/off'));
-      bellButton.setAttribute('aria-pressed', String(on));
+    /** @type {HTMLElement|null} */
+    let menuSurface = null;
+    /** @type {(() => void)|null} */
+    let release = null;
+    const closeMenu = () => {
+      const r = release;
+      release = null;
+      menuSurface = null;
+      bellButton.setAttribute('aria-expanded', 'false');
+      r?.();
     };
 
-    const handler = () => {
-      toggleSound();
-      reflect();
+    /**
+     * @param {import('../utils/attention-prefs.js').SoundMode} mode - A sound mode.
+     * @returns {Element|null} The button's glyph for it.
+     */
+    const glyphOf = (mode) => bellButton.querySelector(`.bell-glyph[data-mode="${mode}"]`);
+
+    /** @param {boolean} first - Whether the menu is just opening. */
+    const fillMenu = (first) => {
+      if (!menuSurface) return;
+      const mode = getSoundMode();
+      // With soundscapes to offer, Soundtrack is a row per soundscape: choosing
+      // one is Soundtrack with that soundscape, in one choice.
+      const soundscapes = availableSoundscapes();
+      const playing = mode === 'soundtrack' ? resolveSoundscape(getAttentionPrefs().soundtrack.soundscape, soundscapes) : null;
+      const list = modeMenuList({
+        title: t('Sounds'),
+        modes: soundscapes.length > 0 ? SOUND_MODES.filter((m) => m !== 'soundtrack') : SOUND_MODES,
+        current: mode,
+        text: soundModeText,
+        glyph: glyphOf,
+        choose: (next) => {
+          // The user's choice of what to hear wins over the lab's mute.
+          liveMute().requestRelease();
+          if (getSoundMode() !== next) setSoundMode(next);
+          closeMenu();
+        },
+      });
+      if (soundscapes.length > 0) {
+        list.append(menuCaption(t('Soundtrack')));
+        for (const choice of soundscapes) {
+          const namespace = choice.extensionId ?? '@juggler/core';
+          const description = choice.SoundscapeClass.MANIFEST?.description;
+          const row = modeMenuRow({
+            name: t(choice.name, undefined, { namespace }),
+            description: description ? t(description, undefined, { namespace }) : t('Hear your agents working, with a call when one needs you'),
+            checked: choice === playing,
+            glyph: glyphOf('soundtrack'),
+            choose: () => {
+              liveMute().requestRelease();
+              chooseSoundscape(choice.key);
+              closeMenu();
+            },
+          });
+          row.dataset.mode = 'soundtrack';
+          row.dataset.soundscape = choice.key;
+          list.append(row);
+        }
+      }
+      // Live Soundtrack muted by the lab, here or in another window: say why,
+      // and offer the way back.
+      if (mode === 'soundtrack' && liveMute().muted) {
+        const unmute = modeMenuRow({
+          name: t('Unmute'),
+          description: t('Muted while the Soundscape Lab plays'),
+          glyph: glyphOf('soundtrack'),
+          choose: () => {
+            liveMute().requestRelease();
+            closeMenu();
+          },
+        });
+        unmute.classList.add('sound-menu__unmute');
+        unmute.querySelector('.mode-menu__glyph')?.setAttribute('data-lab-muted', '');
+        const rule = document.createElement('li');
+        rule.className = 'menu-divider';
+        list.insertBefore(rule, list.children[1] ?? null);
+        list.insertBefore(unmute, rule);
+      }
+      const divider = document.createElement('li');
+      divider.className = 'menu-divider';
+      const settings = document.createElement('li');
+      settings.className = 'menu-item';
+      const name = document.createElement('span');
+      name.className = 'menu-item-name';
+      name.textContent = t('Sound settings…');
+      settings.append(name);
+      settings.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closeMenu();
+        openSettings('notifications');
+      });
+      list.append(divider, settings);
+      applyMenuRoles(list, t('Sounds'));
+      menuSurface.replaceChildren(list);
+      attachMenuKeyboard(list, { close: closeMenu, autoFocus: first });
+    };
+
+    const openMenu = () => {
+      closeMenu();
+      const surface = document.createElement('nav');
+      surface.className = 'dropdown-menu mode-menu sound-menu is-open';
+      menuSurface = surface;
+      fillMenu(true);
+      bellButton.setAttribute('aria-expanded', 'true');
+      release = presentPopup({
+        surface,
+        anchor: bellButton,
+        id: 'sound-menu',
+        onClose: closeMenu,
+        align: 'right',
+        gap: 6,
+        insideSelectors: ['.sound-menu', bellButton],
+        // Lent to the "…" popup on a narrow header, the bell opens this from
+        // inside it, which must stay open under it.
+        nested: 'auto',
+      });
+    };
+
+    const reflect = () => {
+      const mode = getSoundMode();
+      // `data-mode` picks which of the button's glyphs is shown (see
+      // .bell-button in app-shell.css).
+      bellButton.dataset.mode = mode;
+      // The Soundscape Lab, in this window or another, mutes live Soundtrack.
+      const labMuted = mode === 'soundtrack' && liveMute().muted;
+      bellButton.toggleAttribute('data-lab-muted', labMuted);
+      bellButton.setAttribute('title', labMuted ? t('Soundtrack is muted while the Soundscape Lab plays') : soundModeTitle(mode));
+      fillMenu(false);
+    };
+
+    const handler = (/** @type {Event} */ e) => {
+      e.stopPropagation();
+      if (release) closeMenu();
+      else openMenu();
     };
     bellButton.addEventListener('click', handler);
     this._listeners.push({ element: bellButton, event: 'click', handler });
 
-    // Keep in sync when the settings panel (or another control) changes the pref.
+    // Keep in sync when the settings panel (or another window) changes the pref.
     const prefsHandler = () => reflect();
     window.addEventListener(ATTENTION_PREFS_EVENT, prefsHandler);
     this._listeners.push({ element: window, event: ATTENTION_PREFS_EVENT, handler: prefsHandler });
+    this._offLabMute = liveMute().onChange(reflect);
 
     reflect();
   }
@@ -365,52 +611,22 @@ class UIEventManager {
     /** @param {boolean} first - Whether the menu is just opening. */
     const fillMenu = (first) => {
       if (!menuSurface) return;
-      const current = transcriptModePref();
-      const list = document.createElement('menu');
-      const heading = document.createElement('li');
-      heading.className = 'menu-header menu-header-plain caps-label';
-      heading.textContent = t('Transcript detail');
-      list.appendChild(heading);
-      for (const mode of TRANSCRIPT_MODES) {
-        const { name, description } = transcriptModeText(mode);
-        const row = document.createElement('li');
-        // The mode in force is the picker's value: a filled row
-        // (`.menu-item-selected`, patterns/menus.css), said to a screen
-        // reader by `aria-checked`.
-        row.className = mode === current
-          ? 'menu-item menu-item-selected tool-grouping-menu__item'
-          : 'menu-item tool-grouping-menu__item';
-        row.setAttribute('role', 'menuitemradio');
-        row.setAttribute('aria-checked', String(mode === current));
-        row.dataset.mode = mode;
-        // The mode's glyph, as the button shows it while that mode is in
-        // force — so the dynamic marking is learnt beside the name it stands
-        // for. Cloned from the button, which carries the one copy of each.
-        const glyph = document.createElement('span');
-        glyph.className = 'tool-grouping-menu__glyph';
-        glyph.setAttribute('aria-hidden', 'true');
-        const source = groupingButton.querySelector(`.tool-grouping-glyph[data-mode="${mode}"]`);
-        if (source) glyph.appendChild(source.cloneNode(true));
-        const text = document.createElement('span');
-        text.className = 'tool-grouping-menu__text';
-        const label = document.createElement('span');
-        label.className = 'menu-item-name';
-        label.textContent = name;
-        const detail = document.createElement('span');
-        detail.className = 'tool-grouping-menu__description';
-        detail.textContent = description;
-        text.append(label, detail);
-        row.append(glyph, text);
-        row.addEventListener('click', (e) => {
-          e.stopPropagation();
+      // Each row carries the mode's dynamic marking, so it is learnt beside
+      // the name it stands for.
+      const list = modeMenuList({
+        title: t('Transcript detail'),
+        modes: TRANSCRIPT_MODES,
+        current: transcriptModePref(),
+        text: transcriptModeText,
+        glyph: (mode) => groupingButton.querySelector(`.tool-grouping-glyph[data-mode="${mode}"]`),
+        choose: (mode) => {
           if (transcriptModePref() !== mode) {
             void setTranscriptMode(mode);
             recordUsage('transcript:mode');
           }
           closeMenu();
-        });
-        list.appendChild(row);
-      }
+        },
+      });
       applyMenuRoles(list, t('Transcript detail'));
       menuSurface.replaceChildren(list);
       attachMenuKeyboard(list, { close: closeMenu, autoFocus: first });
@@ -420,7 +636,7 @@ class UIEventManager {
       if (groupingButton.disabled) return;
       closeMenu();
       const surface = document.createElement('nav');
-      surface.className = 'dropdown-menu tool-grouping-menu is-open';
+      surface.className = 'dropdown-menu mode-menu tool-grouping-menu is-open';
       menuSurface = surface;
       fillMenu(true);
       groupingButton.setAttribute('aria-expanded', 'true');
@@ -924,6 +1140,7 @@ class UIEventManager {
       );
     }
     this._listeners = [];
+    this._offLabMute?.();
     this._unregisterZoomIn?.();
     this._unregisterZoomOut?.();
     this._unregisterShowShortcuts?.();

@@ -49,6 +49,9 @@ type testResult struct {
 	// the line past which a suite is split (suiteBudgetWarning in
 	// integration-test-executor.js), empty otherwise. Carried, never judged here.
 	BudgetWarning string `json:"budgetWarning,omitempty"`
+	// Notes are what a suite measured and wants seen whether it passed or not
+	// (a soundscape's bus peaks). Carried, never judged here.
+	Notes []string `json:"notes,omitempty"`
 	// PostedUnder is the path prefix the result's POST arrived under: the
 	// X-Forwarded-Prefix a reverse proxy set, "" for a lane that reached this
 	// server directly. Recorded by the server, never taken from the body, so

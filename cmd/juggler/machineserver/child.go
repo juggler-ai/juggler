@@ -39,6 +39,38 @@ const defaultChildProgressWindow = 20 * time.Second
 // so tests can shorten it.
 var childProgressWindow = defaultChildProgressWindow
 
+// quietSteps is how many ticks make up a quietWindow.
+const quietSteps = 20
+
+// quietWindow measures how long a child has said nothing in time this process
+// itself ran: childProgressWindow cut into quietSteps ticks, counted as they
+// are received. A time.Ticker drops the ticks a receiver missed, so a stall
+// of the whole machine, in which neither the child nor its watcher runs, adds
+// one tick however long it lasts, rather than spending the window at once and
+// killing a child whose next line is already waiting in the pipe.
+type quietWindow struct {
+	ticker *time.Ticker
+	ticks  int
+}
+
+// newQuietWindow starts a quiet window of span.
+func newQuietWindow(span time.Duration) *quietWindow {
+	return &quietWindow{ticker: time.NewTicker(max(span/quietSteps, time.Millisecond))}
+}
+
+// reset starts the window again: the child has shown progress.
+func (q *quietWindow) reset() { q.ticks = 0 }
+
+// passed counts a tick received from q.ticker.C and reports whether the
+// window has gone by.
+func (q *quietWindow) passed() bool {
+	q.ticks++
+	return q.ticks >= quietSteps
+}
+
+// stop releases the ticker.
+func (q *quietWindow) stop() { q.ticker.Stop() }
+
 // childReapGrace is how long a child gets to be reaped once it has been
 // killed, or has closed its output on its way out, before it is given up on
 // (awaitKilled) or killed (awaitProgressing).
@@ -248,8 +280,8 @@ func spawnChild(ctx context.Context, bin, project string, extra, env []string) (
 	}()
 
 	window := childProgressWindow
-	quiet := time.NewTimer(window)
-	defer quiet.Stop()
+	quiet := newQuietWindow(window)
+	defer quiet.stop()
 	for {
 		select {
 		case addr := <-addrCh:
@@ -265,12 +297,31 @@ func spawnChild(ctx context.Context, bin, project string, extra, env []string) (
 			c.kill()
 			return nil, fmt.Errorf("session child for %s cancelled before reporting its address: %w", project, ctx.Err())
 		case <-c.progress:
-			quiet.Reset(window)
-		case <-quiet.C:
+			quiet.reset()
+		case <-quiet.ticker.C:
+			if !quiet.passed() {
+				continue
+			}
+			if c.progressWaiting() {
+				quiet.reset()
+				continue
+			}
 			c.kill()
 			return nil, fmt.Errorf("session child for %s made no progress for %s while starting%s, and was killed (see %s)",
 				project, window, c.lastStageNote(), logpaths.ServerLogPath(project))
 		}
+	}
+}
+
+// progressWaiting takes a line the child printed that has not been counted
+// yet, reporting whether there was one: select picks at random among ready
+// cases, so the last tick of a window may come ahead of a line already read.
+func (c *child) progressWaiting() bool {
+	select {
+	case <-c.progress:
+		return true
+	default:
+		return false
 	}
 }
 
@@ -376,28 +427,40 @@ func (c *child) stop() {
 // childReapGrace after.
 func (c *child) awaitProgressing() bool {
 	window := childProgressWindow
-	quiet := time.NewTimer(window)
-	defer quiet.Stop()
+	quiet := newQuietWindow(window)
+	defer quiet.stop()
 	ended := c.outputEnded
+	// reaped is armed once the child's output has ended: a child that has
+	// closed it is on its way out, and nothing more it does can show.
+	var reaped <-chan time.Time
+	var reapWait *time.Timer
+	defer func() {
+		if reapWait != nil {
+			reapWait.Stop()
+		}
+	}()
 	for {
 		select {
 		case <-c.exited:
 			return true
 		case <-c.progress:
-			if ended != nil {
-				quiet.Reset(window)
-			}
+			quiet.reset()
 		case <-ended:
-			// A child that has closed its output is on its way out; nothing
-			// more it does can show.
 			ended = nil
-			quiet.Reset(childReapGrace)
-		case <-quiet.C:
-			if ended == nil {
-				jlog.Error("[machineserver] session child pid %d closed its output but was not reaped within %s; killing its process tree", c.cmd.Process.Pid, childReapGrace)
-			} else {
-				jlog.Error("[machineserver] session child pid %d made no progress for %s while stopping%s; killing its process tree", c.cmd.Process.Pid, window, c.lastStageNote())
+			reapWait = time.NewTimer(childReapGrace)
+			reaped = reapWait.C
+		case <-reaped:
+			jlog.Error("[machineserver] session child pid %d closed its output but was not reaped within %s; killing its process tree", c.cmd.Process.Pid, childReapGrace)
+			return false
+		case <-quiet.ticker.C:
+			if ended == nil || !quiet.passed() {
+				continue
 			}
+			if c.progressWaiting() {
+				quiet.reset()
+				continue
+			}
+			jlog.Error("[machineserver] session child pid %d made no progress for %s while stopping%s; killing its process tree", c.cmd.Process.Pid, window, c.lastStageNote())
 			return false
 		}
 	}

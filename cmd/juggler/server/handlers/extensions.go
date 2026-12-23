@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -49,6 +50,8 @@ type ExtensionCapabilities struct {
 	Hooks []string `json:"hooks"`
 	// SearchBackends holds the served URLs of the extension's web-search backends.
 	SearchBackends []string `json:"searchBackends"`
+	// Soundscapes holds the served URLs of the extension's soundscapes.
+	Soundscapes []string `json:"soundscapes"`
 	// SystemPrompt is the single served URL of the extension's system-prompt
 	// contribution module (empty when the manifest declares none).
 	SystemPrompt string `json:"systemPrompt,omitempty"`
@@ -123,6 +126,10 @@ type ExtensionsAPI struct {
 	// the catalog hands out fresh URLs and the JS module cache, which is keyed by
 	// URL, is forced to re-fetch the edited file from disk.
 	reloadEpoch atomic.Uint64
+	// builtinEpoch is the same counter for the built-in extensions, bumped only
+	// when their files are served from disk and one changes (see
+	// BuiltinExtensionSegment). At 0 their URLs are the canonical ones.
+	builtinEpoch atomic.Uint64
 	// broadcastReload tells every connected client to reload its capability
 	// registries. Set once by the server, which owns the clients, before routes
 	// are served; nil leaves HandleReload refusing.
@@ -167,6 +174,44 @@ func (api *ExtensionsAPI) UserExtensionURLPrefix() string {
 // broadcasting plugin-changed, so the catalog refetch that the broadcast
 // triggers already sees the new URLs.
 func (api *ExtensionsAPI) BumpEpoch() { api.reloadEpoch.Add(1) }
+
+// BumpBuiltinEpoch advances the built-in extensions' reload epoch, so their
+// capability URLs minted from here on are ones the JS module cache has not
+// seen. Only an on-disk built-in tree changes, so only disk mode bumps it.
+func (api *ExtensionsAPI) BumpBuiltinEpoch() { api.builtinEpoch.Add(1) }
+
+// BuiltinExtensionDir returns the on-disk container of the built-in extensions
+// (web/extensions) when they are served from disk, or "" when embedded.
+func (api *ExtensionsAPI) BuiltinExtensionDir() string {
+	if api.builtinDir == "" {
+		return ""
+	}
+	return filepath.Join(api.builtinDir, "extensions")
+}
+
+// builtinExtensionSegment is the URL segment a built-in extension's files are
+// served under: its directory name, with "@e<N>" once the built-in epoch has
+// moved. The epoch rides in this segment rather than in one of its own so a
+// relative import that climbs out of the extension ("../../../js/…") resolves
+// to the same URL the host loaded that module at: a host module is never
+// instantiated twice, and only the extension's own files are re-imported.
+func (api *ExtensionsAPI) builtinExtensionSegment(dir string) string {
+	if n := api.builtinEpoch.Load(); n > 0 {
+		return dir + "@e" + strconv.FormatUint(n, 10)
+	}
+	return dir
+}
+
+// builtinExtEpochRe matches the reload epoch in a built-in extension's URL
+// segment ("extensions/juggler-core@e3/").
+var builtinExtEpochRe = regexp.MustCompile(`^(/?extensions/[^/@]+)@e\d+/`)
+
+// TrimBuiltinExtEpoch removes the reload epoch from a built-in extension URL
+// path (see builtinExtensionSegment), leaving the path of the file it names. A
+// path without one is returned unchanged.
+func TrimBuiltinExtEpoch(p string) string {
+	return builtinExtEpochRe.ReplaceAllString(p, "$1/")
+}
 
 // SetReloadBroadcast wires the callback HandleReload uses to tell every
 // connected client to reload. It must not bump the epoch itself: HandleReload
@@ -258,7 +303,7 @@ func (api *ExtensionsAPI) embeddedContainerRoots(containerDir, urlPrefix string)
 		out = append(out, extensionRoot{
 			fsys:      api.builtinFS,
 			dir:       path.Join(containerDir, entry.Name()),
-			urlPrefix: urlPrefix + entry.Name() + "/",
+			urlPrefix: urlPrefix + api.builtinExtensionSegment(entry.Name()) + "/",
 			source:    "builtin",
 			diskDir:   diskDir,
 		})
@@ -458,6 +503,10 @@ func expandCapabilities(root extensionRoot, p ExtensionProvides) (ExtensionCapab
 	if err != nil {
 		return ExtensionCapabilities{}, nil, err
 	}
+	soundscapes, err := expandGlobs(root, p.Soundscapes, files)
+	if err != nil {
+		return ExtensionCapabilities{}, nil, err
+	}
 	presetURLs, err := expandGlobs(root, p.SystemPromptPresets, files)
 	if err != nil {
 		return ExtensionCapabilities{}, nil, err
@@ -486,6 +535,7 @@ func expandCapabilities(root extensionRoot, p ExtensionProvides) (ExtensionCapab
 		WorkspaceProviders:  workspaceProviders,
 		Hooks:               hooks,
 		SearchBackends:      searchBackends,
+		Soundscapes:         soundscapes,
 		SystemPrompt:        systemPrompt,
 		SystemPromptPresets: []ExtensionPreset{},
 		presetURLs:          presetURLs,

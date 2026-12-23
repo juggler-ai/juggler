@@ -185,6 +185,7 @@ func (s *Server) RegisterTestRoutes(testAPI any) {
 		frameableIndex:   true,
 		pageUILocale:     true,
 		harnessPage:      true,
+		fixedBuiltins:    true,
 	}
 }
 

@@ -38,6 +38,7 @@ interface Window {
 	 */
 	jugglerApp?: unknown;
 
+
 	/**
 	 * Show choice dialog
 	 */

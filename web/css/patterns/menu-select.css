@@ -1,0 +1,82 @@
+/*
+ *     ▄▄ ▄▄ ▄▄  ▄▄▄▄  ▄▄▄▄ ▄▄    ▄▄▄▄▄ ▄▄▄▄
+ *     ██ ██ ██ ██ ▄▄ ██ ▄▄ ██    ██▄▄  ██▄█▄   Copyright (c) 2026 Julian Storer
+ *   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   AGPL-3.0-or-later - see LICENSE
+ */
+
+@layer patterns {
+/* The app's picker (js/components/menu-select.js): a compact field naming the
+   current choice, opening the app's own menu (patterns/menus.css) rather than
+   the platform's <select> list. Shared by the Git pin and the Soundscape Lab.
+
+   The field pattern draws the box (`field-input-xs` / `-sm`). A button gets
+   none of the field's padding, which the pattern gives only inputs, so it
+   takes the field's own. */
+.menu-select {
+    flex: 0 1 auto;
+    min-width: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    padding: var(--field-pad-y) var(--space-4) var(--field-pad-y) var(--field-pad-x);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    color: var(--text-primary);
+    text-align: start;
+    cursor: pointer;
+}
+
+/* As the pattern's select answers a hover. */
+.menu-select:where(:hover:not(:focus)) {
+    border-color: var(--text-secondary);
+}
+
+.menu-select:where([hidden]) {
+    display: none;
+}
+
+.menu-select-text {
+    flex: 1 1 auto;
+}
+
+.menu-select-chevron {
+    flex: none;
+    width: 1em;
+    height: 1em;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    color: var(--text-tertiary);
+}
+
+.menu-select-spinner {
+    --spinner-size: 1.15em;
+}
+
+.menu-select-menu {
+    max-height: min(70vh, 30rem);
+}
+
+/* A choice with a second line: its name, then what it means, quieter. */
+.menu-select-words {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    max-width: 22rem;
+}
+
+.menu-select-detail {
+    font-size: var(--font-size-meta);
+    color: var(--text-tertiary);
+    white-space: normal;
+}
+
+.menu-select-pending {
+    gap: var(--space-4);
+    color: var(--text-tertiary);
+    cursor: default;
+    pointer-events: none;
+}
+}

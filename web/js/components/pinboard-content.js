@@ -1440,7 +1440,7 @@ class PinboardContent extends JugglerElement {
 
     const abort = new AbortController();
     this._abort = abort;
-    this._watchSight(slot, abort);
+    this._watchSight(body, abort);
     const mounted = { ...pin, config };
     /** @type {any} */
     let result;
@@ -1665,21 +1665,27 @@ class PinboardContent extends JugglerElement {
   }
 
   /**
-   * Watch a mount's element in and out of view, for its sight. Delivered only
-   * when the browser lays out, so it can put a pin out of sight but never keeps
-   * one there that nothing else does: until it reports, the pin counts as in view.
-   * @param {HTMLElement} slot - The element the pin is mounted into.
+   * Watch the board's body in and out of view, for a mount's sight. Delivered
+   * only when the browser lays out, so it can put a pin out of sight but never
+   * keeps one there that nothing else does: until it reports, the pin counts as
+   * in view.
+   *
+   * The body is watched, not the pin's slot: the body is the scroller the pin is
+   * read through, so it stays put while the pin scrolls inside it. The slot is
+   * only as tall as the body, and a taller pin overflows it, so scrolling down
+   * that pin would carry the slot's box out of view with the pin still on screen.
+   * @param {HTMLElement} body - The board's body, which the pin's slot is in.
    * @param {AbortController} abort - The mount.
    * @private
    */
-  _watchSight(slot, abort) {
+  _watchSight(body, abort) {
     if (typeof IntersectionObserver !== 'function') return;
     const sight = this._sightFor(abort);
     const observer = new IntersectionObserver((entries) => {
       const entry = entries.at(-1);
       if (entry) sight.set('scrolled', !entry.isIntersecting);
     });
-    observer.observe(slot);
+    observer.observe(body);
     abort.signal.addEventListener('abort', () => observer.disconnect(), { once: true });
   }
 

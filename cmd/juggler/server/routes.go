@@ -411,6 +411,9 @@ func (s *Server) setupRoutes() {
 	api.HandleFunc("/jobs", s.handleJobs).Methods("GET")
 	api.HandleFunc("/jobs/cancel", s.handleJobCancel).Methods("POST")
 	api.HandleFunc("/jobs/answer", s.handleJobAnswer).Methods("POST")
+	// What the project's runs are doing, for a viewer to start the activity
+	// topic from (see activity_topic.go).
+	api.HandleFunc("/activity", handlers.NewActivityAPI(s.workerManager, s.ProjectPath).HandleGet).Methods("GET")
 	// A tool saying it has just written a file (see tool_writes.go).
 	api.HandleFunc("/tool-writes", s.handleToolWrite).Methods("POST")
 	api.HandleFunc("/providers", s.handleProviders).Methods("GET")
@@ -431,7 +434,7 @@ func (s *Server) setupRoutes() {
 	api.HandleFunc("/extensions/locations", s.extensionsAPI.HandleListLocations).Methods("GET")
 	// The epoch is the API's and is bumped by HandleReload; the clients to tell
 	// are the server's.
-	s.extensionsAPI.SetReloadBroadcast(func() { s.broadcastPluginChanged("api/extensions/reload", false) })
+	s.extensionsAPI.SetReloadBroadcast(func() { s.broadcastPluginChanged("api/extensions/reload", false, false) })
 	api.HandleFunc("/extensions/reload", s.extensionsAPI.HandleReload).Methods("POST")
 
 	api.HandleFunc("/user-commands", s.userCommandsAPI.HandleList).Methods("GET")
@@ -520,7 +523,10 @@ func (s *Server) setupRoutes() {
 			s.serveEmbeddedTestAssets(vPrefix)
 		} else {
 			jlog.Info("🔧 Dev mode: serving static files from %s", staticDir)
-			staticFileServer = handlers.SendfileFallbackHandler(webui.AssetHandler(http.FileServer(http.Dir(staticDir))))
+			// A built-in extension's URLs carry a reload epoch once one of its
+			// files has changed (ExtensionsAPI.BumpBuiltinEpoch); no such
+			// directory exists, so it comes off before the file server looks.
+			staticFileServer = stripBuiltinExtEpoch(handlers.SendfileFallbackHandler(webui.AssetHandler(http.FileServer(http.Dir(staticDir)))))
 			// Disk has js-tests/ alongside everything else, so serve it from disk too.
 			registerStatic(append(prodPrefixes, "/js-tests/")...)
 		}

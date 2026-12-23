@@ -144,60 +144,6 @@ export function injectGitClientStyles() {
   min-width: 0;
 }
 
-/* The pin's picker: the app's compact field (field-input-xs draws the box),
-   opening the app's menu. A button gets none of the field's padding, which
-   the pattern gives only inputs, so it takes the field's own. */
-.git-select {
-  flex: 0 1 auto;
-  min-width: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-4);
-  padding: var(--field-pad-y) var(--space-4) var(--field-pad-y) var(--field-pad-x);
-  font: inherit;
-  font-size: var(--font-size-sm);
-  color: var(--text-primary);
-  cursor: pointer;
-}
-
-/* As the pattern's select answers a hover. */
-.git-select:hover:not(:focus) {
-  border-color: var(--text-secondary);
-}
-
-.git-select[hidden] {
-  display: none;
-}
-
-.git-select .git-pin__icon {
-  color: var(--text-tertiary);
-}
-
-.git-select-menu {
-  max-height: min(70vh, 30rem);
-}
-
-/* A choice with a second line: its name, then what it means, quieter. */
-.git-select-menu__words {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  max-width: 22rem;
-}
-
-.git-select-menu__detail {
-  font-size: var(--font-size-meta);
-  color: var(--text-tertiary);
-  white-space: normal;
-}
-
-.git-select-menu__pending {
-  gap: var(--space-4);
-  color: var(--text-tertiary);
-  cursor: default;
-  pointer-events: none;
-}
-
 .git-pin__icon {
   flex: none;
   width: 1em;
@@ -444,39 +390,11 @@ export function injectGitClientStyles() {
   transform: none;
 }
 
-/* A segmented control, not a row of pills: the pinboard's own tabs above it
-   are pills, and the pin's places must not read as more of them. */
+/* The places are the app's segmented control (patterns/segmented.css), not a
+   row of pills: the pinboard's own tabs above it are pills, and the pin's
+   places must not read as more of them. Its track is the strip's whole width. */
 .git-pin__tabs {
   display: flex;
-  gap: var(--space-2);
-  padding: var(--space-2);
-  background: var(--bg-tertiary);
-  border-radius: var(--radius-lg);
-}
-
-.git-pin__place-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-4);
-  font: inherit;
-  font-size: var(--font-size-sm);
-  color: var(--text-secondary);
-  background: none;
-  border: 0;
-  border-radius: var(--radius-md);
-  padding: var(--space-2) var(--space-10);
-  cursor: pointer;
-}
-
-.git-pin__place-btn:hover {
-  color: var(--text-primary);
-}
-
-.git-pin__place-btn[aria-selected="true"] {
-  color: var(--text-primary);
-  background: var(--bg-secondary);
-  font-weight: var(--font-weight-semibold);
-  box-shadow: var(--shadow-sm);
 }
 
 /* How many files Changes holds, as a count on its tab: a plain count, like

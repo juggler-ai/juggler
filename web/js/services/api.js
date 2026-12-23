@@ -488,6 +488,15 @@ class APIService {
     return await this.request(`/jobs${qs ? `?${qs}` : ''}`);
   }
 
+  /**
+   * Read the project's standing activity: every open desk and what it is doing,
+   * as the activity topic's frames describe it.
+   * @returns {Promise<import('../protocol/server-wire-types.gen.js').ActivityEvent>} The picture, with the server's clock in `now`.
+   */
+  async getActivity() {
+    return await this.request('/activity');
+  }
+
 
   /**
    * Ask the server to stop a git write.

@@ -1332,6 +1332,59 @@ export default class MessageThread {
   }
 
   /**
+   * Answer a question a provider put to the user mid-turn (a `provider-ask`
+   * item: an agent asking permission to act). The worker hands the answer to
+   * the provider waiting on it.
+   *
+   * A question Juggler's rules ruled on is answered with one of Juggler's own
+   * buttons; the grant a "don't ask again" button promises — its rules, or its
+   * folders — is saved as Juggler's own call's would be
+   * (saveAutoApprovalPermission), once the answer is written.
+   * @param {string} itemId - The question's item id
+   * @param {string|null} optionId - The option chosen, or null to dismiss it
+   *   without choosing, which the provider takes as a refusal
+   * @param {{itemType?: string, rules?: Array<{kind: string, value: unknown, scope?: string}>, allowedPaths?: string[]}} [grant] -
+   *   The Juggler button chosen, whose grant to save
+   * @returns {boolean} True when the answer was written; false when the
+   *   question is missing or no longer pending (the turn moved on)
+   */
+  answerProviderAsk(itemId, optionId, grant) {
+    const yarray = this.ensureYarray();
+    const index = this.items.findIndex(item => item.get('itemId') === itemId);
+    if (index < 0 || index >= yarray.length) return false;
+    let written = false;
+    const question = yarray.get(index);
+    if (!(question instanceof Y.Map) || question.get('state') !== TOOL_STATES.PENDING) return false;
+    // The grant before the answer: the agent's next request, which the answer
+    // releases, is ruled on with it in place.
+    if (optionId && grant) {
+      if (grant.itemType && Array.isArray(grant.rules)) {
+        for (const r of grant.rules) {
+          const scope = r.scope === 'session' || r.scope === 'conversation' ? r.scope : undefined;
+          this.addRule(grant.itemType, { kind: r.kind, value: r.value, scope });
+        }
+      } else if (Array.isArray(grant.allowedPaths)) {
+        for (const p of grant.allowedPaths) {
+          if (typeof p === 'string') this.addAllowedPath(p, { scope: 'conversation' });
+        }
+      }
+    }
+    this.transact(() => {
+      const ymap = yarray.get(index);
+      if (!(ymap instanceof Y.Map) || ymap.get('state') !== TOOL_STATES.PENDING) return;
+      recordTape('provider-ask', this.conversationId, { itemId, optionId });
+      if (optionId) {
+        ymap.set('approvalResponse', optionId);
+        ymap.set('state', TOOL_STATES.COMPLETED);
+      } else {
+        ymap.set('state', TOOL_STATES.CANCELLED);
+      }
+      written = true;
+    });
+    return written;
+  }
+
+  /**
    * Refuse a parked call without stopping the turn.
    *
    * The counterpart to {@link resolveApproval} for automation standing in where

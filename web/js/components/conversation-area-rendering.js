@@ -36,6 +36,7 @@ import {
   isToolActionMessage,
   isErrorMessage,
   isNoticeMessage,
+  isProviderAskMessage,
   isThreadMessage,
   itemField,
 } from '../../sdk/lib/message.js';
@@ -44,6 +45,7 @@ import { isGroupEntry } from '../utils/item-grouping.js';
 import { wrapWithIcon } from '../utils/icon-message-renderer.js';
 import { normalizeAttachments } from '../utils/attachments.js';
 import { readItemData } from '../utils/item-data.js';
+import { plain } from '../model/item-accessor.js';
 import { itemSummaryText } from '../utils/item-text.js';
 import { renderAssistantContentWrapped, decorateCodeBlocks } from '../../sdk/lib/markdown.js';
 import { hasWords, stripThinkingTags } from '../utils/content-utils.js';
@@ -928,6 +930,8 @@ function createBubblesForEvent(area, message, itemIndex) {
   } else if (isNoticeMessage(message)) {
     const el = createNoticeBubble(message, itemIndex);
     if (el) elements.push(el);
+  } else if (isProviderAskMessage(message)) {
+    elements.push(createProviderAskBubble(message, itemIndex));
   } else if (isThreadMessage(message)) {
     const live = area?.snapshotLiveStatus?.() || null;
     const el = createThreadBubble(message, itemIndex, live);
@@ -1110,6 +1114,27 @@ function createNoticeBubble(message, itemIndex) {
     itemId: message.get('itemId'),
     itemIndex,
     attributes
+  });
+}
+
+/**
+ * Create the row of a question a provider put to the user mid-turn — an
+ * agent asking permission to act. See provider-ask-message.js.
+ * @param {Message} message
+ * @param {number} [itemIndex]
+ * @returns {HTMLElement} Created element.
+ */
+function createProviderAskBubble(message, itemIndex) {
+  return createMessageElement('provider-ask-message', {
+    itemId: message.get('itemId'),
+    itemIndex,
+    attributes: {
+      'ask-data': JSON.stringify(readItemData(message) || {}),
+      // Juggler's own approval buttons, when its rules ruled on the request.
+      'ask-buttons': JSON.stringify(plain(message.get('approvalOptions')) || []),
+      'ask-state': String(itemField(message, 'state') || ''),
+      'ask-answer': String(itemField(message, 'approvalResponse') || ''),
+    }
   });
 }
 

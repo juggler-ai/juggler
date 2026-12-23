@@ -33,15 +33,18 @@ func Info() provider.ProviderInfo {
 		Description: msg.New("Drives external Agent Client Protocol (ACP) agents over stdio (e.g. Gemini CLI, Zed agents). Add agents in the \"ACP agents\" settings tab; each appears as a model."),
 		AuthType:    provider.AuthTypeToggle,
 		AutoDetect:  anyAgentConfigured,
-		// ACP agents are black boxes: the protocol carries no context-window or
-		// output-limit metadata, and each agent's own backend enforces its
-		// limits. Without this, fail-closed admission would reject every ACP
-		// turn with UnknownContextLimitError.
+		// ACP agents are black boxes: the protocol tells nothing of an agent's
+		// limits before a turn, and each agent's own backend enforces them.
+		// Without this, fail-closed admission would reject every ACP turn with
+		// UnknownContextLimitError.
 		AllowUnknownLimits: true,
 		// Each agent is spawned over stdio, in the conversation's own directory,
 		// so it can only serve a workspace this machine is able to spawn into.
 		SpawnsLocalProcess: true,
 		// The protocol has no per-request output length either.
 		FixedOutputCap: true,
+		// An agent keeps its session's history and is sent only the newest
+		// message; Juggler never compacts it.
+		KeepsOwnHistory: true,
 	}
 }

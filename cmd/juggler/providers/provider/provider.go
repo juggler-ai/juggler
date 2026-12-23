@@ -1120,7 +1120,8 @@ type ProviderInfo struct {
 	// grow against as the turn proceeds. The zero value (false) hides the meter
 	// while a turn runs and shows the end-of-turn blob anchor once it ends: a
 	// provider whose live numbers are absent, estimated, cumulative across calls,
-	// or otherwise unfit for the meter (e.g. ACP agents) must leave this unset.
+	// or otherwise unfit for the meter (e.g. an ACP agent that may send no
+	// usage_update) must leave this unset.
 	StreamsLiveUsage bool
 	// OwnContextBy names whoever adds context of their own to every request,
 	// unseen by Juggler — a CLI that puts its own prompt, instruction files and
@@ -1138,6 +1139,14 @@ type ProviderInfo struct {
 	// tool round-trip would cost a respawn each time. The zero value is a
 	// provider for which appending costs nothing more than its bytes.
 	ContinuesOnToolResultsOnly bool
+	// KeepsOwnHistory marks a provider that keeps the conversation's history
+	// itself and is sent only what is new each turn — an ACP agent, which runs
+	// its own loop over its own session and compacts that session itself.
+	// Juggler never compacts such a conversation (worker/compaction.go): a fold
+	// would summarize a transcript the agent never reads back, and the summary
+	// would be asked of the agent as a prompt of Juggler's own making. The
+	// zero value is a provider sent the whole conversation each turn.
+	KeepsOwnHistory bool
 	// SpawnsLocalProcess marks a provider Juggler runs as a subprocess of its
 	// own, in the conversation's working directory — the CLI agents, not the
 	// HTTP APIs. It is the property a workspace has to be able to host: in a

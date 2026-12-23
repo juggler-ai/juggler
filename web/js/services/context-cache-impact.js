@@ -96,7 +96,7 @@ export const CONTEXT_CACHE_WARNING_TOKENS = 25000;
  * fingerprint so adding or removing one costs nothing and reads as nothing.
  * @type {ReadonlySet<string>}
  */
-const NON_EMITTING_ITEM_TYPES = new Set(['notice']);
+const NON_EMITTING_ITEM_TYPES = new Set(['notice', 'provider-ask']);
 
 /**
  * How many leading fingerprint entries describe the request's shape (the model,

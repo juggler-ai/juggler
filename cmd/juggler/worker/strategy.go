@@ -1140,6 +1140,14 @@ func (r *run) callLLMWithSink(request json.RawMessage, sink func(StreamChunk)) (
 	// Derived from the worker's lifetime, so a shutdown from above reaches the
 	// call; its own cancel is what Stop, a user's cancel and a wake pull.
 	ctx, cancel := context.WithCancel(r.lifetimeContext())
+	if sink != nil {
+		// A call whose stream is shown has a user to ask (provider_ask.go). Its
+		// thread is read here, on the turn's goroutine, for the provider's.
+		threadID := r.t.thread.itemID
+		ctx = provider.WithUserAsker(ctx, func(ctx context.Context, ask provider.Ask) (provider.AskAnswer, error) {
+			return r.askUser(ctx, threadID, ask)
+		})
+	}
 	r.t.cancelLLM.Store(&cancel)
 	defer r.t.cancelLLM.Store(nil)
 

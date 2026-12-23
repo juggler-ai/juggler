@@ -66,6 +66,7 @@ import { runTests as runFileContentFreezeTests } from '../unit-tests/file-conten
 import { runTests as runFolderInstructionsTests } from '../unit-tests/folder-instructions-test.js';
 import { runTests as runErrorRetryGateTests } from '../unit-tests/error-retry-gate-test.js';
 import { runTests as runAuthErrorActionTests } from '../unit-tests/auth-error-action-test.js';
+import { runTests as runProviderAskTests } from '../unit-tests/provider-ask-test.js';
 import { runTests as runAutoContinueErrorTests } from '../unit-tests/auto-continue-error-test.js';
 import { runTests as runKeylessSignInStatusTests } from '../unit-tests/keyless-signin-status-test.js';
 import { runTests as runTokenCacheUnknownTests } from '../unit-tests/token-cache-unknown-test.js';
@@ -693,6 +694,7 @@ const UNIT_TEST_SUITES = [
   { name: 'unit:folder-instructions', run: runFolderInstructionsTests },
   { name: 'unit:error-retry-gate', run: runErrorRetryGateTests },
   { name: 'unit:auth-error-action', run: runAuthErrorActionTests },
+  { name: 'unit:provider-ask', run: runProviderAskTests },
   { name: 'unit:auto-continue-error', run: runAutoContinueErrorTests },
   { name: 'unit:keyless-signin-status', run: runKeylessSignInStatusTests },
   { name: 'unit:token-cache-unknown', run: runTokenCacheUnknownTests },

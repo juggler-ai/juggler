@@ -10,7 +10,7 @@
  * MessageThread instances.
  */
 
-import { TOOL_STATES, itemField } from '../../sdk/lib/message.js';
+import { MESSAGE_TYPES, TOOL_STATES, itemField } from '../../sdk/lib/message.js';
 import { arrayItems, isItemView } from './item-accessor.js';
 
 /** @typedef {import('./item-accessor.js').ItemView} ItemView */
@@ -144,7 +144,8 @@ export function walkThreads(items, callback) {
 
 /**
  * Determine whether a subtree of items contains a tool-action awaiting user
- * approval (state `pending`/`awaiting_approval`), searching recursively through
+ * approval (state `pending`/`awaiting_approval`), or a provider's question
+ * awaiting an answer (a pending `provider-ask`), searching recursively through
  * nested threads. This is the single source of truth for propagating the
  * "needs your input" highlight from a deeply-nested sub-thread up to every
  * ancestor tile and the conversation tab — so the visual route from the tab to
@@ -231,6 +232,10 @@ function firstPendingApproval(items, countUnderReview) {
       if (state === TOOL_STATES.PENDING || state === 'awaiting_approval') {
         if (countUnderReview || !isUnderReview(item)) return item;
       }
+    } else if (type === MESSAGE_TYPES.PROVIDER_ASK) {
+      // A question a provider put to the user mid-turn: nobody but the user
+      // can answer it.
+      if (item.get('state') === TOOL_STATES.PENDING) return item;
     } else if (type === 'thread') {
       const found = firstPendingApproval(item.get('items'), countUnderReview);
       if (found) return found;

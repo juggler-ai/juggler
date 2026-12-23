@@ -167,6 +167,19 @@
  */
 
 /**
+ * DecideToolCallRequest asks the engine how Juggler's approval rules rule on a
+ * tool call nobody has made yet: the call an agent's permission request
+ * amounts to (provider_ask.go). The engine decides it as it would the model's
+ * own call in that thread, and runs nothing.
+ * @typedef {object} DecideToolCallRequest
+ * @property {'decide-tool-call'} type
+ * @property {string} requestId
+ * @property {string} [threadItemId]
+ * @property {string} toolName
+ * @property {Record<string, unknown>} toolInput
+ */
+
+/**
  * ToolCommand is a worker→engine instruction to drive one tool-action through a
  * specific lifecycle transition, identified by toolUseId. It is the
  * command-driven counterpart to the engine's reactive reducer: rather than the
@@ -387,6 +400,20 @@
  * @property {'finish-hooks-response'} type
  * @property {string} requestId
  * @property {FinishHold[]} holds
+ */
+
+/**
+ * ToolCallDecision is the engine's ruling on a DecideToolCallRequest. Verdict is
+ * approve (the rules let it run), deny (a hook or the strategy refuses it, or
+ * nobody attends the run), park (a person must decide) or invalid (the rules
+ * cannot rule on it). Options, for park, are the approval buttons Juggler's own
+ * call would offer, rules included.
+ * @typedef {object} ToolCallDecision
+ * @property {'tool-call-decision'} type
+ * @property {string} requestId
+ * @property {string} verdict
+ * @property {string} [reason]
+ * @property {unknown} [options]
  */
 
 /**

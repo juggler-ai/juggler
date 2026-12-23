@@ -25,22 +25,23 @@ type agentProc struct {
 	reap   func()
 }
 
-// spawnAgent starts a resolved ACP agent in the given working directory, wiring
+// spawnAgent starts a located ACP agent in the given working directory, wiring
 // stdin/stdout for the JSON-RPC transport and draining stderr into the log. The
-// agent inherits the process environment plus any per-agent env from acp.json.
-// kill is non-blocking (close stdin + SIGKILL); reap is a once-guarded
-// cmd.Wait().
-func spawnAgent(_ context.Context, workingDir string, agent resolvedAgent) (*agentProc, error) {
-	if agent.path == "" {
+// agent inherits the process environment plus the command's own env. kill is
+// non-blocking (close stdin + SIGKILL); reap is a once-guarded cmd.Wait().
+//
+// A variable, so tests can stand an in-memory agent in for the process.
+var spawnAgent = func(_ context.Context, workingDir string, agent Command) (*agentProc, error) {
+	if agent.Path == "" {
 		return nil, fmt.Errorf("acp: no agent command configured")
 	}
 	// Not exec.CommandContext: cancelling a turn must NOT kill the agent (that
 	// would drop the session). Cancellation is cooperative via session/cancel;
 	// process teardown happens only on Close / crash recovery.
-	cmd := exec.Command(agent.path, agent.args...) //nolint:gosec // user-configured agent command
+	cmd := exec.Command(agent.Path, agent.Args...) //nolint:gosec // user-configured agent command
 	cmd.Dir = workingDir
 	cmd.Env = os.Environ()
-	for k, v := range agent.env {
+	for k, v := range agent.Env {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}
 
@@ -57,9 +58,9 @@ func spawnAgent(_ context.Context, workingDir string, agent resolvedAgent) (*age
 		return nil, fmt.Errorf("acp: stderr pipe: %w", err)
 	}
 	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("acp: start %q: %w", agent.path, err)
+		return nil, fmt.Errorf("acp: start %q: %w", agent.Path, err)
 	}
-	jlog.Info("[acp] spawned agent %s (pid %d)", agent.path, cmd.Process.Pid)
+	jlog.Info("[acp] spawned agent %s (pid %d)", agent.Path, cmd.Process.Pid)
 
 	// Drain stderr on its own goroutine; reap waits it out so cmd.Wait never
 	// closes the stderr pipe from under an in-flight read (see reap).
@@ -87,7 +88,7 @@ func spawnAgent(_ context.Context, workingDir string, agent resolvedAgent) (*age
 			// after its Scan hits EOF), and this waits out the stderr drain.
 			stderrWG.Wait()
 			if err := cmd.Wait(); err != nil {
-				jlog.Debug("[acp] agent %s exited: %v", agent.path, err)
+				jlog.Debug("[acp] agent %s exited: %v", agent.Path, err)
 			}
 		})
 	}

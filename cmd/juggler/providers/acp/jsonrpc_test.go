@@ -183,7 +183,7 @@ func TestTransportContextCancelUnblocksCall(t *testing.T) {
 }
 
 func TestHandshake(t *testing.T) {
-	conv := newConversation(&Client{workingDir: "/tmp/work"}, "c1", defaultApprover{})
+	conv := newConversation(&Client{workingDir: "/tmp/work"}, "c1")
 	thread := conv.thread("")
 	tr, fa := startTransport(t, thread)
 	t.Cleanup(func() { _ = conv.Close() })
@@ -191,8 +191,12 @@ func TestHandshake(t *testing.T) {
 	sidCh := make(chan string, 1)
 	errCh := make(chan error, 1)
 	go func() {
-		sid, err := thread.handshake(context.Background(), tr)
-		sidCh <- sid
+		s, _, err := handshake(context.Background(), tr, AgentSpec{}, "/tmp/work", "")
+		if s != nil {
+			sidCh <- s.sessionID
+		} else {
+			sidCh <- ""
+		}
 		errCh <- err
 	}()
 
@@ -207,6 +211,16 @@ func TestHandshake(t *testing.T) {
 	}
 	if ip.ClientCapabilities.FS.ReadTextFile || ip.ClientCapabilities.Terminal {
 		t.Fatalf("MVP must decline fs/terminal, got %+v", ip.ClientCapabilities)
+	}
+	// The client names itself truthfully, as agent vendors ask of ACP clients.
+	var wire struct {
+		ClientInfo map[string]string `json:"clientInfo"`
+	}
+	if err := json.Unmarshal(initMsg.Params, &wire); err != nil {
+		t.Fatalf("decode clientInfo: %v", err)
+	}
+	if wire.ClientInfo["name"] != "juggler" || wire.ClientInfo["version"] == "" {
+		t.Fatalf("clientInfo = %v, want name juggler and a version", wire.ClientInfo)
 	}
 	fa.writeResult(t, initMsg.ID, initializeResult{ProtocolVersion: acpProtocolVersion})
 

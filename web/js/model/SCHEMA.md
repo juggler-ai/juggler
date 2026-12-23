@@ -333,6 +333,28 @@ what let a notice be freely inserted and freely tidied away. It IS conversationa
 for `isConversationalItemType`, so it never gets mistaken for standing starting
 context by the leading-run scan.
 
+### `type: 'provider-ask'` — a provider's question to the user
+A question a provider running its own agent loop (an ACP agent) put to the user
+in the middle of a turn — permission to act — which the turn's call is blocked
+on. The worker appends it to the turn's thread where the agent asked
+(`worker/provider_ask.go`); the row (`provider-ask-message.js`) offers the
+agent's options while it is pending; the browser writes the answer
+(`MessageThread.answerProviderAsk`); the worker's observer hands it to the
+provider.
+
+| Key | Type | Notes |
+|---|---|---|
+| `state` | string | `pending` until answered; then `completed` (an option was chosen) or `cancelled` (dismissed, or the call stopped waiting, which the worker settles when the call ends). |
+| `approvalResponse` | string \| undefined | The chosen option's `id`, set with `completed`. |
+| `summary` | string | What the agent asks to do, in its words. |
+| `data` | JSON | The question (`provider.Ask`): `title`, `kind`, `agent` (who asks), and `options` — `[{id, label, kind}]`, the agent's own answers, `kind` being `allow_once`, `allow_always`, `reject_once` or `reject_always`. |
+
+Display and record only, like a notice: `itemWireMessages` emits nothing for it,
+the reducer never parks on it (the call it belongs to is what waits), and the
+cache fingerprint skips it. A pending one counts as needing the user — the tab's
+attention and the "waiting on you" route (`hasPendingApprovalInTree`) — and stays
+out of a quiet turn's fold.
+
 ### `type: <context-item-type>` — `ContextItemMessage`
 For non-tool context items (`rule`, `system-prompt`, `file-content`, …), the
 `type` field IS the context-item type id (no `'context-item'` wrapper).

@@ -116,6 +116,7 @@ const OFFSCREEN_RESUME_MS = 3000;
 const SELECTABLE_SELECTOR =
   'user-message[message-id], assistant-message[message-id], thinking-message[message-id], ' +
   'context-item-message[message-id], error-message[message-id], notice-message[message-id], ' +
+  'provider-ask-message[message-id], ' +
   'tool-action-message[message-id], thread-message[message-id], tool-group-message[message-id]';
 
 /**

@@ -154,12 +154,16 @@ func buildList() (List, error) {
 		name := info.DisplayName
 		switch state {
 		case defaultPresent:
-			out.Accounts = append(out.Accounts, Account{
+			a := Account{
 				ID: t.Name, Type: t.Name, TypeDisplayName: t.DisplayName, DisplayName: name,
 				Category: string(t.Category), IsDefault: true, KeySource: source,
 				Detected:   isDetected(info, source),
 				EnvVarName: info.EnvVarName, AccountLabel: info.AccountLabel, Registered: true,
-			})
+			}
+			if t.SignInCommand != nil {
+				a.SignInCommand = t.SignInCommand(provider.Account{ID: t.Name, Type: t.Name, DisplayName: name})
+			}
+			out.Accounts = append(out.Accounts, a)
 		case defaultRemoved:
 			out.Candidates = append(out.Candidates, provider.Candidate{
 				Key: t.Name, Type: t.Name, AccountID: t.Name, DisplayName: name, Reason: provider.CandidateRemoved,

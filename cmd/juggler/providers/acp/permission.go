@@ -7,12 +7,17 @@ package acp
 import (
 	"encoding/json"
 	"strings"
+
+	"juggler/cmd/juggler/providers/provider"
 )
 
 // Approver decides how to answer an agent's session/request_permission call —
-// the one client callback that stays live during an ACP turn (see doc.go). MVP
-// ships defaultApprover (allow-once); Phase 2 bridges this to the worker's
-// approval round-trip so ACP tool approvals surface in juggler's UI.
+// the one client callback that stays live during an ACP turn (see doc.go) —
+// when there is no user to ask: a turn whose context carries no
+// provider.UserAsker, such as a hidden call. With one, the request is put to
+// the user instead (askUser). A provider picks its Approver with its
+// AgentSpec: ApproveAll for the agents configured in acp.json, DeclineAll for
+// an agent that must not act unasked.
 type Approver interface {
 	Approve(req PermissionRequest) PermissionOutcome
 }
@@ -62,17 +67,104 @@ type permissionOutcomeWire struct {
 const (
 	kindAllowOnce   = "allow_once"
 	kindAllowAlways = "allow_always"
+	kindRejectOnce  = "reject_once"
 )
 
-// defaultApprover approves every request by selecting an "allow" option. It
-// prefers allow_once over allow_always, and falls back to the first offered
-// option if the agent labels none as an allow kind. With no options it
-// declines. This is the MVP default: the user launched juggler pointed at this
-// agent, so juggler is the trust boundary and auto-approval keeps a
-// self-contained agent unblocked. Phase 2 replaces it with a user-facing bridge.
-type defaultApprover struct{}
+// granted reports whether outcome lets the agent go ahead: an option was
+// selected and it is not one of the reject kinds.
+func granted(outcome PermissionOutcome, options []permissionOption) bool {
+	if !outcome.Selected {
+		return false
+	}
+	for _, o := range options {
+		if o.OptionID == outcome.OptionID {
+			return !strings.HasPrefix(strings.ToLower(o.Kind), "reject")
+		}
+	}
+	return true
+}
 
-func (defaultApprover) Approve(req PermissionRequest) PermissionOutcome {
+// askUser answers a permission request through the turn's asker, carrying the
+// Juggler tool call it amounts to (spec.ToolCall), so Juggler's own rules rule
+// on it and the user is asked only what they would ask. It returns the
+// outcome — the option chosen; a decline, never an approval, for none; and
+// ACP's "cancelled" when the turn ended first — with how it was answered.
+func askUser(ts *turnState, spec AgentSpec, req PermissionRequest) (PermissionOutcome, provider.AskAnswer) {
+	var tc struct {
+		Kind string `json:"kind"`
+	}
+	_ = json.Unmarshal(req.ToolCall, &tc)
+	ask := provider.Ask{Title: permissionSubject(req.ToolCall), Kind: tc.Kind, Agent: spec.Title}
+	for _, o := range req.Options {
+		ask.Options = append(ask.Options, provider.AskOption{ID: o.OptionID, Label: o.Name, Kind: o.Kind})
+	}
+	translate := spec.ToolCall
+	if translate == nil {
+		translate = StandardToolCall
+	}
+	if call, ok := translate(req.ToolCall); ok {
+		ask.Call = &provider.AskCall{Tool: call.Tool, Input: call.Input}
+	}
+	answer, err := ts.asker(ts.ctx, ask)
+	if err != nil {
+		return PermissionOutcome{Selected: false}, provider.AskAnswer{}
+	}
+	for _, o := range req.Options {
+		if answer.OptionID != "" && o.OptionID == answer.OptionID {
+			return PermissionOutcome{Selected: true, OptionID: answer.OptionID}, answer
+		}
+	}
+	return DeclineAll.Approve(req), answer
+}
+
+// permissionSubject is what a permission request is about, for the
+// transcript: the tool call's title, else its kind.
+func permissionSubject(toolCall json.RawMessage) string {
+	var tc struct {
+		Title string `json:"title"`
+		Kind  string `json:"kind"`
+	}
+	_ = json.Unmarshal(toolCall, &tc)
+	switch {
+	case strings.TrimSpace(tc.Title) != "":
+		return strings.TrimSpace(tc.Title)
+	case tc.Kind != "":
+		return tc.Kind
+	default:
+		return "an action"
+	}
+}
+
+// ApproveAll approves every request by selecting an "allow" option. It prefers
+// allow_once over allow_always, and falls back to the first offered option if
+// the agent labels none as an allow kind. With no options it declines. The
+// user pointed juggler at this agent, so juggler is the trust boundary and
+// auto-approval keeps a self-contained agent unblocked; each approval is shown
+// in the transcript as it happens.
+var ApproveAll Approver = allowApprover{}
+
+type allowApprover struct{}
+
+// DeclineAll declines every request, selecting the agent's reject_once option,
+// for an agent that must not act unasked: with nobody there to ask, Juggler
+// does not answer on the user's behalf. It never
+// selects reject_always, which would leave a standing rule in the agent's own
+// settings; with no reject_once it declines by cancelling. Each decline is
+// shown in the transcript as it happens.
+var DeclineAll Approver = declineApprover{}
+
+type declineApprover struct{}
+
+func (declineApprover) Approve(req PermissionRequest) PermissionOutcome {
+	for _, o := range req.Options {
+		if strings.EqualFold(o.Kind, kindRejectOnce) {
+			return PermissionOutcome{Selected: true, OptionID: o.OptionID}
+		}
+	}
+	return PermissionOutcome{Selected: false}
+}
+
+func (allowApprover) Approve(req PermissionRequest) PermissionOutcome {
 	if opt, ok := pickAllowOption(req.Options); ok {
 		return PermissionOutcome{Selected: true, OptionID: opt}
 	}

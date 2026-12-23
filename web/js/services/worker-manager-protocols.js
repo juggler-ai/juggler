@@ -33,7 +33,9 @@ import {
   saveAutoApprovalPermission,
   toolActionHasResult,
   awaitingEvaluation,
+  decideToolCall,
 } from '../model/conversation-tool-actions.js';
+import { buildApprovalButtons } from './approval-options.js';
 
 // ── context/tools round-trip stamps ──────────────────────────────────────────
 //
@@ -563,6 +565,52 @@ export async function handleRunFinishHooks(wm, conversationId, data) {
     console.error(`[worker-manager] finish hooks failed for ${conversationId}:`, err);
   }
   wm.sendToWorker(conversationId, { type: 'finish-hooks-response', requestId: data.requestId, holds });
+}
+
+// ── decide-tool-call (worker-driven; engine-only) ────────────────────
+
+/**
+ * Rule on a tool call nobody has made: the call an agent's request for
+ * permission amounts to (cmd/juggler/worker/provider_ask.go). It is decided
+ * as the model's own call in that thread would be — saved rules, allowed
+ * paths, hooks, the strategy, the floor under a catastrophic delete — and
+ * nothing is run or written. A call that parks carries the approval buttons
+ * Juggler's own would offer, so a "don't ask again" saves a Juggler rule. A
+ * thread the engine does not hold, or a decision that throws, is `invalid`,
+ * which puts the question to the user. Always answers: the agent is waiting.
+ * @param {any} wm - WorkerManager instance
+ * @param {string} conversationId
+ * @param {import('./worker-manager-inbound.js').DecideToolCallMessage} data - Worker message payload
+ * @returns {Promise<void>}
+ */
+export async function handleDecideToolCall(wm, conversationId, data) {
+  if (!isEngine()) {
+    throw new Error('decide-tool-call received in a viewer — tool calls are decided only in the engine');
+  }
+  /** @type {{verdict: string, reason: string, options?: unknown}} */
+  let ruling = { verdict: 'invalid', reason: 'the engine could not rule on it' };
+  try {
+    await whenRegistriesRebuilt();
+    const conversation = wm.session?.getConversation(conversationId);
+    const messageThread = resolveHookThread(conversation, data.threadItemId, conversationId);
+    if (messageThread) {
+      const decision = await decideToolCall({
+        messageThread,
+        conversation,
+        toolName: data.toolName,
+        toolInput: data.toolInput || {},
+        toolUseId: `provider-ask-${data.requestId}`,
+      });
+      ruling = { verdict: decision.verdict, reason: decision.reason };
+      if (decision.verdict === 'park' && decision.action && decision.prepared) {
+        // The buttons buildApprovalOptions gives Juggler's own call.
+        ruling.options = decision.prepared.approval?.options || buildApprovalButtons(decision.action, decision.prepared.params || {});
+      }
+    }
+  } catch (err) {
+    console.error(`[worker-manager] deciding ${data.toolName} failed for ${conversationId}:`, err);
+  }
+  wm.sendToWorker(conversationId, { type: 'tool-call-decision', requestId: data.requestId, ...ruling });
 }
 
 // ── run-context-hook (worker-driven; engine-only) ────────────────────

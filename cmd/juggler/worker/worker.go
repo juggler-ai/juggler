@@ -325,6 +325,10 @@ type ConversationWorker struct {
 	// handleItemsChange work onto the run() goroutine to avoid data races.
 	docChangeChan chan struct{}
 
+	// providerAsks is the questions providers have put to the user mid-call
+	// that are waiting for an answer (provider_ask.go).
+	providerAsks askRegistry
+
 	// deleting is set by the Manager before Stop() when the worker is being
 	// removed for conversation deletion. onShutdown checks it and skips the
 	// final save so the doomed conv's folder isn't recreated as
@@ -384,6 +388,7 @@ func NewConversationWorker(conversationID, authorID string) *ConversationWorker 
 		done:           done,
 		stopped:        make(chan struct{}),
 		turn:           newTurnState(),
+		providerAsks:   newAskRegistry(),
 		docChangeChan:  make(chan struct{}, 1),
 		sched:          newRunScheduler(done),
 		baselines:      newReconcileBaselines(),
@@ -1037,6 +1042,7 @@ var workerInbound = map[wireMsgType]inboundHandler{
 	msgStrategyHookResponse:       func(r *run, m workerMessage) { r.handleStrategyHookResponse(m.Payload) },
 	msgBuildSubthreadSpecResponse: func(r *run, m workerMessage) { r.handleBuildSubthreadSpecResponse(m.Payload) },
 	msgFinishHooksResponse:        func(r *run, m workerMessage) { r.handleFinishHooksResponse(m.Payload) },
+	msgToolCallDecision:           func(r *run, m workerMessage) { r.handleToolCallDecision(m.Payload) },
 
 	msgYjsSync:         func(r *run, m workerMessage) { r.handleYjsSync(m.Payload) },
 	msgUndo:            func(r *run, m workerMessage) { r.handleUndo(m.Payload) },
@@ -1630,6 +1636,9 @@ func (r *run) handleItemsChange() {
 		r.sched.dropReconcile()
 		return
 	}
+	// A provider waiting on the user's answer to its question is handed it.
+	r.resolveProviderAsks()
+
 	r.tape.Record("items-change", map[string]any{
 		"itemCount": r.doc.GetItemsLength(),
 		"state":     string(r.loadState()),

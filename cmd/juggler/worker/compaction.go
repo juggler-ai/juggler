@@ -437,6 +437,11 @@ func (r *run) handleCompact(payload json.RawMessage) {
 		r.reply(ack)
 		return
 	}
+	if keepsOwnHistory(r.doc.ResolveEffectiveModelConfig(dest.itemID)) {
+		ack.Result = map[string]any{"folded": false, "error": errAgentKeepsHistory.Error()}
+		r.reply(ack)
+		return
+	}
 	// Busy means BOTH the run state and the doc-native LLM claim, matching every
 	// other intake (handleSendMessage, task delivery). State alone is not enough:
 	// a turn can leave state Idle while still holding the claim, and folding then
@@ -473,11 +478,33 @@ func (r *run) handleCompact(payload json.RawMessage) {
 	})
 }
 
+// errAgentKeepsHistory refuses a compaction of a conversation whose agent keeps
+// its history itself (provider.ProviderInfo.KeepsOwnHistory).
+var errAgentKeepsHistory = errors.New("this conversation's agent keeps its own history and compacts it itself, so Juggler doesn't")
+
+// keepsOwnHistory reports whether cfg's provider keeps the conversation's
+// history itself, which Juggler then never compacts. An unregistered provider
+// is assumed not to.
+func keepsOwnHistory(cfg *ModelConfig) bool {
+	if cfg == nil {
+		return false
+	}
+	info, ok := provider.GetProviderInfo(cfg.Provider)
+	return ok && info.KeepsOwnHistory
+}
+
 // compactNow folds dest and starts its summary, on a conversation the caller
 // found at rest: handleCompact's fold, and a queued /compact's when it fires.
 // answer, when given, hears the outcome before the summary run is started, so a
 // command waiting on it returns promptly.
 func (r *run) compactNow(dest threadContext, opts compactFoldOptions, answer func(folded bool, err error)) {
+	// A queued /compact fires on whatever model the thread is on by then.
+	if keepsOwnHistory(r.doc.ResolveEffectiveModelConfig(dest.itemID)) {
+		if answer != nil {
+			answer(false, errAgentKeepsHistory)
+		}
+		return
+	}
 	// Folding the history is human intent, so it lifts any pause standing over
 	// the thread it folds, exactly as a send or Continue does. The
 	// fold commits whatever the marks say — the busy gate passes, since a landed

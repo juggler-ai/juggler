@@ -856,6 +856,18 @@ notice-message article.notice-message-row {
     padding-top: var(--space-6);
 }
 
+/* A question an agent asks mid-turn (provider-ask-message.js): the one-line
+   summary, and while it waits the agent's own options beneath it, aligned with
+   the text as a tool call's approval buttons are. */
+provider-ask-message article.provider-ask-row {
+    max-width: 100%;
+    overflow: hidden;
+}
+
+.provider-ask-approval {
+    padding-top: var(--space-6);
+}
+
 /* All message components need display: block for proper backgrounds and selection */
 user-message,
 assistant-message,
@@ -863,6 +875,7 @@ thinking-message,
 context-item-message,
 error-message,
 notice-message,
+provider-ask-message,
 thread-message,
 tool-group-message,
 tool-action-message {

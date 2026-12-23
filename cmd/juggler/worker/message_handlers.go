@@ -902,6 +902,10 @@ func (w *ConversationWorker) handleFinishHooksResponse(payload json.RawMessage) 
 	w.engine.finishHooksReply.deliver(payload)
 }
 
+func (w *ConversationWorker) handleToolCallDecision(payload json.RawMessage) {
+	w.engine.toolDecisionReply.deliver(payload)
+}
+
 func (r *run) handleYjsSync(payload json.RawMessage) {
 	var msg YjsSyncMessage
 	if !r.decodePayload("yjs-sync", payload, &msg) {

@@ -117,7 +117,8 @@ type TypeInfo struct {
 	// accounts carry none.
 	PrepareSettings func(settings map[string]any) (map[string]any, error)
 	// SignInCommand is the command a user runs in a terminal to sign one of
-	// the type's extra accounts in, or "". Nil for a type with no such command.
+	// the type's accounts in, its default account included, or "" for an
+	// account with none to give. Nil for a type with no such command.
 	SignInCommand func(acct Account) string
 	// IDPrefix starts the id of each account added beyond the default; Name
 	// and a hyphen when empty.

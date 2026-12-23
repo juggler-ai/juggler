@@ -134,6 +134,10 @@ type turnState struct {
 	// wedge the provider goroutine.
 	chunks chan StreamChunk
 
+	// asks carries the questions the in-flight call's provider puts to the user
+	// (provider_ask.go) to this run's wait loop, which puts them in the thread.
+	asks chan askRequest
+
 	// cancelLLM is the cancel func for the in-flight LLM context, or nil when
 	// idle. Stored via atomic.Pointer so Stop() (running on a different
 	// goroutine) can safely cancel the call to unblock waitForLLMResponse.
@@ -295,6 +299,7 @@ func newTurnState() *turnState {
 	t := &turnState{
 		responseChan: make(chan llmCallResult, 1),
 		chunks:       make(chan StreamChunk, 4096),
+		asks:         make(chan askRequest),
 		wake:         make(chan struct{}, 1),
 		interject:    make(chan struct{}, 1),
 		finished:     make(chan struct{}),

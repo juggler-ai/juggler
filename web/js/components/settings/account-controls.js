@@ -37,7 +37,7 @@ import { accountsSave, accountsSetKey } from '../../services/ops-api.js';
 import { showAlert, showConfirm } from '../modal-dialog.js';
 import { CHECK_SVG, REFRESH_SVG } from '../../utils/icons.js';
 import { escapeHtml } from '../../../sdk/lib/html.js';
-import { t } from '../../../sdk/lib/i18n.js';
+import { t, markForTranslation } from '../../../sdk/lib/i18n.js';
 import { errorText } from '../../../sdk/lib/error-utils.js';
 import { providerAuthHint } from '../../utils/provider-text.js';
 
@@ -523,8 +523,21 @@ export const SERVER_ADDRESSES = /** @type {Record<string, {configField: string, 
   lmstudio: { configField: 'lmstudioHost', configKey: 'lmstudio_host', address: 'http://127.0.0.1:1234' },
 });
 
-/** Where the claude CLI's path is kept, for an install auto-detection cannot reach. */
-export const CLAUDE_PATH = { configField: 'claudecodeBinaryPath', configKey: 'claudecode_binary_path' };
+/**
+ * The CLIs whose path is a setting, for an install auto-detection cannot
+ * reach: the /api/config field it round-trips through, the raw credential it
+ * is saved as, the field's label, and what saving it empty says. Empty falls
+ * back to the CLI's environment variable, then auto-detection.
+ * @type {Record<string, {configField: string, configKey: string, label: string, autoText: string}>}
+ */
+export const CLI_PATHS = {
+  claudecode: {
+    configField: 'claudecodeBinaryPath',
+    configKey: 'claudecode_binary_path',
+    label: markForTranslation('claude CLI path'),
+    autoText: markForTranslation('Saved. Auto-detecting the claude CLI.'),
+  },
+};
 
 /**
  * The controls of a CLI or local-server account: what is wrong with it, if
@@ -560,14 +573,15 @@ function buildKeylessControls(provider, ctx) {
         : t('Saved. Using default ({address}).', { address: server.address })),
     }));
   }
-  // Empty falls back to JUGGLER_CLAUDE_PATH, then auto-detection.
-  if (provider.name === 'claudecode') {
+  const cli = CLI_PATHS[provider.name];
+  if (cli) {
     out.push(buildConfigRow(ctx.config, {
-      ...CLAUDE_PATH,
-      inputId: 'claudecode-binary-input',
+      configField: cli.configField,
+      configKey: cli.configKey,
+      inputId: `${provider.name}-binary-input`,
       placeholder: t('CLI path (leave blank for auto)'),
-      ariaLabel: t('claude CLI path'),
-      savedText: (value) => (value ? t('Saved. Using {path}.', { path: value }) : t('Saved. Auto-detecting the claude CLI.')),
+      ariaLabel: t(cli.label),
+      savedText: (value) => (value ? t('Saved. Using {path}.', { path: value }) : t(cli.autoText)),
     }));
   }
   return out;

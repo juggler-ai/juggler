@@ -363,7 +363,8 @@ the other bindings are fixed. Current bindings for this platform:
 (ChatGPT plan)**, **Google Gemini**, **GitHub Copilot**, **Mistral AI**, **Moonshot Kimi**,
 **DeepSeek**, **Z.AI GLM**, **OpenRouter**, **OpenCode Zen**, **Requesty** (with its monthly
 spend and limit), **Straitly**, **ACP Agents** (external
-Agent Client Protocol agents; Settings → ACP agents), **Ollama (local)**, **LM Studio
+Agent Client Protocol agents; Settings → ACP agents; an agent's permission requests are put to
+you in the conversation), **Ollama (local)**, **LM Studio
 (local)**, **llama.cpp (local)**, **LocalAI (local)**, and **Jev (TypeSafe)** — a decision
 model for yes/no, choice and score questions, not chat. Plus any number of **custom
 endpoints** (OpenAI-compatible gateways, tenants, regions, local servers), each its own

@@ -187,8 +187,9 @@ func (r *run) buildLLMRequestWithIntent(ctxResult *ContextResult, tools []ToolDe
 	// history summarized behind their back.
 	//
 	// Left on, a request at a natural break asks for a lower ceiling
-	// (compaction_break.go).
-	if !r.autoCompactEnabled() {
+	// (compaction_break.go). An agent that keeps its own history is never
+	// compacted (keepsOwnHistory), so its requests ask for the hard window too.
+	if !r.autoCompactEnabled() || keepsOwnHistory(r.resolveModelConfig()) {
 		request["contextCeilingFraction"] = 1.0
 	} else if !bypassContextGuard && r.atCompactionBreak() {
 		request["contextCeilingFraction"] = breakCeilingFraction

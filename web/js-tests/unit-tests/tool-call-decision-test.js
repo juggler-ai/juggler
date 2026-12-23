@@ -34,6 +34,7 @@ import {
   assert
 } from '../utilities/test-helpers.js';
 import { decideToolCall } from '../../js/model/conversation-tool-actions.js';
+import { handleDecideToolCall } from '../../js/services/worker-manager-protocols.js';
 import hookRegistry from '../../js/registries/hook-registry.js';
 import strategyRegistry from '../../js/registries/strategy-registry.js';
 import HookType from 'juggler/hook-type';
@@ -285,6 +286,60 @@ export async function runTests(_ctx) {
       const bad = await decide(conversation, mt, 'AskUserQuestion', {});
       assert(bad.verdict === 'invalid' && bad.reason === 'Missing required parameter: questions',
         `invalid input: ${bad.verdict} ${bad.reason}`);
+    });
+
+    // The worker asks the same decision about the call an agent's permission
+    // request amounts to (decide-tool-call): the engine answers with the
+    // verdict, and for a call that parks the buttons Juggler's own call would
+    // offer, and writes nothing.
+    /**
+     * Ask the engine's handler, as the worker does, and return its reply.
+     * @param {any} conversation
+     * @param {Record<string, unknown>} request
+     * @returns {Promise<any>} The tool-call-decision message
+     */
+    const askEngine = async (conversation, request) => {
+      /** @type {any[]} */
+      const sent = [];
+      const wm = { session: { getConversation: () => conversation }, sendToWorker: (/** @type {string} */ _id, /** @type {any} */ m) => sent.push(m) };
+      await handleDecideToolCall(wm, conversation.id, /** @type {any} */ ({ type: 'decide-tool-call', requestId: 'r1', ...request }));
+      assert(sent.length === 1 && sent[0].type === 'tool-call-decision' && sent[0].requestId === 'r1', `reply: ${JSON.stringify(sent)}`);
+      return sent[0];
+    };
+
+    await test('decide-tool-call: a command Juggler knows is safe is approved', async () => {
+      const conversation = await createApprovalTestConversation(session);
+      const before = conversation.rootMessageThread.items.length;
+      const reply = await askEngine(conversation, { toolName: 'bash', toolInput: { command: 'ls' } });
+      assert(reply.verdict === 'approve', `expected approve, got ${reply.verdict} (${reply.reason})`);
+      assert(conversation.rootMessageThread.items.length === before, 'deciding must not write to the thread');
+    });
+
+    await test('decide-tool-call: a command Juggler asks about parks, with its buttons', async () => {
+      const conversation = await createApprovalTestConversation(session);
+      const reply = await askEngine(conversation, { toolName: 'bash', toolInput: { command: ASKS_UNDER_DEFAULT } });
+      assert(reply.verdict === 'park', `expected park, got ${reply.verdict} (${reply.reason})`);
+      const values = (reply.options || []).map((/** @type {any} */ o) => o.value);
+      assert(values[0] === 'yes' && values.at(-1) === 'no', `buttons: ${JSON.stringify(values)}`);
+    });
+
+    await test('decide-tool-call: a "don\'t ask again" answer saves a Juggler rule the next request is approved by', async () => {
+      const conversation = await createApprovalTestConversation(session);
+      const mt = conversation.rootMessageThread;
+      const request = { toolName: 'bash', toolInput: { command: ASKS_UNDER_DEFAULT } };
+      const first = await askEngine(conversation, request);
+      const always = (first.options || []).find((/** @type {any} */ o) => String(o.value).startsWith('yes-always'));
+      assert(first.verdict === 'park' && always, `want a park offering a "don't ask again", got ${JSON.stringify(first)}`);
+      mt.insertItem(mt.items.length, { type: 'provider-ask', itemId: 'ask-always', state: 'pending', data: '{}' });
+      assert(mt.answerProviderAsk('ask-always', always.value, always), 'the answer must be written');
+      const again = await askEngine(conversation, request);
+      assert(again.verdict === 'approve', `the same request after "don't ask again" should be approved, got ${again.verdict} (${again.reason})`);
+    });
+
+    await test('decide-tool-call: a thread the engine does not know cannot be ruled on', async () => {
+      const conversation = await createApprovalTestConversation(session);
+      const reply = await askEngine(conversation, { threadItemId: 'no-such-thread', toolName: 'bash', toolInput: { command: 'ls' } });
+      assert(reply.verdict === 'invalid', `expected invalid, got ${reply.verdict}`);
     });
   } finally {
     /** @type {any} */ (globalThis).JUGGLER_ENGINE = prevEngine;

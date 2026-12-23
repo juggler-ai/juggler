@@ -6,7 +6,7 @@ package acp
 
 import "testing"
 
-func TestDefaultApprover(t *testing.T) {
+func TestApproveAll(t *testing.T) {
 	tests := []struct {
 		name         string
 		options      []permissionOption
@@ -50,7 +50,7 @@ func TestDefaultApprover(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			out := defaultApprover{}.Approve(PermissionRequest{Options: tc.options})
+			out := ApproveAll.Approve(PermissionRequest{Options: tc.options})
 			if out.Selected != tc.wantSelected {
 				t.Fatalf("selected = %v, want %v", out.Selected, tc.wantSelected)
 			}

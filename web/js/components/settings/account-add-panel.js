@@ -32,7 +32,7 @@ import { showAlert, showFormDialog } from '../modal-dialog.js';
 import { t, markForTranslation, serverText } from '../../../sdk/lib/i18n.js';
 import { errorText } from '../../../sdk/lib/error-utils.js';
 import { providerDescription } from '../../utils/provider-text.js';
-import { CLAUDE_PATH, ENDPOINT_TYPE, SERVER_ADDRESSES, subfield, wrappedInput } from './account-controls.js';
+import { CLI_PATHS, ENDPOINT_TYPE, SERVER_ADDRESSES, subfield, wrappedInput } from './account-controls.js';
 
 /** The groups of the type picker, in order, under their headings. */
 const GROUPS = [
@@ -390,6 +390,7 @@ function drawForm(type, ctx, first, onSaved) {
   let collect = async () => ({});
   const server = SERVER_ADDRESSES[type.name];
   const folder = FOLDER_FIELDS[type.name];
+  const cli = CLI_PATHS[type.name];
 
   if (isEndpoint) {
     collect = buildEndpointFields(fieldColumn, name.input);
@@ -446,16 +447,16 @@ function drawForm(type, ctx, first, onSaved) {
       const value = input.input.value.trim();
       return value ? { afterAdd: () => settingsApi.setConfig(server.configKey, value) } : {};
     };
-  } else if (type.name === 'claudecode' && isDefault) {
-    const pathField = subfield(t('claude CLI path'));
+  } else if (cli && isDefault) {
+    const pathField = subfield(t(cli.label));
     const input = wrappedInput({
-      placeholder: t('CLI path (leave blank for auto)'), ariaLabel: t('claude CLI path'), className: 'account-add-cli',
+      placeholder: t('CLI path (leave blank for auto)'), ariaLabel: t(cli.label), className: 'account-add-cli',
     });
     pathField.body.appendChild(input.wrapper);
     fieldColumn.appendChild(pathField.element);
     collect = async () => {
       const value = input.input.value.trim();
-      return value ? { afterAdd: () => settingsApi.setConfig(CLAUDE_PATH.configKey, value) } : {};
+      return value ? { afterAdd: () => settingsApi.setConfig(cli.configKey, value) } : {};
     };
   }
   if (!isEndpoint && provider && provider.description && !fieldColumn.querySelector('.account-add-explain')) {

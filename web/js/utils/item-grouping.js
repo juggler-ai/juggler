@@ -333,7 +333,7 @@ function isBlankText(content, thinking) {
  * produced a context item (rendered as that context item, not as a tool row),
  * a text bubble with nothing visible in it, and a Continue's marker, which is
  * a run record rather than a message. Of the other types, the factory draws
- * errors, notices and sub-threads; everything else is drawn as a standing
+ * errors, notices, provider questions and sub-threads; everything else is drawn as a standing
  * card or not at all — so the app's other types (reminders, guidance, meta-tool
  * results) paint nothing, and a card paints only when its plugin is registered
  * and its cards are visible ({@link cardPaints}).
@@ -348,7 +348,8 @@ function rendersNothing(item) {
     const stored = field(item, 'content');
     return isBlankText(typeof stored === 'string' ? stored : '', type === MESSAGE_TYPES.THINKING);
   }
-  if (type === MESSAGE_TYPES.ERROR || type === MESSAGE_TYPES.NOTICE || type === MESSAGE_TYPES.THREAD) return false;
+  if (type === MESSAGE_TYPES.ERROR || type === MESSAGE_TYPES.NOTICE || type === MESSAGE_TYPES.THREAD
+    || type === MESSAGE_TYPES.PROVIDER_ASK) return false;
   if (typeof type !== 'string' || CORE_TYPES.has(type)) return true;
   return !cardPaints(type);
 }
@@ -417,6 +418,8 @@ function needsUser(item) {
     const state = field(item, 'state');
     return state === TOOL_STATES.PENDING || state === 'awaiting_approval';
   }
+  // A provider's question holds its turn until answered.
+  if (type === MESSAGE_TYPES.PROVIDER_ASK) return field(item, 'state') === TOOL_STATES.PENDING;
   if (type === MESSAGE_TYPES.THREAD) return hasPendingApprovalInTree(field(item, 'items'));
   return false;
 }

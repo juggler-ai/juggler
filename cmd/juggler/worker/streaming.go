@@ -732,6 +732,8 @@ func (r *run) waitForLLMResponse(turnID string, timeout time.Duration) (*LLMResp
 	// each return. The flush is a direct write, never a wait on the throttle
 	// window, so a finished stream still completes immediately.
 	defer r.flushPendingStreamWrites()
+	// A question the call left open is settled as the wait ends.
+	defer r.closeProviderAsks()
 
 	start := time.Now()
 	timer := time.NewTimer(timeout)
@@ -760,11 +762,18 @@ func (r *run) waitForLLMResponse(turnID string, timeout time.Duration) (*LLMResp
 			}
 		case chunk := <-r.t.chunks:
 			r.processCoalescedStreamChunks(turnID, chunk)
+		case req := <-r.t.asks:
+			r.openProviderAsk(req)
 		case <-r.t.wake:
 			if r.loadState() == StateCancelling {
 				return nil, ErrCancelled
 			}
 		case <-timer.C:
+			// A user deciding is not a provider gone silent.
+			if r.hasOpenProviderAsk() {
+				timer.Reset(timeout)
+				continue
+			}
 			if left := timeout - time.Since(r.failingSince(start, nil)); left > 0 {
 				timer.Reset(left)
 				continue

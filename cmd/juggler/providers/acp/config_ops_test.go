@@ -112,7 +112,7 @@ func TestResolveAgent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve ok: %v", err)
 	}
-	if ra.path == "" || len(ra.args) != 1 || ra.args[0] != "-x" || ra.env["E"] != "1" {
+	if ra.Path == "" || len(ra.Args) != 1 || ra.Args[0] != "-x" || ra.Env["E"] != "1" {
 		t.Fatalf("resolved = %+v", ra)
 	}
 

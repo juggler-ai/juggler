@@ -20,11 +20,11 @@ import (
 func newConvHarness(t *testing.T) (*conversation, *fakeAgentPipes) {
 	t.Helper()
 	fa := newFakeAgent()
-	conv := newConversation(&Client{workingDir: "/tmp"}, "c1", defaultApprover{})
+	conv := newConversation(&Client{workingDir: "/tmp"}, "c1")
 	thread := conv.thread("")
 	tr := newTransport(fa.clientStdin, fa.clientStdout, nil, nil)
 	tr.start(thread)
-	thread.sess.Store(&session{rpc: tr, sessionID: "s1"})
+	thread.sess.Store(newSession(tr, "s1"))
 	t.Cleanup(func() {
 		_ = conv.Close()
 		fa.stop()
@@ -82,13 +82,13 @@ func installThreadHarness(t *testing.T, conv *conversation, threadID, sessionID 
 	thread := conv.thread(threadID)
 	tr := newTransport(fa.clientStdin, fa.clientStdout, nil, nil)
 	tr.start(thread)
-	thread.sess.Store(&session{rpc: tr, sessionID: sessionID})
+	thread.sess.Store(newSession(tr, sessionID))
 	t.Cleanup(fa.stop)
 	return fa
 }
 
 func TestConversationConcurrentThreadRouting(t *testing.T) {
-	conv := newConversation(&Client{workingDir: "/tmp"}, "c1", defaultApprover{})
+	conv := newConversation(&Client{workingDir: "/tmp"}, "c1")
 	t.Cleanup(func() { _ = conv.Close() })
 	rootAgent := installThreadHarness(t, conv, "", "root-session")
 	childAgent := installThreadHarness(t, conv, "child", "child-session")
@@ -133,7 +133,7 @@ func TestConversationConcurrentThreadRouting(t *testing.T) {
 }
 
 func TestConversationCancelIsThreadIsolated(t *testing.T) {
-	conv := newConversation(&Client{workingDir: "/tmp"}, "c1", defaultApprover{})
+	conv := newConversation(&Client{workingDir: "/tmp"}, "c1")
 	t.Cleanup(func() { _ = conv.Close() })
 	rootAgent := installThreadHarness(t, conv, "", "root-session")
 	childAgent := installThreadHarness(t, conv, "child", "child-session")
@@ -176,6 +176,71 @@ func TestConversationCancelIsThreadIsolated(t *testing.T) {
 	}
 	if result := <-rootResult; result.err != nil || result.res.StopReason != "end_turn" {
 		t.Fatalf("root result = %+v, err %v", result.res, result.err)
+	}
+}
+
+// A turn as agy 1.6.2 reports it, its lines as agy sent them (trimmed): the
+// context fill after each model call in usage_update, the completed command's
+// output as a content array, and the turn's totals on the prompt result.
+func TestConversationReportsAgentUsage(t *testing.T) {
+	conv, fa := newConvHarness(t)
+	col := newChunkCollector()
+
+	resCh := make(chan submitResult, 1)
+	go func() {
+		r, err := conv.Submit(context.Background(), userReq("make and delete a folder"), col.cb)
+		resCh <- submitResult{r, err}
+	}()
+	prompt := fa.readMsg(t)
+
+	for _, update := range []string{
+		`{"sessionUpdate":"usage_update","used":0,"size":1048576}`,
+		`{"sessionUpdate":"usage_update","used":11551,"size":1048576,"_meta":{"antigravity":{"turnUsage":{"inputTokens":11341,"outputTokens":210,"cachedReadTokens":0,"totalTokens":11551}}}}`,
+		`{"sessionUpdate":"tool_call","toolCallId":"call_1","status":"in_progress","kind":"execute","title":"rm -rf agy-test"}`,
+		`{"sessionUpdate":"tool_call_update","toolCallId":"call_1","status":"completed","kind":"execute","title":"rm -rf agy-test","rawOutput":{"output":"Deleted agy-test","exit_code":0},"content":[{"type":"content","content":{"type":"text","text":"Deleted agy-test"}}]}`,
+		`{"sessionUpdate":"agent_message_chunk","messageId":"m1","content":{"type":"text","text":"Done."}}`,
+		`{"sessionUpdate":"usage_update","used":11818,"size":1048576,"_meta":{"antigravity":{"turnUsage":{"inputTokens":13948,"outputTokens":291,"cachedReadTokens":9130,"totalTokens":23369}}}}`,
+	} {
+		fa.writeRawLine(t, `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":`+update+`}}`)
+	}
+	fa.writeRawLine(t, `{"jsonrpc":"2.0","id":`+string(prompt.ID)+`,"result":{"stopReason":"end_turn","usage":{"inputTokens":13948,"outputTokens":291,"cachedReadTokens":9130,"cachedWriteTokens":0,"thoughtTokens":81,"totalTokens":23369}}}`)
+
+	var sr submitResult
+	select {
+	case sr = <-resCh:
+	case <-time.After(3 * time.Second):
+		t.Fatal("submit did not return")
+	}
+	if sr.err != nil {
+		t.Fatalf("submit error: %v", sr.err)
+	}
+
+	// The session's context fill is the turn's input, as agy measured it; the
+	// prompt result's output total is what the turn generated.
+	if sr.res.InputTokens != 11818 || sr.res.InputTokensApproximate {
+		t.Fatalf("input = %d (approximate %v), want 11818 reported", sr.res.InputTokens, sr.res.InputTokensApproximate)
+	}
+	if sr.res.OutputTokens != 291 {
+		t.Fatalf("OutputTokens = %d, want 291", sr.res.OutputTokens)
+	}
+
+	col.guard.acquire()
+	defer col.guard.release()
+	var live []int
+	completed := false
+	for _, ch := range col.chunks {
+		switch ch.Type {
+		case provider.ContentBlockTypeUsage:
+			live = append(live, ch.Usage.InputTokens)
+		case provider.ContentBlockTypeActivity:
+			completed = completed || strings.Contains(ch.Content, "completed")
+		}
+	}
+	if len(live) != 2 || live[0] != 11551 || live[1] != 11818 {
+		t.Fatalf("live usage = %v, want [11551 11818] (a session not yet filled reports nothing)", live)
+	}
+	if !completed {
+		t.Fatal("the completed tool call never reached the transcript: its content array failed to decode")
 	}
 }
 

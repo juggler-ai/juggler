@@ -261,6 +261,16 @@ func (r *run) handleContextOverflow(o contextOverflow, recovery *compactionAttem
 	// genuinely does not fit, the rejection returns below and surfaces the
 	// provider's own context error, so the user hits the wall — and the "Compact
 	// now" affordance — instead of an automatic summarize.
+	//
+	// An agent that keeps its own history is never compacted by Juggler
+	// (keepsOwnHistory): an estimate passes as above, and a rejection is the
+	// agent's own, with no /compact to offer.
+	if keepsOwnHistory(modelConfig) {
+		if o.advisory {
+			return true, nil
+		}
+		return false, providerAuthoredContextError(o.err)
+	}
 	if !r.autoCompactEnabled() {
 		if o.advisory {
 			return true, nil

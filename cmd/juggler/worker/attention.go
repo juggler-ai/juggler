@@ -43,7 +43,7 @@ func (w *ConversationWorker) attentionNow(prev attention.Entry, now time.Time) a
 	w.doc.withYDoc(func() {
 		items := w.doc.getItems()
 		walkAllItems(items, "", func(m *ycrdt.YMap, _ string) bool {
-			if yMapString(m, keyType) == ItemTypeToolAction && yMapString(m, keyState) == StatePending {
+			if t := yMapString(m, keyType); (t == ItemTypeToolAction || t == ItemTypeProviderAsk) && yMapString(m, keyState) == StatePending {
 				pending = m
 				return true
 			}
@@ -82,12 +82,20 @@ func (w *ConversationWorker) attentionNow(prev attention.Entry, now time.Time) a
 	return e
 }
 
-// pendingAttention is the waiting entry for the pending tool call m. Caller
-// holds ycrdtMu.
+// pendingAttention is the waiting entry for the pending tool call, or
+// provider question, m. Caller holds ycrdtMu.
 func pendingAttention(m *ycrdt.YMap) attention.Entry {
+	e := attention.Entry{State: attention.Waiting, Wait: attention.Approval, Since: itemTime(m)}
+	if yMapString(m, keyType) == ItemTypeProviderAsk {
+		var ask struct {
+			Title string `json:"title"`
+		}
+		_ = json.Unmarshal(yMapRawJSON(m, keyData), &ask)
+		e.Excerpt = attention.Excerpt(ask.Title)
+		return e
+	}
 	name := yMapString(m, keyToolName)
 	input := yMapRawJSON(m, keyToolInput)
-	e := attention.Entry{State: attention.Waiting, Wait: attention.Approval, Since: itemTime(m)}
 	if name == askUserQuestionTool {
 		e.Wait = attention.Question
 		var in struct {

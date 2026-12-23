@@ -52,6 +52,7 @@ import { setBootstrapSummarizationPrompt } from '../utils/compaction-utils.js';
 /** @typedef {import('../protocol/worker-wire-types.gen.js').RunStrategyHookRequest} RunStrategyHookMessage */
 /** @typedef {import('../protocol/worker-wire-types.gen.js').RunContextHookRequest} RunContextHookMessage */
 /** @typedef {import('../protocol/worker-wire-types.gen.js').RunFinishHooksRequest} RunFinishHooksMessage */
+/** @typedef {import('../protocol/worker-wire-types.gen.js').DecideToolCallRequest} DecideToolCallMessage */
 /** @typedef {import('../protocol/worker-wire-types.gen.js').EvaluateToolMessage} EvaluateToolMessage */
 /** @typedef {import('../protocol/worker-wire-types.gen.js').ExecuteToolMessage} ExecuteToolMessage */
 /** @typedef {import('../protocol/worker-wire-types.gen.js').CancelToolMessage} CancelToolMessage */
@@ -78,7 +79,7 @@ import { setBootstrapSummarizationPrompt } from '../utils/compaction-utils.js';
  * Any message a worker sends a client, told apart by `type`.
  * @typedef {ReadyMessage|YjsSyncMessage|ResyncOfferMessage|ResyncResponseMessage
  *   |RenderContextItemsRequestMessage|RequestToolsMessage|BuildSubthreadSpecMessage
- *   |RunStrategyHookMessage|RunContextHookMessage|RunFinishHooksMessage
+ *   |RunStrategyHookMessage|RunContextHookMessage|RunFinishHooksMessage|DecideToolCallMessage
  *   |EvaluateToolMessage|ExecuteToolMessage|CancelToolMessage
  *   |CancelStrategyExecutionMessage|CreateThreadResponseMessage|ErrorMessage
  *   |StatusMessage|AckMessage|WorkingMessage} WorkerMessage
@@ -311,6 +312,7 @@ export const INBOUND_HANDLERS = new Map([
   entry('run-strategy-hook', (wm, id, data) => protocols.handleRunStrategyHook(wm, id, data)),
   entry('run-context-hook', (wm, id, data) => protocols.handleRunContextHook(wm, id, data)),
   entry('run-finish-hooks', (wm, id, data) => protocols.handleRunFinishHooks(wm, id, data)),
+  entry('decide-tool-call', (wm, id, data) => protocols.handleDecideToolCall(wm, id, data)),
   entry('evaluate-tool', (wm, id, data) => protocols.handleEvaluateTool(wm, id, data.toolUseId)),
   entry('execute-tool', (wm, id, data) => protocols.handleExecuteTool(wm, id, data.toolUseId, bytesField(data.stateVector))),
   entry('cancel-tool', (wm, id, data) => protocols.handleCancelTool(wm, id, data.toolUseId, data.runningEpoch)),

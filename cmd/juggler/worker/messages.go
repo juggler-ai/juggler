@@ -805,6 +805,31 @@ type FinishHold struct {
 	Text   string `json:"text"`
 }
 
+// DecideToolCallRequest asks the engine how Juggler's approval rules rule on a
+// tool call nobody has made yet: the call an agent's permission request
+// amounts to (provider_ask.go). The engine decides it as it would the model's
+// own call in that thread, and runs nothing.
+type DecideToolCallRequest struct {
+	Type         wireMsgType    `json:"type"` // "decide-tool-call"
+	RequestID    string         `json:"requestId"`
+	ThreadItemID string         `json:"threadItemId,omitempty"`
+	ToolName     string         `json:"toolName"`
+	ToolInput    map[string]any `json:"toolInput"`
+}
+
+// ToolCallDecision is the engine's ruling on a DecideToolCallRequest. Verdict is
+// approve (the rules let it run), deny (a hook or the strategy refuses it, or
+// nobody attends the run), park (a person must decide) or invalid (the rules
+// cannot rule on it). Options, for park, are the approval buttons Juggler's own
+// call would offer, rules included.
+type ToolCallDecision struct {
+	Type      wireMsgType     `json:"type"` // "tool-call-decision"
+	RequestID string          `json:"requestId"`
+	Verdict   string          `json:"verdict"`
+	Reason    string          `json:"reason,omitempty"`
+	Options   json.RawMessage `json:"options,omitempty"`
+}
+
 // RunContextHookRequest asks the engine to run a context-item lifecycle hook
 // (onTurnEnd) across EVERY registered context-item type. Dispatched from the
 // worker's root-idle chokepoint alongside the onWorkerIdle strategy hook, it is
@@ -1434,7 +1459,7 @@ func isConversationalItemType(t string) bool {
 	case ItemTypeUser, ItemTypeAssistant, ItemTypeThinking, ItemTypeProviderState, ItemTypeToolAction,
 		ItemTypeThread, ItemTypeMetaToolResult, ItemTypeError,
 		ItemTypeSystemReminder, ItemTypeGuidance, ItemTypeCompactionSummary,
-		ItemTypeNotice:
+		ItemTypeNotice, ItemTypeProviderAsk:
 		return true
 	default:
 		return false

@@ -134,38 +134,30 @@ func coerceAgentConfig(entry any) (AgentConfig, error) {
 	return ac, nil
 }
 
-// resolvedAgent is a configured agent whose command has been located on PATH,
-// ready to spawn.
-type resolvedAgent struct {
-	path string
-	args []string
-	env  map[string]string
-}
-
 // resolveAgent looks up the named agent in the merged config and resolves its
 // command on PATH. Errors are user-facing (surfaced at turn time): unknown
 // name, disabled, no command, or command-not-found.
-func resolveAgent(projectRoot, name string) (resolvedAgent, error) {
+func resolveAgent(projectRoot, name string) (Command, error) {
 	merged, err := loadMergedConfig(projectRoot)
 	if err != nil {
-		return resolvedAgent{}, fmt.Errorf("acp: read config: %w", err)
+		return Command{}, fmt.Errorf("acp: read config: %w", err)
 	}
 	ac, ok := merged[name]
 	if !ok {
-		return resolvedAgent{}, fmt.Errorf("acp: no agent named %q is configured", name)
+		return Command{}, fmt.Errorf("acp: no agent named %q is configured", name)
 	}
 	if !ac.IsEnabled() {
-		return resolvedAgent{}, fmt.Errorf("acp: agent %q is disabled", name)
+		return Command{}, fmt.Errorf("acp: agent %q is disabled", name)
 	}
 	cmd := strings.TrimSpace(ac.Command)
 	if cmd == "" {
-		return resolvedAgent{}, fmt.Errorf("acp: agent %q has no command configured", name)
+		return Command{}, fmt.Errorf("acp: agent %q has no command configured", name)
 	}
 	path, err := exec.LookPath(cmd)
 	if err != nil {
-		return resolvedAgent{}, fmt.Errorf("acp: agent %q command %q not found on PATH: %w", name, cmd, err)
+		return Command{}, fmt.Errorf("acp: agent %q command %q not found on PATH: %w", name, cmd, err)
 	}
-	return resolvedAgent{path: path, args: ac.Args, env: ac.Env}, nil
+	return Command{Path: path, Args: ac.Args, Env: ac.Env}, nil
 }
 
 // enabledAgentNames returns the sorted names of every enabled agent with a

@@ -36,6 +36,9 @@ type engineSession struct {
 	// the engine to build a SubthreadSpec for a delegating tool.
 	subthreadSpecReply *replySlot
 	finishHooksReply   *replySlot
+	// toolDecisionReply answers how the rules rule on an agent's permission
+	// request. Waited on by the provider's goroutine, not the turn's.
+	toolDecisionReply *replySlot
 
 	// lastReport and prevReport are the two most recent ACCEPTED tool-execution
 	// reports. The finalize rule needs a wedge absent from BOTH (the
@@ -89,6 +92,7 @@ func newEngineSession(done <-chan struct{}) engineSession {
 	e.strategyHookReply = slot("run-strategy-hook")
 	e.subthreadSpecReply = slot("build-subthread-spec")
 	e.finishHooksReply = slot("run-finish-hooks")
+	e.toolDecisionReply = slot("decide-tool-call")
 	return e
 }
 

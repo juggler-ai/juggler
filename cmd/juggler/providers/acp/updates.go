@@ -22,7 +22,9 @@ type sessionUpdateParams struct {
 type sessionUpdate struct {
 	SessionUpdate string `json:"sessionUpdate"`
 
-	// agent_message_chunk / agent_thought_chunk / user_message_chunk
+	// agent_message_chunk / agent_thought_chunk / user_message_chunk: one
+	// content block. A tool call's content is a list instead, which nothing
+	// reads (see updateContent.UnmarshalJSON).
 	Content *updateContent `json:"content,omitempty"`
 
 	// tool_call / tool_call_update
@@ -31,12 +33,33 @@ type sessionUpdate struct {
 	Kind       string          `json:"kind,omitempty"`
 	Status     string          `json:"status,omitempty"`
 	RawInput   json.RawMessage `json:"rawInput,omitempty"`
+
+	// config_option_update: the session's whole option set as it now stands.
+	ConfigOptions []configOption `json:"configOptions,omitempty"`
+
+	// usage_update: the tokens the session's context holds, and the size of
+	// the window they fill.
+	Used int `json:"used,omitempty"`
+	Size int `json:"size,omitempty"`
 }
 
 // updateContent is one content block inside a message/thought chunk.
 type updateContent struct {
 	Type string `json:"type"`
 	Text string `json:"text,omitempty"`
+}
+
+// UnmarshalJSON reads one content block, and leaves the block empty for the
+// list of them a tool_call or tool_call_update carries (the command's output,
+// a diff), which the transcript does not show. Decoding that list as a block
+// would fail the whole notification, and lose the update it came with.
+func (c *updateContent) UnmarshalJSON(data []byte) error {
+	if trimmed := strings.TrimSpace(string(data)); strings.HasPrefix(trimmed, "[") {
+		*c = updateContent{}
+		return nil
+	}
+	type block updateContent
+	return json.Unmarshal(data, (*block)(c))
 }
 
 // session/update variant names.
@@ -47,6 +70,8 @@ const (
 	updToolCall          = "tool_call"
 	updToolCallUpdate    = "tool_call_update"
 	updPlan              = "plan"
+	updConfigOption      = "config_option_update"
+	updUsage             = "usage_update"
 )
 
 // toStreamChunk maps one session/update variant to a juggler StreamChunk, or
@@ -92,6 +117,18 @@ func toStreamChunk(u sessionUpdate) (provider.StreamChunk, bool) {
 		return provider.StreamChunk{
 			Type:    provider.ContentBlockTypeActivity,
 			Content: "Updated plan",
+		}, true
+
+	case updUsage:
+		// The context fill after each of the agent's model calls: monotonic
+		// through a turn, unless the agent compacts its own context. A session
+		// with nothing in it yet reports 0, which is no reading.
+		if u.Used <= 0 {
+			return provider.StreamChunk{}, false
+		}
+		return provider.StreamChunk{
+			Type:  provider.ContentBlockTypeUsage,
+			Usage: &provider.Usage{InputTokens: u.Used},
 		}, true
 
 	default:

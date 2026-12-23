@@ -41,6 +41,7 @@
  *   SYSTEM_REMINDER: 'system-reminder',
  *   ERROR: 'error',
  *   NOTICE: 'notice',
+ *   PROVIDER_ASK: 'provider-ask',
  *   THREAD: 'thread'
  * }}
  */
@@ -57,6 +58,7 @@ export const MESSAGE_TYPES = Object.freeze({
   SYSTEM_REMINDER: 'system-reminder',
   ERROR: 'error',
   NOTICE: 'notice',
+  PROVIDER_ASK: 'provider-ask',
   THREAD: 'thread'
 });
 
@@ -86,6 +88,7 @@ const CONVERSATIONAL_ITEM_TYPES = new Set([
   MESSAGE_TYPES.META_TOOL_RESULT,
   MESSAGE_TYPES.ERROR,
   MESSAGE_TYPES.NOTICE,
+  MESSAGE_TYPES.PROVIDER_ASK,
   MESSAGE_TYPES.SYSTEM_REMINDER,
   MESSAGE_TYPES.GUIDANCE
 ]);
@@ -516,6 +519,15 @@ export function isErrorMessage(msg) {
  */
 export function isNoticeMessage(msg) {
   return _getType(msg) === MESSAGE_TYPES.NOTICE;
+}
+
+/**
+ * Type guard for a provider's question to the user (a `provider-ask` item)
+ * @param {Message} msg - Message to check
+ * @returns {boolean} True if message is a provider's question
+ */
+export function isProviderAskMessage(msg) {
+  return _getType(msg) === MESSAGE_TYPES.PROVIDER_ASK;
 }
 
 /**

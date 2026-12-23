@@ -18,6 +18,7 @@ import './thinking-message.js';
 import './context-item-message.js';
 import './error-message.js';
 import './notice-message.js';
+import './provider-ask-message.js';
 import './thread-message.js';
 import './tool-group-message.js';
 import { buildDisplayItems, isGroupEntry } from '../utils/item-grouping.js';
@@ -1353,7 +1354,7 @@ class ConversationArea extends JugglerElement {
       // Check if clicked on a selectable item (any message element)
       const selectableItem = target.closest(
         'user-message, assistant-message, thinking-message, context-item-message, ' +
-        'error-message, notice-message, tool-action-message, thread-message, tool-group-message'
+        'error-message, notice-message, provider-ask-message, tool-action-message, thread-message, tool-group-message'
       );
       if (selectableItem) {
         const itemId = selectableItem.getAttribute('message-id');

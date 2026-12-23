@@ -17,6 +17,7 @@ the current release). The project follows semantic versioning.
 - Says when macOS blocks Juggler from the local network, with a link to fix it
 - New conversations offer a large Help button in place of rotating tips
 - Gemini Helium supported, with its five thinking levels from minimal to xhigh
+- ACP agents ask permission in the conversation, see images and resume after restarts
 
 ## [0.9.0] - 2026-12-21
 

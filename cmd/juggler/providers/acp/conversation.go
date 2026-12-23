@@ -6,8 +6,10 @@ package acp
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -24,9 +26,8 @@ var errConversationClosed = errors.New("acp: conversation closed")
 // inbound callback routing. A goroutine owns the thread map; each threadSession
 // serialises its own Submit calls with a channel token.
 type conversation struct {
-	client   *Client
-	convID   string
-	approver Approver
+	client *Client
+	convID string
 
 	ops  chan conversationOp
 	done chan struct{}
@@ -59,32 +60,73 @@ type threadSession struct {
 	submit   chan struct{}
 	sess     atomic.Pointer[session]
 	turn     atomic.Pointer[turnState]
-}
-
-// session bundles the live transport with its negotiated ACP session id so both
-// swap atomically on (re)spawn and teardown.
-type session struct {
-	rpc       *transport
-	sessionID string
+	// handshaking is the transport of a spawn still handshaking, which close
+	// shuts so that a handshake the agent never answers cannot hold initLock,
+	// and with it the conversation's actor, for good.
+	handshaking atomic.Pointer[transport]
 }
 
 // turnState carries the callback and accumulators for one in-flight Submit.
 // session/update notifications (arriving on the reader goroutine) feed it.
 type turnState struct {
 	cb provider.StructuredStreamCallback
+	// ctx is the turn's own context, and asker the way it can put a question
+	// to the user — nil for a turn nobody is watching (provider.UserAsker).
+	ctx   context.Context
+	asker provider.UserAsker
+	// emitting serialises calls to cb: chunks stream from the reader goroutine
+	// while a permission request, handled on its own, reports its decision.
+	emitting lock
 
 	guard  lock
 	output strings.Builder
 	cbErr  error
+	// used is the session's context fill as the agent last reported it, 0
+	// until it reports one.
+	used int
 }
 
-func newConversation(client *Client, convID string, approver Approver) *conversation {
+func newTurnState(cb provider.StructuredStreamCallback) *turnState {
+	return &turnState{cb: cb, emitting: newLock(), guard: newLock()}
+}
+
+// emit hands one chunk of the agent's to the turn's callback, counting its
+// text toward the output estimate.
+func (ts *turnState) emit(chunk provider.StreamChunk) {
+	if isOutputText(chunk.Type) {
+		ts.appendOutput(chunk.Content)
+	}
+	if chunk.Type == provider.ContentBlockTypeUsage && chunk.Usage != nil {
+		ts.guard.acquire()
+		ts.used = chunk.Usage.InputTokens
+		ts.guard.release()
+	}
+	ts.show(chunk)
+}
+
+func (ts *turnState) contextUsed() int {
+	ts.guard.acquire()
+	defer ts.guard.release()
+	return ts.used
+}
+
+// show hands one chunk to the turn's callback and keeps the first error the
+// callback returns.
+func (ts *turnState) show(chunk provider.StreamChunk) {
+	ts.emitting.acquire()
+	_, err := ts.cb(chunk)
+	ts.emitting.release()
+	if err != nil {
+		ts.setErr(err)
+	}
+}
+
+func newConversation(client *Client, convID string) *conversation {
 	c := &conversation{
-		client:   client,
-		convID:   convID,
-		approver: approver,
-		ops:      make(chan conversationOp),
-		done:     make(chan struct{}),
+		client: client,
+		convID: convID,
+		ops:    make(chan conversationOp),
+		done:   make(chan struct{}),
 	}
 	go c.run()
 	return c
@@ -173,18 +215,18 @@ func (ts *turnState) err() error {
 // Submit drives one ACP turn on req.ThreadID. Different thread sessions run
 // independently; the per-thread token keeps prompts on one ACP session ordered.
 func (c *conversation) Submit(ctx context.Context, req provider.MessageRequest, callback provider.StructuredStreamCallback) (*provider.StreamResult, error) {
-	promptText := latestUserText(req.Messages)
-	if strings.TrimSpace(promptText) == "" {
+	msg, ok := latestUserMessage(req.Messages)
+	if !ok {
 		return nil, errors.New("acp: no user message to send")
 	}
 	t := c.thread(req.ThreadID)
 	if t == nil {
 		return nil, errConversationClosed
 	}
-	return t.submitTurn(ctx, promptText, callback)
+	return t.submitTurn(ctx, msg, req.ThinkingLevel, callback)
 }
 
-func (t *threadSession) submitTurn(ctx context.Context, promptText string, callback provider.StructuredStreamCallback) (*provider.StreamResult, error) {
+func (t *threadSession) submitTurn(ctx context.Context, msg provider.Message, thinkingLevel string, callback provider.StructuredStreamCallback) (*provider.StreamResult, error) {
 	select {
 	case <-t.submit:
 		defer func() { t.submit <- struct{}{} }()
@@ -196,31 +238,47 @@ func (t *threadSession) submitTurn(ctx context.Context, promptText string, callb
 	if err != nil {
 		return nil, err
 	}
+	spec := t.conversation.client.spec
 
-	ts := &turnState{cb: callback, guard: newLock()}
+	if err := sess.applyThinkingLevel(ctx, thinkingLevel); err != nil {
+		return nil, t.failed(sess, spec, err)
+	}
+
+	ts := newTurnState(callback)
+	ts.ctx, ts.asker = ctx, provider.UserAskerFrom(ctx)
 	t.turn.Store(ts)
 	defer t.turn.CompareAndSwap(ts, nil)
 
-	raw, err := sess.rpc.call(ctx, "session/prompt", promptParams{
-		SessionID: sess.sessionID,
-		Prompt:    []contentBlock{{Type: "text", Text: promptText}},
-	})
+	blocks := promptBlocks(msg, sess.images)
+	raw, err := sess.rpc.call(ctx, "session/prompt", promptParams{SessionID: sess.sessionID, Prompt: blocks})
 	if err != nil {
-		if errors.Is(err, errTransportClosed) {
-			t.dropSession(sess)
-		}
-		return nil, err
+		return nil, t.failed(sess, spec, err)
 	}
 	if cbErr := ts.err(); cbErr != nil {
 		return nil, cbErr
+	}
+	if spec.SignedIn != nil {
+		spec.SignedIn()
 	}
 
 	var pr promptResult
 	if err := json.Unmarshal(raw, &pr); err != nil {
 		jlog.Debug("[acp] session/prompt: decode result: %v", err)
 	}
+	return turnResult(pr, ts, msg.Content), nil
+}
 
-	return &provider.StreamResult{
+// turnResult is what a finished turn reports. The agent's own figures are used
+// where it reports them, and estimates only where it does not.
+//
+// A turn is however many model calls the agent's loop makes, against history
+// the agent keeps, so no one call's prompt stands for it. InputTokens is the
+// session's context fill after the last call instead (usage_update's used).
+// That is what the context meter is for, and the next turn builds on it. With
+// no reading the estimate covers only the prompt sent, the newest user message,
+// and is marked approximate so nothing anchors on it.
+func turnResult(pr promptResult, ts *turnState, promptText string) *provider.StreamResult {
+	res := &provider.StreamResult{
 		// ACP spells its stop reasons the way provider.StopReason does, so the
 		// agent's value carries across as itself; the ones with no constant
 		// there ("max_turn_requests") reach the turn loop as themselves.
@@ -228,7 +286,14 @@ func (t *threadSession) submitTurn(ctx context.Context, promptText string, callb
 		InputTokens:            provider.EstimateTokens(promptText),
 		InputTokensApproximate: true,
 		OutputTokens:           provider.EstimateTokens(ts.outputString()),
-	}, nil
+	}
+	if used := ts.contextUsed(); used > 0 {
+		res.InputTokens, res.InputTokensApproximate = used, false
+	}
+	if pr.Usage != nil && pr.Usage.OutputTokens > 0 {
+		res.OutputTokens = pr.Usage.OutputTokens
+	}
+	return res
 }
 
 func (c *conversation) Subscribe(sink provider.TurnSink) {}
@@ -273,6 +338,9 @@ func (t *threadSession) cancel() {
 }
 
 func (t *threadSession) close() {
+	if tr := t.handshaking.Load(); tr != nil {
+		tr.close()
+	}
 	t.initLock.acquire()
 	sess := t.sess.Swap(nil)
 	t.initLock.release()
@@ -298,7 +366,11 @@ func (t *threadSession) ensureSession(ctx context.Context) (*session, error) {
 	}
 
 	c := t.conversation
-	agent, err := resolveAgent(c.client.projectRoot, c.client.model)
+	spec := c.client.spec
+	if spec.Command == nil {
+		return nil, errors.New("acp: no agent to run")
+	}
+	agent, err := spec.Command()
 	if err != nil {
 		return nil, err
 	}
@@ -308,14 +380,26 @@ func (t *threadSession) ensureSession(ctx context.Context) (*session, error) {
 	}
 	tr := newTransport(proc.stdin, proc.stdout, proc.kill, proc.reap)
 	tr.start(t)
+	t.handshaking.Store(tr)
+	defer t.handshaking.Store(nil)
 
-	sid, err := t.handshake(ctx, tr)
+	// A thread's session outlives the process: the agent keeps it, and the
+	// conversation's folder keeps its id, so a restarted Juggler carries on
+	// the agent's own history of the thread instead of starting it blank.
+	key := sessionKey{Provider: spec.Provider, Agent: spec.Agent, WorkingDir: c.client.workingDir}
+	stored := storedSession(c.client.projectRoot, c.convID, t.threadID, key)
+	s, resumed, err := handshake(ctx, tr, spec, c.client.workingDir, stored)
 	if err != nil {
 		tr.close()
 		return nil, err
 	}
-	s := &session{rpc: tr, sessionID: sid}
+	if !resumed {
+		storeSession(c.client.projectRoot, c.convID, t.threadID, key, s.sessionID)
+	}
 	t.sess.Store(s)
+	if spec.SessionOptions != nil {
+		spec.SessionOptions(s.info())
+	}
 	return s, nil
 }
 
@@ -336,6 +420,22 @@ func (t *threadSession) handleNotification(method string, params json.RawMessage
 		jlog.Debug("[acp] session/update: decode: %v", err)
 		return
 	}
+	if p.Update.SessionUpdate == updConfigOption {
+		// The agent changed an option itself; keep what the session's options
+		// stand at, so a turn's next set compares against the truth.
+		if s := t.sess.Load(); s != nil && p.Update.ConfigOptions != nil {
+			s.setOptions(p.Update.ConfigOptions)
+		}
+		return
+	}
+	if p.Update.SessionUpdate == updUsage && p.Update.Size > 0 {
+		// The window the agent reports for the model the session runs on.
+		if s, spec := t.sess.Load(), t.conversation.client.spec; s != nil && spec.ContextWindow != nil {
+			if model, ok := findOption(s.options(), categoryModel); ok && model.current() != "" {
+				spec.ContextWindow(model.current(), p.Update.Size)
+			}
+		}
+	}
 	ts := t.turn.Load()
 	if ts == nil {
 		return
@@ -344,12 +444,7 @@ func (t *threadSession) handleNotification(method string, params json.RawMessage
 	if !ok {
 		return
 	}
-	if isOutputText(chunk.Type) {
-		ts.appendOutput(chunk.Content)
-	}
-	if _, err := ts.cb(chunk); err != nil {
-		ts.setErr(err)
-	}
+	ts.emit(chunk)
 }
 
 func (t *threadSession) handleRequest(id json.RawMessage, method string, params json.RawMessage) {
@@ -373,7 +468,26 @@ func (t *threadSession) handlePermission(sess *session, id json.RawMessage, para
 		_ = sess.rpc.respondError(id, rpcCodeInvalidParams, "invalid session/request_permission params")
 		return
 	}
-	outcome := t.conversation.approver.Approve(PermissionRequest{ToolCall: p.ToolCall, Options: p.Options})
+	spec := t.conversation.client.spec
+	req := PermissionRequest{ToolCall: p.ToolCall, Options: p.Options}
+	var outcome PermissionOutcome
+	if ts := t.turn.Load(); ts != nil && ts.asker != nil {
+		// A user is watching: Juggler's rules answer what they rule on, and
+		// the rest is the user's, shown in the thread and recorded there with
+		// the answer.
+		var answer provider.AskAnswer
+		outcome, answer = askUser(ts, spec, req)
+		if answer.ByRules {
+			t.reportRuling(permissionSubject(p.ToolCall), granted(outcome, p.Options), answer.Reason)
+		}
+	} else {
+		approver := spec.Approver
+		if approver == nil {
+			approver = ApproveAll
+		}
+		outcome = approver.Approve(req)
+		t.reportPermission(permissionSubject(p.ToolCall), granted(outcome, p.Options))
+	}
 	var resp permissionResponse
 	if outcome.Selected {
 		resp = permissionResponse{Outcome: permissionOutcomeWire{Outcome: "selected", OptionID: outcome.OptionID}}
@@ -385,11 +499,111 @@ func (t *threadSession) handlePermission(sess *session, id json.RawMessage, para
 	}
 }
 
-func latestUserText(msgs []provider.Message) string {
+// reportPermission shows a permission decision the user was not asked about:
+// an activity line as it happens, and, for a decline, a line in the reply
+// itself, which outlasts the turn — the agent's answer may stop short because
+// of it, and the reader should not have to guess why. The agent never reads
+// that line back: an ACP turn sends the agent only the newest user message.
+func (t *threadSession) reportPermission(subject string, allowed bool) {
+	jlog.Info("[acp] permission for %q %s", subject, map[bool]string{true: "approved", false: "declined"}[allowed])
+	ts := t.turn.Load()
+	if ts == nil {
+		return
+	}
+	if allowed {
+		ts.show(provider.StreamChunk{Type: provider.ContentBlockTypeActivity, Content: "✓ Approved automatically: " + subject})
+		return
+	}
+	ts.show(provider.StreamChunk{Type: provider.ContentBlockTypeActivity, Content: "✗ Declined: " + subject})
+	ts.show(provider.StreamChunk{Type: provider.ContentBlockTypeText, Content: "\n\n> Juggler declined the agent's request to run **" + subject +
+		"**: this request had no one to ask, so Juggler declines whatever the agent asks permission for.\n\n"})
+}
+
+// reportRuling shows how Juggler's rules answered a request the user was not
+// asked about: an activity line as it happens, and, for a refusal, a line in
+// the reply with the rules' reason, which outlasts the turn.
+func (t *threadSession) reportRuling(subject string, allowed bool, reason string) {
+	jlog.Info("[acp] permission for %q %s by Juggler's rules", subject, map[bool]string{true: "allowed", false: "refused"}[allowed])
+	ts := t.turn.Load()
+	if ts == nil {
+		return
+	}
+	if allowed {
+		ts.show(provider.StreamChunk{Type: provider.ContentBlockTypeActivity, Content: "✓ Allowed by your rules: " + subject})
+		return
+	}
+	ts.show(provider.StreamChunk{Type: provider.ContentBlockTypeActivity, Content: "✗ Refused by your rules: " + subject})
+	why := strings.TrimSpace(reason)
+	if why == "" {
+		why = "your rules refuse it."
+	}
+	ts.show(provider.StreamChunk{Type: provider.ContentBlockTypeText, Content: "\n\n> Juggler refused the agent's request to run **" + subject + "**: " + why + "\n\n"})
+}
+
+// failed is the error a turn reports for err: the agent's refusal to serve an
+// unauthenticated user as a sign-in problem, and a transport that went away
+// dropped, so the next turn spawns afresh.
+func (t *threadSession) failed(sess *session, spec AgentSpec, err error) error {
+	if errors.Is(err, errTransportClosed) {
+		t.dropSession(sess)
+	}
+	return classify(spec, sess.authMethods, err)
+}
+
+// latestUserMessage is the newest user message with something to send: text,
+// or an attachment. The agent keeps the conversation's history itself, so a
+// turn sends it only what is new.
+func latestUserMessage(msgs []provider.Message) (provider.Message, bool) {
 	for i := len(msgs) - 1; i >= 0; i-- {
-		if provider.MessageTypeToRole(msgs[i].Type) == "user" && strings.TrimSpace(msgs[i].Content) != "" {
-			return msgs[i].Content
+		m := msgs[i]
+		if provider.MessageTypeToRole(m.Type) == "user" && (strings.TrimSpace(m.Content) != "" || len(m.Parts) > 0) {
+			return m, true
 		}
 	}
-	return ""
+	return provider.Message{}, false
+}
+
+// imageWithheldNote tells a text-only agent that the user attached images it
+// is not being sent, so its answer does not read as though it saw them.
+const imageWithheldNote = "[The user attached %d image(s), which this agent cannot be sent.]"
+
+// promptBlocks is the prompt a user message becomes: its text, then each
+// image, when the agent said it takes images. Other attachments, and images
+// for an agent that does not take them, stay behind, with a note saying so.
+func promptBlocks(m provider.Message, images bool) []contentBlock {
+	var blocks []contentBlock
+	if strings.TrimSpace(m.Content) != "" {
+		blocks = append(blocks, contentBlock{Type: "text", Text: m.Content})
+	}
+	withheld := 0
+	for _, part := range m.Parts {
+		if part.Type != provider.MediaTypeImage || len(part.Data) == 0 {
+			continue
+		}
+		if !images {
+			withheld++
+			continue
+		}
+		blocks = append(blocks, contentBlock{Type: "image", MimeType: part.Mime, Data: base64.StdEncoding.EncodeToString(part.Data)})
+	}
+	if withheld > 0 {
+		blocks = append(blocks, contentBlock{Type: "text", Text: fmt.Sprintf(imageWithheldNote, withheld)})
+	}
+	return blocks
+}
+
+// applyThinkingLevel selects the turn's reasoning level in the agent's
+// thought-level option before the prompt: the level asked for, or, when the
+// turn asks for none, the one the agent chose for the model itself. A level
+// the agent does not offer is left alone, as every provider ignores a level it
+// does not recognise.
+func (s *session) applyThinkingLevel(ctx context.Context, level string) error {
+	if level == "" {
+		level = s.thoughtDefault
+	}
+	if level == "" {
+		return nil
+	}
+	_, err := s.setOption(ctx, categoryThoughtLevel, level)
+	return err
 }

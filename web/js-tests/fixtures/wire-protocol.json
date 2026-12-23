@@ -11,7 +11,7 @@
     "inbound": [
       "init", "send-message", "inject-thread-message", "delivery-ended", "cancel", "pause", "unpause",
       "provider-turn", "render-context-items-response", "tools-result", "strategy-hook-response",
-      "build-subthread-spec-response", "finish-hooks-response", "yjs-sync", "undo", "redo", "clear-history", "stop-undo-capturing",
+      "build-subthread-spec-response", "finish-hooks-response", "tool-call-decision", "yjs-sync", "undo", "redo", "clear-history", "stop-undo-capturing",
       "begin-undo-coalesce", "end-undo-coalesce", "retry-tool-approval", "retry-tool-action",
       "retry-truncated-turn", "update-tool-action-for-retry", "background-task-snapshot", "create-thread",
       "resummarize-compaction-thread", "request-full-state", "resync-request", "resync-to-origin",
@@ -30,6 +30,7 @@
       { "type": "run-strategy-hook", "goEmits": true, "jsHandler": true },
       { "type": "run-context-hook", "goEmits": true, "jsHandler": true },
       { "type": "run-finish-hooks", "goEmits": true, "jsHandler": true },
+      { "type": "decide-tool-call", "goEmits": true, "jsHandler": true },
       { "type": "evaluate-tool", "goEmits": true, "jsHandler": true },
       { "type": "execute-tool", "goEmits": true, "jsHandler": true },
       { "type": "cancel-tool", "goEmits": true, "jsHandler": true },
@@ -53,7 +54,7 @@
     "itemTypes": [
       "user", "assistant", "thinking", "provider-state", "tool-action", "error", "meta-tool-result",
       "thread", "system-reminder", "guidance", "system-prompt", "compaction-summary", "notice",
-      "dropped-file"
+      "dropped-file", "provider-ask"
     ],
 
     "processingStatuses": [

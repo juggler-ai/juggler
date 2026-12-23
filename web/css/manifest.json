@@ -336,6 +336,8 @@
 				"message-with-icon",
 				"notice-message",
 				"notice-message-actions",
+				"provider-ask-*",
+				"provider-ask-message",
 				"pending-messages",
 				"pending-messages-label",
 				"scroll-*",

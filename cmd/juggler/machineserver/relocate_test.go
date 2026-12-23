@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"juggler/cmd/juggler/core"
+	"juggler/internal/atomicio"
 	"juggler/internal/userpaths/userpathstest"
 	"juggler/web"
 )
@@ -85,7 +86,9 @@ func TestRelocationWaitsForTheSessionThenMovesAndReopens(t *testing.T) {
 	}
 	mustBeDir(t, from)
 
-	if err := os.Remove(hold); err != nil {
+	// The child, asked again meanwhile, may have the file open to append its
+	// next refusal: Windows refuses to delete a file Go has open.
+	if err := atomicio.RobustRemove(hold); err != nil {
 		t.Fatal(err)
 	}
 	dest, ok := s.movedTo(from)

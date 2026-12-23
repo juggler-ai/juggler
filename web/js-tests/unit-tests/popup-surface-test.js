@@ -362,6 +362,30 @@ export async function runTests() {
       }
     });
 
+    await run('a menu anchored to a button between pixels is placed on the device pixel grid', () => {
+      // The entrance animates a transform, so WebKit composites the menu in a
+      // layer of its own for its duration and paints it back into the page at
+      // rest. A fractional position is snapped differently by the two, and the
+      // menu's contents jump a pixel as it lands.
+      const button = document.createElement('button');
+      button.style.cssText = 'position:fixed;left:40.3px;top:40.3px;width:80.3px;height:20px;';
+      const menu = document.createElement('nav');
+      menu.className = 'dropdown-menu is-open';
+      menu.style.cssText = 'animation:none;width:12rem;height:100px;padding:0;';
+      document.body.append(button, menu);
+      try {
+        positionDropdown(menu, button, 8, { align: 'right' });
+        const dpr = window.devicePixelRatio || 1;
+        const x = parseFloat(menu.style.getPropertyValue('--dropdown-x'));
+        const y = parseFloat(menu.style.getPropertyValue('--dropdown-y'));
+        const onGrid = (/** @type {number} */ v) => Math.abs(v * dpr - Math.round(v * dpr)) < 1e-6;
+        assert(onGrid(x) && onGrid(y), `placed on whole device pixels at ratio ${dpr}, got (${x}, ${y})`);
+      } finally {
+        menu.remove();
+        button.remove();
+      }
+    });
+
     await run('closing returns popup focus to the control used before opening', async () => {
       __resetPopupManagerForTests();
       const textarea = document.createElement('textarea');

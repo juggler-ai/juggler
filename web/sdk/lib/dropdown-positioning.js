@@ -107,8 +107,15 @@ export function positionDropdown(dropdown, button, gap = 4, options = {}) {
   x = Math.min(x, window.innerWidth - widthAfter - edge);
   x = Math.max(edge, x);
 
+  // Whole device pixels: the entrance animates a transform, so WebKit paints
+  // the menu in a composited layer while it runs and back into the page once it
+  // rests. The two snap a fractional position differently, and the contents
+  // would jump a pixel as the menu lands.
+  const dpr = window.devicePixelRatio || 1;
+  x = Math.round(x * dpr) / dpr;
+  y = Math.round(Math.max(edge, y) * dpr) / dpr;
   dropdown.style.setProperty('--dropdown-x', `${x}px`);
-  dropdown.style.setProperty('--dropdown-y', `${Math.max(edge, y)}px`);
+  dropdown.style.setProperty('--dropdown-y', `${y}px`);
 
   // The entrance grows the menu out of its trigger: from the edge that faces
   // the button, centred on the button horizontally (clamped to the menu).

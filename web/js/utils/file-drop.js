@@ -14,6 +14,19 @@
  */
 
 /**
+ * The answer {@link isFileDrag} gave for each payload it has been asked about.
+ *
+ * Reading `types` is not a plain property read in WebKit on macOS: every access
+ * recomputes the list through several synchronous round trips to the system
+ * pasteboard, and a drag out of a browser (image data, a file promise) is the
+ * expensive case. Each drag event carries a fresh `DataTransfer`, and the
+ * composer, the column and the document guard all ask about the same one, so
+ * the answer is kept per payload.
+ * @type {WeakMap<DataTransfer, boolean>}
+ */
+const fileDragAnswers = new WeakMap();
+
+/**
  * Whether a drag is carrying files (as opposed to dragged text, a selection, or
  * an internal drag). `types` is the only thing readable during a drag: the
  * `files` list itself is empty until the drop.
@@ -22,7 +35,12 @@
  */
 export function isFileDrag(dataTransfer) {
   if (!dataTransfer) return false;
-  return Array.from(dataTransfer.types || []).includes('Files');
+  let answer = fileDragAnswers.get(dataTransfer);
+  if (answer === undefined) {
+    answer = Array.from(dataTransfer.types || []).includes('Files');
+    fileDragAnswers.set(dataTransfer, answer);
+  }
+  return answer;
 }
 
 /**

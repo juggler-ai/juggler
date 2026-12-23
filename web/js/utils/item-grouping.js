@@ -19,7 +19,8 @@
  *     notice the turn ended on, and rows whose type declines to fold. The
  *     standing context a conversation is seeded with before its first message
  *     (system prompt, agents files, memory, skills…) folds into one preamble
- *     tile of its own.
+ *     tile of its own. A compaction fold standing before any user message
+ *     opens a turn as a message would, since the messages are inside it.
  *
  * ## What counts as groupable — inferred, with one declared exception
  *
@@ -449,6 +450,16 @@ function opensTurn(item) {
 }
 
 /**
+ * Whether an item is a compaction fold — a `/compact`, automatic or
+ * `fresh_context` fold, holding the history it replaced.
+ * @param {unknown} item - Conversation item Y.Map.
+ * @returns {boolean} True for a fold.
+ */
+function isFold(item) {
+  return field(item, 'type') === MESSAGE_TYPES.THREAD && field(item, 'boundedCompaction') === true;
+}
+
+/**
  * Fold one quiet turn — the items after a user message, up to the next one —
  * into a turn tile plus the rows that keep a place of their own.
  *
@@ -572,7 +583,11 @@ function foldTurns(list, memberToGroup) {
   };
   for (const item of list) {
     if (!item || typeof item !== 'object' || !('get' in item) || !item.get) continue;
-    if (opensTurn(item)) {
+    // A fold met before any turn has opened took the user messages with it
+    // (a main-thread fresh_context folds them all, and its run carries on
+    // after it), so it opens the turn it carries on. A fold inside an open
+    // turn is that turn's work.
+    if (opensTurn(item) || (!opener && isFold(item))) {
       close(false);
       entries.push(item);
       opener = item;

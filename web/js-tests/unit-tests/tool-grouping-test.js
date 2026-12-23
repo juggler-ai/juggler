@@ -682,6 +682,39 @@ export async function runTests() {
     ]);
     assert(quiet(continued).entries.filter(isGroupEntry).length === 1,
       'a Continue does not split the turn\'s tile');
+
+    // A main-thread fresh_context folds every user message into its fold and
+    // the run carries on after it: the fold opens the turn it carries on, so
+    // the work after it is not swept into the preamble.
+    const handoffFold = () => {
+      const folded = new Y.Array();
+      folded.push([item({ type: 'user', content: 'go' }), tool('read')]);
+      return item({ type: 'thread', boundedCompaction: true, handedOff: true, items: folded });
+    };
+    const { items: afterHandoff } = build([
+      item({ type: 'system-prompt', data: {} }), handoffFold(),
+      tool('read'), tool('bash'), item({ type: 'assistant', content: 'done' }),
+    ]);
+    const handoffEntries = quiet(afterHandoff).entries;
+    assert(shape(handoffEntries) === 'tile(1),thread,tile(2),assistant',
+      `context, the fold, the work after it, the answer — got ${shape(handoffEntries)}`);
+    assert(groupAnchorId(handoffEntries[2].get('itemId')) === afterHandoff[1].get('itemId') && handoffEntries[2].lastTurn,
+      'the tile is the fold\'s turn, and the latest');
+    const { items: replied } = build([
+      item({ type: 'system-prompt', data: {} }), handoffFold(), tool('read'),
+      item({ type: 'user', content: 'next' }), tool('bash'), item({ type: 'assistant', content: 'ok' }),
+    ]);
+    assert(shape(quiet(replied).entries) === 'tile(1),thread,tile(1),user,tile(1),assistant',
+      `the next message opens its own turn, got ${shape(quiet(replied).entries)}`);
+
+    // A fold inside an open turn (an automatic compaction keeps the turn's
+    // request ahead of it) is that turn's work, not a turn of its own.
+    const { items: compacted } = build([
+      item({ type: 'user', content: 'go' }), item({ type: 'thread', boundedCompaction: true, items: new Y.Array() }),
+      tool('read'), item({ type: 'assistant', content: 'done' }),
+    ]);
+    assert(shape(quiet(compacted).entries) === 'user,tile(2),assistant',
+      `a fold mid-turn folds with it, got ${shape(quiet(compacted).entries)}`);
     passed++;
   } catch (e) { failed++; errors.push(`quiet fold: ${msg(e)}`); }
 

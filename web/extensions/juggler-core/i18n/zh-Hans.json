@@ -737,6 +737,7 @@
   "Project memory": "项目记忆",
   "Project files": "项目文件",
   "Project memory is carried into every new conversation.": "项目记忆会带入每个新对话。",
+  "Project memory is now {chars, plural, other {# characters}}, and every new conversation starts with all of it. Forget the facts that are stale or only record progress.": "项目记忆现在有 {chars, plural, other {# 个字符}}，每个新对话都会带着全部内容开始。请忘掉过时的事实，以及只记录进度的事实。",
   "Project memory now holds {count, plural, one {# fact} other {# facts}}. New conversations start with all of them.": "项目记忆现在保存了 {count, plural, other {# 条事实}}。新对话会带着全部这些事实开始。",
   "Prompt": "提示词",
   "Prompt processing: {tps} tok/s": "提示词处理：{tps} token/秒",

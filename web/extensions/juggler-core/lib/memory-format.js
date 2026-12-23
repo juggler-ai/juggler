@@ -50,6 +50,21 @@ const HEADING = '# Memory';
 /** Matches a leading `[YYYY-MM-DD]` date stamp and captures the remainder. */
 const DATE_RE = /^\[(\d{4}-\d{2}-\d{2})\]\s*(.*)$/;
 
+/** Matches every `[YYYY-MM-DD]` stamp at the start of a fact, and the space after each. */
+const LEADING_STAMPS_RE = /^(?:\[\d{4}-\d{2}-\d{2}\]\s*)+/;
+
+/**
+ * A fact without the date stamps it starts with. The store stamps each entry
+ * itself, and every fact is shown to the model as `- [date] text`, so a model
+ * that copies the shape writes a stamp into the fact; kept, it would read
+ * `[date] [date] text` and teach the next model the same.
+ * @param {string} text - Fact text
+ * @returns {string} The text without leading stamps, trimmed
+ */
+export function withoutStamps(text) {
+  return text.replace(LEADING_STAMPS_RE, '').trim();
+}
+
 /**
  * Parse memory file text into structured entries. Total — never throws.
  * @param {string|null|undefined} text - Raw file content
@@ -74,7 +89,7 @@ export function parseMemory(text) {
     const m = DATE_RE.exec(body);
     if (m) {
       // m[1] (date) and m[2] (text) are mandatory capture groups — present whenever m matched.
-      entries.push({ date: /** @type {string} */ (m[1]), text: /** @type {string} */ (m[2]).trim(), raw: body });
+      entries.push({ date: /** @type {string} */ (m[1]), text: withoutStamps(/** @type {string} */ (m[2])), raw: body });
     } else {
       entries.push({ date: null, text: body, raw: body });
     }
@@ -109,7 +124,8 @@ export function serializeMemory(entries) {
  */
 export function appendEntry(content, text, date) {
   const { entries } = parseMemory(content);
-  entries.push({ date: date || null, text: (text || '').trim(), raw: (text || '').trim() });
+  const fact = withoutStamps(text || '');
+  entries.push({ date: date || null, text: fact, raw: fact });
   return serializeMemory(entries);
 }
 

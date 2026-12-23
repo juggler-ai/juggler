@@ -759,6 +759,7 @@
   "Project files": "Project files",
   "Project memory": "Project memory",
   "Project memory is carried into every new conversation.": "Project memory is carried into every new conversation.",
+  "Project memory is now {chars, plural, other {# characters}}, and every new conversation starts with all of it. Forget the facts that are stale or only record progress.": "Project memory is now {chars, plural, other {# characters}}, and every new conversation starts with all of it. Forget the facts that are stale or only record progress.",
   "Project memory now holds {count, plural, one {# fact} other {# facts}}. New conversations start with all of them.": "Project memory now holds {count, plural, one {# fact} other {# facts}}. New conversations start with all of them.",
   "Prompt": "Prompt",
   "Prompt processing: {tps} tok/s": "Prompt processing: {tps} tok/s",

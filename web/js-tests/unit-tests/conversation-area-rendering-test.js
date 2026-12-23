@@ -20,6 +20,8 @@ import {
   positionElements,
 } from '../../js/components/conversation-area-rendering.js';
 import { MESSAGE_TYPES } from '../../sdk/lib/message.js';
+import pinboardView from '../../js/services/pinboard-view.js';
+import '../../js/components/notice-message.js';
 import { isPseudoLocalized } from '../../sdk/lib/i18n.js';
 import { assert } from '../utilities/test-helpers.js';
 import { underPseudoLocale, shownStrings } from '../utilities/pseudo-locale.js';
@@ -223,6 +225,41 @@ export async function runTests() {
     assert(!!row, 'the notice drew no row');
     assert(row?.getAttribute('notice-retry-max-output') === '65536',
       `retry figure on the row = ${JSON.stringify(row?.getAttribute('notice-retry-max-output'))}, want "65536"`);
+  });
+
+  // A notice whose fix is a pin — the large-memory notice names the Memory pin —
+  // carries it to the row, which offers one button that opens it. A pin the row
+  // does not know is no button.
+  await run('a notice naming a pin offers a button that opens it', async () => {
+    const list = document.createElement('div');
+    const footer = document.createElement('div');
+    list.appendChild(footer);
+    positionElements({}, list, footer, [
+      item({ type: 'notice', itemId: 'n-pin', summary: '7', data: { largeMemory: { chars: 50000 }, pin: { type: 'memory' } } }),
+      item({ type: 'notice', itemId: 'n-unknown', summary: '8', data: { pin: { type: 'not-a-fix' } } }),
+    ], new Map());
+    const [row, unknown] = /** @type {HTMLElement[]} */ ([...list.querySelectorAll('notice-message')]);
+    assert(row?.getAttribute('notice-pin') === 'memory', `pin on the row = ${JSON.stringify(row?.getAttribute('notice-pin'))}, want "memory"`);
+
+    const original = pinboardView.add;
+    /** @type {unknown[][]} */
+    const opened = [];
+    pinboardView.add = /** @type {any} */ (async (/** @type {unknown[]} */ ...args) => { opened.push(args); return null; });
+    document.body.appendChild(list);
+    try {
+      await underPseudoLocale('conversation-area-rendering-test', async () => {
+        /** @type {any} */ (row).render();
+        const button = row?.querySelector('.notice-pin-btn');
+        assert(!!button, 'the row offers no button for the Memory pin');
+        assert(isPseudoLocalized(button?.textContent || ''), `the button's label is not translated: ${JSON.stringify(button?.textContent)}`);
+        /** @type {HTMLElement} */ (button).click();
+      });
+      assert(opened.length === 1 && opened[0]?.[0] === 'memory', `the button opened ${JSON.stringify(opened)}, want the Memory pin`);
+      assert(!unknown?.querySelector('button'), 'a pin the row does not know is no button');
+    } finally {
+      pinboardView.add = original;
+      list.remove();
+    }
   });
 
   return { passed, failed, errors };

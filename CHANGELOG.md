@@ -18,6 +18,9 @@ the current release). The project follows semantic versioning.
 - New conversations offer a large Help button in place of rotating tips
 - Gemini Helium supported, with its five thinking levels from minimal to xhigh
 - ACP agents ask permission in the conversation, see images and resume after restarts
+- New conversations warn when project memory is large, and say how to trim it
+- The agent is told when project memory grows past 40,000 characters
+- Fixed project memory facts being saved with their date twice
 
 ## [0.9.0] - 2026-12-21
 

@@ -1110,6 +1110,9 @@ function createNoticeBubble(message, itemIndex) {
   if (typeof retryMaxOutput === 'number' && retryMaxOutput > 0) {
     attributes['notice-retry-max-output'] = String(retryMaxOutput);
   }
+  // A notice whose fix is a pin (a large memory's, the Memory pin) names it.
+  const pinType = /** @type {{type?: unknown}|undefined} */ (plain?.pin)?.type;
+  if (typeof pinType === 'string' && pinType) attributes['notice-pin'] = pinType;
   return createMessageElement('notice-message', {
     itemId: message.get('itemId'),
     itemIndex,

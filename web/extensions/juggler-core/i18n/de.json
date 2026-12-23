@@ -737,6 +737,7 @@
   "Project memory": "Projektgedächtnis",
   "Project files": "Projektdateien",
   "Project memory is carried into every new conversation.": "Das Projektgedächtnis wird in jede neue Unterhaltung übernommen.",
+  "Project memory is now {chars, plural, other {# characters}}, and every new conversation starts with all of it. Forget the facts that are stale or only record progress.": "Das Projektgedächtnis umfasst jetzt {chars, plural, one {# Zeichen} other {# Zeichen}}, und jede neue Unterhaltung beginnt mit allem davon. Vergiss Fakten, die veraltet sind oder nur Fortschritt festhalten.",
   "Project memory now holds {count, plural, one {# fact} other {# facts}}. New conversations start with all of them.": "Das Projektgedächtnis enthält jetzt {count, plural, one {# Fakt} other {# Fakten}}. Neue Unterhaltungen beginnen mit allen.",
   "Prompt": "Prompt",
   "Prompt processing: {tps} tok/s": "Prompt-Verarbeitung: {tps} Token/s",

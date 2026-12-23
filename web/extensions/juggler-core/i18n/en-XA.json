@@ -759,6 +759,7 @@
   "Project files": "[Þŕöĵéçţ ƒîļéš ····]",
   "Project memory": "[Þŕöĵéçţ ɱéɱöŕý ·····]",
   "Project memory is carried into every new conversation.": "[Þŕöĵéçţ ɱéɱöŕý îš çåŕŕîéð îñţö éṽéŕý ñéŵ çöñṽéŕšåţîöñ. ················]",
+  "Project memory is now {chars, plural, other {# characters}}, and every new conversation starts with all of it. Forget the facts that are stale or only record progress.": "[Þŕöĵéçţ ɱéɱöŕý îš ñöŵ {chars, plural, other {# çĥåŕåçţéŕš}}, åñð éṽéŕý ñéŵ çöñṽéŕšåţîöñ šţåŕţš ŵîţĥ åļļ öƒ îţ. Ƒöŕĝéţ ţĥé ƒåçţš ţĥåţ åŕé šţåļé öŕ öñļý ŕéçöŕð þŕöĝŕéšš. ········································]",
   "Project memory now holds {count, plural, one {# fact} other {# facts}}. New conversations start with all of them.": "[Þŕöĵéçţ ɱéɱöŕý ñöŵ ĥöļðš {count, plural, one {# ƒåçţ} other {# ƒåçţš}}. Ñéŵ çöñṽéŕšåţîöñš šţåŕţ ŵîţĥ åļļ öƒ ţĥéɱ. ·····················]",
   "Prompt": "[Þŕöɱþţ ··]",
   "Prompt processing: {tps} tok/s": "[Þŕöɱþţ þŕöçéššîñĝ: {tps} ţöķ/š ·······]",

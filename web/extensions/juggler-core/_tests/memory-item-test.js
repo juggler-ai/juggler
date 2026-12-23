@@ -38,6 +38,7 @@ const CORE_TEXT = [
   'Cancelled', 'Memory update failed', 'No change', 'No memory entry matched “{match}”.',
   'Forgot', 'Remembered', 'Project memory is carried into every new conversation.',
   'Project memory now holds {count, plural, one {# fact} other {# facts}}. New conversations start with all of them.',
+  'Project memory is now {chars, plural, other {# characters}}, and every new conversation starts with all of it. Forget the facts that are stale or only record progress.',
   'Durable facts the assistant maintains across conversations. Shown live from {file}; each conversation is given the list as it stood when that conversation began, so changes here reach new conversations. Delete entries here, or edit the file by hand.',
   'No facts recorded yet.', 'Forget this', 'Delete memory item',
 ];
@@ -399,6 +400,73 @@ export async function runTests(ctx) {
     assert(noMatch.success, `no-match forget is still a success: ${JSON.stringify(noMatch)}`);
   });
 
+  // ---- size: memory that has grown large says so where the agent can act ----
+
+  /**
+   * Fill an item's file with dated facts past the large-memory threshold.
+   * @param {MemoryContextItem} item - The item
+   * @param {string} path - Its memory file
+   * @returns {Promise<number>} How many facts were written
+   */
+  async function fillPastThreshold(item, path) {
+    const fact = 'x'.repeat(600);
+    const count = Math.ceil(MemoryContextItem.LARGE_MEMORY_CHARS / 600) + 1;
+    const lines = Array.from({ length: count }, (_, i) => `- [${TODAY}] old note ${i} ${fact}`);
+    await item.__writeForTests(path, `# Memory\n\n${lines.join('\n')}\n`);
+    return count;
+  }
+
+  await test('remember and forget report the file\u2019s size in characters', async () => {
+    const { item, path } = makeItem();
+    const outcome = await item.execute({ action: 'remember', fact: 'Build is \u00e9 `make build`' });
+    const content = await readBack(path);
+    assert(outcome.chars === [...content].length, `chars should count the file (${[...content].length}), got ${outcome.chars}`);
+    const forgot = await item.execute({ action: 'forget', match: 'build' });
+    assert(forgot.chars === [...(await readBack(path))].length, `forget should report the size too, got ${forgot.chars}`);
+  });
+
+  await test('a remember that leaves memory large tells the model its size and what to do', async () => {
+    const { item, path } = makeItem();
+    const count = await fillPastThreshold(item, path);
+    const outcome = await item.execute({ action: 'remember', fact: 'one more' });
+    const summary = item.getSummary({ success: true, result: outcome }).summary;
+    assert(summary.startsWith('Remembered: one more'), `the summary still names the fact: ${summary}`);
+    assert(summary.includes(`${(outcome.chars ?? 0).toLocaleString('en-US')} characters`), `the size should be stated: ${summary}`);
+    assert(summary.includes(`${count + 1} entries`), `the entry count should be stated: ${summary}`);
+    assert(/every new conversation/i.test(summary) && /forget/i.test(summary), `it should say why it matters and what to do: ${summary}`);
+  });
+
+  await test('a forget that leaves memory still large says so; one that brings it under does not', async () => {
+    const { item, path } = makeItem();
+    await fillPastThreshold(item, path);
+    // The trailing space keeps notes 10-19 out of it: one fact, not eleven.
+    const some = await item.execute({ action: 'forget', match: 'old note 1 ' });
+    assert(some.removed?.length === 1, `precondition: one fact forgotten, got ${some.removed?.length}`);
+    const stillLarge = item.getSummary({ success: true, result: some }).summary;
+    assert(/characters/.test(stillLarge), `still over the threshold, it should say so: ${stillLarge}`);
+    const all = await item.execute({ action: 'forget', match: 'old note' });
+    const small = item.getSummary({ success: true, result: all }).summary;
+    assert(!/characters/.test(small), `under the threshold, no size note: ${small}`);
+  });
+
+  await test('a remember under the threshold says nothing about size', async () => {
+    const { item } = makeItem();
+    const outcome = await item.execute({ action: 'remember', fact: 'small' });
+    const summary = item.getSummary({ success: true, result: outcome }).summary;
+    assert(summary === 'Remembered: small', `got: ${summary}`);
+  });
+
+  // ---- the size the worker's large-memory notice reads ----
+
+  await test('seeding records the size of the block it injects', async () => {
+    const { item, path } = makeItem();
+    const lines = Array.from({ length: 3 }, (_, i) => `- [${TODAY}] note ${i} ${'y'.repeat(600)}`);
+    await item.__writeForTests(path, `# Memory\n\n${lines.join('\n')}\n`);
+    await item.onToolCall('memory', {});
+    const block = await item.createContextText({});
+    assert(item.data.chars === [...block].length, `chars should be the block's ${[...block].length}, got ${item.data.chars}`);
+  });
+
   // ---- the file watcher's one way in ----
 
   // The memory file lives at .juggler/MEMORY.md, inside the directory the
@@ -503,6 +571,7 @@ export async function runTests(ctx) {
         ['cancelled', details({ cancelled: true }, { action: 'remember', fact: '1' }), 1],
         ['failed, no text', details({ isError: true, fullResult: {} }, { action: 'remember', fact: '1' }), 1],
         ['remember', details({ fullResult: { result: { action: 'remember', fact: '1', entryCount: 2 } } }, { action: 'remember', fact: '1' }), 2],
+        ['remember, large', details({ fullResult: { result: { action: 'remember', fact: '1', entryCount: 2, chars: MemoryContextItem.LARGE_MEMORY_CHARS + 1 } } }, { action: 'remember', fact: '1' }), 3],
         ['remember, no count', details({ fullResult: { result: { action: 'remember', fact: '1' } } }, { action: 'remember', fact: '1' }), 2],
         ['forget, no match', details({ fullResult: { result: { action: 'forget', match: '1', removed: [], entryCount: 1 } } }, { action: 'forget', match: '1' }), 3],
         ['forget, removed', details({ fullResult: { result: { action: 'forget', match: '1', removed: ['1'], entryCount: 0 } } }, { action: 'forget', match: '1' }), 2],

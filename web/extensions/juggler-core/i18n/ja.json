@@ -737,6 +737,7 @@
   "Project memory": "プロジェクトメモリ",
   "Project files": "プロジェクトファイル",
   "Project memory is carried into every new conversation.": "プロジェクトメモリはすべての新しい会話に引き継がれます。",
+  "Project memory is now {chars, plural, other {# characters}}, and every new conversation starts with all of it. Forget the facts that are stale or only record progress.": "プロジェクトメモリは現在 {chars, plural, other {# 文字}}あり、新しい会話はそのすべてを読んだ状態で始まります。古くなった事実や進捗を記録しただけの事実は忘れさせてください。",
   "Project memory now holds {count, plural, one {# fact} other {# facts}}. New conversations start with all of them.": "プロジェクトメモリには {count, plural, other {# 件の事実}}があります。新しい会話はそのすべてを読んだ状態で始まります。",
   "Prompt": "プロンプト",
   "Prompt processing: {tps} tok/s": "プロンプト処理: {tps} トークン/秒",

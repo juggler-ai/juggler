@@ -156,6 +156,22 @@ export async function runTests(_ctx) {
     assert(entries[2]?.text === 'third fact' && entries[2]?.date === '2026-06-15', 'new entry is last');
   });
 
+  // The injected block shows every fact as `- [date] text`, so a model copies
+  // the stamp into the fact it remembers; the store's own stamp is the only one.
+  await test('appendEntry drops a date stamp the fact already starts with', () => {
+    const out = appendEntry('', '[2026-06-01] [2026-06-01] first fact', '2026-06-14');
+    assert(out === '# Memory\n\n- [2026-06-14] first fact\n', `got: ${JSON.stringify(out)}`);
+  });
+
+  await test('a doubled date stamp in the file parses as one, and is tidied on write', () => {
+    const doubled = '# Memory\n\n- [2026-11-08] [2026-11-08] fact one\n- [2026-11-09] [2026-11-01]  fact two\n';
+    const { entries } = parseMemory(doubled);
+    assert(entries[0]?.date === '2026-11-08' && entries[0]?.text === 'fact one', `entry 0: ${JSON.stringify(entries[0])}`);
+    assert(entries[1]?.date === '2026-11-09' && entries[1]?.text === 'fact two', `entry 1: ${JSON.stringify(entries[1])}`);
+    const out = serializeMemory(entries);
+    assert(out === '# Memory\n\n- [2026-11-08] fact one\n- [2026-11-09] fact two\n', `got: ${JSON.stringify(out)}`);
+  });
+
   // ---- removeEntry ----
 
   await test('removeEntry deletes one exact displayed item', () => {

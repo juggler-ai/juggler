@@ -737,6 +737,7 @@
   "Project memory": "프로젝트 메모리",
   "Project files": "프로젝트 파일",
   "Project memory is carried into every new conversation.": "프로젝트 메모리는 모든 새 대화에 전달됩니다.",
+  "Project memory is now {chars, plural, other {# characters}}, and every new conversation starts with all of it. Forget the facts that are stale or only record progress.": "프로젝트 메모리가 이제 {chars, plural, other {#자}}이며, 새 대화는 이 모두를 가지고 시작합니다. 오래되었거나 진행 상황만 기록한 사실은 잊게 하세요.",
   "Project memory now holds {count, plural, one {# fact} other {# facts}}. New conversations start with all of them.": "프로젝트 메모리에 이제 {count, plural, other {사실 #개}}가 있습니다. 새 대화는 이 모두를 가지고 시작합니다.",
   "Prompt": "프롬프트",
   "Prompt processing: {tps} tok/s": "프롬프트 처리: {tps} 토큰/초",

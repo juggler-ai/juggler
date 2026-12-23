@@ -16,7 +16,7 @@ import ContextItem from 'juggler/context-item';
 import { readFile, writeFile, stat } from 'juggler/ops';
 import { createElement, injectStylesOnce } from 'juggler/ui';
 import { translator, markUntranslated } from 'juggler/i18n';
-import { parseMemory, appendEntry, removeMatching } from '../lib/memory-format.js';
+import { parseMemory, appendEntry, removeMatching, withoutStamps } from '../lib/memory-format.js';
 import { renderMemoryList } from '../lib/memory-list.js';
 import { toolActionResult } from '../lib/tool-action-result.js';
 import { sessionStatePath } from '../lib/project-state.js';
@@ -110,6 +110,14 @@ class MemoryContextItem extends ContextItem {
    * while the project's state is kept in it. See {@link MemoryContextItem.defaultPath}.
    */
   static DEFAULT_PATH = '.juggler/MEMORY.md';
+
+  /**
+   * The size, in characters, past which the memory file is worth trimming:
+   * every new conversation and sub-thread starts with all of it, about 10k
+   * tokens here. The same threshold as `largeStandingChars` in
+   * `cmd/juggler/doctor/instructions.go`, which /doctor checks the file against.
+   */
+  static LARGE_MEMORY_CHARS = 40_000;
 
   /**
    * The project memory file of a session: {@link MemoryContextItem.DEFAULT_PATH}
@@ -349,7 +357,13 @@ class MemoryContextItem extends ContextItem {
    */
   async onToolCall(_toolName, _params) {
     if (!Array.isArray(this.data.entries)) {
-      this.data.entries = await this._snapshotEntries();
+      const entries = await this._snapshotEntries();
+      this.data.entries = entries;
+      // The size of what this conversation injects, in code points, recorded
+      // once beside the snapshot. The worker reads it to warn, at the first
+      // turn, of a conversation that began with a large memory
+      // (`cmd/juggler/worker/memory_notice.go`).
+      this.data.chars = [...MemoryContextItem._blockText(entries)].length;
     }
   }
 
@@ -396,7 +410,7 @@ class MemoryContextItem extends ContextItem {
     }
     if (action === 'remember') {
       const fact = toolInput.fact;
-      if (typeof fact !== 'string' || fact.trim() === '') {
+      if (typeof fact !== 'string' || withoutStamps(fact) === '') {
         return { valid: false, error: markUntranslated('remember requires a non-empty "fact"') };
       }
     } else {
@@ -425,24 +439,26 @@ class MemoryContextItem extends ContextItem {
    * adding one mid-conversation would move the cached system prefix. The write
    * reaches new conversations.
    * @param {Record<string, any>} params - Validated params
-   * @returns {Promise<{action: string, fact?: string, match?: string, removed?: string[], entryCount: number}>} Result
+   * @returns {Promise<{action: string, fact?: string, match?: string, removed?: string[], entryCount: number, chars?: number}>} Result
    */
   async execute(params) {
     const path = this._memoryPath();
     const existing = await this._read(path);
 
+    // `chars` is the file's size in code points, as /doctor counts it: what
+    // `getSummary` measures against LARGE_MEMORY_CHARS.
     if (params.action === 'remember') {
-      const fact = String(params.fact || '').trim();
+      const fact = withoutStamps(String(params.fact || ''));
       const updated = appendEntry(existing, fact, this._today());
       await this._write(path, updated);
-      return { action: 'remember', fact, entryCount: parseMemory(updated).entries.length };
+      return { action: 'remember', fact, entryCount: parseMemory(updated).entries.length, chars: [...updated].length };
     }
 
     if (params.action === 'forget') {
       const match = String(params.match || '');
       const { content, removed } = removeMatching(existing, match);
       await this._write(path, content);
-      return { action: 'forget', match, removed, entryCount: parseMemory(content).entries.length };
+      return { action: 'forget', match, removed, entryCount: parseMemory(content).entries.length, chars: [...content].length };
     }
 
     throw new Error(markUntranslated(`Unknown memory action: ${params.action}`));
@@ -458,15 +474,33 @@ class MemoryContextItem extends ContextItem {
     if (!outcome.success) {
       return this.failureSummary(markUntranslated(`Memory update failed: ${outcome.error}`));
     }
-    const r = /** @type {{action?: string, fact?: string, match?: string, removed?: string[]}} */ (outcome.result || {});
+    const r = /** @type {{action?: string, fact?: string, match?: string, removed?: string[], entryCount?: number, chars?: number}} */ (outcome.result || {});
+    // The agent never reads the memory file, so this is the one place it can
+    // learn that memory has grown large, at the moment it can act on it.
+    const size = MemoryContextItem._largeMemoryNote(r);
     if (r.action === 'forget') {
       if (!r.removed || r.removed.length === 0) {
-        return this.successSummary(markUntranslated(`No memory entry matched "${r.match}"`));
+        return this.successSummary(markUntranslated(`No memory entry matched "${r.match}"${size}`));
       }
       const noun = r.removed.length === 1 ? 'entry' : 'entries';
-      return this.successSummary(markUntranslated(`Forgot ${r.removed.length} memory ${noun}: ${r.removed.join('; ')}`));
+      return this.successSummary(markUntranslated(`Forgot ${r.removed.length} memory ${noun}: ${r.removed.join('; ')}${size}`));
     }
-    return this.successSummary(markUntranslated(`Remembered: ${r.fact}`));
+    return this.successSummary(markUntranslated(`Remembered: ${r.fact}${size}`));
+  }
+
+  /**
+   * The model-facing sentence a write's result ends with once the memory file
+   * is past {@link MemoryContextItem.LARGE_MEMORY_CHARS}; '' below it.
+   * @param {{entryCount?: number, chars?: number}} r - What `execute` returned
+   * @returns {string} The note on a line of its own, or ''
+   * @private
+   */
+  static _largeMemoryNote(r) {
+    if (typeof r.chars !== 'number' || r.chars <= MemoryContextItem.LARGE_MEMORY_CHARS) return '';
+    const count = typeof r.entryCount === 'number'
+      ? ` (${r.entryCount} ${r.entryCount === 1 ? 'entry' : 'entries'})` : '';
+    return `\nProject memory is now ${r.chars.toLocaleString('en-US')} characters${count}, and every new ` +
+      'conversation starts with all of it. Forget entries that are stale or only record progress.';
   }
 
   /**
@@ -480,7 +514,16 @@ class MemoryContextItem extends ContextItem {
    * @returns {Promise<string>} Context text, or '' when there are no entries
    */
   async createContextText(_contextParams) {
-    const entries = await this._effectiveEntries();
+    return MemoryContextItem._blockText(await this._effectiveEntries());
+  }
+
+  /**
+   * The memory block for the system prompt, from its entries.
+   * @param {Array<{date: string|null, text: string}>} entries - The entries
+   * @returns {string} The block, or '' when there are no entries
+   * @private
+   */
+  static _blockText(entries) {
     if (entries.length === 0) {
       return '';
     }
@@ -613,6 +656,12 @@ class MemoryContextItem extends ContextItem {
       ? t('Project memory is carried into every new conversation.')
       : t('Project memory now holds {count, plural, one {# fact} other {# facts}}. New conversations start with all of them.', { count: entryCount });
     panel.appendChild(createElement('div', 'memory-action-note', note));
+
+    const chars = typeof data.chars === 'number' ? data.chars : 0;
+    if (chars > MemoryContextItem.LARGE_MEMORY_CHARS) {
+      panel.appendChild(createElement('div', 'memory-action-note',
+        t('Project memory is now {chars, plural, other {# characters}}, and every new conversation starts with all of it. Forget the facts that are stale or only record progress.', { chars })));
+    }
 
     wrapper.appendChild(panel);
     return { skipResultSection: true };

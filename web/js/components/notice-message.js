@@ -7,8 +7,19 @@ import { renderResultStatusMessage } from '../../sdk/lib/html.js';
 import { wrapWithIcon, TYPE_ICONS } from '../utils/icon-message-renderer.js';
 import { NOTICE_TYPE_NAME } from '../utils/item-badge.js';
 import { openSettings } from '../services/settings-launcher.js';
-import { t } from '../../sdk/lib/i18n.js';
+import { t, markForTranslation } from '../../sdk/lib/i18n.js';
 import { formatTokens } from '../utils/format.js';
+import pinboardView from '../services/pinboard-view.js';
+
+/**
+ * The pins a notice may name as its fix, each with its button's label. A pin
+ * not listed is no button: the worker that writes the notice and the row that
+ * draws it agree on these, as they do on the settings target.
+ * @type {Record<string, string>}
+ */
+const PIN_FIXES = {
+  memory: markForTranslation('Review memory'),
+};
 
 /**
  * Notice message component — a durable record of something that happened to a
@@ -16,7 +27,7 @@ import { formatTokens } from '../utils/format.js';
  * cache, say. It stands in the transcript where the event occurred, so the
  * explanation is still there when the user gets round to looking at it.
  *
- * Amber triangle, and no action button unless the notice names a setting: a
+ * Amber triangle, and no action button unless the notice comes with a fix: a
  * notice reports, it does not ask. The row is one line — icon, a "Warning"
  * lozenge and a sentence saying what happened — because nothing failed and
  * nothing needs doing. The lozenge says only what kind of item this is; a
@@ -31,10 +42,23 @@ import { formatTokens } from '../utils/format.js';
  * Settings. One reporting a turn cut off at its Max output may carry
  * `notice-retry-max-output`, and while it is the thread's last item the row
  * offers to run that turn again, once, with Max output raised to that figure.
+ * One whose fix is done in a pin — a conversation that began with a large
+ * project memory, trimmed in the Memory pin — carries `notice-pin`, and the row
+ * gains a button that opens that pin, for the pins named in PIN_FIXES.
  */
 class NoticeMessage extends BaseMessage {
   static get observedAttributes() {
-    return ['notice-text', 'notice-settings', 'notice-retry-max-output', FINAL_ITEM_ATTR];
+    return ['notice-text', 'notice-settings', 'notice-retry-max-output', 'notice-pin', FINAL_ITEM_ATTR];
+  }
+
+  /**
+   * The pin this notice's fix is done in, when it is one the row knows how to
+   * label; null otherwise.
+   * @returns {string|null} The pin type
+   */
+  get pinFix() {
+    const type = this.getAttribute('notice-pin');
+    return type && Object.hasOwn(PIN_FIXES, type) ? type : null;
   }
 
   /** @returns {string} The notice's one-line explanation */
@@ -124,6 +148,22 @@ class NoticeMessage extends BaseMessage {
         event.preventDefault();
         event.stopPropagation();
         openSettings('providers', { model: { provider: target.provider, id: target.model } });
+      });
+      actions.appendChild(button);
+      article.appendChild(actions);
+    } else if (this.pinFix) {
+      const type = this.pinFix;
+      const actions = document.createElement('div');
+      actions.className = 'notice-message-actions message-row-body';
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn btn-sm btn-secondary message-action-btn notice-pin-btn';
+      button.textContent = t(PIN_FIXES[type] ?? '');
+      button.addEventListener('click', (event) => {
+        // The row is selectable; opening a pin is not a selection.
+        event.preventDefault();
+        event.stopPropagation();
+        void pinboardView.add(type, {}, { asUse: false });
       });
       actions.appendChild(button);
       article.appendChild(actions);

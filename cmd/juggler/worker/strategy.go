@@ -248,6 +248,11 @@ func (r *run) runOneTurn(st *strategyRunState, explicitContinuation bool) turnVe
 	// request it is about, behind what the user just sent.
 	r.announceDateChange()
 
+	// A conversation that began with a large project memory says so at its
+	// first turn, behind the message that turn answers: the transcript's record
+	// for the user, never sent to the model.
+	r.announceLargeMemory()
+
 	userMsgToStamp := r.findUnstampedUserMsgID()
 
 	// Fire the strategy's onActivate hook (in the engine) if the active

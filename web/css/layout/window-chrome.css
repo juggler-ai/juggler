@@ -30,6 +30,7 @@
    nothing (session-popover.js). A board window's title bar is its tabs, and
    the gaps between them are the handle, so only its controls opt out. */
 :where(.window-mode) header-actions,
+:where(.window-mode) update-button,
 :where(.window-mode) .app-header__board-title button,
 :where(.window-mode) .network-button,
 :where(.window-mode) .project-path-display__new-window-button,

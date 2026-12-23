@@ -916,6 +916,7 @@ export async function runTests() {
           + '<div class="pinboard-scrim"></div>'
           + '<header class="app-header">'
           + '<button class="sidebar-toggle-button"></button>'
+          + '<update-button></update-button>'
           + '<div class="app-header__board-title">'
           + '<pinboard-tabbar orientation="horizontal"><div class="pinboard-tabbar__list">'
           + '<div class="pinboard-tabbar__group"><div class="pinboard-tab">'
@@ -928,7 +929,7 @@ export async function runTests() {
           + '<project-path-display></project-path-display>'
           + '<button class="network-button"></button>'
           + '</div>'
-          + '<header-actions><update-button></update-button>'
+          + '<header-actions>'
           + '<div class="header-actions-controls">'
           // Grouped as index.html groups them, so hiding a control can never
           // be done by hiding the group the theme button shares.

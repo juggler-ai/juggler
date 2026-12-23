@@ -439,6 +439,13 @@
 
             <app-wordmark class="logo"></app-wordmark>
 
+            <!-- Update button — hidden until an update is relevant. Merges the
+                 server version notice with the in-app auto-updater (when
+                 present) and opens the update dialog on click. After the
+                 wordmark, in a column of its own (app-header.css); on a phone
+                 it takes a row of its own above the buttons. -->
+            <update-button id="update-button" hidden></update-button>
+
             <!-- What a detached board is: its conversation and the pin that is
                  up, standing where the project chip stands. CSS-hidden outside a
                  board window; the board fills it in, since it is the only thing
@@ -487,17 +494,11 @@
 
             <!-- Header Actions (the window's and app's controls) -->
             <header-actions>
-                <!-- Update button — hidden until an update is relevant. Merges the
-                     server version notice with the in-app auto-updater (when
-                     present) and opens the update dialog on click. -->
-                <update-button id="update-button" hidden></update-button>
                 <!-- Regular controls, in three groups: how the window looks and
                      sounds (view), the app's own surfaces (app), and the board's
                      edge (panel). The groups are
                      spaced further apart the wider the header is; on a phone
-                     they dissolve into one squeezed, non-wrapping row, while the
-                     update pill (a sibling, outside this element) takes a row of
-                     its own. -->
+                     they dissolve into one squeezed, non-wrapping row. -->
                 <div class="header-actions-controls">
                 <div class="header-group header-group--view">
                 <!-- Transcript Detail Button — opens a menu of the three

@@ -402,6 +402,25 @@ func runWrite[T any](m *SessionManager, fn func(*sessionState) (T, error)) (T, e
 	return runOn(m, "write", m.writeChan, fn)
 }
 
+// runSessionWrite is runWrite for a write that changes only the session and
+// saves it. When fn fails — it refused, left the session invalid, or could not
+// save it — the live session is put back as it was before fn ran. Without that
+// the change its caller was told had failed is still served by GET /session and
+// written by the next unrelated save, and a session left invalid refuses every
+// save after it. A write that also moves conversation folders cannot be undone
+// by restoring the session alone and settles its own failure
+// (BinConversation, DeleteConversation).
+func runSessionWrite[T any](m *SessionManager, fn func(*sessionState) (T, error)) (T, error) {
+	return runWrite(m, func(s *sessionState) (T, error) {
+		before := s.session.Clone()
+		v, err := fn(s)
+		if err != nil && before != nil && s.session != nil {
+			*s.session = *before
+		}
+		return v, err
+	})
+}
+
 // runLookup runs a read that answers (value, found) and cannot fail.
 func runLookup[T any](m *SessionManager, fn func(*sessionState) (T, bool)) (T, bool) {
 	r, _ := runRead(m, func(s *sessionState) (pair[T, bool], error) {
@@ -437,7 +456,7 @@ func (m *SessionManager) GetSession() *Session {
 // same map. Here the mutation happens in-place under the actor, atomic with
 // respect to every other session operation.
 func (m *SessionManager) Update(mutate func(*Session) error) error {
-	_, err := runWrite(m, func(s *sessionState) (struct{}, error) {
+	_, err := runSessionWrite(m, func(s *sessionState) (struct{}, error) {
 		if s.session == nil {
 			return struct{}{}, nil
 		}
@@ -731,7 +750,7 @@ func (m *SessionManager) LoadConversationBinary(convID string) ([]byte, error) {
 // one conversation moving (a bump, a duplicate, a viewer syncing its whole
 // list), and no box changes place. Reports whether any box did.
 func (m *SessionManager) ReorderConversations(order []string, moved string) ([]string, bool, error) {
-	res, err := runWrite(m, func(s *sessionState) (reorderResult, error) {
+	res, err := runSessionWrite(m, func(s *sessionState) (reorderResult, error) {
 		known := make([]string, 0, len(order))
 		for _, id := range order {
 			if s.store.isListed(id) {
@@ -815,13 +834,19 @@ func mergeConversationOrder(current, desired []string) []string {
 // detached boards opened from it are kept: see [Board].
 // Set permanent=true for test teardown (permanent delete); false for user-initiated
 // deletion (moves to OS trash so the user can recover if needed).
+//
+// The folder goes first. A delete that fails leaves the session exactly as it
+// was: the conversation is still on disk, so it stays in the order. Once the
+// folder has gone the conversation is gone, so the session drops it even when
+// the save after fails — a load drops an order entry that names no folder
+// anyway (reconcileConversationOrder).
 func (m *SessionManager) DeleteConversation(convID string, permanent bool) error {
 	defer m.holdConvFolder(convID)()
 	_, err := runWrite(m, func(s *sessionState) (struct{}, error) {
-		removeConvIDFromSession(s.session, convID)
 		if err := s.store.removeConversationFiles(convID, permanent); err != nil {
 			return struct{}{}, err
 		}
+		removeConvIDFromSession(s.session, convID)
 		if err := s.store.Save(s.session); err != nil {
 			return struct{}{}, fmt.Errorf("failed to save session after deleting conversation: %w", err)
 		}
@@ -919,15 +944,28 @@ func (m *SessionManager) ResolveAutoName(base, excludeID string) string {
 // BinConversation moves a conversation's folder to the state folder's trash/ and removes
 // it from the active conversation order. The detached boards opened from it are
 // kept, as they are on a delete: see [Board].
+//
+// A bin that fails leaves the session exactly as it was. The folder moves
+// first, and the session drops the id only once it has; when the save after
+// fails, the folder is moved back and the session restored, since a bin the
+// session never recorded did not happen. Only a folder that will not move back
+// stays binned, and the session then keeps it out of the order, as the disk
+// does.
 func (m *SessionManager) BinConversation(convID string) error {
 	defer m.holdConvFolder(convID)()
 	binnedDir, err := runWrite(m, func(s *sessionState) (string, error) {
-		removeConvIDFromSession(s.session, convID)
 		dir, binErr := s.store.binConversationDeferred(convID)
 		if binErr != nil {
 			return "", binErr
 		}
+		before := s.session.Clone()
+		removeConvIDFromSession(s.session, convID)
 		if err := s.store.Save(s.session); err != nil {
+			if undoErr := s.store.RestoreConversation(convID); undoErr != nil {
+				jlog.Error("[session.Bin] conv=%s: the session save failed and the folder could not be moved back: %v", convID, undoErr)
+			} else {
+				*s.session = *before
+			}
 			return "", fmt.Errorf("failed to save session after binning conversation: %w", err)
 		}
 		return dir, nil
@@ -1123,7 +1161,7 @@ func (m *SessionManager) GetWindowState(role string) (WindowState, bool) {
 // window's stored UI preferences are kept, not overwritten with the blank the
 // caller could not have filled in. MergeWindowUIPrefs owns those.
 func (m *SessionManager) SetWindowState(role string, ws WindowState) error {
-	_, err := runWrite(m, func(s *sessionState) (struct{}, error) {
+	_, err := runSessionWrite(m, func(s *sessionState) (struct{}, error) {
 		// No session loaded — there's nowhere to store geometry, so no-op
 		// rather than panic.
 		if s.session == nil {
@@ -1247,7 +1285,7 @@ func (m *SessionManager) GetPinboardState(boardID string) (pins []Pin, seeded bo
 // Before the session is loaded there is nowhere to store a board, so it yields
 // an empty one rather than an error.
 func (m *SessionManager) ApplyPinboardOps(boardID string, ops []PinboardOp) ([]Pin, error) {
-	return runWrite(m, func(s *sessionState) ([]Pin, error) {
+	return runSessionWrite(m, func(s *sessionState) ([]Pin, error) {
 		if s.session == nil {
 			return []Pin{}, nil
 		}
@@ -1289,7 +1327,9 @@ func (m *SessionManager) ApplyPinboardOps(boardID string, ops []PinboardOp) ([]P
 // not a new board waiting to be filled — it is a board that has been forgotten,
 // and answering yes would put back a conversation-less orphan under its id.
 func (m *SessionManager) ClaimBoardSeed(boardID string) bool {
-	claimed, _ := runWrite(m, func(s *sessionState) (bool, error) {
+	// A claim whose save failed is not held, so it is not won either: answering
+	// yes would let the next window to ask win it too.
+	claimed, err := runSessionWrite(m, func(s *sessionState) (bool, error) {
 		if s.session == nil || boardID != MainBoardID {
 			return false, nil
 		}
@@ -1300,7 +1340,7 @@ func (m *SessionManager) ClaimBoardSeed(boardID string) bool {
 		s.session.setBoard(Board{ID: boardID, Seeded: true})
 		return true, s.store.Save(s.session)
 	})
-	return claimed
+	return claimed && err == nil
 }
 
 // CreateBoard records a detached board: a window's own composition, seeded with
@@ -1310,7 +1350,7 @@ func (m *SessionManager) ClaimBoardSeed(boardID string) bool {
 // it. A detach is a window opening, and a window that failed to open and was
 // asked for again must not wipe the arrangement of the one that did.
 func (m *SessionManager) CreateBoard(boardID, conversationID string, pins []Pin) (Board, error) {
-	return runWrite(m, func(s *sessionState) (Board, error) {
+	return runSessionWrite(m, func(s *sessionState) (Board, error) {
 		if s.session == nil {
 			return Board{}, errNoSession
 		}
@@ -1350,7 +1390,7 @@ func (m *SessionManager) CreateBoard(boardID, conversationID string, pins []Pin)
 // app quitting can both reach this, and neither is in a position to know what
 // the other has already done.
 func (m *SessionManager) DeleteBoard(boardID string) error {
-	_, err := runWrite(m, func(s *sessionState) (struct{}, error) {
+	_, err := runSessionWrite(m, func(s *sessionState) (struct{}, error) {
 		if s.session == nil {
 			return struct{}{}, nil
 		}

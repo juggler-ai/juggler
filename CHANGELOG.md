@@ -6,6 +6,7 @@ the current release). The project follows semantic versioning.
 
 ## [Unreleased]
 
+- Fixed a failed bin or delete hiding a conversation that still exists
 - Quiet transcript mode folds each turn's work away, leaving messages and answers
 - Fixed GitHub pin's Refresh leaving an open run's jobs out of date
 - Fixed a typed message sometimes vanishing when switching conversations

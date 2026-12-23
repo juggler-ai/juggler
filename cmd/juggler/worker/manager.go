@@ -812,7 +812,8 @@ func (m *Manager) Remove(conversationID string) {
 }
 
 // ConversationRestored lifts the block Remove placed on a conversation id, so a
-// conversation brought back out of the bin can load a worker again. Blocks until
+// conversation brought back out of the bin, or one whose bin or delete failed,
+// can load a worker again. Blocks until
 // the manager has recorded it, so the restore endpoint cannot answer the client
 // before a reopened tab would be served.
 func (m *Manager) ConversationRestored(conversationID string) {

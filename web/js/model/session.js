@@ -8,6 +8,7 @@ import {
   UNTITLED_NAME_RE,
   untitledName,
   uniqueSuffixedName,
+  displayConversationName,
   PROVISIONAL_NAME_KEY
 } from './conversation-naming.js';
 import {
@@ -17,6 +18,7 @@ import {
   MAX_CONVERSATION_NAME_LENGTH
 } from '../utils/constants.js';
 import workerManager from '../services/worker-manager.js';
+import { uiPort } from '../services/ui-port.js';
 import { markForTranslation, markUntranslated, t } from '../../sdk/lib/i18n.js';
 import { isEngine } from '../../sdk/lib/client-role.js';
 import { extractErrorMessage } from '../../sdk/lib/error-utils.js';
@@ -2243,8 +2245,8 @@ class Session {
     }
 
     // The worker is already destroyed, so the folder is released before the
-    // backend moves it to .juggler/bin/. Local removal is unconditional, so a
-    // failed bin request still leaves the tab gone (logged, not surfaced).
+    // backend moves it to .juggler/bin/. The tab went before the request, so a
+    // bin the server refuses is put right after it: see _undoRefusedRemoval.
     //
     // The tombstone is retired the moment the request settles, and not before:
     // the server answers only once the move and the manifest write have both
@@ -2252,13 +2254,21 @@ class Session {
     // retired on failure too — the request is no longer in flight, and the
     // manifest has become the better authority on a conversation this client
     // believes it binned and the server may never have.
+    /** @type {unknown} */
+    let refusal = null;
     try {
       await this._apiService.binConversation(conversationId);
       this.bin.noteBinned();
     } catch (error) {
-      console.error(`[Session] Failed to bin conversation ${conversationId}:`, error);
+      refusal = error ?? new Error('bin refused');
     } finally {
       this._removedPendingConfirm.delete(conversationId);
+    }
+    if (refusal) {
+      console.error(`[Session] Failed to bin conversation ${conversationId}:`, refusal);
+      await this._undoRefusedRemoval(t("Couldn't move {name} to the bin. {error}",
+        { name: displayConversationName(conv.name), error: extractErrorMessage(refusal) }));
+      return false;
     }
 
     // Other viewers learn of this from the server's `conversations-changed`
@@ -2297,14 +2307,22 @@ class Session {
     }
 
     // Call backend DELETE endpoint to remove the file. The worker is already
-    // destroyed, and local removal already happened, so a failed request still
-    // leaves the tab gone (logged, not surfaced).
+    // destroyed and the tab already gone, so a delete the server refuses is put
+    // right as a refused bin is.
+    /** @type {unknown} */
+    let refusal = null;
     try {
       await this._apiService.deleteConversation(conversationId, { reason });
     } catch (error) {
-      console.error(`[Session] Failed to delete conversation ${conversationId}:`, error);
+      refusal = error ?? new Error('delete refused');
     } finally {
       this._removedPendingConfirm.delete(conversationId);
+    }
+    if (refusal) {
+      console.error(`[Session] Failed to delete conversation ${conversationId}:`, refusal);
+      await this._undoRefusedRemoval(t("Couldn't delete {name}. {error}",
+        { name: displayConversationName(conv.name), error: extractErrorMessage(refusal) }));
+      return false;
     }
 
     // Carried to other viewers by the server's `conversations-changed`
@@ -2312,6 +2330,30 @@ class Session {
     this.events.notify('conversation:deleted', conv);
     // Don't call save() - backend DELETE already updated the session
     return true;
+  }
+
+  /**
+   * Put right a bin or delete the server refused, and tell the user why.
+   *
+   * The conversation left this window before the request went, and a refusal
+   * leaves it on the server, which keeps it in the manifest (a failed bin or
+   * delete changes nothing there). So it is read back off the manifest by a
+   * refresh, as a conversation another viewer had created would be, rather
+   * than re-inserted by hand: the refresh loads it, puts it in the server's
+   * order and announces it. Called once the tombstone is retired, which is
+   * what lets the refresh load it. Other viewers never dropped it — the server
+   * broadcasts nothing for a refused removal — so they have nothing to undo.
+   * @param {string} message - The notice to show, already translated.
+   * @returns {Promise<void>} Resolves once the refresh has settled.
+   * @private
+   */
+  async _undoRefusedRemoval(message) {
+    uiPort()?.notice(message);
+    try {
+      await this.persistence.refreshFromServer();
+    } catch (error) {
+      console.error('[Session] Failed to reload the session after a refused removal:', error);
+    }
   }
 
   /**

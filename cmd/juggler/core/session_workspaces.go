@@ -75,7 +75,7 @@ func (m *SessionManager) ListWorkspaces() []Workspace {
 // is a decision somebody made, being gone is a fact that can reverse, and this
 // is the half of it that reverses on its own when the disk comes back.
 func (m *SessionManager) RefreshWorkspaceAvailability() bool {
-	changed, _ := runWrite(m, func(s *sessionState) (bool, error) {
+	changed, _ := runSessionWrite(m, func(s *sessionState) (bool, error) {
 		if s.session == nil {
 			return false, nil
 		}
@@ -127,7 +127,7 @@ func (m *SessionManager) GetWorkspace(id string) (Workspace, bool) {
 // provision invisible: a half-made worktree on disk that nothing in the app has
 // heard of, for the user to find months later.
 func (m *SessionManager) RegisterWorkspace(ws Workspace) (Workspace, error) {
-	return runWrite(m, func(s *sessionState) (Workspace, error) {
+	return runSessionWrite(m, func(s *sessionState) (Workspace, error) {
 		if s.session == nil {
 			return Workspace{}, errNoSession
 		}
@@ -191,7 +191,7 @@ func (m *SessionManager) RegisterWorkspace(ws Workspace) (Workspace, error) {
 // bound to something they were told to rebind away from. A new workspace is
 // what a second life looks like.
 func (m *SessionManager) UpdateWorkspace(id string, patch WorkspacePatch) (Workspace, error) {
-	return runWrite(m, func(s *sessionState) (Workspace, error) {
+	return runSessionWrite(m, func(s *sessionState) (Workspace, error) {
 		if s.session == nil {
 			return Workspace{}, errNoSession
 		}
@@ -278,7 +278,7 @@ type WorkspaceSettingsPatch struct {
 // SetWorkspaceSettings applies a settings patch to one workspace and returns it
 // as stored. A closed workspace has no settings and takes none.
 func (m *SessionManager) SetWorkspaceSettings(id string, patch WorkspaceSettingsPatch) (Workspace, error) {
-	return runWrite(m, func(s *sessionState) (Workspace, error) {
+	return runSessionWrite(m, func(s *sessionState) (Workspace, error) {
 		if s.session == nil {
 			return Workspace{}, errNoSession
 		}
@@ -345,7 +345,7 @@ func (m *SessionManager) SetWorkspaceSettings(id string, patch WorkspaceSettings
 // order behind them. An id that is not on the table is ignored — the caller is
 // describing a strip that may have been drawn before a workspace was closed.
 func (m *SessionManager) ReorderWorkspaces(ids []string) ([]Workspace, error) {
-	return runWrite(m, func(s *sessionState) ([]Workspace, error) {
+	return runSessionWrite(m, func(s *sessionState) ([]Workspace, error) {
 		if s.session == nil {
 			return nil, errNoSession
 		}
@@ -412,7 +412,7 @@ func listWorkspaces(session *Session) []Workspace {
 // Closing one that is already closed is not an error: two windows may reach it,
 // and neither is in a position to know what the other did.
 func (m *SessionManager) CloseWorkspace(id string) (Workspace, error) {
-	return runWrite(m, func(s *sessionState) (Workspace, error) {
+	return runSessionWrite(m, func(s *sessionState) (Workspace, error) {
 		if s.session == nil {
 			return Workspace{}, errNoSession
 		}
@@ -532,7 +532,7 @@ func (m *SessionManager) ClaimWorkspaceReconcile() bool {
 // offer back, it does not make it standing, and it is only ever put back at a
 // moment when nothing is provisioning.
 func (m *SessionManager) WorkspacesUnwatched() {
-	_, _ = runWrite(m, func(s *sessionState) (bool, error) {
+	_, _ = runSessionWrite(m, func(s *sessionState) (bool, error) {
 		if s.session == nil {
 			return false, nil
 		}
@@ -561,7 +561,7 @@ func (m *SessionManager) WorkspacesUnwatched() {
 // Removing one that is not there is not an error, for the same reason closing
 // twice isn't: rollback and cleanup can both arrive here.
 func (m *SessionManager) UnregisterWorkspace(id string) error {
-	_, err := runWrite(m, func(s *sessionState) (struct{}, error) {
+	_, err := runSessionWrite(m, func(s *sessionState) (struct{}, error) {
 		if s.session == nil {
 			return struct{}{}, nil
 		}

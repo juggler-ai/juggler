@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -215,14 +216,17 @@ func NewSession() *Session {
 // SessionManager.GetSession can never race the actor goroutine that owns the
 // live session. (RawMessage payloads and metadata values are shared by
 // reference: both are only ever replaced wholesale, never mutated in place.)
+// A slice that is empty stays empty and one that is nil stays nil, so a clone
+// can be put back in place of the original (runSessionWrite): an empty
+// ConversationOrder is valid, and a nil one fails Validate.
 func (s *Session) Clone() *Session {
 	if s == nil {
 		return nil
 	}
 	c := *s
-	c.ConversationOrder = append([]string(nil), s.ConversationOrder...)
-	c.MessageHistory = append([]json.RawMessage(nil), s.MessageHistory...)
-	c.Pinboard = append([]Pin(nil), s.Pinboard...)
+	c.ConversationOrder = slices.Clone(s.ConversationOrder)
+	c.MessageHistory = slices.Clone(s.MessageHistory)
+	c.Pinboard = slices.Clone(s.Pinboard)
 	if s.Boards != nil {
 		c.Boards = make(map[string]Board, len(s.Boards))
 		for id, board := range s.Boards {
@@ -1008,6 +1012,10 @@ func (fs *FileSessionStore) RenameConversation(convID, newName string) (string, 
 // When permanent is false the folder is moved to the OS trash (giving the user
 // a recovery path); when true it is permanently deleted (use for test teardown
 // or when the trash path is inappropriate).
+//
+// A delete that fails changes nothing: the folder, its spill files and its
+// index entry stay, and its worker's saves are still accepted, since the
+// conversation is still there.
 func (fs *FileSessionStore) removeConversationFiles(convID string, permanent bool) error {
 	if fs.deletedIDs == nil {
 		fs.deletedIDs = make(map[string]bool)
@@ -1015,33 +1023,37 @@ func (fs *FileSessionStore) removeConversationFiles(convID string, permanent boo
 	if fs.IsEphemeral(convID) {
 		return fs.removeEphemeralConversationFiles(convID)
 	}
+
+	dir, ok := fs.ConvDir(convID)
+	if ok {
+		// The conversation's worker is still stopping when this runs (the manager
+		// acks a removal before the stop), so on Windows its last write — or a
+		// handler serving one of its files — can briefly hold a handle in the
+		// folder. RobustRemoveAll outlasts that hold; a failed delete would keep
+		// the conversation.
+		if err := removeConvFolder(dir, permanent); err != nil {
+			return fmt.Errorf("failed to delete conversation dir: %w", err)
+		}
+		delete(fs.index.ByID, convID)
+		delete(fs.index.Names, convID)
+	}
+	// Recorded on the actor, in the same task as the removal, so no worker save
+	// can reach ensureConvDir between the two.
 	fs.deletedIDs[convID] = true
 
 	// Best-effort delete the conversation's full-output spill files. Never blocks
 	// or fails the deletion.
 	removeSpillDir(fs.jugglerDir(), convID)
-
-	dir, ok := fs.ConvDir(convID)
-	if !ok {
-		return nil
-	}
-	// The conversation's worker is still stopping when this runs (the manager
-	// acks a removal before the stop), so on Windows its last write — or a
-	// handler serving one of its files — can briefly hold a handle in the
-	// folder. RobustRemoveAll outlasts that hold; a failed delete would keep
-	// the conversation.
-	var err error
-	if permanent {
-		err = atomicio.RobustRemoveAll(dir)
-	} else {
-		err = trashOrRemove(dir)
-	}
-	if err != nil {
-		return fmt.Errorf("failed to delete conversation dir: %w", err)
-	}
-	delete(fs.index.ByID, convID)
-	delete(fs.index.Names, convID)
 	return nil
+}
+
+// removeConvFolder deletes a conversation's folder: for good when permanent,
+// by way of the OS trash otherwise. Indirected so a test can make a delete fail.
+var removeConvFolder = func(dir string, permanent bool) error {
+	if permanent {
+		return atomicio.RobustRemoveAll(dir)
+	}
+	return trashOrRemove(dir)
 }
 
 // BinConversation moves a conversation's folder from .juggler/ to

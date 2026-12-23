@@ -157,7 +157,7 @@ func (m *SessionManager) GetWindowUIPrefs(role string) map[string]json.RawMessag
 // localViewerOnly, so a phone or laptop browsing in remotely keeps its own
 // preferences in its own localStorage instead.
 func (m *SessionManager) MergeWindowUIPrefs(role string, patch map[string]json.RawMessage) error {
-	_, err := runWrite(m, func(s *sessionState) (struct{}, error) {
+	_, err := runSessionWrite(m, func(s *sessionState) (struct{}, error) {
 		if s.session == nil {
 			return struct{}{}, nil
 		}
@@ -191,7 +191,7 @@ func (m *SessionManager) GetSessionUIPrefs() map[string]json.RawMessage {
 // broadcast to every viewer and is ungated, so a remote viewer could write it —
 // which is the one thing these routes exist to refuse.
 func (m *SessionManager) MergeSessionUIPrefs(patch map[string]json.RawMessage) error {
-	_, err := runWrite(m, func(s *sessionState) (struct{}, error) {
+	_, err := runSessionWrite(m, func(s *sessionState) (struct{}, error) {
 		if s.session == nil {
 			return struct{}{}, nil
 		}

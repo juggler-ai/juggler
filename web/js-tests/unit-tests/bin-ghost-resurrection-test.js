@@ -23,6 +23,9 @@
  * inside the bin request, while the folder is still where the manifest says it
  * is. The wrapper is per-session because the apiService module is a singleton
  * every lane in the pool shares.
+ *
+ * The converse holds too: a bin or delete the server refuses did not happen,
+ * so the conversation the window dropped ahead of the request has to come back.
  * @module unit-tests/bin-ghost-resurrection
  */
 
@@ -31,6 +34,7 @@ import {
   createTestConversation,
   assert
 } from '../utilities/test-helpers.js';
+import { registerUiPort } from '../../js/services/ui-port.js';
 import '../../js/components/conversation-bar.js';
 
 /**
@@ -209,6 +213,79 @@ export async function runTests(_ctx) {
         }
       }
       for (const id of created) await session.deleteConversation(id);
+    }
+  }
+
+  // A bin or delete the server refuses must not leave the conversation looking
+  // gone. The tab has already left — it goes before the request does — so the
+  // conversation comes back off the manifest, which still lists it, and the user
+  // is told; nothing announces a removal that never happened, and the bin count
+  // is untouched.
+  for (const op of /** @type {const} */ (['bin', 'delete'])) {
+    /** @type {any} */
+    let realApi = null;
+    /** @type {(() => void)|null} */
+    let restorePort = null;
+    /** @type {(() => void)|null} */
+    let unsubscribe = null;
+    /** @type {string[]} */
+    const created = [];
+    try {
+      const keeper = await createTestConversation(session);
+      created.push(keeper.id);
+      const kept = await createTestConversation(session);
+      created.push(kept.id);
+
+      /** @type {string[]} */
+      const notices = [];
+      restorePort = registerUiPort(/** @type {any} */ ({
+        alert: async () => {},
+        confirm: async () => false,
+        prompt: async () => null,
+        choice: async () => null,
+        notice: (/** @type {string} */ message) => { notices.push(message); }
+      }));
+      /** @type {string[]} */
+      const deleted = [];
+      unsubscribe = session.subscribe('conversation:deleted', (/** @type {any} */ event) => {
+        deleted.push(event.data?.id);
+      });
+      const binCount = session.bin.count;
+
+      realApi = session._apiService;
+      const wrapper = Object.create(realApi);
+      const refuse = async () => { throw new Error('refused by the test'); };
+      if (op === 'bin') wrapper.binConversation = refuse;
+      else wrapper.deleteConversation = refuse;
+      session._apiService = wrapper;
+
+      const removed = op === 'bin'
+        ? await session.binConversation(kept.id)
+        : await session.deleteConversation(kept.id);
+
+      assert(removed === false, `a refused ${op} reported success`);
+      assert(session.conversations.has(kept.id),
+        `a refused ${op} left the conversation out of the session — the server still has it, and this window shows it gone`);
+      assert(notices.some((n) => n.includes('refused by the test')),
+        `a refused ${op} told the user nothing (notices: ${JSON.stringify(notices)})`);
+      assert(!deleted.includes(kept.id), `a refused ${op} announced conversation:deleted for a conversation that is still there`);
+      assert(session.bin.count === binCount, `a refused ${op} changed the bin count from ${binCount} to ${session.bin.count}`);
+
+      passed++;
+    } catch (e) {
+      failed++;
+      errors.push(`a refused ${op} brings the conversation back: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      if (realApi) session._apiService = realApi;
+      restorePort?.();
+      unsubscribe?.();
+      for (const id of created) {
+        if (!session.conversations.has(id)) {
+          await realApi?.deleteConversation(id, { reason: 'bin-ghost-resurrection:cleanup' }).catch(() => {});
+          continue;
+        }
+        await session.deleteConversation(id);
+      }
     }
   }
 

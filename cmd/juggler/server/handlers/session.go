@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -79,7 +80,8 @@ type WorkerManager interface {
 	// one, so a client message in flight during the folder move cannot recreate
 	// it. Only ConversationRestored lifts that block.
 	Remove(conversationID string)
-	// ConversationRestored re-admits a conversation brought back out of the bin.
+	// ConversationRestored re-admits a conversation brought back out of the bin,
+	// or one whose bin or delete failed.
 	ConversationRestored(conversationID string)
 	// RemoveAndPurgeLogs is Remove plus deletion of the conversation's
 	// per-conversation log file(s) — for a PERMANENT delete only, never a bin.
@@ -1218,6 +1220,7 @@ func (api *SessionAPI) HandleDeleteConversation(w http.ResponseWriter, r *http.R
 
 	places := api.boxPlaces()
 	if err := api.manager().DeleteConversation(convID, permanent); err != nil {
+		api.settleFailedRemoval(convID, "deleted", places, err)
 		WriteErr(w, r, http.StatusInternalServerError, err)
 		return
 	}
@@ -1254,6 +1257,7 @@ func (api *SessionAPI) HandleBinConversation(w http.ResponseWriter, r *http.Requ
 
 	places := api.boxPlaces()
 	if err := api.manager().BinConversation(convID); err != nil {
+		api.settleFailedRemoval(convID, "binned", places, err)
 		if errors.Is(err, core.ErrConversationNotFound) {
 			WriteMessageError(w, r, http.StatusNotFound, msg.New("Conversation not found"))
 			return
@@ -1268,6 +1272,29 @@ func (api *SessionAPI) HandleBinConversation(w http.ResponseWriter, r *http.Requ
 		api.broadcaster.BroadcastConversationsChanged("binned", convID, "")
 	}
 	api.broadcastWorkspacesIfMoved(places)
+}
+
+// settleFailedRemoval answers for the worker of a conversation whose bin or
+// delete failed, which the handler stopped and barred from loading before the
+// attempt. A conversation still among the session's own keeps its place there
+// (core.SessionManager.BinConversation, DeleteConversation), and the viewer
+// puts it back, so it is re-admitted: left barred, it could never load a worker
+// again. One whose folder did go before the failure (the session save after it
+// failed) is gone, and viewers are told so, as on a success.
+func (api *SessionAPI) settleFailedRemoval(convID, op string, places map[string]string, err error) {
+	if _, ok := api.manager().ConvDir(convID); ok {
+		if api.workerManager != nil {
+			api.workerManager.ConversationRestored(convID)
+		}
+		return
+	}
+	if errors.Is(err, core.ErrConversationNotFound) || api.broadcaster == nil {
+		return
+	}
+	if !slices.Contains(api.manager().GetSession().ConversationOrder, convID) {
+		api.broadcaster.BroadcastConversationsChanged(op, convID, "")
+		api.broadcastWorkspacesIfMoved(places)
+	}
 }
 
 // HandleRestoreConversation moves a conversation out of the bin back

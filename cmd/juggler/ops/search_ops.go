@@ -65,6 +65,49 @@ func filepathRelEvalSymlinks(base, target string) string {
 	return rel
 }
 
+// displayPaths turns the absolute paths one search visits into the
+// slash-separated, root-relative paths its results show. A path lexically
+// under the root, or under the root's symlink-resolved form (a search path
+// ResolveRead canonicalised to /private/var while the root says /var), is made
+// relative with no file system access; only a path under neither pays
+// filepathRelEvalSymlinks. Symlink resolution costs several system calls per
+// path component on Windows, which per file dominated a whole-tree grep.
+type displayPaths struct {
+	root     string
+	realRoot string // root with symlinks resolved; "" until first needed
+}
+
+func newDisplayPaths(root string) *displayPaths {
+	return &displayPaths{root: root}
+}
+
+// rel returns abs relative to the root, slash-separated.
+func (d *displayPaths) rel(abs string) string {
+	if rel, ok := relWithin(d.root, abs); ok {
+		return rel
+	}
+	if d.realRoot == "" {
+		d.realRoot = d.root
+		if real, err := filepath.EvalSymlinks(d.root); err == nil {
+			d.realRoot = real
+		}
+	}
+	if rel, ok := relWithin(d.realRoot, abs); ok {
+		return rel
+	}
+	return filepath.ToSlash(filepathRelEvalSymlinks(d.root, abs))
+}
+
+// relWithin is filepath.Rel, slash-separated, reporting whether target lies
+// at or under base.
+func relWithin(base, target string) (string, bool) {
+	rel, err := filepath.Rel(base, target)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	return filepath.ToSlash(rel), true
+}
+
 // Execute executes a search operation
 func (ops *SearchOperations) Execute(ctx context.Context, operation string, params map[string]any) (any, error) {
 	switch operation {
@@ -318,6 +361,7 @@ func listedPaths(raw any) ([]string, error) {
 // folder, too large or binary is passed over.
 func (ops *SearchOperations) searchListedFiles(ctx context.Context, listed []string, pattern *regexp.Regexp, maxResults int, include fileFilter, lc lineContext) ([]map[string]any, bool) {
 	matches := make([]map[string]any, 0)
+	paths := newDisplayPaths(ops.scope.Root())
 	for _, name := range listed {
 		if ctx.Err() != nil {
 			return matches, false
@@ -330,11 +374,11 @@ func (ops *SearchOperations) searchListedFiles(ctx context.Context, listed []str
 		if err != nil || info.IsDir() || info.Size() > maxSearchFileBytes {
 			continue
 		}
-		rel := filepath.ToSlash(filepathRelEvalSymlinks(ops.scope.Root(), absPath))
+		rel := paths.rel(absPath)
 		if !include.admits(rel, info.Name()) {
 			continue
 		}
-		matches = append(matches, ops.searchInFile(absPath, pattern, maxResults-len(matches), lc)...)
+		matches = append(matches, searchInFile(absPath, rel, pattern, maxResults-len(matches), lc)...)
 		if len(matches) >= maxResults {
 			return matches, true
 		}
@@ -383,7 +427,7 @@ func (ops *SearchOperations) searchGlobFiles(ctx context.Context, globPattern st
 		}
 
 		// Search within file
-		fileMatches := ops.searchInFile(absPath, pattern, maxResults-len(matches), lc)
+		fileMatches := searchInFile(absPath, filepath.ToSlash(relFile), pattern, maxResults-len(matches), lc)
 		matches = append(matches, fileMatches...)
 
 		if len(matches) >= maxResults {
@@ -402,6 +446,7 @@ func (ops *SearchOperations) searchFiles(ctx context.Context, searchPath string,
 	matches := make([]map[string]any, 0, maxResults)
 	truncated := false
 	filter := ign != nil
+	paths := newDisplayPaths(ops.scope.Root())
 
 	// Walk directory tree
 	err := filepath.WalkDir(searchPath, func(path string, d fs.DirEntry, err error) error {
@@ -461,7 +506,7 @@ func (ops *SearchOperations) searchFiles(ctx context.Context, searchPath string,
 		}
 
 		// Search within file
-		fileMatches := ops.searchInFile(path, pattern, maxResults-len(matches), lc)
+		fileMatches := searchInFile(path, paths.rel(path), pattern, maxResults-len(matches), lc)
 		matches = append(matches, fileMatches...)
 
 		// Early termination when we hit max results
@@ -479,12 +524,14 @@ func (ops *SearchOperations) searchFiles(ctx context.Context, searchPath string,
 	return matches, truncated
 }
 
-// searchInFile searches for pattern within a single file. With lc set, each
-// match carries "before" and "after": the lines around it, as {line, content},
-// clipped at the file's ends. Lines after a match are read even once
-// maxMatches is reached, so the last match is not short of them; a line that
-// matches is context to its neighbours too, as in grep.
-func (ops *SearchOperations) searchInFile(filePath string, pattern *regexp.Regexp, maxMatches int, lc lineContext) []map[string]any {
+// searchInFile searches for pattern within a single file, reporting matches
+// under relPath: the file's slash-separated path relative to the scope root,
+// never the search path. With lc set, each match carries "before" and
+// "after": the lines around it, as {line, content}, clipped at the file's
+// ends. Lines after a match are read even once maxMatches is reached, so the
+// last match is not short of them; a line that matches is context to its
+// neighbours too, as in grep.
+func searchInFile(filePath, relPath string, pattern *regexp.Regexp, maxMatches int, lc lineContext) []map[string]any {
 	matches := make([]map[string]any, 0)
 
 	file, err := os.Open(filePath)
@@ -492,15 +539,6 @@ func (ops *SearchOperations) searchInFile(filePath string, pattern *regexp.Regex
 		return matches
 	}
 	defer file.Close()
-
-	// Get relative path for display (always relative to workingDir, not search path).
-	// EvalSymlinks both sides so macOS's /var ↔ /private/var symlink doesn't
-	// produce a multi-".." rel path (filepath.Rel takes symlinks literally
-	// and a workingDir stored as /var/folders/... vs a filePath surfaced as
-	// /private/var/folders/... would otherwise diverge at the root).
-	// filepath.Rel yields OS separators (\ on Windows); tool results are always
-	// POSIX-style, so normalise back to forward slashes.
-	relPath := filepath.ToSlash(filepathRelEvalSymlinks(ops.scope.Root(), filePath))
 
 	// Binary files are skipped, detected as git and ripgrep do: a NUL byte in
 	// the first 8KB. Their "lines" are whatever lies between stray newline

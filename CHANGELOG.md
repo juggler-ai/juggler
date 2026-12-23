@@ -21,6 +21,7 @@ the current release). The project follows semantic versioning.
 - New conversations warn when project memory is large, and say how to trim it
 - The agent is told when project memory grows past 40,000 characters
 - Fixed project memory facts being saved with their date twice
+- Fixed closed pinboard windows reopening at launch in windows on a paired server
 
 ## [0.9.0] - 2026-12-21
 

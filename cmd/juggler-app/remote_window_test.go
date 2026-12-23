@@ -129,6 +129,66 @@ func TestABoardFromASessionOnAServerByURLOpensOnThatSession(t *testing.T) {
 	}
 }
 
+// TestABoardClosedOnAPairedServerIsForgottenThere: a board popped out of a
+// session on a server that pairs devices, closed on its own, is deleted from
+// that session with the credential this app keeps for the server — whose auth
+// gate refuses a remote caller with none, which would leave the board there
+// for the window it came from to reopen at every launch. The machine id the
+// credential is kept under goes from the framed window to the session it
+// attaches, and from that to the board. A server that cannot prove it is that
+// machine is sent nothing.
+func TestABoardClosedOnAPairedServerIsForgottenThere(t *testing.T) {
+	userpathstest.Isolate(t)
+	var opened []windowOpts
+	saved := openNewWindow
+	openNewWindow = func(_ *appState, _ windowSpec, opts windowOpts) { opened = append(opened, opts) }
+	t.Cleanup(func() { openNewWindow = saved })
+
+	a := newTestAppState(t)
+	local, on := localServer(t, a)
+	server := newPairingServer(t)
+	if err := newPairedServers().save(pairingMachine, pairedServer{Credential: goodCredential, LastURL: server.url}); err != nil {
+		t.Fatal(err)
+	}
+	server.accepts.Store(true)
+	server.boards.Store("b1", true)
+	e := registerFramed(a, "w1", server.url, local, on)
+	a.reg(func(*regState) { e.view.framedPairs, e.view.framedMachine = true, pairingMachine })
+	if rec := controlAsFrame(a, "w1", "attach?session=s1&project=%2Fhome%2Fme%2Fproj&link=%2Fp%2Fproj-0123abcd%2F"); rec.Code != http.StatusNoContent {
+		t.Fatalf("attach = %d %s", rec.Code, rec.Body)
+	}
+	if rec := controlRequest(a, http.MethodPost, "/win/w1/new?view=pinboard&board=b1&owner=v1&conversation=conv_abc123"); rec.Code != http.StatusNoContent || len(opened) != 1 {
+		t.Fatalf("board: status %d, %d opened; want 204, one", rec.Code, len(opened))
+	}
+	p := a.planWindow(a.viewOf(e).spec, opened[0])
+	board := registerWindow(a, &winEntry{id: "w2", role: p.opts.role(), board: "b1", openedBy: "w1", view: p.view})
+
+	a.forgetFinishedBoard(board)
+	select {
+	case auth := <-server.forgot:
+		if auth != "Bearer "+goodCredential {
+			t.Errorf("the board was deleted with %q; want the credential kept for the server", auth)
+		}
+	default:
+		t.Fatal("closing the board asked its server to delete nothing")
+	}
+	if _, still := server.boards.Load("b1"); still {
+		t.Error("the board is still in its session after its window was closed")
+	}
+
+	impostor := newPairingServer(t)
+	impostor.identity = newTestIdentity()
+	impostor.accepts.Store(true)
+	fake := registerWindow(a, &winEntry{id: "w3", role: rolePinboardFor("b2"), board: "b2", openedBy: "w1",
+		view: windowView{spec: windowSpec{url: impostor.url, connected: true}, serverURL: impostor.url + "/p/proj-0123abcd", machine: pairingMachine}})
+	a.forgetFinishedBoard(fake)
+	select {
+	case auth := <-impostor.forgot:
+		t.Errorf("a server that did not prove its machine id was asked to delete a board, with %q", auth)
+	default:
+	}
+}
+
 // TestAWindowOnAServerByURLReopensItsProjectOnce: a restored window loads its
 // server's page, which asks the app what it was showing and opens that
 // project's session there, through its own server's control API. The app hands

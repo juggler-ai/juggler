@@ -146,6 +146,9 @@ func (a *appState) framedPageView(spec windowSpec, fullURL string, start bool) w
 	origin := originOf(normalizeURL(spec.url))
 	info, answered := probeServer(ctx, origin)
 	if answered {
+		if info.Pairing {
+			full.machine = info.MachineID
+		}
 		if si := incompatibleStandIn(origin, info); si != nil {
 			logf("window on %s: server %s (window protocol %d, needs %d) does not fit this app %s (%d, needs %d)",
 				origin, info.Version, info.WindowProtocol, info.MinAppWindowProtocol,
@@ -308,7 +311,7 @@ func (a *appState) enterWhole(ctx context.Context, e *winEntry, v windowView, ro
 		logf("window %s: no ticket to go back to %s%s on: %v", e.id, root, path, err)
 		return false
 	}
-	next := windowView{spec: v.spec, serverURL: root + strings.TrimSuffix(path, "/")}
+	next := windowView{spec: v.spec, serverURL: root + strings.TrimSuffix(path, "/"), machine: machine}
 	return a.showView(e, showing(v), next, windowOpts{enterTicket: ticket}) != ""
 }
 
@@ -457,7 +460,7 @@ func (a *appState) controlPairWindow(w http.ResponseWriter, r *http.Request, e *
 	tcancel()
 	switch {
 	case err == nil:
-		next := windowView{spec: v.spec, serverURL: root + strings.TrimSuffix(path, "/")}
+		next := windowView{spec: v.spec, serverURL: root + strings.TrimSuffix(path, "/"), machine: info.MachineID}
 		a.showView(e, showing(v), next, windowOpts{enterTicket: ticket})
 		w.WriteHeader(http.StatusNoContent)
 		return

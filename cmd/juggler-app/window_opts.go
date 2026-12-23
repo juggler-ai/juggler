@@ -111,6 +111,9 @@ type windowOpts struct {
 	// credential to open a session there itself. Like openedBy it never comes off
 	// the wire: the control endpoint fills it in from the asking window.
 	sessionPage string
+	// sessionMachine is the machine id of that server, from the asking
+	// window's windowView.machine, which the board's own view carries.
+	sessionMachine string
 
 	// external marks a window onto a server this app did not start (--url).
 	// Like openedBy it never comes off the wire: buildWindow sets it from the

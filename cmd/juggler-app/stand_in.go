@@ -729,7 +729,7 @@ func (a *appState) controlCheckServer(w http.ResponseWriter, r *http.Request, e 
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), serverCheckBudget)
 	defer cancel()
-	if probeRemote(ctx, originOf(normalizeURL(v.spec.url))) == remoteSilent {
+	if probeRemote(ctx, originOf(normalizeURL(v.spec.url)), "") == remoteSilent {
 		writeJSON(w, http.StatusOK, map[string]bool{"answered": false, "localNetworkDenied": si.localNetwork && localNetworkDenied()})
 		return
 	}
@@ -873,7 +873,7 @@ func (a *appState) controlServerLost(w http.ResponseWriter, r *http.Request, e *
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), remoteReachBudget)
 		defer cancel()
-		answer := probeRemote(ctx, page)
+		answer := probeRemote(ctx, page, v.machine)
 		switch {
 		case answer == remoteForgotten:
 			logf("window %s: %s has gone from its server; showing the server's page", e.id, v.serverURL)

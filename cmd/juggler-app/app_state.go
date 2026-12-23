@@ -142,6 +142,14 @@ type windowView struct {
 	// is then empty until the app pairs with it, and the page asks for a code.
 	framedPairs   bool
 	framedMachine string
+	// machine is, for a page a server by URL that pairs devices serves whole —
+	// a session a framed window attached, a board popped out of one — the
+	// machine id that server answered with, which the credential this app
+	// keeps for it is kept under (paired_servers.go). The app's own requests
+	// about the page carry that credential (authorizeFor), since the page's
+	// cookie is the webview's, not the app's. Empty for any other page, and
+	// for a server this app has not paired with.
+	machine string
 	// asking is the request to connect this window's page made of the framed
 	// server (pair-request), until it is answered or withdrawn; nil for none.
 	asking *serverAsk
@@ -856,6 +864,7 @@ func (a *appState) planWindow(spec windowSpec, opts windowOpts) windowPlan {
 	// opener shows there, not of the server's sessions page at its address.
 	if spec.isURL() && opts.isPinboard() && opts.sessionPage != "" {
 		serverURL = opts.sessionPage
+		p.view.machine = opts.sessionMachine
 	}
 	// The server records a project in the recents when it starts its session;
 	// one found already running is recorded here, so a folder opened in its
@@ -1723,6 +1732,21 @@ func (a *appState) boardFinishedWith(e *winEntry) bool {
 	return finished
 }
 
+// forgetFinishedBoard drops what a board window held, when the window closing
+// is one the user is finished with (boardFinishedWith): its tabs, from the
+// session, and its frame. A board onto a server by URL has its frame on this
+// machine, so it goes here.
+func (a *appState) forgetFinishedBoard(e *winEntry) {
+	if !a.boardFinishedWith(e) {
+		return
+	}
+	v := a.viewOf(e)
+	forgetBoard(v.serverURL, v.machine, e.board)
+	if v.spec.isURL() {
+		a.remoteFrames.forget(remoteFrameSlot(v.spec), e.role)
+	}
+}
+
 // handleWindowClosed removes the closed window, takes its boards with it, and
 // quits the app when no windows remain. Closing a window stops nothing on the
 // server: a session lives while it has viewers. Runs on the Wails
@@ -1743,18 +1767,10 @@ func (a *appState) handleWindowClosed(e *winEntry) {
 	if s, ok := a.currentWindowState(e); ok {
 		a.storeFrame(context.Background(), e, s)
 	}
-	// A board closed on its own is a board the user is finished with, so its tabs
-	// and its frame go with it. Waited on rather than left to a goroutine, and
-	// kept up here beside the geometry write: everything this window still owes
-	// the session is written before anything below can take the process down. A
-	// board onto a server by URL has its frame on this machine, so it goes here.
-	if a.boardFinishedWith(e) {
-		v := a.viewOf(e)
-		forgetBoard(v.serverURL, e.board)
-		if v.spec.isURL() {
-			a.remoteFrames.forget(remoteFrameSlot(v.spec), e.role)
-		}
-	}
+	// Waited on rather than left to a goroutine, and kept up here beside the
+	// geometry write: everything this window still owes the session is written
+	// before anything below can take the process down.
+	a.forgetFinishedBoard(e)
 	close(e.stopSave)
 
 	remaining := -1

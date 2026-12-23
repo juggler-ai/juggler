@@ -434,7 +434,7 @@ func (a *appState) controlNewWindow(w http.ResponseWriter, r *http.Request, e *w
 		// asking window shows (windowOpts.sessionPage). A framed window shows this
 		// machine's page, with no session in it to be a view of.
 		if v := a.viewOf(e); spec.isURL() && v.framed == "" {
-			opts.sessionPage = v.serverURL
+			opts.sessionPage, opts.sessionMachine = v.serverURL, v.machine
 		}
 		openNewWindow(a, spec, opts)
 		w.WriteHeader(http.StatusNoContent)
@@ -652,7 +652,11 @@ func (a *appState) attachRemote(w http.ResponseWriter, r *http.Request, e *winEn
 	spec := v.spec
 	spec.remoteProject = strings.TrimSpace(r.URL.Query().Get("project"))
 	opts := linkedOpts(r)
+	// The machine id goes with the window to the session's page: a whole
+	// window's own, or the one its framed server answered with.
+	machine := v.machine
 	if v.framed != "" && v.framedPairs {
+		machine = v.framedMachine
 		ctx, cancel := context.WithTimeout(r.Context(), remoteReachBudget)
 		ticket, err := mintTicket(ctx, v.framed, v.framedMachine)
 		cancel()
@@ -661,7 +665,7 @@ func (a *appState) attachRemote(w http.ResponseWriter, r *http.Request, e *winEn
 		}
 		opts.enterTicket = ticket
 	}
-	a.showView(e, showing(v), windowView{spec: spec, serverURL: strings.TrimRight(spec.url, "/") + path}, opts)
+	a.showView(e, showing(v), windowView{spec: spec, serverURL: strings.TrimRight(spec.url, "/") + path, machine: machine}, opts)
 	w.WriteHeader(http.StatusNoContent)
 }
 

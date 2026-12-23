@@ -108,11 +108,19 @@ const (
 
 // probeRemote asks the server by URL a window's page is on, pageURL, about
 // that page: the health of the session it shows, or for a page showing none,
-// whether the server answers at all.
-func probeRemote(ctx context.Context, pageURL string) remoteAnswer {
+// whether the server answers at all. machine is the page's
+// windowView.machine: a server that pairs devices answers a caller with no
+// credential 401 before its proxy can say whether it holds the session, so the
+// ask carries the one kept for it (authorizeFor). A server that does not prove
+// it is that machine is taken for one that did not answer.
+func probeRemote(ctx context.Context, pageURL, machine string) remoteAnswer {
 	_, session := sessionMountOf(pageURL)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(pageURL, "/")+apipaths.Health, nil) //nolint:gosec // app-owned server URL, see fetchWindowState
 	if err != nil {
+		return remoteSilent
+	}
+	if err := authorizeFor(req, machine); err != nil {
+		logf("asking %s about its page: %v", pageURL, err)
 		return remoteSilent
 	}
 	resp, err := windowStateHTTP.Do(req) //nolint:gosec // app-owned server URL, see fetchWindowState
@@ -128,6 +136,34 @@ func probeRemote(ctx context.Context, pageURL string) remoteAnswer {
 	default:
 		return remoteAnswered
 	}
+}
+
+// authorizeFor gives req, a request of the app's own about a page on a server
+// by URL, the credential this app keeps for that server's machine, machine
+// (windowView.machine), as mintTicket does: the page's own requests get past
+// the server's auth gate on the webview's cookie, which this process does not
+// hold. The credential goes only to a server that first proves, at the
+// address req goes to, that it is that machine (proveMachine); one that does
+// not is errUnproven, and req is left without it.
+//
+// A request for no machine, or for one this app holds no credential for, is
+// left as it is: a server on this machine lets its own user in, and a server
+// reached through the owner's Tailscale serve lets them in on their login.
+func authorizeFor(req *http.Request, machine string) error {
+	if machine == "" {
+		return nil
+	}
+	cred := serverCredential(machine)
+	if cred == "" {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(req.Context(), remoteReachBudget)
+	defer cancel()
+	if err := proveMachine(ctx, req.URL.Scheme+"://"+req.URL.Host, machine); err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+cred)
+	return nil
 }
 
 // reachRetryPause is the pause after an ask that got no response, before the
@@ -304,7 +340,13 @@ func putWindowStateCtx(ctx context.Context, serverURL, role string, ws core.Wind
 // geometry writes (see apiAuthExempt). That is a condition on the other side of
 // a process boundary, and nothing here would notice it lapsing, so a refusal is
 // reported rather than dropped.
-func forgetBoard(serverURL, boardID string) {
+//
+// A session on another machine's server is behind that server's auth gate as
+// well, which lets a remote caller in only on a credential: machine is the
+// machine id of a server by URL that pairs devices (windowView.machine), and
+// the request carries the credential kept for it (authorizeFor). A server that
+// does not prove it is that machine is sent nothing.
+func forgetBoard(serverURL, machine, boardID string) {
 	if boardID == "" {
 		return
 	}
@@ -312,6 +354,10 @@ func forgetBoard(serverURL, boardID string) {
 		apipaths.SessionPinboardBoards + "?board=" + url.QueryEscape(boardID)
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodDelete, endpoint, nil)
 	if err != nil {
+		return
+	}
+	if err := authorizeFor(req, machine); err != nil {
+		logf("could not forget board %s: %v", boardID, err)
 		return
 	}
 	resp, err := windowStateHTTP.Do(req)

@@ -154,7 +154,7 @@ func proveMachine(ctx context.Context, root, machine string) error {
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, root+"/api/pair/prove", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, root+"/api/pair/prove", bytes.NewReader(body)) //nolint:gosec // app-owned server URL, see fetchWindowState
 	if err != nil {
 		return err
 	}

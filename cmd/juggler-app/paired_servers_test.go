@@ -21,11 +21,13 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"juggler/cmd/juggler/remoteauth"
+	"juggler/internal/apipaths"
 	"juggler/internal/userpaths"
 	"juggler/internal/userpaths/userpathstest"
 )
@@ -114,16 +116,31 @@ type pairingServer struct {
 	// return-credential header and name of every code redeemed.
 	asked  chan string
 	paired chan [2]string
+	// boards is the pinboards its sessions hold, by id. A DELETE of one takes
+	// it away only on goodCredential, as a machine server's auth gate refuses
+	// a remote caller with none; forgot is the Authorization of every DELETE.
+	boards sync.Map
+	forgot chan string
 }
 
 func newPairingServer(t *testing.T) *pairingServer {
 	t.Helper()
 	p := &pairingServer{
 		identity: pairingIdentity, asked: make(chan string, 16), paired: make(chan [2]string, 16),
-		requested: make(chan string, 16), cancelled: make(chan string, 16),
+		requested: make(chan string, 16), cancelled: make(chan string, 16), forgot: make(chan string, 16),
 	}
 	p.answer.Store("pending")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete && strings.HasSuffix(r.URL.Path, apipaths.SessionPinboardBoards) {
+			p.forgot <- r.Header.Get("Authorization")
+			if !p.accepts.Load() || r.Header.Get("Authorization") != "Bearer "+goodCredential {
+				writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "not-paired"})
+				return
+			}
+			p.boards.Delete(r.URL.Query().Get("board"))
+			writeJSON(w, http.StatusOK, map[string]any{})
+			return
+		}
 		switch r.URL.Path {
 		case "/api/version":
 			id := pairingMachine

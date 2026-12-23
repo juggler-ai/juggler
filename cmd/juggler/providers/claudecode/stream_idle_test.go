@@ -78,13 +78,11 @@ func TestStreamStallsOnSilentCLI(t *testing.T) {
 	utils.StreamIdleTimeout = 200 * time.Millisecond
 	defer func() { utils.StreamIdleTimeout = prev }()
 
-	start := time.Now()
 	_, err := c.streamMessage(context.Background(), provider.MessageRequest{
 		ConversationID: convID,
 		SystemPrompt:   "sys",
 		Messages:       []provider.Message{userMsg("hello")},
 	}, nopCallback())
-	elapsed := time.Since(start)
 
 	if err == nil {
 		t.Fatal("expected a stall error from a silent CLI, got nil")
@@ -92,10 +90,11 @@ func TestStreamStallsOnSilentCLI(t *testing.T) {
 	if !strings.Contains(strings.ToLower(err.Error()), "stall") {
 		t.Errorf("expected a stall error, got: %v", err)
 	}
-	// Idle timeout (200ms) + teardownGracePeriod (500ms) + slack. Anything
-	// near the LLMTimeout backstop means the idle timer never fired.
-	if elapsed > 5*time.Second {
-		t.Fatalf("stall detection took %v — idle timeout was not enforced", elapsed)
+	// The stall is the idle window's, not the LLMTimeout backstop's: the error
+	// names the window that fired. How long the attempts took is the machine's
+	// (each one starts a process, and the retries back off between them).
+	if !strings.Contains(err.Error(), "no output for 200ms") {
+		t.Fatalf("the stall was not the 200ms idle window's: %v", err)
 	}
 
 	c.dropSession(convID)

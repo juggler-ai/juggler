@@ -138,8 +138,14 @@ func TestToolResultPushingNextCallOverContextRecovers(t *testing.T) {
 	executes := make(chan string, 8)
 	w.SetCallback("engine", func(b []byte) {
 		var m ToolCommand
-		if json.Unmarshal(b, &m) == nil && m.Type == "execute-tool" {
+		if json.Unmarshal(b, &m) != nil {
+			return
+		}
+		switch m.Type {
+		case "execute-tool":
 			executes <- m.ToolUseID
+		case engineFlushType:
+			executes <- ""
 		}
 	})
 	w.SetEngineClientID("engine")
@@ -229,7 +235,7 @@ func TestToolResultPushingNextCallOverContextRecovers(t *testing.T) {
 	if realCalls != 3 {
 		t.Fatalf("real calls = %d, want tool turn, rejected continuation, retried continuation", realCalls)
 	}
-	if got := drainExecuteIDs(executes); len(got) != 1 || got[0] != "tu-1" {
+	if got := deliveredExecuteIDs(w, executes); len(got) != 1 || got[0] != "tu-1" {
 		t.Fatalf("execute-tool dispatches = %v, want exactly one (tu-1); tools must not repeat", got)
 	}
 

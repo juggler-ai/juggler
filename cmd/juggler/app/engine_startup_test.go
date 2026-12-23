@@ -49,15 +49,24 @@ func (f *fakeEngineServer) SetEngineReadyGate(server.EngineReadyGate) {}
 
 func (f *fakeEngineServer) SetEngineRecovery(server.EngineRecovery) {}
 
-// fakeEngineHost counts reloads, and runs onRecover on each.
+// fakeEngineHost counts reloads, and runs onRecover on each. Its Start takes
+// startTakes, then runs onStarted before it returns.
 type fakeEngineHost struct {
-	recovered atomic.Int32
-	onRecover func()
+	recovered  atomic.Int32
+	onRecover  func()
+	startTakes time.Duration
+	onStarted  func()
 }
 
-func (h *fakeEngineHost) Start(string) error { return nil }
-func (h *fakeEngineHost) Describe() string   { return "fake" }
-func (h *fakeEngineHost) Stop()              {}
+func (h *fakeEngineHost) Start(string) error {
+	time.Sleep(h.startTakes)
+	if h.onStarted != nil {
+		h.onStarted()
+	}
+	return nil
+}
+func (h *fakeEngineHost) Describe() string { return "fake" }
+func (h *fakeEngineHost) Stop()            {}
 func (h *fakeEngineHost) Recover() {
 	h.recovered.Add(1)
 	if h.onRecover != nil {
@@ -116,6 +125,22 @@ func TestAnEngineThatHasNotConnectedIsReloadedBeforeItIsGivenUpOn(t *testing.T) 
 	expectNoQuit(t, quit, "an engine whose reload connected")
 	if n := host.recovered.Load(); n != 1 {
 		t.Errorf("reloaded %d times, want once", n)
+	}
+}
+
+// Bringing a host up is itself work that takes as long as the machine makes it:
+// the node host snapshots the engine graph and spawns its process before Start
+// returns. That time is not an engine failing to get anywhere, so it does not
+// count towards a reload; here the engine is connected by the time Start returns.
+func TestAHostSlowToStartIsNotReloadedForIt(t *testing.T) {
+	shortEngineStartup(t)
+	srv := newFakeEngineServer()
+	host := &fakeEngineHost{startTakes: 3 * engineReloadAfter, onStarted: srv.connect}
+	quit := startWatched(host, srv)
+
+	expectNoQuit(t, quit, "an engine whose host was slow to start")
+	if n := host.recovered.Load(); n != 0 {
+		t.Errorf("an engine connected as its slow host came up was reloaded %d times, want none", n)
 	}
 }
 

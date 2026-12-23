@@ -1562,16 +1562,24 @@ func TestContextRecoveryTrailingToolBatchGiantInputStaysTerminal(t *testing.T) {
 	}
 }
 
-func drainExecuteIDs(ch chan string) []string {
+// engineFlushType is a message a test sends the engine after everything it
+// wants delivered; its engine callback passes it on as an empty id.
+const engineFlushType = "test-engine-flush"
+
+// deliveredExecuteIDs returns every execute-tool the engine has been sent so
+// far. Commands reach the engine through its own mailbox, after the call that
+// sent them has returned, so it sends a flush through that same mailbox and
+// reads up to it: everything sent before is delivered first.
+func deliveredExecuteIDs(w *ConversationWorker, ch chan string) []string {
+	w.callbacks.sendToEngine([]byte(`{"type":"` + engineFlushType + `"}`))
 	var ids []string
-	for {
-		select {
-		case id := <-ch:
-			ids = append(ids, id)
-		default:
+	for id := range ch {
+		if id == "" {
 			return ids
 		}
+		ids = append(ids, id)
 	}
+	return ids
 }
 
 // TestContextRecoveryTerminalWhenNewestImageAloneExceeds mirrors the text

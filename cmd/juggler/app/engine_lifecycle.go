@@ -228,7 +228,9 @@ func (h *webviewHost) Stop() {}
 // measured from the engine's last progress rather than from the start, because
 // a boot's length is the machine's speed: a wall-time budget gives up on a
 // healthy engine on a starved core, and a wall-time reload restarts the boot it
-// interrupts.
+// interrupts. Bringing the host up (the node host snapshots the engine graph
+// and spawns its process) is progress too, so the quiet is counted from when
+// host.Start returns.
 func startEngineHost(host engineHost, srv engineServer, requestQuit func()) {
 	start := time.Now()
 	jlog.Info("[engine] START — bringing up %s host", host.Describe())
@@ -237,13 +239,14 @@ func startEngineHost(host engineHost, srv engineServer, requestQuit func()) {
 		requestQuit()
 		return
 	}
+	up := time.Now()
 	reloadAfter, budget := engineReloadAfter, engineStartupTimeout
 	go func() {
 		var reloaded time.Time
 		for {
-			// Quiet since the start, the reload, or the engine's last step
-			// further, whichever came last.
-			quietSince := start
+			// Quiet since the host came up, the reload, or the engine's last
+			// step further, whichever came last.
+			quietSince := up
 			for _, t := range []time.Time{reloaded, srv.EngineBootProgressAt()} {
 				if t.After(quietSince) {
 					quietSince = t

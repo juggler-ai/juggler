@@ -21,14 +21,16 @@
               are the browser default and are NOT listed here.
 
    Two consequences worth knowing before adding a rule:
-     - `user-select` inherits, so naming a surface's root covers its whole
-       subtree. Prefer one rule on the root over per-label rules; naming
-       labels one at a time is what let popup subtitles, card bodies and
-       menu hints drift back into being selectable.
+     - `none` on a surface's root covers its whole subtree. Prefer one rule on
+       the root over per-label rules; naming labels one at a time is what let
+       popup subtitles, card bodies and menu hints drift back into being
+       selectable. (A test reading a descendant's value reads
+       `webkitUserSelect` first: WebKit reports the unprefixed property's
+       spec-computed value, `auto`, there.)
      - A descendant's own rule always beats an ancestor's regardless of order,
        so the carve-outs below (and component-level ones such as
        `settings-panel .settings-content`, or `.workspace-create-dialog` in
-       components/settings.css) hold no matter where they sit.
+       components/workspace-dialogs.css) hold no matter where they sit.
 
    It names surfaces other sheets own (manifest.json marks it `enumerates`)
    because the chrome/content split is one decision, and a reader can only

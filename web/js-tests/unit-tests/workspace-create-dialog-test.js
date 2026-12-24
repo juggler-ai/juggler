@@ -588,8 +588,12 @@ export async function runTests() {
         const selects = (/** @type {string} */ selector) => {
           const element = /** @type {HTMLElement} */ (document.querySelector(`.workspace-create-overlay ${selector}`));
           if (!element) throw new Error(`no ${selector} on screen`);
+          // The prefixed form first: it is the inherited value WebKit selects
+          // by. WebKit's unprefixed `user-select` reports the spec's computed
+          // value, which does not inherit — `auto` under a `none` dialog, though
+          // a drag there selects nothing.
           const style = /** @type {any} */ (getComputedStyle(element));
-          return style.userSelect ?? style.webkitUserSelect;
+          return style.webkitUserSelect || style.userSelect;
         };
 
         for (const chrome of ['.workspace-create-title', '.workspace-create-lead', '.setup-row',

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync/atomic"
 	"testing"
 
@@ -15,6 +16,9 @@ import (
 	"juggler/cmd/juggler/providers/provider"
 )
 
+// newOnboardingTestServer is a server with no refresh actor, whose provider
+// list a test stores by hand: offlineProviders makes a refresh answer from that
+// list instead of waiting for a recomputation nothing will run.
 func newOnboardingTestServer() *Server {
 	return &Server{
 		providerRefresh: providerRefresh{
@@ -22,6 +26,7 @@ func newOnboardingTestServer() *Server {
 			refreshRequests: make(chan struct{}, 1),
 		},
 		shutdownChan: make(chan struct{}),
+		test:         testCapabilities{offlineProviders: true},
 	}
 }
 
@@ -30,6 +35,82 @@ func fixedProbes(apps core.InstalledApps, claudeCLI, codexSignedIn bool) onboard
 		apps:          func() core.InstalledApps { return apps },
 		claudeCLI:     func() bool { return claudeCLI },
 		codexSignedIn: func() bool { return codexSignedIn },
+		localRuntimes: func() []string { return nil },
+		running:       func(string) bool { return false },
+		switchedOff:   func(string) bool { return false },
+	}
+}
+
+// TestOnboardingDetectLocalRuntime covers the local servers setup can name:
+// each state short of serving is one different step for the user, so telling
+// them apart is the whole point.
+func TestOnboardingDetectLocalRuntime(t *testing.T) {
+	runtimes := []string{"ollama", "lmstudio", "llamacpp"}
+	withModel := []ModelWithContext{{ID: "m"}}
+
+	tests := []struct {
+		name        string
+		apps        core.InstalledApps
+		running     []string
+		switchedOff []string
+		list        []ProviderStatus
+		want        localRuntimeDetection
+		because     string
+	}{
+		{
+			name:    "nothing local",
+			want:    localRuntimeDetection{},
+			because: "no runtime installed or running must report none, not a default of one",
+		},
+		{
+			name:    "Ollama installed, not running",
+			apps:    core.InstalledApps{Ollama: true},
+			want:    localRuntimeDetection{Provider: "ollama"},
+			because: "an installed runtime Juggler cannot reach needs starting",
+		},
+		{
+			name:    "running with no models",
+			running: []string{"ollama"},
+			list:    []ProviderStatus{{Name: "ollama", Available: true}},
+			want:    localRuntimeDetection{Provider: "ollama", Running: true},
+			because: "a daemon with nothing pulled needs a model, not an install",
+		},
+		{
+			name:        "running but switched off",
+			running:     []string{"lmstudio"},
+			switchedOff: []string{"lmstudio"},
+			list:        []ProviderStatus{{Name: "lmstudio"}},
+			want:        localRuntimeDetection{Provider: "lmstudio", Running: true, SwitchedOff: true},
+			because:     "the fix is the switch in provider settings",
+		},
+		{
+			name:    "a running server outranks an installed one",
+			apps:    core.InstalledApps{Ollama: true},
+			running: []string{"lmstudio"},
+			list:    []ProviderStatus{{Name: "lmstudio", Available: true, ModelsWithContext: withModel}},
+			want:    localRuntimeDetection{Provider: "lmstudio", Running: true, HasModels: true},
+			because: "the user has already started LM Studio; Ollama would still need starting",
+		},
+		{
+			name:    "preference order between running servers",
+			running: []string{"llamacpp", "ollama"},
+			want:    localRuntimeDetection{Provider: "ollama", Running: true},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newOnboardingTestServer()
+			list := tc.list
+			s.providersList.Store(&list)
+			probes := fixedProbes(tc.apps, false, false)
+			probes.localRuntimes = func() []string { return runtimes }
+			probes.running = func(name string) bool { return slices.Contains(tc.running, name) }
+			probes.switchedOff = func(name string) bool { return slices.Contains(tc.switchedOff, name) }
+			if got := s.detectOnboarding(probes).LocalRuntime; got != tc.want {
+				t.Fatalf("LocalRuntime = %+v, want %+v (%s)", got, tc.want, tc.because)
+			}
+		})
 	}
 }
 
@@ -193,7 +274,7 @@ func TestOnboardingDetectRespondsAsJSON(t *testing.T) {
 	}
 	for _, key := range []string{
 		"claudeDesktopApp", "claudeCLI", "chatgptApp", "codexCLI",
-		"codexSignedIn", "anyProviderAvailable", "providersReady",
+		"codexSignedIn", "localRuntime", "anyProviderAvailable", "providersReady",
 	} {
 		if _, ok := payload[key]; !ok {
 			t.Fatalf("response is missing %q; the client branches on every field", key)

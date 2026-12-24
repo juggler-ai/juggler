@@ -6,6 +6,7 @@ the current release). The project follows semantic versioning.
 
 ## [Unreleased]
 
+- First-run setup spots Ollama or LM Studio and says what's left to start them
 - Fixed a failed bin or delete hiding a conversation that still exists
 - Quiet transcript mode folds each turn's work away, leaving messages and answers
 - Fixed GitHub pin's Refresh leaving an open run's jobs out of date

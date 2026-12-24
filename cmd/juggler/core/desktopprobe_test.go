@@ -253,6 +253,74 @@ func TestProbeCodexCLI(t *testing.T) {
 	}
 }
 
+func TestProbeLocalRuntimes(t *testing.T) {
+	const home = "/Users/tester"
+	localAppData := filepath.Join("C:", "Users", "tester", "AppData", "Local")
+	windowsVars := map[string]string{"LOCALAPPDATA": localAppData}
+
+	tests := []struct {
+		name         string
+		env          appProbeEnv
+		wantOllama   bool
+		wantLMStudio bool
+		because      string
+	}{
+		{
+			name:       "macOS Ollama app",
+			env:        fakeProbeEnv("darwin", home, []string{"/Applications/Ollama.app"}, nil),
+			wantOllama: true,
+		},
+		{
+			name:       "macOS Homebrew ollama off PATH",
+			env:        fakeProbeEnv("darwin", home, []string{"/opt/homebrew/bin/ollama"}, nil),
+			wantOllama: true,
+			because:    "a GUI launch's PATH omits Homebrew, so the binary is found by path",
+		},
+		{
+			name:       "Windows Ollama per-user install",
+			env:        fakeProbeEnv("windows", home, []string{filepath.Join(localAppData, "Programs", "Ollama", "ollama.exe")}, windowsVars),
+			wantOllama: true,
+		},
+		{
+			name:       "Linux ollama on PATH",
+			env:        fakeProbeEnv("linux", home, nil, nil, "ollama"),
+			wantOllama: true,
+		},
+		{
+			name:         "macOS LM Studio app",
+			env:          fakeProbeEnv("darwin", home, []string{"/Applications/LM Studio.app"}, nil),
+			wantLMStudio: true,
+		},
+		{
+			name:         "Linux AppImage known by its lms CLI",
+			env:          fakeProbeEnv("linux", home, []string{filepath.Join(home, ".lmstudio", "bin", "lms")}, nil),
+			wantLMStudio: true,
+			because:      "the AppImage can live anywhere; ~/.lmstudio/bin/lms is what it leaves behind",
+		},
+		{
+			name:         "Windows LM Studio",
+			env:          fakeProbeEnv("windows", home, []string{filepath.Join(localAppData, "Programs", "LM Studio", "LM Studio.exe")}, windowsVars),
+			wantLMStudio: true,
+		},
+		{
+			name:    "neither",
+			env:     fakeProbeEnv("darwin", home, []string{"/Applications/ChatGPT.app"}, nil),
+			because: "another vendor's app says nothing about a local runtime",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := ollamaInstalled(tc.env); got != tc.wantOllama {
+				t.Fatalf("ollamaInstalled() = %v, want %v (%s)", got, tc.wantOllama, tc.because)
+			}
+			if got := lmStudioInstalled(tc.env); got != tc.wantLMStudio {
+				t.Fatalf("lmStudioInstalled() = %v, want %v (%s)", got, tc.wantLMStudio, tc.because)
+			}
+		})
+	}
+}
+
 // TestProbeInstalledAppsNoHome pins the degenerate machine: no home directory
 // resolved, nothing on PATH, no environment. Every home-rooted candidate must
 // drop out rather than being probed as a relative path.

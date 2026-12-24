@@ -16,6 +16,8 @@
  *   - The ChatGPT app is installed and signed in, with no Codex CLI anywhere.
  *     That machine is ready to work and must not be told to install anything.
  *   - A CLI is installed but signed out. The fix is a login, not an install.
+ *   - A local model server is running with no model, or is switched off in
+ *     Juggler, or is installed and not running. None of those wants an account.
  *
  * The other assertion worth having is the "check again" button: the whole flow
  * sends people away to install something, and a button that reports the machine
@@ -35,7 +37,7 @@ import {
  * Markup that holds only a product or command name, which no translation
  * changes. Commands in `<code>` are skipped wholesale.
  */
-const NAMES = new Set(['Codex', 'claude', 'Codex CLI', 'GitHub Copilot', ':free', 'openrouter.ai/keys']);
+const NAMES = new Set(['Codex', 'claude', 'Codex CLI', 'GitHub Copilot', ':free', 'openrouter.ai/keys', 'Ollama', 'LM Studio', 'llama.cpp', 'LocalAI']);
 
 /**
  * Every string the open wizard shows, one per block of text — a paragraph's
@@ -78,6 +80,7 @@ function detection(overrides = {}) {
     chatgptApp: false,
     codexCLI: false,
     codexSignedIn: false,
+    localRuntime: { running: false, switchedOff: false, hasModels: false },
     anyProviderAvailable: false,
     providersReady: true,
     ...overrides,
@@ -166,6 +169,36 @@ export async function runTests() {
         name: 'ChatGPT sign-in beats a Claude install',
         input: { chatgptApp: true, claudeDesktopApp: true },
         want: 'chatgptSignIn',
+      },
+      {
+        name: 'Ollama running with nothing pulled',
+        input: { localRuntime: { provider: 'ollama', running: true } },
+        want: 'localNeedsModel',
+      },
+      {
+        name: 'local server running but switched off',
+        input: { localRuntime: { provider: 'lmstudio', running: true, switchedOff: true } },
+        want: 'localSwitchedOff',
+      },
+      {
+        name: 'a running local server beats an app sign-in',
+        input: { chatgptApp: true, localRuntime: { provider: 'ollama', running: true } },
+        want: 'localNeedsModel',
+      },
+      {
+        name: 'Ollama installed, not running',
+        input: { localRuntime: { provider: 'ollama' } },
+        want: 'localNotRunning',
+      },
+      {
+        name: 'an app sign-in beats a local runtime that is only installed',
+        input: { chatgptApp: true, localRuntime: { provider: 'ollama' } },
+        want: 'chatgptSignIn',
+      },
+      {
+        name: 'a lapsed vendor login still comes first',
+        input: { claudeCLI: true, localRuntime: { provider: 'ollama', running: true } },
+        want: 'almostThere',
       },
     ];
 
@@ -395,7 +428,16 @@ export async function runTests() {
       await waitFor(() => title() !== before && title() !== '', { description: `${selector} never changed screen` });
     };
 
-    for (const state of [{ claudeCLI: true }, { codexSignedIn: true }, { chatgptApp: true }, { codexCLI: true }, { claudeDesktopApp: true }]) {
+    const states = [
+      { claudeCLI: true }, { codexSignedIn: true }, { chatgptApp: true }, { codexCLI: true }, { claudeDesktopApp: true },
+      { localRuntime: { provider: 'ollama', running: true, switchedOff: true } },
+      { localRuntime: { provider: 'ollama', running: true } },
+      { localRuntime: { provider: 'lmstudio', running: true } },
+      { localRuntime: { provider: 'llamacpp', running: true } },
+      { localRuntime: { provider: 'ollama' } },
+      { localRuntime: { provider: 'lmstudio' } },
+    ];
+    for (const state of states) {
       const done = startSetupWizard({ detect: async () => detection(state), platform: 'darwin' });
       await waitFor(() => title() !== '', { description: `the wizard never opened for ${JSON.stringify(state)}` });
       press('.onboarding-wizard-action.btn-primary');
@@ -412,7 +454,7 @@ export async function runTests() {
       await advance(`[data-wiz-choice="${i}"]`);
       collect();
       if (i === 3) {
-        for (let j = 0; j < 3; j++) {
+        for (let j = 0; j < 4; j++) {
           await advance(`[data-wiz-choice="${j}"]`);
           collect();
           await advance('.onboarding-wizard-back');
@@ -423,7 +465,7 @@ export async function runTests() {
     clearWizard();
     await done;
 
-    assert(screens === 13, `visited ${screens} screens, expected 13`);
+    assert(screens === 20, `visited ${screens} screens, expected 20`);
     assert(raw.length === 0, `plain English under en-XA: ${JSON.stringify([...new Set(raw)])}`);
     passed++;
   } catch (e) {

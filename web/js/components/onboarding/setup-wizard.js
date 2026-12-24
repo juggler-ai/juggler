@@ -16,6 +16,9 @@
  *   - The ChatGPT app is installed and signed in, with no Codex CLI anywhere.
  *     Nothing needs installing: the app writes the same login the CLI would.
  *   - A CLI is installed but signed out. The fix is a login, not an install.
+ *   - A local model server (Ollama, LM Studio) is installed but not running, is
+ *     running with no model, or is switched off in Juggler. Each is one specific
+ *     step away from working, and none of them is "get an account".
  *
  * Every screen that sends someone away ends in "Check again", which re-reads the
  * machine rather than repeating what was true at launch.
@@ -46,6 +49,23 @@ const CHATGPT_DOWNLOAD_URL = 'https://chatgpt.com/download/';
 const CODEX_CLI_URL = 'https://learn.chatgpt.com/docs/codex/cli';
 /** OpenRouter's key page, which is what their docs hand a new user. */
 const OPENROUTER_KEYS_URL = 'https://openrouter.ai/keys';
+/** Ollama's download page, which picks the build for the visitor's platform. */
+const OLLAMA_DOWNLOAD_URL = 'https://ollama.com/download';
+/** The models Ollama can pull, by name. */
+const OLLAMA_LIBRARY_URL = 'https://ollama.com/library';
+/** LM Studio's download page. */
+const LMSTUDIO_DOWNLOAD_URL = 'https://lmstudio.ai/download';
+
+/**
+ * The product name of each local runtime provider the detection can name, as
+ * written in prose. Names, not messages: they stay as written in every language.
+ */
+const RUNTIME_NAMES = /** @type {Record<string, string>} */ ({
+  ollama: 'Ollama',
+  lmstudio: 'LM Studio',
+  llamacpp: 'llama.cpp',
+  localai: 'LocalAI',
+});
 
 /**
  * The routes offered to someone with no AI account at all, in the order shown.
@@ -71,6 +91,12 @@ const FREE_ROUTES = [
       'OpenRouter serves some models free — no payment method, around 50 requests a day. You paste an API key.'),
     step: 'openrouterAccount',
   },
+  {
+    title: markForTranslation('A model on this computer'),
+    detail: markForTranslation(
+      'Ollama or LM Studio run open models on your own machine: no account, and it works offline. It needs a capable computer, and does less than the hosted models.'),
+    step: 'localModel',
+  },
 ];
 
 /**
@@ -94,16 +120,25 @@ function externalLink(href, html) {
  * @returns {string} The name of the step to show first.
  */
 export function chooseRoute(detection) {
+  const local = detection.localRuntime || {};
   // Something is already installed and signed in, yet nothing is serving a
   // model: the provider is switched off, or its login has lapsed. Either way
   // there is nothing to install and the settings panel is where the answer is.
   if (detection.claudeCLI || detection.codexSignedIn) return 'almostThere';
+  // A local server the user has started is a choice they have already made,
+  // so it outranks suggesting an app sign-in. Switched off in Juggler, it lists
+  // no models, so the switch comes first.
+  if (local.running && local.switchedOff) return 'localSwitchedOff';
+  if (local.running && !local.hasModels) return 'localNeedsModel';
   // A sign-in inside an app that is already open, with nothing to download.
   if (detection.chatgptApp) return 'chatgptSignIn';
   // Same login, but it has to be made from a terminal.
   if (detection.codexCLI) return 'codexSignIn';
   // They have Claude, but not the part Juggler can drive.
   if (detection.claudeDesktopApp) return 'claudeNeedsCLI';
+  // A local runtime installed but not running: merely having it is a weaker
+  // signal than any of the above, so it comes last.
+  if (local.provider && !local.running) return 'localNotRunning';
   return 'askAccount';
 }
 
@@ -169,6 +204,9 @@ export async function startSetupWizard({
     chatgptApp: externalLink(CHATGPT_DOWNLOAD_URL, escapeHtml(t('ChatGPT desktop app'))),
     codexCLI: externalLink(CODEX_CLI_URL, 'Codex CLI'),
     openrouterKeys: externalLink(OPENROUTER_KEYS_URL, 'openrouter.ai/keys'),
+    ollamaDownload: externalLink(OLLAMA_DOWNLOAD_URL, 'Ollama'),
+    lmstudioDownload: externalLink(LMSTUDIO_DOWNLOAD_URL, 'LM Studio'),
+    ollamaLibrary: externalLink(OLLAMA_LIBRARY_URL, escapeHtml(t('Ollama\'s model library'))),
   };
   const slots = htmlSlots(markup);
 
@@ -265,6 +303,28 @@ export async function startSetupWizard({
     });
   };
 
+  /** @returns {string} The detected local runtime's provider name, or ''. */
+  const runtimeId = () => state.detection?.localRuntime?.provider || '';
+  /**
+   * The markup with the detected local runtime added as `{runtime}`: a name,
+   * so it sits in a message as markup, like every other name here.
+   * @returns {Record<string, string>} The markup.
+   */
+  const runtimeMarkup = () => ({
+    ...markup,
+    runtime: `<strong>${escapeHtml(RUNTIME_NAMES[runtimeId()] || runtimeId())}</strong>`,
+  });
+
+  /**
+   * The way back to the account question, for a screen reached from what the
+   * machine has rather than from a choice the user made.
+   * @returns {import('./step-modal.js').StepAction} The button.
+   */
+  const differentProviderAction = () => ({
+    label: t('Use a different provider'),
+    onSelect: (ctx) => ctx.go('askAccount'),
+  });
+
   /** @type {Record<string, (ctx: any) => import('./step-modal.js').StepView>} */
   const steps = {
     almostThere: () => {
@@ -284,7 +344,7 @@ export async function startSetupWizard({
       body: `
         ${para(t('The ChatGPT app is on this machine but not signed in to Codex. Open it, switch to {codex}, and sign in.', slots))}
         ${para(t('Nothing else to install — Juggler reads that login directly. Codex is included in every ChatGPT plan, the free one included.', slots))}`,
-      actions: [checkAgainAction(), { label: t('Use a different provider'), onSelect: (ctx) => ctx.go('askAccount') }],
+      actions: [checkAgainAction(), differentProviderAction()],
       note: vainNote(),
     }),
 
@@ -294,7 +354,7 @@ export async function startSetupWizard({
         ${para(t('The Codex CLI is installed but signed out. In a terminal:', slots))}
         <code class="onboarding-wizard-command">codex login</code>
         ${para(t('Codex is included in every ChatGPT plan, the free one included.', slots))}`,
-      actions: [checkAgainAction(), { label: t('Use a different provider'), onSelect: (ctx) => ctx.go('askAccount') }],
+      actions: [checkAgainAction(), differentProviderAction()],
       note: vainNote(),
     }),
 
@@ -305,9 +365,56 @@ export async function startSetupWizard({
         <code class="onboarding-wizard-command">${claudeInstall}</code>
         ${para(t('{paidPlan} — Pro, Max, Team or Enterprise. The free claude.ai plan does not include it, and no amount of installing will change that.', slots))}
         ${para(t('{setupGuide} covers the other install methods.', slots))}`,
-      actions: [checkAgainAction(), { label: t('Use a different provider'), onSelect: (ctx) => ctx.go('askAccount') }],
+      actions: [checkAgainAction(), differentProviderAction()],
       note: vainNote(),
     }),
+
+    localSwitchedOff: () => {
+      const named = runtimeMarkup();
+      return {
+        title: t('Nearly there'),
+        body: `<p>${withHtml(t('{runtime} is running, but switched off in Juggler. Switch it on in provider settings.', htmlSlots(named)), named)}</p>`,
+        actions: [settingsAction(), checkAgainAction(), differentProviderAction()],
+        note: vainNote(),
+      };
+    },
+
+    localNeedsModel: () => {
+      let body;
+      if (runtimeId() === 'ollama') {
+        body = `
+          ${para(t('Ollama is running, but has no models yet. Choose one from {ollamaLibrary} and download it, in the Ollama app or in a terminal:', slots))}
+          <code class="onboarding-wizard-command">ollama pull &lt;model&gt;</code>`;
+      } else if (runtimeId() === 'lmstudio') {
+        body = para(t('LM Studio\'s server is running, but has no models yet. Download one from its Discover tab.', slots));
+      } else {
+        const named = runtimeMarkup();
+        body = `<p>${withHtml(t('{runtime} is running, but serves no models yet. Load one, then check again.', htmlSlots(named)), named)}</p>`;
+      }
+      return {
+        title: t('Download a model'),
+        body,
+        actions: [checkAgainAction(), differentProviderAction()],
+        note: vainNote(),
+      };
+    },
+
+    localNotRunning: () => {
+      // Only Ollama and LM Studio are recognised on disk, so only they get here.
+      const body = runtimeId() === 'lmstudio'
+        ? `
+          ${para(t('LM Studio is installed, but its local server is off. Start it in LM Studio\'s Developer tab, or in a terminal:', slots))}
+          <code class="onboarding-wizard-command">lms server start</code>`
+        : `
+          ${para(t('Ollama is installed but not running, so Juggler cannot reach it. Open the Ollama app, or in a terminal:', slots))}
+          <code class="onboarding-wizard-command">ollama serve</code>`;
+      return {
+        title: t('{runtime, select, lmstudio {Start LM Studio} other {Start Ollama}}', { runtime: runtimeId() }),
+        body,
+        actions: [checkAgainAction(), differentProviderAction()],
+        note: vainNote(),
+      };
+    },
 
     askAccount: (ctx) => {
       const routes = [
@@ -391,6 +498,15 @@ export async function startSetupWizard({
         ${para(t('OpenRouter serves some models free — no payment method, around 50 requests a day.', slots))}
         ${para(t('Create a key at {openrouterKeys}, then paste it into provider settings. The free models are the ones whose name ends in {free}.', slots))}`,
       actions: [{ ...settingsAction(), kind: 'primary' }],
+    }),
+
+    localModel: () => ({
+      title: t('Run a model locally'),
+      body: `
+        ${para(t('Install {ollamaDownload} or {lmstudioDownload}, download a model in it, and leave it running. Juggler finds either one on its own.', slots))}
+        ${para(t('LM Studio also needs its local server switched on, in its Developer tab.', slots))}`,
+      actions: [checkAgainAction()],
+      note: vainNote(),
     }),
   };
 

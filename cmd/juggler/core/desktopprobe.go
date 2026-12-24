@@ -22,10 +22,16 @@ import (
 // download. Knowing the app is there is what lets setup say "you have the app,
 // you also need the CLI" instead of "nothing found", which reads as a denial of
 // something they can see on their dock.
+//
+// The local runtimes are the same question asked of a model server: Ollama or
+// LM Studio installed but not serving is one start away from working, which is
+// a different thing to tell someone from "install something".
 type InstalledApps struct {
 	ClaudeDesktopApp bool `json:"claudeDesktopApp"`
 	ChatGPTApp       bool `json:"chatgptApp"`
 	CodexCLI         bool `json:"codexCLI"`
+	Ollama           bool `json:"ollama"`
+	LMStudio         bool `json:"lmstudio"`
 }
 
 // appProbeEnv is the seam the probe reads the machine through. The platform is a
@@ -76,6 +82,8 @@ func probeInstalledApps(env appProbeEnv) InstalledApps {
 		ClaudeDesktopApp: claudeDesktopInstalled(env),
 		ChatGPTApp:       chatGPTAppInstalled(env),
 		CodexCLI:         codexCLIInstalled(env),
+		Ollama:           ollamaInstalled(env),
+		LMStudio:         lmStudioInstalled(env),
 	}
 }
 
@@ -204,4 +212,53 @@ func codexCLIInstalled(env appProbeEnv) bool {
 		"/opt/homebrew/bin/codex",
 		"/usr/local/bin/codex",
 	)
+}
+
+// ollamaInstalled probes for Ollama: the desktop app on macOS and Windows, the
+// binary its Linux install script or Homebrew puts in place. The binary is
+// checked by path as well as on PATH for the same reason as codex: a macOS GUI
+// launch inherits a PATH without Homebrew's directories.
+func ollamaInstalled(env appProbeEnv) bool {
+	switch env.goos {
+	case "darwin":
+		return anyExists(env,
+			"/Applications/Ollama.app",
+			homeJoin(env, "Applications", "Ollama.app"),
+			"/opt/homebrew/bin/ollama",
+			"/usr/local/bin/ollama",
+		)
+	case "windows":
+		// OllamaSetup.exe installs per user, under Programs.
+		return anyExists(env, envJoin(env, "LOCALAPPDATA", "Programs", "Ollama", "ollama.exe"))
+	default:
+		if _, err := env.lookPath("ollama"); err == nil {
+			return true
+		}
+		return anyExists(env, "/usr/local/bin/ollama", "/usr/bin/ollama")
+	}
+}
+
+// lmStudioInstalled probes for LM Studio. Beside the app itself, LM Studio
+// writes its `lms` CLI to ~/.lmstudio/bin on every platform the first time it
+// runs, which also covers the Linux AppImage, a file that can live anywhere.
+func lmStudioInstalled(env appProbeEnv) bool {
+	lms := "lms"
+	if env.goos == "windows" {
+		lms = "lms.exe"
+	}
+	if anyExists(env, homeJoin(env, ".lmstudio", "bin", lms)) {
+		return true
+	}
+	switch env.goos {
+	case "darwin":
+		return anyExists(env,
+			"/Applications/LM Studio.app",
+			homeJoin(env, "Applications", "LM Studio.app"),
+		)
+	case "windows":
+		return anyExists(env, envJoin(env, "LOCALAPPDATA", "Programs", "LM Studio", "LM Studio.exe"))
+	default:
+		_, err := env.lookPath("lms")
+		return err == nil
+	}
 }

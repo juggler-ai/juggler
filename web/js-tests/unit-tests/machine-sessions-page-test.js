@@ -2964,6 +2964,115 @@ export async function runTests() {
     }
   });
 
+  // The link the page was served at names the project by its old folder, or
+  // by a recents entry spelled otherwise, while its session is served under
+  // another: reloading this link would only serve the page again, forever.
+  await test('a project\'s link whose session opens under another link goes there', async () => {
+    const api = stubApi([]);
+    const nav = stubNavigate();
+    const m = await mount(api, {
+      navigate: nav.navigate,
+      reload: () => { throw new Error('reloaded a link that serves no session'); },
+      config: { token: 't', version: 'v1', host: 'studio', open: '/work/zeta', link: '/p/zeta-old00000/' },
+    });
+    try {
+      await waitFor(() => nav.went.length > 0, { description: 'gone to the session\'s link' });
+      assert(JSON.stringify(nav.went) === '["/p/new1-0123abcd/"]', `went to ${JSON.stringify(nav.went)}`);
+    } finally {
+      m.dispose();
+    }
+
+    const host = stubHost();
+    const d = await mount(stubApi([]), {
+      host,
+      reload: () => { throw new Error('reloaded a link that serves no session'); },
+      config: { token: 't', version: 'v1', host: 'studio', open: '/work/zeta', link: '/p/zeta-old00000/' },
+    });
+    try {
+      await waitFor(() => host.attached.length > 0, { description: 'the window attached to the session' });
+      assert(JSON.stringify(host.attachedLinks) === '["/p/new1-0123abcd/"]', `attached ${JSON.stringify(host.attachedLinks)}`);
+    } finally {
+      d.dispose();
+    }
+  });
+
+  // The open's answer never comes back — lost on the way, over a remote
+  // connection — while the server's list shows the session running: the page
+  // goes by the list rather than wait on the answer.
+  await test('a project\'s link goes to its session once the list shows it running', async () => {
+    const api = stubApi([]);
+    api.onOpen = () => new Promise(() => {});
+    let reloads = 0;
+    const m = await mount(api, {
+      reload: () => { reloads++; },
+      config: { token: 't', version: 'v1', host: 'studio', open: '/work/zeta', link: '/p/zeta-0123abcd/' },
+    });
+    try {
+      await nextTask();
+      assert(reloads === 0, 'reloaded with nothing running');
+      api.sessions = [{ id: 's1', project: '/work/zeta', link: '/p/zeta-0123abcd/', state: 'starting', busy: false, startedAt: '' }];
+      await m.page.refresh();
+      assert(reloads === 0, 'reloaded into a session still starting');
+      api.sessions = [{ ...api.sessions[0], state: 'running' }];
+      await m.page.refresh();
+      await waitFor(() => reloads > 0, { description: 'reloaded into the running session' });
+      assert(reloads === 1, `reloaded ${reloads} times`);
+    } finally {
+      m.dispose();
+    }
+  });
+
+  // The open itself was lost: the server's list never shows the project. The
+  // page cannot tell that from a spawn that is slow, so it asks again only
+  // on evidence — the server became unreachable and came back, or the
+  // project's session it had listed went away — and an open asked again joins
+  // whatever spawn is already in flight.
+  await test('a project\'s link asks again once its open may have been lost', async () => {
+    const api = stubApi([]);
+    /** @type {Array<(s: any) => void>} */
+    const pending = [];
+    api.onOpen = () => new Promise((resolve) => { pending.push(resolve); });
+    const list = api.listSessions;
+    let down = false;
+    api.listSessions = async () => {
+      if (down) throw new ControlApiError(0, 'Failed to fetch');
+      return list();
+    };
+    let reloads = 0;
+    const m = await mount(api, {
+      reload: () => { reloads++; },
+      config: { token: 't', version: 'v1', host: 'studio', open: '/work/zeta', link: '/p/zeta-0123abcd/' },
+    });
+    const opens = () => api.calls.filter((/** @type {any[]} */ c) => c[0] === 'open').length;
+    try {
+      await waitFor(() => opens() === 1, { description: 'the first open' });
+      await m.page.refresh();
+      assert(opens() === 1, `asked again with no sign the open was lost: ${opens()}`);
+      down = true;
+      await m.page.refresh();
+      assert(opens() === 1, `asked again while the server was unreachable: ${opens()}`);
+      down = false;
+      await m.page.refresh();
+      assert(opens() === 2, `did not ask again once the server was back: ${opens()}`);
+
+      // The session it listed goes away (a crashed child the server gave up
+      // waiting for): asked again.
+      api.sessions = [{ id: 's1', project: '/work/zeta', link: '/p/zeta-0123abcd/', state: 'restarting', busy: false, startedAt: '' }];
+      await m.page.refresh();
+      assert(opens() === 2, `asked again while its session was listed: ${opens()}`);
+      api.sessions = [];
+      await m.page.refresh();
+      assert(opens() === 3, `did not ask again once its session was gone: ${opens()}`);
+
+      // The first open's answer arriving late still counts.
+      pending[0]({ id: 's2', project: '/work/zeta', link: '/p/zeta-0123abcd/', state: 'running', busy: false, startedAt: '' });
+      await waitFor(() => reloads > 0, { description: 'reloaded into the session' });
+      assert(reloads === 1, `reloaded ${reloads} times`);
+    } finally {
+      m.dispose();
+    }
+  });
+
   await test('a project\'s link that names no known project says so, and opens nothing', async () => {
     const api = stubApi([]);
     const m = await mount(api, { config: { token: 't', version: 'v1.2.3', host: 'studio', openMissing: true } });

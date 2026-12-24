@@ -127,6 +127,12 @@ type pageConfig struct {
 	// is set instead when the link names no project this server knows of.
 	Open        string `json:"open,omitempty"`
 	OpenMissing bool   `json:"openMissing,omitempty"`
+	// Link is the project link the page was served at, as the caller
+	// addresses it (linkUnder), beside Open: a session that opens under
+	// another link — the project moved, or its recents entry is spelled
+	// otherwise — is gone to there, since reloading this one would only serve
+	// the page again.
+	Link string `json:"link,omitempty"`
 	// Confirm has the page ask before it opens Open: the visitor was sent
 	// from another site (serveOpener).
 	Confirm bool `json:"confirm,omitempty"`
@@ -147,7 +153,7 @@ func (s *Server) handlePage(w http.ResponseWriter, r *http.Request) {
 }
 
 // servePage serves the sessions page with status, its config carrying what
-// cfg sets of Open, OpenMissing and Confirm. Its control credential is the
+// cfg sets of Open, OpenMissing, Link and Confirm. Its control credential is the
 // machine's token for a caller on this machine, and for any other a grant of
 // its own (mintGrant), given under the credential that let it in — a
 // ticket's, for a page a desktop app frames (pageTicket), which names no
@@ -175,7 +181,7 @@ func (s *Server) servePage(w http.ResponseWriter, r *http.Request, status int, c
 		}
 	}
 	s.renderPage(w, r, status, pageTemplates, pageConfig{Token: token, Version: core.Version, Host: host, Local: local,
-		Open: cfg.Open, OpenMissing: cfg.OpenMissing, Confirm: cfg.Confirm, Base: base, Panels: panels, You: you})
+		Open: cfg.Open, OpenMissing: cfg.OpenMissing, Link: cfg.Link, Confirm: cfg.Confirm, Base: base, Panels: panels, You: you})
 }
 
 // refreshDeviceCookie gives a paired browser its cookie again, for another

@@ -244,7 +244,7 @@ func (s *Server) serveOpener(w http.ResponseWriter, r *http.Request, key string,
 			return
 		}
 	}
-	s.servePage(w, r, http.StatusOK, pageConfig{Open: project, Confirm: sentFromElsewhere(r)})
+	s.servePage(w, r, http.StatusOK, pageConfig{Open: project, Link: linkUnder(s.requestBase(r), "/p/"+key+"/"), Confirm: sentFromElsewhere(r)})
 }
 
 // sentFromElsewhere reports whether a browser's navigation to r came from a

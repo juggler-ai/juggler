@@ -26,6 +26,7 @@ the current release). The project follows semantic versioning.
 - The agent is told when project memory grows past 40,000 characters
 - Fixed project memory facts being saved with their date twice
 - Fixed closed pinboard windows reopening at launch in windows on a paired server
+- Fixed a project's window sometimes stuck on "Opening…", mostly on remote servers
 
 ## [0.9.0] - 2026-12-21
 

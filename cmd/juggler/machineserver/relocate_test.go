@@ -128,8 +128,10 @@ func TestRelocationWaitsForTheSessionThenMovesAndReopens(t *testing.T) {
 	}
 	body, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
-	if cfg := decodePageConfig(t, string(body)); resp.StatusCode != http.StatusOK || cfg["open"] != to {
-		t.Errorf("old link: status %d, config %v; want the opener for %s", resp.StatusCode, cfg, to)
+	// The opener says which link it is at, so the page goes to the moved
+	// project's link rather than reload this one into itself again.
+	if cfg := decodePageConfig(t, string(body)); resp.StatusCode != http.StatusOK || cfg["open"] != to || cfg["link"] != projectLink(from) {
+		t.Errorf("old link: status %d, config %v; want the opener for %s at %s", resp.StatusCode, cfg, to, projectLink(from))
 	}
 }
 

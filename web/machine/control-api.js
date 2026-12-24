@@ -28,6 +28,9 @@ export const TOKEN_HEADER = 'X-Juggler-Token';
  * @property {string} [open] - The project to open as the page loads: the page
  *   was served at that project's link, /p/<key>/, while it had no running
  *   session ('' or absent for none).
+ * @property {string} [link] - The project link the page was served at, beside
+ *   `open`, as this page addresses it ('' or absent for none): a session that
+ *   opens under another link is gone to there.
  * @property {boolean} [openMissing] - The page was served at a project link
  *   that names no project the server knows of.
  * @property {boolean} [confirm] - Ask before opening `open`: another site sent
@@ -74,6 +77,7 @@ export function readPageConfig(doc = document) {
     host: raw.host || '',
     local: raw.local === true,
     open: typeof raw.open === 'string' ? raw.open : '',
+    link: typeof raw.link === 'string' ? raw.link : '',
     openMissing: raw.openMissing === true,
     confirm: raw.confirm === true,
     base: typeof raw.base === 'string' ? raw.base : '',

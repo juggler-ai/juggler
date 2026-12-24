@@ -46,7 +46,9 @@
  * session, the server serves this page at its link instead, told to open the
  * project (`config.open`): the page opens it and reloads the link, which is
  * then the session — or, for a visitor another site sent (`config.confirm`),
- * asks first.
+ * asks first. A session served under another link than the page's
+ * (`config.link`) is gone to there, and an open whose answer or request is
+ * lost on the way is recovered from the server's list (askLinked).
  *
  * The page asks for the list as it mounts, and shows the app's spinner in the
  * switcher's place until the first answer.
@@ -1638,7 +1640,7 @@ export function mountSessionsPage(root, {
       /** @type {Session} */
       let sess;
       try {
-        sess = await api.openSession(project, { wait: true });
+        sess = await askLinked(project);
       } catch (err) {
         if (disposed) return;
         noteRefusal(err);
@@ -1648,7 +1650,7 @@ export function mountSessionsPage(root, {
       }
       if (disposed) return;
       if (sess.state === 'running') {
-        reload();
+        enterLinked(sess);
         return;
       }
       if (sess.state !== 'restarting') {
@@ -1660,6 +1662,102 @@ export function mountSessionsPage(root, {
       const due = sess.nextRestartAt ? Date.parse(sess.nextRestartAt) - now() : NaN;
       await sleep(Number.isFinite(due) && due > 0 ? due : 1000);
       if (disposed) return;
+    }
+  }
+
+  /**
+   * Go to the linked project's running session: reload the link the page was
+   * served at, which now serves it — or, when the session is served under
+   * another link (the project moved, or the link came from a recents entry
+   * spelled otherwise), go there instead, since this link would only serve
+   * the page again.
+   * @param {Session} sess - The session, running.
+   */
+  function enterLinked(sess) {
+    if (!sess.link || !config.link || sess.link === config.link) {
+      reload();
+    } else if (host) {
+      void attach(sess.id, sess.project, sess.link);
+    } else {
+      navigate(pageURL(sess.link));
+    }
+  }
+
+  /**
+   * The linked project's open while it is in flight (askLinked), which each
+   * list of the sessions is checked against (checkLinked).
+   * @typedef {object} LinkedAsk
+   * @property {string} project - The folder.
+   * @property {boolean} listed - A list since the open was sent showed the
+   *   project's session.
+   * @property {boolean} lost - The server was unreachable since the open was sent.
+   * @property {(sess: Session) => void} answer - Settles the open with sess.
+   * @property {() => void} again - Sends the open again.
+   */
+  /** @type {LinkedAsk|null} */
+  let linkedAsk = null;
+
+  /**
+   * Open project, waiting for a spawn in flight, as openSession does — but
+   * settled by whichever comes first: an open's answer, or a list showing the
+   * project's session running, so an answer lost on the way does not leave the
+   * page waiting on it. The open is sent again only on evidence that it may
+   * have been lost (checkLinked); an open sent again joins the spawn already in
+   * flight, and any of them answering settles it. Only the latest one's refusal
+   * is the page's to show.
+   * @param {string} project - The folder.
+   * @returns {Promise<Session>} The session, as its open or a list said.
+   */
+  function askLinked(project) {
+    return new Promise((resolve, reject) => {
+      let sent = 0;
+      /** @param {() => void} settle */
+      const once = (settle) => {
+        if (linkedAsk !== ask) return;
+        linkedAsk = null;
+        settle();
+      };
+      const send = () => {
+        const mine = ++sent;
+        api.openSession(project, { wait: true }).then(
+          (sess) => once(() => resolve(sess)),
+          (err) => { if (mine === sent) once(() => reject(err)); });
+      };
+      /** @type {LinkedAsk} */
+      const ask = {
+        project,
+        listed: false,
+        lost: false,
+        answer: (sess) => once(() => resolve(sess)),
+        again: send,
+      };
+      linkedAsk = ask;
+      send();
+    });
+  }
+
+  /**
+   * Check the list just taken against the linked project's open in flight: a
+   * session running settles it; one the list had shown and no longer does
+   * (a crashed child the server stopped waiting for), or a server that was
+   * unreachable and answers again, means the open may be lost, and it is sent
+   * again. A list showing no session otherwise says nothing — the open may
+   * simply not have reached the server when the list was taken — so it is
+   * waited for.
+   */
+  function checkLinked() {
+    const ask = linkedAsk;
+    if (!ask) return;
+    const sess = sessions.find((s) => s.project === ask.project);
+    if (sess?.state === 'running' && sess.link) {
+      ask.answer(sess);
+      return;
+    }
+    const gone = ask.listed && !sess;
+    ask.listed = !!sess;
+    if (gone || ask.lost) {
+      ask.lost = false;
+      ask.again();
     }
   }
 
@@ -1898,6 +1996,7 @@ export function mountSessionsPage(root, {
       takeSnapshot({ sessions: list, recents: known });
     } catch (err) {
       unreachable = err instanceof ControlApiError ? err : new ControlApiError(0, extractErrorMessage(err));
+      if (linkedAsk) linkedAsk.lost = true;
       if (relaunching && unreachable.status === 401) loadAgain();
       if (!disposed) render();
     }
@@ -1922,6 +2021,7 @@ export function mountSessionsPage(root, {
     listed = true;
     unreachable = null;
     if (!disposed) render();
+    checkLinked();
   }
 
   /**
@@ -1951,7 +2051,11 @@ export function mountSessionsPage(root, {
         takeSnapshot(snapshot);
       },
       // The poll covers the sessions until the stream is back.
-      onDown: () => { streaming = false; },
+      // An open in flight may have gone down with it.
+      onDown: () => {
+        streaming = false;
+        if (linkedAsk) linkedAsk.lost = true;
+      },
       onRelaunching: () => {
         streaming = false;
         relaunching = true;

@@ -29,8 +29,11 @@ func RegisterAll() {
 	Register("projectEnv", func(scope PathScope) Operations {
 		return NewProjectEnvOperations(scope)
 	})
-	Register("os", func(scope PathScope) Operations {
-		return NewOSOperations(scope)
+	RegisterWith("os", Registration{
+		Factory: func(scope PathScope) Operations {
+			return NewOSOperations(scope)
+		},
+		HostDesktop: true,
 	})
 	Register("machine", func(scope PathScope) Operations {
 		return NewMachineOperations(scope)

@@ -86,6 +86,48 @@ func TestOpsAgentEntryRefusesClientOnlyToolsAndWiderTrees(t *testing.T) {
 	}
 }
 
+// A HostDesktop tool acts on the server's own screen, so a viewer on another
+// machine is refused it at either entry — where it would otherwise be told the
+// launcher succeeded and see nothing — and every other tool still runs for it.
+func TestOpsHostDesktopToolsAreRefusedToRemoteViewers(t *testing.T) {
+	table := ops.NewTable()
+	where := func(scope ops.PathScope) ops.Operations { return whereOps{scope} }
+	table.Register("callers-host", ops.Registration{Factory: where, HostDesktop: true})
+	table.Register("callers-ordinary", ops.Registration{Factory: where})
+	project := &scripted{root: nowhere + "/project", build: true}
+	resolve := func(string) (workspace.Workspace, error) { return project, nil }
+	api := NewOpsAPI(resolve).WithTable(table).
+		WithRemoteCheck(func(r *http.Request) bool { return r.Header.Get("X-Test-Remote") == "1" })
+
+	ask := func(entry http.HandlerFunc, toolID string, remote bool) OperationResponse {
+		t.Helper()
+		body, _ := json.Marshal(OperationRequest{ToolID: toolID, Operation: "where"})
+		req := httptest.NewRequest(http.MethodPost, "/api/ops/x", bytes.NewReader(body))
+		if remote {
+			req.Header.Set("X-Test-Remote", "1")
+		}
+		rec := httptest.NewRecorder()
+		entry(rec, req)
+		var resp OperationResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("%s: %v\n%s", toolID, err, rec.Body.String())
+		}
+		return resp
+	}
+
+	for name, entry := range map[string]http.HandlerFunc{"agent": api.HandleOperationCall, "client": api.HandleClientCall} {
+		if resp := ask(entry, "callers-host", true); resp.Success || resp.Message == nil {
+			t.Errorf("the %s entry, a HostDesktop tool for a remote viewer = %+v; want a refusal that says why", name, resp)
+		}
+		if resp := ask(entry, "callers-host", false); !resp.Success {
+			t.Errorf("the %s entry refused a HostDesktop tool to a local viewer: %s", name, resp.Error)
+		}
+		if resp := ask(entry, "callers-ordinary", true); !resp.Success {
+			t.Errorf("the %s entry refused an ordinary tool to a remote viewer: %s", name, resp.Error)
+		}
+	}
+}
+
 func TestOpsClientEntryReachesWiderTreesOnlyForAnyTreeTools(t *testing.T) {
 	api := callersAPI()
 	for _, tc := range []struct{ tool, ws string }{

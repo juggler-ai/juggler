@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 
 	"juggler/cmd/juggler/gitattr"
 	"juggler/cmd/juggler/gitops"
@@ -114,9 +115,12 @@ func (p gitReadParams) query() gitview.Query {
 
 // newOpsAPI is the server's ops dispatcher: the workspaces for every tool, the
 // server's own tools over the process-wide ones, and the git surface's wider
-// resolver for an AnyTree tool the client calls (see handlers.OpsAPI).
+// resolver for an AnyTree tool the client calls, and the same test of a
+// remote viewer the page itself is marked by (serveIndex) for a HostDesktop
+// tool (see handlers.OpsAPI).
 func (s *Server) newOpsAPI() *handlers.OpsAPI {
-	return handlers.NewOpsAPI(s.Workspaces().Resolve).WithTable(s.opsTable()).WithClientTrees(s.gitResolve)
+	return handlers.NewOpsAPI(s.Workspaces().Resolve).WithTable(s.opsTable()).WithClientTrees(s.gitResolve).
+		WithRemoteCheck(func(r *http.Request) bool { return !isLocalDirect(r) })
 }
 
 // opsTable is the server's own tools, over the process-wide ones: those whose

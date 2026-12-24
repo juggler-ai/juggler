@@ -329,7 +329,7 @@ export async function pickFile(title = '', dir = '') {
  * the browser decides where it goes. Either way the bytes go no further than
  * this machine: to the local host, or into a Blob.
  * @param {string} name - The suggested file name.
- * @param {string} content - The file's contents.
+ * @param {string|Uint8Array<ArrayBuffer>} content - The file's contents: text, or raw bytes.
  * @param {string} [mime] - Its type, for a browser download.
  * @returns {Promise<string|null>} Where it went — the chosen path in the desktop
  *   app, the file name for a browser download — or null if the user cancelled.

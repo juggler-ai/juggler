@@ -67,11 +67,18 @@ type OperationResponse struct {
 //     workspace id through the wider resolver (WithClientTrees) — the one
 //     that names trees no workspace does. Every other call resolves through
 //     the workspaces alone, so no tool the agent can call ever runs there.
+//
+// One gate is about where the caller sits rather than which entry it used: a
+// HostDesktop tool is refused, at either entry, to a request from another
+// machine (WithRemoteCheck).
 type OpsAPI struct {
 	resolve workspace.ResolveFunc
 	// wider resolves an AnyTree tool's workspace id at the client's entry;
 	// nil is resolve.
 	wider workspace.ResolveFunc
+	// remote reports whether a request came from a viewer on another machine;
+	// nil takes every request as local.
+	remote func(*http.Request) bool
 	// table is the server's registrations over the process-wide ones; nil is
 	// the process-wide ones alone.
 	table *ops.Table
@@ -106,6 +113,13 @@ func (api *OpsAPI) WithClientTrees(wider workspace.ResolveFunc) *OpsAPI {
 	return api
 }
 
+// WithRemoteCheck has the API refuse a HostDesktop tool to a request remote
+// says came from another machine.
+func (api *OpsAPI) WithRemoteCheck(remote func(*http.Request) bool) *OpsAPI {
+	api.remote = remote
+	return api
+}
+
 // HandleOperationCall is the agent's entry point for native operations: every
 // tool but a ClientOnly one, in a workspace.
 func (api *OpsAPI) HandleOperationCall(w http.ResponseWriter, r *http.Request) {
@@ -131,6 +145,15 @@ func (api *OpsAPI) serve(w http.ResponseWriter, r *http.Request, from caller) {
 		m := msg.New("no project loaded")
 		WriteJSON(w, r, http.StatusConflict, OperationResponse{Success: false, Error: m.English(), Message: &m, Code: ops.CodeNoProject})
 		return
+	}
+
+	// The launcher would succeed on the server's own screen, so without this a
+	// viewer elsewhere is told it worked and sees nothing.
+	if api.remote != nil && api.remote(r) {
+		if reg, err := api.table.Lookup(req.ToolID); err == nil && reg.HostDesktop {
+			api.sendOperationError(w, r, msg.NewError("That would open on the computer running Juggler, not this one."))
+			return
+		}
 	}
 
 	// Route to appropriate operation handler. r.Context() is cancelled when the

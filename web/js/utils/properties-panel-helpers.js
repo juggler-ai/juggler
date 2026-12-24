@@ -17,9 +17,12 @@ import { extractErrorMessage } from '../../sdk/lib/error-utils.js';
 import { registerContextMenuProvider, codeReferenceMenuItem } from '../services/context-menu-service.js';
 import { isAbsolutePath } from './code-selection.js';
 import { openPath, revealPath } from '../services/ops-api.js';
-import { localFilePathFromHref } from '../../sdk/lib/window-control.js';
+import { isRemoteViewer } from '../services/prefs.js';
+import { localFilePathFromHref, saveFile } from '../../sdk/lib/window-control.js';
+import { fetchFileBytes, mimeForPath } from '../../sdk/file-source.js';
+import { basename } from '../../sdk/lib/path-containment.js';
 import pinboardView from '../services/pinboard-view.js';
-import { OPEN_IN_NEW_SVG, PIN_SVG } from './icons.js';
+import { DOWNLOAD_SVG, OPEN_IN_NEW_SVG, PIN_SVG } from './icons.js';
 import { applyAnsi, stripAnsi } from '../../sdk/lib/ansi.js';
 import { copyToClipboard } from '../../sdk/lib/clipboard.js';
 import { createCopyButton } from '../../sdk/lib/copy-button.js';
@@ -207,6 +210,26 @@ async function showPath(path) {
   }
 }
 
+/**
+ * Copy a file from the server onto this machine, and say so when that fails.
+ *
+ * It is what a viewer on another machine is offered in place of Open and
+ * Reveal, which act on the server's desktop: the file comes to the viewer
+ * instead. The user chose this path by acting on it, so it is read as a
+ * user-initiated read, which reaches a pinned file outside the project as the
+ * viewer showing it does.
+ * @param {string} path - Absolute path to download.
+ * @returns {Promise<void>}
+ */
+async function downloadFile(path) {
+  try {
+    const bytes = await fetchFileBytes(path, undefined, { userInitiated: true });
+    await saveFile(basename(path), bytes, mimeForPath(path) || 'application/octet-stream');
+  } catch (err) {
+    uiPort()?.notice(t("Couldn't download that file. {error}", { error: extractErrorMessage(err) }));
+  }
+}
+
 /** A file-action icon button: the shared framed square, plus the row's hook. */
 const FILE_ACTION_CLASS = 'btn btn-icon btn-secondary properties-panel-filepath-btn';
 
@@ -219,6 +242,8 @@ const FILE_ACTION_CLASS = 'btn btn-icon btn-secondary properties-panel-filepath-
  * A directory takes the same row one button shorter: handing a folder to the OS
  * and showing it where it lives are the same act, so Open is left out rather than
  * offered twice under two names.
+ * A viewer on another machine gets Download in place of Open and Reveal, both of
+ * which would act on the server's screen; a folder there has neither.
  * @param {string} path - The path to act on. An empty one yields no row at all.
  * @param {{pin?: string, directory?: boolean}} [options] - `pin` is the absolute
  *   path to pin; `directory` says the path names a folder.
@@ -229,8 +254,18 @@ export function createFileActions(path, options = {}) {
 
   const actions = document.createElement('div');
   actions.className = 'properties-panel-filepath-actions';
+  const remote = isRemoteViewer();
 
-  if (!options.directory) {
+  if (remote && !options.directory) {
+    const download = document.createElement('button');
+    download.type = 'button';
+    download.className = FILE_ACTION_CLASS;
+    download.title = t('Download file');
+    download.setAttribute('aria-label', t('Download file'));
+    download.innerHTML = DOWNLOAD_SVG;
+    download.addEventListener('click', () => { void downloadFile(path); });
+    actions.appendChild(download);
+  } else if (!options.directory) {
     const open = document.createElement('button');
     open.type = 'button';
     open.className = FILE_ACTION_CLASS;
@@ -243,9 +278,11 @@ export function createFileActions(path, options = {}) {
 
   actions.appendChild(createCopyButton(path, FILE_ACTION_CLASS, t('Copy path to clipboard')));
 
-  const reveal = document.createElement('reveal-button');
-  reveal.setAttribute('path', path);
-  actions.appendChild(reveal);
+  if (!remote) {
+    const reveal = document.createElement('reveal-button');
+    reveal.setAttribute('path', path);
+    actions.appendChild(reveal);
+  }
 
   const pinButton = options.pin
     ? createPinButton(fileSource(options.pin, options.directory === true))
@@ -446,7 +483,8 @@ function fileMenuPath(subject) {
 
 // Right-click menu for file references: pinned @files, read-file results, any
 // path rendered via addFilePath, and links to project files in rendered
-// markdown. Open / Reveal go through the host-OS `os` op; Copy path is local.
+// markdown. Open / Reveal go through the host-OS `os` op, and a remote viewer
+// gets Download in their place; Copy path is local.
 // When the path sits inside a removable context item that attached an unpin hook
 // (see FileContentContextItem), a "Remove from context" row is appended; inside
 // a surface that attached a trash hook (the file browser), "Move to Trash".
@@ -463,10 +501,21 @@ registerContextMenuProvider({
   build: (subject) => {
     const path = fileMenuPath(subject);
     if (!path) return null;
+    // A viewer on another machine is offered Download where Open and Reveal
+    // would act on the server's screen; a folder (a file-browser row marks one
+    // `data-dir`) cannot be downloaded, so it has neither.
+    /** @type {import('../services/context-menu-service.js').ContextMenuItem[]} */
+    const hostActions = !isRemoteViewer()
+      ? [
+        { label: t('Open file'), onClick: () => { void openInHost(path); } },
+        { label: revealLabel(), onClick: () => { void showPath(path); } },
+      ]
+      : /** @type {HTMLElement} */ (subject).dataset?.dir === '1'
+        ? []
+        : [{ label: t('Download file'), onClick: () => { void downloadFile(path); } }];
     /** @type {import('../services/context-menu-service.js').ContextMenuItem[]} */
     const items = [
-      { label: t('Open file'), onClick: () => { void openInHost(path); } },
-      { label: revealLabel(), onClick: () => { void showPath(path); } },
+      ...hostActions,
       {
         label: t('Copy path'),
         // The menu row has no button to flash a tick on, so a clipboard the

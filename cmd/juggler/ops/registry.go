@@ -43,6 +43,13 @@ type Registration struct {
 	// and Register panics on one that is not, so that no slip in a dispatcher
 	// can hand the agent a tree the user never registered.
 	AnyTree bool
+
+	// HostDesktop is a tool that acts on the desktop of the machine running the
+	// server — opening a file in its default app, revealing it in the file
+	// manager. A viewer on another machine would see nothing happen, or set
+	// something off on a screen nobody is looking at, so the dispatcher refuses
+	// it to a remote viewer and says why.
+	HostDesktop bool
 }
 
 // registry maps tool IDs to their registrations

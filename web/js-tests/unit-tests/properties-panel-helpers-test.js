@@ -201,5 +201,70 @@ export async function runTests() {
     }
   });
 
+  // Open and Reveal act on the server's desktop, so a viewer on another machine
+  // would click them and see nothing. It is offered Download instead, which
+  // fetches the bytes as a user-initiated read and says so when that fails.
+  await run('a remote viewer gets Download in place of Open and Reveal', async () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = document.documentElement;
+    const wasRemote = root.dataset.remoteViewer;
+    const originalFetch = window.fetch;
+    /** @type {any[]} */
+    const byteReads = [];
+    clearDialogs();
+    try {
+      root.dataset.remoteViewer = '1';
+      // The read is refused, so nothing is saved; what it was asked is kept.
+      window.fetch = /** @type {typeof fetch} */ (async (input, init) => {
+        if (String(input).includes('/session/files/bytes')) {
+          byteReads.push(JSON.parse(String(init?.body || '{}')));
+          return new window.Response('gone', { status: 404 });
+        }
+        if (String(input).includes('/ops/')) throw new Error(`a remote viewer called ${String(input)}`);
+        return originalFetch(input, init);
+      });
+
+      const file = createFileActions('/1/2.txt');
+      assert(!!file, 'a file drew no actions');
+      if (!file) return;
+      host.appendChild(file);
+      const labels = [...file.querySelectorAll('button[aria-label]')].map((b) => b.getAttribute('aria-label'));
+      assert(!file.querySelector('reveal-button'), 'a remote viewer was offered Reveal');
+      assert(!labels.includes('Open file'), `a remote viewer was offered Open: ${JSON.stringify(labels)}`);
+      const download = /** @type {HTMLButtonElement|null} */ (file.querySelector('button[aria-label="Download file"]'));
+      assert(!!download, `a remote viewer was offered no Download: ${JSON.stringify(labels)}`);
+
+      const folder = createFileActions('/1', { directory: true });
+      assert(!!folder && !folder.querySelector('reveal-button, button[aria-label="Download file"]'),
+        'a remote viewer was offered Reveal or Download for a folder');
+
+      const fileRow = document.createElement('div');
+      fileRow.setAttribute('data-file-path', '/1/2.txt');
+      const dirRow = document.createElement('div');
+      dirRow.setAttribute('data-file-path', '/1');
+      dirRow.dataset.dir = '1';
+      host.append(fileRow, dirRow);
+      const fileMenu = (resolveMenu(fileRow)?.items || []).map((i) => i.label || '');
+      assert(fileMenu.includes('Download file') && !fileMenu.includes('Open file') && fileMenu.length === 2,
+        `a remote viewer's file menu should be Download and Copy path, got ${JSON.stringify(fileMenu)}`);
+      const dirMenu = (resolveMenu(dirRow)?.items || []).map((i) => i.label || '');
+      assert(!dirMenu.includes('Download file') && !dirMenu.includes('Open file'),
+        `a remote viewer's folder menu offered Download or Open: ${JSON.stringify(dirMenu)}`);
+
+      download?.click();
+      const notice = (await noticeStrings('Download')).join(' ');
+      assert(notice.includes("Couldn't download that file."), `the failed download said ${JSON.stringify(notice)}`);
+      assert(byteReads.length === 1 && byteReads[0].path === '/1/2.txt' && byteReads[0].userInitiated === true,
+        `Download should read the file once, as a user-initiated read; asked ${JSON.stringify(byteReads)}`);
+    } finally {
+      window.fetch = originalFetch;
+      if (wasRemote === undefined) delete root.dataset.remoteViewer;
+      else root.dataset.remoteViewer = wasRemote;
+      clearDialogs();
+      host.remove();
+    }
+  });
+
   return { passed, failed, errors };
 }

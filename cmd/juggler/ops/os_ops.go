@@ -19,6 +19,8 @@ import (
 // the right-click "Open file" / "Reveal in Finder" commands. They run on the
 // machine hosting the juggler binary (the user's own machine in the normal
 // local-first setup), exactly like double-clicking the file in Finder/Explorer.
+// Its registration is HostDesktop, so a viewer on another machine is refused
+// rather than opening a window on a screen it cannot see.
 type OSOperations struct {
 	scope PathScope
 	// run launches the platform command, defaulting to settleLaunch. A test

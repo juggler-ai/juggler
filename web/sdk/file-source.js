@@ -171,7 +171,7 @@ function decodeBase64(base64) {
  * @param {string} absPath - Absolute file path
  * @param {AbortSignal} [signal] - Abort signal
  * @param {FileAccess} [access] - Why an out-of-project path is readable
- * @returns {Promise<Uint8Array>} The file's bytes
+ * @returns {Promise<Uint8Array<ArrayBuffer>>} The file's bytes
  */
 export async function fetchFileBytes(absPath, signal, access = {}) {
   /** @type {Record<string, string>} */

@@ -6,6 +6,7 @@ the current release). The project follows semantic versioning.
 
 ## [Unreleased]
 
+- Remote viewers get Download for files, in place of Open and Reveal
 - First-run setup spots Ollama or LM Studio and says what's left to start them
 - Fixed a failed bin or delete hiding a conversation that still exists
 - Quiet transcript mode folds each turn's work away, leaving messages and answers

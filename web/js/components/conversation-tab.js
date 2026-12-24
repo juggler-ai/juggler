@@ -2305,7 +2305,12 @@ class ConversationTab extends JugglerElement {
       const statusThreadId = llmState.getStatusThreadId(conversation.id);
       autoSelected = this._selection.maybeAutoSelectThread(
         statusThreadId, conversation.rootItems, isThreadMessage,
-        { userReading: this._hasReaderInAnyColumn() });
+        {
+          userReading: this._hasReaderInAnyColumn(),
+          foldedAtRoot: mode === 'quiet'
+            ? (id) => buildDisplayItems(conversation.rootItems, { mode }).memberToGroup.has(id)
+            : undefined
+        });
     }
 
     // Rebuild all columns (root + any open threads/properties).

@@ -699,6 +699,20 @@ class ConversationArea extends JugglerElement {
   }
 
   /**
+   * Whether this column draws `itemId` folded inside a quiet tile (a turn or
+   * the preamble). Such an item is never auto-selected: selecting it selects
+   * its tile, which opens the turn's work in the next column — the very detail
+   * quiet mode exists to keep out of sight.
+   * @param {string|null|undefined} itemId - A document itemId.
+   * @returns {boolean} True when the item is hidden in a quiet tile here.
+   */
+  isQuietlyFolded(itemId) {
+    if (!itemId || this._isGroupColumn) return false;
+    return this._memberToGroup.has(itemId) &&
+      transcriptModeFor(this._messageThread?.conversation) === 'quiet';
+  }
+
+  /**
    * Notify message elements when their items change.
    * Builds a Map of items for O(1) lookup, then iterates streamable elements once.
    * Total complexity: O(N) where N = number of items.

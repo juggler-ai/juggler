@@ -18,7 +18,8 @@
  *   2. LLM inserts items → auto-select the best candidate
  *      (error > pending-approval > latest non-text item).
  *      Never auto-select user messages, transaction markers,
- *      assistant messages, or thinking messages.
+ *      assistant messages, or thinking messages — nor, in quiet mode, any
+ *      item folded into a turn tile (the tile would open its run).
  *   2b. After the selected pending-approval item transitions out
  *      of PENDING (approved / cancelled), auto-select the first
  *      remaining pending-approval item in the thread — so the
@@ -258,6 +259,9 @@ export class ColumnSelection {
       // /compact's summary thread) set noAutoSelect so the user's column
       // isn't yanked into them.
       if (item.get?.('noAutoSelect')) continue;
+      // Quiet mode: work folded into a turn tile stays folded. The column still
+      // follows its end (rule 8); it just doesn't open the tile beside it.
+      if (this._area.isQuietlyFolded(id)) continue;
       if (isUserMessage(item)) continue;
 
       if (isErrorMessage(item)) return item;

@@ -499,14 +499,16 @@ class ColumnSelectionState {
    * @param {string|null} statusThreadId - Current LLM status thread ID
    * @param {unknown[]} rootItems - Root-level items for chain resolution
    * @param {ThreadPredicate} isThread - Predicate to check if an item is a thread
-   * @param {{userReading?: boolean, nowMs?: number}} [opts] - `userReading`: the
+   * @param {{userReading?: boolean, nowMs?: number, foldedAtRoot?: (itemId: string) => boolean}} [opts] - `userReading`: the
    *   user is reading a column of this tab — a selection of their own, or a
    *   viewport scrolled away from the end. `nowMs`: current timestamp (for
-   *   testability).
+   *   testability). `foldedAtRoot`: whether the root column draws an item
+   *   folded inside a quiet tile; a thread whose root tile is folded so is left
+   *   closed, since opening it would open the turn's run beside it.
    * @returns {boolean} True if auto-selection was applied
    */
   maybeAutoSelectThread(statusThreadId, rootItems, isThread, opts = {}) {
-    const { userReading = false, nowMs = Date.now() } = opts;
+    const { userReading = false, nowMs = Date.now(), foldedAtRoot } = opts;
     if (statusThreadId === this._lastStatusThreadId) return false;
 
     if (userReading) return false;
@@ -533,6 +535,13 @@ class ColumnSelectionState {
 
     const chain = this.resolveThreadChain(rootItems, statusThreadId, isThread);
     if (chain.length === 0) return false;
+
+    // Quiet mode keeps a folded thread folded. Not recorded as opened, so a
+    // later status naming it afresh, unfolded, may still open it.
+    if (foldedAtRoot && chain[0] && foldedAtRoot(chain[0])) {
+      this._lastStatusThreadId = statusThreadId;
+      return false;
+    }
 
     // Only mark as handled once the chain actually resolved — the thread item
     // may not be in rootItems yet on the first sync after creation.

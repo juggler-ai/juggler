@@ -1164,6 +1164,37 @@ export async function runTests() {
       tab.remove();
       passed++;
     } catch (e) { failed++; errors.push(`quiet tab, deleting a turn tile: ${msg(e)}`); }
+
+    // 13e: arriving work that folds into the turn tile is never auto-selected —
+    // that would open the tile's run beside the transcript. In one batch, a
+    // running bash call (a tool that asks to be auto-selected, folded) comes
+    // ahead of a call parked on an approval (in sight): the parked call is the
+    // one picked, and no second column opens.
+    try {
+      const { tab, col, root, userId } = await mountTurn(TOOL_STATES.COMPLETED, TOOL_STATES.COMPLETED);
+      const tileId = `group:turn:${userId}`;
+      await waitFor(() => paintedIds(col).includes(tileId), 'the turn to fold into its tile');
+      root.conversation._doc.doc.transact(() => {
+        root.addEvent(createToolActionMessage({
+          toolUseId: `tu_q_bash_${++seq}`, toolName: 'bash', toolInput: { command: 'ls' }, state: TOOL_STATES.RUNNING,
+        }));
+        root.addEvent(createToolActionMessage({
+          toolUseId: `tu_q_park_${++seq}`, toolName: 'write', toolInput: { file_path: 'c.txt', content: 'c' },
+          state: TOOL_STATES.PENDING,
+        }));
+      }, root.conversation._doc.authorId);
+      const ids = root.items.map((/** @type {any} */ i) => String(i.get('itemId')));
+      const bashId = /** @type {string} */ (ids[ids.length - 2]);
+      const parkedId = /** @type {string} */ (ids[ids.length - 1]);
+      await waitFor(() => paintedIds(col).includes(parkedId) && !paintedIds(col).includes(bashId),
+        () => `the bash call to fold and the parked call to stand out, painted: ${paintedIds(col).join(', ')}`);
+      col.onItemsInserted([bashId, parkedId], root.items);
+      await waitFor(() => selections(tab) === parkedId,
+        () => `the parked call to be auto-selected, not the tile, got "${selections(tab)}"`);
+      assert(tab.querySelectorAll('conversation-area').length === 1, 'no column opens for the turn tile');
+      tab.remove();
+      passed++;
+    } catch (e) { failed++; errors.push(`quiet tab, folded work is not auto-selected: ${msg(e)}`); }
   } catch (e) {
     failed++;
     errors.push(`quiet tab harness: ${msg(e)}`);

@@ -920,7 +920,7 @@ class PinboardContent extends JugglerElement {
     // The `⋯` it may hang from is about to be replaced.
     this._closeOverflow?.();
     host.replaceChildren();
-    const fileActions = createFileActions(path);
+    const fileActions = createFileActions(path, { toolbar: true });
     if (fileActions) host.appendChild(fileActions);
     if (!actions.length) {
       host.hidden = !fileActions;

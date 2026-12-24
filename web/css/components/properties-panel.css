@@ -349,6 +349,26 @@ file-view {
     flex-shrink: 0;
 }
 
+/* The row among a header's own buttons (createFileActions' `toolbar`): it
+   dissolves into the header's row, so one gap spaces every button there; its
+   squares lose their frame, as a toolbar's icons have none until hovered; and
+   a hairline after it sets the path's actions apart from the header's. */
+.properties-panel-filepath-actions--toolbar {
+    display: contents;
+}
+
+.properties-panel-filepath-actions--toolbar .btn-icon {
+    border-color: transparent;
+}
+
+.properties-panel-filepath-actions--toolbar:not(:last-child)::after {
+    width: 0.0625rem;
+    height: 1rem;
+    margin: 0 var(--space-2);
+    background: var(--border-subtle);
+    content: "";
+}
+
 /* The row's buttons, <reveal-button>'s included, are `btn btn-icon
    btn-secondary` (patterns/buttons.css). */
 reveal-button {

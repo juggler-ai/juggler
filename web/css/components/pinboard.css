@@ -747,7 +747,11 @@ pinboard-content:focus {
     font-size: var(--font-size-sm);
 }
 
+/* The path's file actions (createFileActions' toolbar row) stand among the
+   pin's own, so their squares are the pin's actions' 1.75rem too. */
 .pinboard-item-toolbar__actions {
+    --btn-icon-size: 1.75rem;
+
     display: flex;
     flex: 0 0 auto;
     align-items: center;

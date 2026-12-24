@@ -506,28 +506,26 @@ injectStylesOnce('file-browser-styles', `
   content: "\\00B7";
 }
 
+/* A toolbar, not a row of boxes: the shared path actions join it as a toolbar
+   row (createFileActions' toolbar), which brings the hairline before rename
+   and trash, and one gap spaces the whole row. */
 .file-browser__preview-actions {
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-4);
 }
 
+/* The one labelled action, as tall as the icons beside it. */
 .file-browser__pin {
+  --btn-glyph: 0.875rem;
+
+  gap: var(--space-4);
   height: 1.5rem;
-  padding: 0 var(--space-10);
-  border: 1px solid var(--accent-blue);
-  border-radius: var(--radius-md);
-  background: var(--accent-blue);
-  color: var(--text-on-accent);
-  font: inherit;
-  font-size: var(--font-size-sm);
-  cursor: pointer;
+  margin-right: var(--space-4);
+  padding-left: var(--space-6);
 }
 
-.file-browser__pin:hover {
-  filter: brightness(1.1);
-}
 
 /* A column, laid out as the File pin lays out its own view (file-pin.js), so a
    viewer whose content has no height of its own (the HTML viewer's frame, the
@@ -697,6 +695,9 @@ const BIN_SVG = '<svg xmlns="http://www.w3.org/2000/svg" height="16" width="16" 
 
 /** Material Symbols "edit", drawn as the bin is: Rename. */
 const PENCIL_SVG = '<svg xmlns="http://www.w3.org/2000/svg" height="16" width="16" viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="M200-200h57l391-391-57-57-391 391v57Zm-80 80v-170l528-527q12-11 26.5-17t30.5-6q16 0 31 6t26 18l55 56q12 11 17.5 26t5.5 30q0 16-5.5 30.5T817-647L290-120H120Zm640-584-56-56 56 56Zm-141 85-28-29 57 57-29-28Z"/></svg>';
+
+/** Material Symbols "push_pin", as the app's other Pin buttons draw it. */
+const PIN_SVG = '<svg xmlns="http://www.w3.org/2000/svg" height="16" width="16" viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="m640-480 80 80v80H520v240l-40 40-40-40v-240H240v-80l80-80v-280h-40v-80h400v80h-40v280Zm-286 80h252l-46-46v-314H400v314l-46 46Zm126 0Z"/></svg>';
 
 /** The toolbar's glyphs, in the stroke style of the app's own icons. */
 const ICONS = {
@@ -1960,17 +1961,19 @@ export function createFileBrowser(options) {
     const actions = createElement('div', 'file-browser__preview-actions');
     const source = sourceFor(entry);
     if (canPinSource(source)) {
-      const pin = /** @type {HTMLButtonElement} */ (createElement('button', 'file-browser__pin', t('Pin')));
+      const pin = /** @type {HTMLButtonElement} */ (createElement('button', 'btn btn-xs btn-neutral file-browser__pin'));
       pin.type = 'button';
+      pin.innerHTML = PIN_SVG;
+      pin.appendChild(document.createTextNode(t('Pin')));
       pin.title = entry.isDir ? t('Pin this folder as a tab of its own') : t('Pin this file as a tab of its own (Return)');
       pin.addEventListener('click', () => pinEntry(entry));
       actions.appendChild(pin);
     }
-    const shared = createFileActions(entry.path, { directory: entry.isDir });
+    const shared = createFileActions(entry.path, { directory: entry.isDir, toolbar: true });
     if (shared) actions.appendChild(shared);
     if (canChangeFiles()) {
       const pencil = /** @type {HTMLButtonElement} */ (createElement('button',
-        'btn btn-icon btn-secondary properties-panel-filepath-btn file-browser__rename'));
+        'btn btn-icon file-browser__rename'));
       pencil.type = 'button';
       pencil.title = t('Rename (F2)');
       pencil.setAttribute('aria-label', t('Rename'));
@@ -1978,7 +1981,7 @@ export function createFileBrowser(options) {
       pencil.addEventListener('click', () => { void renamePath(entry.path); });
       actions.appendChild(pencil);
       const bin = /** @type {HTMLButtonElement} */ (createElement('button',
-        'btn btn-icon btn-secondary properties-panel-filepath-btn file-browser__trash'));
+        'btn btn-icon btn-danger-quiet file-browser__trash'));
       bin.type = 'button';
       bin.title = t('Move to Trash');
       bin.setAttribute('aria-label', t('Move to Trash'));

@@ -244,16 +244,22 @@ const FILE_ACTION_CLASS = 'btn btn-icon btn-secondary properties-panel-filepath-
  * offered twice under two names.
  * A viewer on another machine gets Download in place of Open and Reveal, both of
  * which would act on the server's screen; a folder there has neither.
+ * `options.toolbar` is for a header that has buttons of its own (a pin's, a
+ * preview's): the row joins that header's, its squares go bare until hovered,
+ * and a hairline sets it apart from whatever the header puts after it.
  * @param {string} path - The path to act on. An empty one yields no row at all.
- * @param {{pin?: string, directory?: boolean}} [options] - `pin` is the absolute
- *   path to pin; `directory` says the path names a folder.
+ * @param {{pin?: string, directory?: boolean, toolbar?: boolean}} [options] -
+ *   `pin` is the absolute path to pin; `directory` says the path names a
+ *   folder; `toolbar` says the row sits among a header's other buttons.
  * @returns {HTMLElement|null} The actions container, or null with no path.
  */
 export function createFileActions(path, options = {}) {
   if (!path) return null;
 
   const actions = document.createElement('div');
-  actions.className = 'properties-panel-filepath-actions';
+  actions.className = options.toolbar
+    ? 'properties-panel-filepath-actions properties-panel-filepath-actions--toolbar'
+    : 'properties-panel-filepath-actions';
   const remote = isRemoteViewer();
 
   if (remote && !options.directory) {

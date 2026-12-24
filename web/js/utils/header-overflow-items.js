@@ -5,8 +5,8 @@
 /**
  * What the header's "…" popup offers.
  *
- * Usually only what a narrow header has folded out of its row — zoom, theme,
- * window border, sound and help — and those as the buttons themselves, lent to
+ * Usually only what a narrow header has folded out of its row — sound, zoom,
+ * theme, window border and help — and those as the buttons themselves, lent to
  * the popup while it is open ({@link foldedControls}), not as menu rows: zoom is
  * pressed again and again, and theme, border and sound show their state.
  *

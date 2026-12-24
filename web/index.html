@@ -494,13 +494,14 @@
 
             <!-- Header Actions (the window's and app's controls) -->
             <header-actions>
-                <!-- Regular controls, in three groups: how the window looks and
-                     sounds (view), the app's own surfaces (app), and the board's
-                     edge (panel). The groups are
+                <!-- Regular controls, in four groups: how the conversation is
+                     shown and heard (conversation), how the window looks (view),
+                     the app's own surfaces (app), and the board's edge (panel).
+                     The groups are
                      spaced further apart the wider the header is; on a phone
                      they dissolve into one squeezed, non-wrapping row. -->
                 <div class="header-actions-controls">
-                <div class="header-group header-group--view">
+                <div class="header-group header-group--conversation">
                 <!-- Transcript Detail Button — opens a menu of the three
                      transcript modes: Detailed, Grouped (a run of adjacent
                      tool-use rows folded into one tile that opens in the next
@@ -527,8 +528,24 @@
                         <path d="M10.9 8.47C10.08 8.47 9.51 8.73 9.03 9.15C8.67 9.47 8.59 9.68 8.48 9.68C8.35 9.68 8.43 9.49 8.19 9.05C8.01 8.73 7.62 8.5 6.93 8.5C5.38 8.5 4.54 9.6 3.73 11.09C3.6 11.33 3.55 11.46 3.55 11.59C3.55 11.78 3.68 11.88 3.84 11.88C4.02 11.88 4.12 11.72 4.26 11.49C5.02 10.18 5.54 9.49 6.01 9.49C6.22 9.49 6.3 9.62 6.3 9.81C6.3 10.02 6.22 10.28 6.15 10.46L2.92 18.47C2.84 18.68 2.79 18.73 2.52 18.73H1.71C1.47 18.73 1.37 18.84 1.37 19.08C1.37 19.29 1.47 19.39 1.68 19.39H6.75C6.99 19.39 7.09 19.29 7.09 19.05C7.09 18.84 6.99 18.73 6.78 18.73H5.73C5.57 18.73 5.49 18.73 5.49 18.66C5.49 18.63 5.52 18.55 5.54 18.47L6.72 15.53C6.78 15.4 6.83 15.22 6.96 15.22C7.09 15.22 7.17 15.48 7.59 15.69C7.96 15.87 8.3 15.92 8.74 15.92C11.26 15.92 13.31 13.3 13.31 10.81C13.31 9.28 12.37 8.47 10.9 8.47ZM20.22 8.47C19.4 8.47 18.83 8.73 18.35 9.15C17.99 9.47 17.91 9.68 17.8 9.68C17.67 9.68 17.75 9.49 17.51 9.05C17.33 8.73 16.94 8.5 16.25 8.5C14.99 8.5 14.31 9.18 13.73 9.99C13.58 10.23 13.52 10.36 13.52 10.49C13.52 10.67 13.65 10.75 13.81 10.75C14 10.75 14.1 10.62 14.23 10.44C14.23 10.44 14.28 10.33 14.34 10.28C14.6 9.94 14.94 9.49 15.33 9.49C15.54 9.49 15.62 9.62 15.62 9.81C15.62 10.02 15.54 10.28 15.47 10.46L12.24 18.47C12.16 18.68 12.11 18.73 11.84 18.73H11.03C10.79 18.73 10.69 18.84 10.69 19.08C10.69 19.29 10.79 19.39 11 19.39H16.07C16.31 19.39 16.41 19.29 16.41 19.05C16.41 18.84 16.31 18.73 16.1 18.73H15.05C14.89 18.73 14.81 18.73 14.81 18.66C14.81 18.63 14.84 18.55 14.86 18.47L16.04 15.53C16.1 15.4 16.15 15.22 16.28 15.22C16.41 15.22 16.49 15.48 16.91 15.69C17.28 15.87 17.62 15.92 18.06 15.92C20.58 15.92 22.63 13.3 22.63 10.81C22.63 9.28 21.69 8.47 20.22 8.47ZM10.19 9.44C10.63 9.44 10.79 9.83 10.79 10.41C10.79 11.7 9.4 15.03 8.14 15.03C7.69 15.03 7.48 14.74 7.48 14.19C7.48 13.64 7.69 13.12 7.98 12.38L8.51 11.09C8.88 10.2 9.56 9.44 10.19 9.44ZM19.51 9.44C19.95 9.44 20.11 9.83 20.11 10.41C20.11 11.7 18.72 15.03 17.46 15.03C17.01 15.03 16.8 14.74 16.8 14.19C16.8 13.64 17.01 13.12 17.3 12.38L17.83 11.09C18.2 10.2 18.88 9.44 19.51 9.44Z"/>
                     </svg>
                 </button>
-                <!-- Zoom, theme and sound fold together into the "…" popup on
-                     a narrow header, which shows them as these same buttons. -->
+
+                <!-- Notification Sounds (bell) Button — per-window sound on/off.
+                     Folds into the "…" popup on a narrow header, with zoom,
+                     theme and the window border. -->
+                <div class="header-foldable">
+                <button class="btn-ghost btn-icon-header bell-button" id="bell-button" title="Toggle notification sounds" aria-label="Toggle notification sounds">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960">
+                        <path d="M160-200v-66.67h84v-310q0-86.67 51.33-153.67Q346.67-797.33 432-817.33v-29.34q0-20 14.07-34.33 14.06-14.33 34-14.33 19.93 0 34.26 14.33 14.34 14.33 14.34 34.33v29.34q85.33 20 137 87 51.66 67 51.66 153.66v310h83.34V-200H160Zm320-302Zm-.18 422q-33.15 0-56.49-23.43Q400-126.85 400-160h160q0 33.33-23.49 56.67Q513.03-80 479.82-80ZM310.67-266.67h338.66v-310q0-70.66-49.5-120.16t-120.16-49.5q-70.67 0-120.17 49.5-49.5 49.5-49.5 120.16v310Z"/>
+                    </svg>
+                    <span class="bell-slash" aria-hidden="true"></span>
+                </button>
+                </div>
+                </div>
+
+                <div class="header-group header-group--view">
+                <!-- Zoom, theme and the window border fold together into the
+                     "…" popup on a narrow header, which shows them as these same
+                     buttons. -->
                 <div class="header-foldable">
                 <!-- Zoom Controls — − and +, a group to assistive technology. -->
                 <div class="header-zoom" id="header-zoom" role="group" aria-label="Font size">
@@ -551,14 +568,6 @@
                      It builds its own button, and hides itself on a page with
                      no project. -->
                 <window-border-button></window-border-button>
-
-                <!-- Notification Sounds (bell) Button — per-window sound on/off -->
-                <button class="btn-ghost btn-icon-header bell-button" id="bell-button" title="Toggle notification sounds" aria-label="Toggle notification sounds">
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960">
-                        <path d="M160-200v-66.67h84v-310q0-86.67 51.33-153.67Q346.67-797.33 432-817.33v-29.34q0-20 14.07-34.33 14.06-14.33 34-14.33 19.93 0 34.26 14.33 14.34 14.33 14.34 34.33v29.34q85.33 20 137 87 51.66 67 51.66 153.66v310h83.34V-200H160Zm320-302Zm-.18 422q-33.15 0-56.49-23.43Q400-126.85 400-160h160q0 33.33-23.49 56.67Q513.03-80 479.82-80ZM310.67-266.67h338.66v-310q0-70.66-49.5-120.16t-120.16-49.5q-70.67 0-120.17 49.5-49.5 49.5-49.5 120.16v310Z"/>
-                    </svg>
-                    <span class="bell-slash" aria-hidden="true"></span>
-                </button>
                 </div>
                 </div>
 

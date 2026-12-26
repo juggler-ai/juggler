@@ -223,10 +223,13 @@ func (c *conversation) Submit(ctx context.Context, req provider.MessageRequest, 
 	if t == nil {
 		return nil, errConversationClosed
 	}
-	return t.submitTurn(ctx, msg, req.ThinkingLevel, callback)
+	// The model picker offers one entry per model an agent advertises; the
+	// handle is the agent's, so the entry's model is selected in the session.
+	_, model := splitModelID(req.Model)
+	return t.submitTurn(ctx, msg, model, req.ThinkingLevel, callback)
 }
 
-func (t *threadSession) submitTurn(ctx context.Context, msg provider.Message, thinkingLevel string, callback provider.StructuredStreamCallback) (*provider.StreamResult, error) {
+func (t *threadSession) submitTurn(ctx context.Context, msg provider.Message, model, thinkingLevel string, callback provider.StructuredStreamCallback) (*provider.StreamResult, error) {
 	select {
 	case <-t.submit:
 		defer func() { t.submit <- struct{}{} }()
@@ -240,6 +243,9 @@ func (t *threadSession) submitTurn(ctx context.Context, msg provider.Message, th
 	}
 	spec := t.conversation.client.spec
 
+	if err := sess.selectModel(ctx, model); err != nil {
+		return nil, t.failed(sess, spec, err)
+	}
 	if err := sess.applyThinkingLevel(ctx, thinkingLevel); err != nil {
 		return nil, t.failed(sess, spec, err)
 	}
@@ -390,6 +396,10 @@ func (t *threadSession) ensureSession(ctx context.Context) (*session, error) {
 	stored := storedSession(c.client.projectRoot, c.convID, t.threadID, key)
 	s, resumed, err := handshake(ctx, tr, spec, c.client.workingDir, stored)
 	if err != nil {
+		tr.close()
+		return nil, err
+	}
+	if err := s.applyOptions(ctx, agent.Options); err != nil {
 		tr.close()
 		return nil, err
 	}

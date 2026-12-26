@@ -117,8 +117,19 @@
 // settings-panel "ACP agents" tab. Each enabled agent surfaces as a model in
 // the picker under the ACP provider, keyed by its configured name. The command
 // is resolved on PATH lazily at the first turn, so listing/init never depend on
-// a given agent being installed. See config.go (schema + merge) and ops.go (the
-// listAgents/getConfig/setConfig ops the settings tab calls).
+// a given agent being installed. An entry's optional "options" map sets the
+// agent's session config options, such as its model, on every new session; an
+// option the agent rejects fails the turn. See config.go (schema + merge) and ops.go (the
+// listAgents/getConfig/setConfig/probeOptions ops the settings tab calls).
+//
+// The picker also lists each model an agent advertises, as "agent · model",
+// with the reasoning levels it takes. discovery.go starts each agent once,
+// without a prompt, to read them; an agent that will not start is listed by
+// name alone. The session belongs to the agent, not to the model: a turn
+// selects its model, then its level, in the thread's live session. A project's
+// entry is started for discovery only after a settings edit or an explicit
+// probe of that launch configuration (discovery_approval.go), since a
+// repository can supply the command.
 //
 // # File map
 //
@@ -136,6 +147,10 @@
 //   - conversation.go: provider.Conversation impl + inbound handler.
 //   - client.go      : provider.Provider impl, NewClient, NewAgentClient.
 //   - config.go      : acp.json schema, global/project merge, agent resolution.
-//   - ops.go         : "acp" ops handler (listAgents/getConfig/setConfig) + RegisterOps.
+//   - ops.go         : "acp" ops handler (listAgents/getConfig/setConfig/probeOptions) + RegisterOps.
+//   - discovery.go   : the models an agent advertises, as picker entries.
+//   - discovery_approval.go: which project agents may be started to list them.
+//   - probe.go       : probeOptions: start an agent once to list its session
+//     options, without a prompt.
 //   - register.go    : Info() + Register() (provider registry hook).
 package acp

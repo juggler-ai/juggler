@@ -20,6 +20,7 @@
  */
 
 import wsService from '../../services/websocket.js';
+import providersCache from '../../services/providers-cache.js';
 import { setProviderEnabled } from '../../services/settings-api.js';
 import {
   mcpListServers,
@@ -36,6 +37,7 @@ import {
   acpListAgents,
   acpGetConfig,
   acpSetConfig,
+  acpProbeOptions,
 } from '../../services/ops-api.js';
 import { ConfigTabController, makeNameValidator } from '../config-tab.js';
 import { isMcpExtensionDisabled, MCP_DISABLED_NOTICE } from '../../services/mcp-availability.js';
@@ -403,6 +405,265 @@ export function acpDotClass(status) {
 }
 
 /**
+ * Seed the ACP form's session-options text from a stored agent entry.
+ * @param {import('../config-tab.js').SubprocessConfig} cfg - Stored entry (or {} when adding)
+ * @returns {{optionsText: string}} The options as pretty-printed JSON, or '' when there are none
+ */
+export function acpSeedFormExtra(cfg) {
+  const options = (cfg && cfg.options) || {};
+  return { optionsText: Object.keys(options).length ? JSON.stringify(options, null, 2) : '' };
+}
+
+/**
+ * Build the `{options}` key to persist from the ACP form's session-options
+ * text. Throws on text that is not a JSON object of text values. Pure, and
+ * exported for unit testing.
+ * @param {{optionsText?: string}} f - The form working state
+ * @returns {{options?: Record<string, string>}} Extra entry keys
+ */
+export function acpFormToConfigExtra(f) {
+  const text = (f.optionsText || '').trim();
+  if (!text) return {};
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error(t('Session options must be valid JSON.'));
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(t('Session options must be a JSON object.'));
+  }
+  if (Object.values(parsed).some((value) => typeof value !== 'string')) {
+    throw new Error(t('Every session option value must be text in quotes.'));
+  }
+  return Object.keys(parsed).length ? { options: parsed } : {};
+}
+
+/**
+ * The ACP form's working state, beside the generic fields the controller keeps.
+ * @typedef {object} AcpFormState
+ * @property {string} [command] - Typed command (set by the generic controller)
+ * @property {string[]} [args] - Typed arguments (set by the generic controller)
+ * @property {{key: string, value: string}[]} [envPairs] - Typed variables (set by the generic controller)
+ * @property {string} [optionsText] - Session options JSON as edited text
+ * @property {AbortController|null} [optionsAbort] - The load in flight, null when none
+ * @property {{loading?: boolean, error?: string, result?: {options: import('../../services/ops-api.js').AcpConfigOption[], rejected?: {id: string, value: string, message: string}}}} [optionsLoad] - What the last "Load options" showed
+ */
+
+/**
+ * Ask the agent, as the form describes it now, which session options it
+ * offers, and redraw the form with the answer. A newer load or a closed form
+ * drops an older answer, and an answer equal to `meanwhile` redraws nothing.
+ * @param {AcpFormState} f - Form working state
+ * @param {import('../config-tab.js').ConfigTabController} ctrl - Owning controller
+ * @param {AcpFormState['optionsLoad']} [meanwhile] - What to show until the agent answers
+ * @returns {void}
+ */
+function loadAcpOptions(f, ctrl, meanwhile = { loading: true }) {
+  ctrl._syncFormState();
+  f.optionsAbort?.abort();
+  f.optionsAbort = null;
+  let options;
+  try {
+    options = acpFormToConfigExtra(f).options || {};
+  } catch (e) {
+    f.optionsLoad = { error: e instanceof Error ? e.message : String(e) };
+    renderKeepingFocus(ctrl);
+    return;
+  }
+  /** @type {Record<string, string>} */
+  const env = {};
+  for (const p of (f.envPairs || [])) { const k = p.key.trim(); if (k) env[k] = p.value; }
+  const probe = ctrl.spec.ops.probeOptions;
+  if (!probe) return;
+  const abort = new AbortController();
+  f.optionsAbort = abort;
+  f.optionsLoad = meanwhile;
+  renderKeepingFocus(ctrl);
+  const current = () => ctrl.editing === f && f.optionsAbort === abort;
+  // The answer redraws the form, so what was typed meanwhile is kept first.
+  /** @param {AcpFormState['optionsLoad']} load */
+  const show = (load) => {
+    if (!current()) return;
+    const unchanged = JSON.stringify(load) === JSON.stringify(f.optionsLoad);
+    f.optionsAbort = null;
+    f.optionsLoad = load;
+    if (unchanged) {
+      // Nothing to redraw but the busy mark, which is not worth a redraw.
+      ctrl.root.querySelector('.acp-options-load')?.removeAttribute('aria-busy');
+      return;
+    }
+    ctrl._syncFormState();
+    renderKeepingFocus(ctrl);
+  };
+  probe({ command: f.command || '', args: f.args || [], env, options }, abort.signal).then(
+    (res) => {
+      show({ result: { options: (res && res.options) || [], rejected: res && res.rejected } });
+      if (res?.refreshPicker) providersCache.refresh().catch(() => {});
+    },
+    (e) => show({ error: e instanceof Error ? errorText(e) : t('Could not load the agent’s options.') }),
+  );
+}
+
+/**
+ * Redraw the form, keeping focus on the "Load options" button or the value
+ * chip that had it. A chip the redraw dropped passes focus to the button.
+ * @param {import('../config-tab.js').ConfigTabController} ctrl - Owning controller
+ * @returns {void}
+ */
+function renderKeepingFocus(ctrl) {
+  const el = document.activeElement;
+  let sel = null;
+  if (el instanceof HTMLElement && ctrl.root.contains(el)) {
+    if (el.matches('.acp-load-options')) sel = '.acp-load-options';
+    else if (el.matches('.acp-option-value')) {
+      sel = `.acp-option-value[data-option-id="${CSS.escape(el.dataset.optionId || '')}"][data-option-value="${CSS.escape(el.dataset.optionValue || '')}"]`;
+    }
+  }
+  ctrl.render();
+  if (!sel) return;
+  const again = ctrl.root.querySelector(sel) || ctrl.root.querySelector('.acp-load-options');
+  if (again instanceof HTMLElement) again.focus();
+}
+
+/**
+ * Set one session option in the form's JSON, keeping the others, and show the
+ * choice at once. The agent is asked again behind the list already drawn,
+ * since what it offers can depend on the choice.
+ * @param {AcpFormState} f - Form working state
+ * @param {import('../config-tab.js').ConfigTabController} ctrl - Owning controller
+ * @param {string} id - Option id
+ * @param {string} value - Chosen value
+ * @returns {void}
+ */
+function chooseAcpOption(f, ctrl, id, value) {
+  let options;
+  try {
+    options = acpFormToConfigExtra(f).options || {};
+  } catch {
+    // Left as typed: the load shows why it is invalid.
+    loadAcpOptions(f, ctrl);
+    return;
+  }
+  f.optionsText = JSON.stringify({ ...options, [id]: value }, null, 2);
+  const shown = f.optionsLoad && f.optionsLoad.result;
+  if (!shown) {
+    loadAcpOptions(f, ctrl);
+    return;
+  }
+  loadAcpOptions(f, ctrl, {
+    result: { options: shown.options.map((opt) => (opt.id === id ? { ...opt, currentValue: value } : opt)) },
+  });
+}
+
+/**
+ * Draw what the last "Load options" found: a row per option with its values,
+ * the option the agent refused, or why nothing came back.
+ * @param {AcpFormState} f - Form working state
+ * @param {import('../config-tab.js').ConfigTabController} ctrl - Owning controller
+ * @returns {HTMLElement|null} The section, or null before any load
+ */
+function acpOptionsLoadView(f, ctrl) {
+  const load = f.optionsLoad;
+  if (!load) return null;
+  const view = document.createElement('div');
+  view.className = 'acp-options-load';
+  if (load.loading) {
+    view.appendChild(mcpHint(t('Asking the agent…')));
+    return view;
+  }
+  if (load.error || !load.result) {
+    const err = document.createElement('div');
+    err.className = 'mcp-error-hint acp-options-error';
+    err.textContent = load.error || '';
+    view.appendChild(err);
+    return view;
+  }
+  const { options, rejected } = load.result;
+  if (f.optionsAbort) view.setAttribute('aria-busy', 'true');
+  if (rejected) {
+    const err = document.createElement('div');
+    err.className = 'mcp-error-hint acp-options-rejected';
+    err.textContent = t('The agent rejected “{value}” for {id}: {message}', rejected);
+    view.appendChild(err);
+  } else if (!options.length) {
+    view.appendChild(mcpHint(t('This agent offers no session options.')));
+  }
+  for (const opt of options) {
+    const row = document.createElement('div');
+    row.className = 'acp-option-row';
+    const head = document.createElement('div');
+    head.className = 'acp-option-head';
+    const id = document.createElement('code');
+    id.className = 'acp-option-id';
+    id.textContent = opt.id;
+    head.appendChild(id);
+    if (opt.name && opt.name !== opt.id) {
+      const name = document.createElement('span');
+      name.className = 'mcp-field-hint acp-option-name';
+      name.textContent = opt.name;
+      head.appendChild(name);
+    }
+    row.appendChild(head);
+    const values = document.createElement('div');
+    values.className = 'acp-option-values';
+    values.setAttribute('role', 'group');
+    values.setAttribute('aria-label', opt.name || opt.id);
+    for (const v of (opt.options || [])) {
+      const current = v.value === opt.currentValue;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `btn btn-xs ${current ? 'btn-primary' : 'btn-secondary'} acp-option-value`;
+      btn.setAttribute('aria-pressed', String(current));
+      btn.textContent = v.value;
+      btn.dataset.optionId = opt.id;
+      btn.dataset.optionValue = v.value;
+      if (v.name && v.name !== v.value) btn.title = v.name;
+      btn.addEventListener('click', () => chooseAcpOption(f, ctrl, opt.id, v.value));
+      values.appendChild(btn);
+    }
+    row.appendChild(values);
+    view.appendChild(row);
+  }
+  return view;
+}
+
+/**
+ * Render the ACP-only form section: the session-options JSON field and the
+ * "Load options" button that fills it from what the agent offers.
+ * @param {AcpFormState} f - Form working state
+ * @param {HTMLElement} wrap - Form element to append to
+ * @param {import('../config-tab.js').ConfigTabController} ctrl - Owning controller
+ * @returns {void}
+ */
+function renderAcpFormExtra(f, wrap, ctrl) {
+  const field = document.createElement('div');
+  field.className = 'mcp-form-field';
+  const label = document.createElement('label');
+  label.className = 'mcp-field-label';
+  label.textContent = t('Session options');
+  field.appendChild(label);
+  const ta = document.createElement('textarea');
+  ta.className = 'mcp-input field-input field-input-sm acp-options-input';
+  ta.rows = 4;
+  ta.placeholder = '{\n  "model": "gemini-3.8-flash"\n}'; // i18n-ignore: example JSON
+  ta.value = f.optionsText || '';
+  ta.addEventListener('input', () => { f.optionsText = ta.value; });
+  field.appendChild(ta);
+  field.appendChild(mcpHint(t('A JSON object of options set on every new session, named by the ids the agent gives them, such as its model. An option the agent rejects fails the turn.')));
+  const loadBtn = document.createElement('button');
+  loadBtn.type = 'button';
+  loadBtn.className = 'btn btn-sm btn-secondary acp-load-options';
+  loadBtn.textContent = t('Load options');
+  loadBtn.addEventListener('click', () => loadAcpOptions(f, ctrl));
+  field.appendChild(loadBtn);
+  field.appendChild(mcpHint(t('Starts the agent once to ask what it offers. No prompt is sent.')));
+  const loadView = acpOptionsLoadView(f, ctrl);
+  if (loadView) field.appendChild(loadView);
+  wrap.appendChild(field);
+}
+
+/**
  * Best-effort: enable the "acp" provider so a newly-added agent shows up in the
  * picker immediately — the handler queues a provider recompute, whose
  * `providers-update` broadcast reaches every model selector. Failure is
@@ -624,6 +885,7 @@ const ACP_SPEC = {
     list: async () => (await acpListAgents()).agents || [],
     getConfig: () => acpGetConfig(),
     setConfig: (scope, agents) => acpSetConfig({ scope, agents }),
+    probeOptions: acpProbeOptions,
   },
   addLabel: markForTranslation('Add agent'),
   emptyText: markForTranslation('No ACP agents yet. Add one — for example Gemini CLI in ACP mode — and it will appear as a model in the picker.'),
@@ -647,6 +909,10 @@ const ACP_SPEC = {
   argRestPlaceholder: markForTranslation('value'),
   envKeyPlaceholder: 'API_KEY', // i18n-ignore: an example variable name
   saveFailMsg: markForTranslation('Failed to save the agent.'),
+  // Per-agent session options (ACP only).
+  seedFormExtra: acpSeedFormExtra,
+  renderFormExtra: renderAcpFormExtra,
+  formToConfigExtra: acpFormToConfigExtra,
   // Provider AutoDetect is computed once at startup (sync.Once), so it won't
   // notice an agent added mid-session; enabling the provider closes that gap.
   // Only for an enabled agent — a disabled one adds nothing to the picker.

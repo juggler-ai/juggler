@@ -6,6 +6,9 @@ the current release). The project follows semantic versioning.
 
 ## [Unreleased]
 
+- ACP agents can set session options such as model, in settings or acp.json
+- ACP agent settings can load the session options an agent offers
+- ACP agents now discover models and reasoning levels for the conversation picker
 - Remote viewers get Download for files, in place of Open and Reveal
 - First-run setup spots Ollama or LM Studio and says what's left to start them
 - Fixed a failed bin or delete hiding a conversation that still exists

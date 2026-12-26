@@ -47,6 +47,7 @@ import { errorText } from '../../sdk/lib/error-utils.js';
  * @property {{allow?: string[], deny?: string[]}} [tools] - Per-server tool visibility filter (MCP only)
  * @property {Record<string, any>} [defaultArguments] - Fixed arguments merged into every call and hidden from the model (MCP only)
  * @property {boolean} [autoApprove] - Tool calls are pre-approved; honoured in the global file only (MCP only)
+ * @property {Record<string, string>} [options] - Session config options set on every new session (ACP only)
  */
 
 /**
@@ -210,7 +211,7 @@ function isRemoteEntry(cfg) {
  * message, or an example value that translates to itself, and is passed to
  * `t()` where it is drawn; the function hooks return text already translated,
  * and `notice` returns a message for `t()`.
- * @property {{list: () => Promise<any[]>, getConfig: () => Promise<any>, setConfig: (scope: 'global'|'project', map: object) => Promise<any>, restart?: (name: string) => Promise<any>, trust?: (name: string) => Promise<any>, getLog?: (name: string) => Promise<string>}} ops - Backend adapters. `trust` answers a row whose status is 'untrusted': a project entry whose command the backend will not run until the user has seen and accepted it.
+ * @property {{list: () => Promise<any[]>, getConfig: () => Promise<any>, setConfig: (scope: 'global'|'project', map: object) => Promise<any>, restart?: (name: string) => Promise<any>, trust?: (name: string) => Promise<any>, getLog?: (name: string) => Promise<string>, probeOptions?: (params: any, signal?: AbortSignal) => Promise<any>}} ops - Backend adapters. `trust` answers a row whose status is 'untrusted': a project entry whose command the backend will not run until the user has seen and accepted it. `probeOptions` asks an unsaved agent which session options it offers (ACP only).
  * @property {string} addLabel - Toolbar add-button label.
  * @property {string} emptyText - Empty-state text.
  * @property {(toolbar: HTMLElement) => void} [toolbarExtra] - Append extra toolbar content.

@@ -104,6 +104,7 @@ func MessageTypeToRole(msgType string) string {
 
 // MessageRequest represents a request to send messages
 type MessageRequest struct {
+	Model          string // Selected model for providers that can switch within a live session.
 	Messages       []Message
 	SystemPrompt   string
 	Tools          []ToolDefinition       // Tool definitions for LLM to use

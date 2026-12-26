@@ -425,6 +425,7 @@ func (s *Server) fetchModels(ctx context.Context, providerName string, cred core
 		BearerToken: cred.BearerToken,
 		Headers:     cred.Headers,
 		Model:       "placeholder-for-listing-models",
+		ProjectPath: s.ProjectPath(),
 	})
 	if err != nil {
 		return nil, err

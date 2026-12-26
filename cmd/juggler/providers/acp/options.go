@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 )
 
@@ -140,6 +141,12 @@ type session struct {
 	// thoughtDefault is the reasoning level the agent chose for the selected
 	// model itself, which a turn with no level of its own returns to.
 	thoughtDefault string
+	// modelDefault is the model the session settled on at its start, which a
+	// turn with no model of its own returns to. thoughtOf holds the reasoning
+	// default of each model the session has left. Both are written only on the
+	// thread's turn path, which its submit gate serialises.
+	modelDefault string
+	thoughtOf    map[string]string
 }
 
 func newSession(rpc *transport, sessionID string) *session {
@@ -218,6 +225,88 @@ func (s *session) setOption(ctx context.Context, category, value string) (bool, 
 		s.setOptions(res.ConfigOptions)
 	}
 	return true, nil
+}
+
+// applyOptions sets the options a user configured for the agent, keyed by
+// option id, model first and the rest in id order. Unlike setOption it sends
+// each as given — the user named the id, and an agent that rejects the value
+// fails the session. What the session then holds is what a turn with no model
+// or level of its own returns to.
+func (s *session) applyOptions(ctx context.Context, options map[string]string) error {
+	for _, id := range s.optionOrder(options) {
+		if err := s.applyOption(ctx, id, options[id]); err != nil {
+			return err
+		}
+	}
+	if model, ok := findOption(s.options(), categoryModel); ok {
+		s.modelDefault = model.current()
+	}
+	if thought, ok := findOption(s.options(), categoryThoughtLevel); ok {
+		s.thoughtDefault = thought.current()
+	}
+	return nil
+}
+
+// optionOrder lists the ids of options in the order they are set: the model
+// first, since the levels an agent offers depend on it, then the rest by id.
+func (s *session) optionOrder(options map[string]string) []string {
+	ids := slices.Sorted(maps.Keys(options))
+	if model, ok := findOption(s.options(), categoryModel); ok {
+		if i := slices.Index(ids, model.ID); i > 0 {
+			copy(ids[1:i+1], ids[:i])
+			ids[0] = model.ID
+		}
+	}
+	return ids
+}
+
+// selectModel switches the session to model before a turn, or back to the
+// model the session settled on when model is "". The reasoning level a turn
+// with none of its own returns to is the agent's choice for the model, noted
+// the first time the session is on it.
+func (s *session) selectModel(ctx context.Context, model string) error {
+	if model == "" {
+		model = s.modelDefault
+	}
+	opt, ok := findOption(s.options(), categoryModel)
+	if model == "" || !ok || opt.current() == model {
+		return nil
+	}
+	if s.thoughtOf == nil {
+		s.thoughtOf = map[string]string{}
+	}
+	s.thoughtOf[opt.current()] = s.thoughtDefault
+	set, err := s.setOption(ctx, categoryModel, model)
+	if err != nil {
+		return err
+	}
+	if !set {
+		return fmt.Errorf("acp: the agent does not offer the model %q; choose another in the model picker", model)
+	}
+	if level, known := s.thoughtOf[model]; known {
+		s.thoughtDefault = level
+	} else if thought, ok := findOption(s.options(), categoryThoughtLevel); ok {
+		s.thoughtDefault = thought.current()
+	} else {
+		s.thoughtDefault = ""
+	}
+	return nil
+}
+
+// applyOption sets one option by id, and takes the whole set the agent
+// answers with. An error from the agent is wrapped, so errors.As finds it.
+func (s *session) applyOption(ctx context.Context, id, value string) error {
+	raw, err := s.rpc.call(ctx, "session/set_config_option", setConfigOptionParams{
+		SessionID: s.sessionID, ConfigID: id, Value: value,
+	})
+	if err != nil {
+		return fmt.Errorf("acp session/set_config_option %s=%q: %w", id, value, err)
+	}
+	var res configOptionsResult
+	if json.Unmarshal(raw, &res) == nil && res.ConfigOptions != nil {
+		s.setOptions(res.ConfigOptions)
+	}
+	return nil
 }
 
 // info is what the session offers as its options now stand.

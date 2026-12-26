@@ -103,3 +103,8 @@ replace github.com/fsnotify/fsnotify => ./3rdparty/fsnotify
 // otherwise links and which stops the linker pruning unused methods.
 // docs/genai-fork.md has the patch and when to drop it.
 replace google.golang.org/genai => ./3rdparty/genai
+
+// y-crdt with its struct merging made linear, so a document with many deleted
+// runs loads in seconds rather than minutes.
+// docs/y-crdt-fork.md has the patch and when to drop it.
+replace github.com/skyterra/y-crdt => ./3rdparty/y-crdt

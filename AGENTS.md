@@ -366,3 +366,8 @@ records; that page also says when to drop it.
 `3rdparty/genai` is a plain copy of Google's genai SDK v1.80.0 without its
 test-only replay client, likewise wired in by a `replace`. Update it only by
 `docs/genai-fork.md`'s procedure, which also says when to drop it.
+
+`3rdparty/y-crdt` is a plain copy of y-crdt with its struct merging made
+linear, which is what keeps loading a large conversation from taking minutes,
+likewise wired in by a `replace`. Never edit it except to carry a fix that
+`docs/y-crdt-fork.md` records; that page also says when to drop it.

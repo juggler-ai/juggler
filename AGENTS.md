@@ -14,8 +14,12 @@ make build-windows  # Cross-compile bin/windows/*.exe (pure-Go, no cgo)
 ```
 
 `make test-full` (lint, build and every test) **must** pass before any task is
-complete; iterate with `make test RUN='<name>'`. `make build` is for launching
-the app — `make test` already builds everything it tests.
+complete; iterate with `make test RUN='<name>'`. `make test` already builds
+everything it tests, so don't `make build` to verify a change. Once the tests
+pass on a fix or feature the user will want to run, finish with `make build`
+without being asked: a running app notices the rebuilt binary and offers a
+Relaunch button, so rebuilding under it is safe. Skip it when nothing in the
+app changed (docs, tests only).
 
 ### Run them in the foreground
 

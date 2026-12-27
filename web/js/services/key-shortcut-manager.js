@@ -6,7 +6,7 @@
  * KeyShortcutManager — the single source of truth for every keyboard shortcut a
  * user could conceivably rebind.
  *
- * Design intent (customisation-ready, not yet customisable):
+ * Design:
  *   - The definition table {@link SHORTCUT_DEFS} lists ALL command-level
  *     shortcuts centrally. Nothing else in the codebase should hard-code a key
  *     combo for a user-facing command; it should look the binding up here (for
@@ -19,11 +19,12 @@
  *     same additive-registration pattern used elsewhere — so the edit extension,
  *     the conversation bar, etc. own their own handlers while the key table
  *     stays central.
- *
- * When shortcuts become customisable, only this file changes: swap the static
- * default lookup in {@link KeyShortcutManager#getBinding} for a user-overlay
- * (localStorage / server prefs) keyed by definition id. Everything downstream
- * already reads through that method.
+ *   - The user's own keys are an overlay on the shipped ones
+ *     ({@link KeyShortcutManager#setBindings}), keyed by command id and kept
+ *     per platform family ({@link ShortcutOverrides}). The manager only holds
+ *     it; services/shortcut-store.js loads and saves it. Everything downstream
+ *     reads through {@link KeyShortcutManager#getBindings}, and hears a change
+ *     through {@link KeyShortcutManager#onChange}.
  * @module services/key-shortcut-manager
  */
 
@@ -42,6 +43,9 @@ import { recordUsage } from './guidance/usage-signals.js';
  *   or don't care (undefined). "Don't care" matters for keys like zoom whose
  *   glyph is reached with Shift on some layouts.
  * @property {boolean} [alt] - Require the Alt/Option modifier.
+ * @property {boolean} [ctrl] - Require the Control key itself, on every
+ *   platform: ⌃ on macOS (where `mod` is ⌘), and the same key as `mod` on
+ *   Windows/Linux.
  * @property {string} key - The `KeyboardEvent.key` this binds to, normalized
  *   (single letters lower-case; named keys like 'Backspace'/'Tab' verbatim).
  * @property {string} [displayKey] - Overrides the glyph shown to the user
@@ -65,7 +69,8 @@ import { recordUsage } from './guidance/usage-signals.js';
  * @property {string} label - Human-readable command name.
  * @property {string} description - One-line explanation for the settings page.
  * @property {string} category - Grouping label for the settings page.
- * @property {KeyBinding} defaultBinding - The shipped binding (future: overridable).
+ * @property {KeyBinding} [defaultBinding] - The shipped binding. Absent for a
+ *   command that ships unbound, waiting for the user to give it a key.
  * @property {KeyBinding[]} [aliasBindings] - Additional shipped keys that trigger
  *   the same command. For a command whose primary chord is unreachable on some
  *   surfaces — a browser reserves ⌘N/Ctrl+N for its own New window and never
@@ -93,6 +98,57 @@ import { recordUsage } from './guidance/usage-signals.js';
  * @property {ShortcutScope} [scope] - What the command acts on, which decides
  *   the open surfaces it still fires over ({@link scopeAllows}). Default
  *   `'workspace'`.
+ * @property {boolean} [hold] - A hold-to-cycle gesture: the press opens a
+ *   chooser and letting go of the modifier picks, so any key the user gives it
+ *   must have a modifier to hold ({@link KeyShortcutManager#validateBinding}).
+ * @property {boolean} [reverseWithShift] - Its key with Shift added runs the
+ *   gesture backwards, so the key itself may not hold Shift.
+ * @property {boolean} [native] - Dispatched by the desktop app itself, in every
+ *   window whatever has focus in it (⌘1–9, ⌃Tab). A browser tab has no such
+ *   command, custom key or not; in a desktop window the page hands the app its
+ *   keys ({@link KeyShortcutManager#nativeBindings}).
+ * @property {boolean} [nativeMenu] - Carried by an item of the macOS menu bar,
+ *   whose accelerator takes the key before the page sees it there, so the page
+ *   hands the app its keys too. Elsewhere the page dispatches it as usual.
+ * @property {boolean} [fixed] - Its key is wired into code that reads no table
+ *   (Shift+Escape, a rung of the Escape ladder), so it is listed but keeps its
+ *   shipped key: the user's keys for it are ignored and the editor offers none.
+ * @property {string} [group] - The family a command defined at run time belongs
+ *   to ({@link KeyShortcutManager#setDynamicCommands}); absent for the table's.
+ * @property {() => string} [localizedLabel] - The label in the UI language, for a
+ *   command defined at run time, whose `label` names something the catalogue
+ *   cannot know (an extension's pin type). Readers prefer it to `t(label)`.
+ * @property {() => string} [localizedDescription] - The description, likewise.
+ */
+
+/**
+ * The user's keys: for each platform family, command id → the keys that
+ * replace the command's shipped ones there (an empty list leaves it unbound).
+ * A command absent from a family's half has its shipped keys. Split by family
+ * because one stored set can be read on both (a remote viewer starts from the
+ * server machine's), and a chord that suits one keyboard need not suit the
+ * other.
+ * @typedef {{mac: Record<string, KeyBinding[]>, other: Record<string, KeyBinding[]>}} ShortcutOverrides
+ */
+
+/**
+ * Why a key cannot be given to a command:
+ * - `'os-reserved'` — the operating system takes it before any app (⌘Q, Alt+F4).
+ * - `'bare-key'` — it is typing: a printable key, Enter, or Tab/Escape/Backspace
+ *   with no modifier.
+ * - `'needs-held-modifier'` — a hold-to-cycle command needs a modifier to hold.
+ * - `'shift-reverses'` — the command's key with Shift added goes backwards, so
+ *   its key may not hold Shift itself.
+ * @typedef {'os-reserved'|'bare-key'|'needs-held-modifier'|'shift-reverses'} BindingRefusal
+ */
+
+/**
+ * What {@link KeyShortcutManager#validateBinding} found.
+ * @typedef {object} BindingVerdict
+ * @property {BindingRefusal|null} refusal - Why the key cannot be used; null when it can.
+ * @property {string[]} conflicts - The other commands the key already belongs to.
+ * @property {boolean} browserClaimed - A browser keeps this key for itself, so
+ *   in a browser tab it never reaches the page.
  */
 
 /**
@@ -157,13 +213,19 @@ function normalizeKey(key) {
  * @returns {boolean} True when the event satisfies the binding on this platform.
  */
 export function eventMatchesBinding(binding, e) {
-  const primary = isMac() ? e.metaKey : e.ctrlKey; // the command modifier (⌘ / Ctrl)
-  const secondary = isMac() ? e.ctrlKey : e.metaKey; // the other one (⌃ / Meta)
-  if (binding.mod) {
+  const mac = isMac();
+  const primary = mac ? e.metaKey : e.ctrlKey; // the command modifier (⌘ / Ctrl)
+  const secondary = mac ? e.ctrlKey : e.metaKey; // the other one (⌃ / Meta)
+  // Off macOS the Control key IS the command modifier, so `ctrl` asks for it.
+  const wantsPrimary = !!binding.mod || (!mac && !!binding.ctrl);
+  // On macOS `ctrl` asks for ⌃ itself, with ⌘ only if the binding names it too.
+  const wantsControl = mac && !!binding.ctrl;
+  if (wantsControl && (!secondary || (!binding.mod && primary))) return false;
+  if (wantsPrimary) {
     // A command-modifier binding just needs its modifier down; the other one
     // being held too is tolerated (⌘Z and ⌘⌃Z both undo).
     if (!primary) return false;
-  } else if (primary || secondary) {
+  } else if (!wantsControl && (primary || secondary)) {
     // A modifier-less binding (e.g. Shift+Tab) must have BOTH command
     // modifiers idle, so ⌃Shift+Tab never triggers a plain-Shift+Tab command.
     return false;
@@ -288,15 +350,17 @@ function uiKeyName(word) {
 function composeBinding(binding, mac, name) {
   const keyGlyph = keyGlyphFor(binding, mac, name);
   if (mac) {
-    // Apple order: ⌃ ⌥ ⇧ ⌘ — we use ⌥ ⇧ ⌘.
+    // Apple order: ⌃ ⌥ ⇧ ⌘.
     let out = '';
+    if (binding.ctrl) out += '⌃';
     if (binding.alt) out += '⌥';
     if (binding.shift) out += '⇧';
     if (binding.mod) out += '⌘';
     return out + keyGlyph;
   }
   const parts = [];
-  if (binding.mod) parts.push(name('Ctrl'));
+  // One key off macOS, however the binding asks for it.
+  if (binding.mod || binding.ctrl) parts.push(name('Ctrl'));
   if (binding.alt) parts.push(name('Alt'));
   if (binding.shift) parts.push(name('Shift'));
   parts.push(keyGlyph);
@@ -329,6 +393,187 @@ export function formatBindingForPlatform(binding, mac) {
  */
 export function formatBindingLabel(binding, mac) {
   return composeBinding(binding, mac, uiKeyName);
+}
+
+/**
+ * Would one key press satisfy both bindings, on a platform? The modifiers are
+ * compared as the platform has them (off macOS `ctrl` and `mod` are one key),
+ * and an omitted `shift` is tolerant, as in {@link eventMatchesBinding}: it
+ * overlaps both its Shift-ed and plain twins.
+ * @param {KeyBinding} a
+ * @param {KeyBinding} b
+ * @param {boolean} mac - True to compare for macOS, false for Windows/Linux.
+ * @returns {boolean} True when some press fires both.
+ */
+export function bindingsOverlap(a, b, mac) {
+  if (normalizeKey(a.key) !== normalizeKey(b.key)) return false;
+  if (!!a.alt !== !!b.alt) return false;
+  if (mac) {
+    if (!!a.mod !== !!b.mod || !!a.ctrl !== !!b.ctrl) return false;
+  } else if (!!(a.mod || a.ctrl) !== !!(b.mod || b.ctrl)) {
+    return false;
+  }
+  return a.shift === undefined || b.shift === undefined || !!a.shift === !!b.shift;
+}
+
+/**
+ * Keys the operating system takes before any app sees them, so no command
+ * may have them. An omitted `shift` covers both twins (⌘⇧Q is Log Out).
+ * @type {{mac: KeyBinding[], other: KeyBinding[]}}
+ */
+const OS_RESERVED = {
+  mac: [
+    { mod: true, key: 'q' }, // Quit (⇧: Log Out)
+    { mod: true, key: 'w' }, // Close (⇧: close all)
+    { mod: true, key: 'h' }, // Hide
+    { mod: true, alt: true, key: 'h' }, // Hide Others
+    { mod: true, shift: false, key: 'm' }, // Minimize
+    { mod: true, key: 'Tab' }, // App switcher
+    { mod: true, key: '`' }, // Next window of the app
+    { mod: true, key: ' ' }, // Spotlight
+    { ctrl: true, key: ' ' }, // Input source
+    { mod: true, ctrl: true, key: 'f' }, // Full screen
+    { mod: true, ctrl: true, key: 'q' }, // Lock screen
+    { mod: true, alt: true, key: 'Escape' }, // Force Quit
+    { mod: true, shift: true, key: '3' }, // Screenshots
+    { mod: true, shift: true, key: '4' },
+    { mod: true, shift: true, key: '5' },
+  ],
+  other: [
+    { alt: true, key: 'F4' }, // Close window
+    { alt: true, key: 'Tab' }, // App switcher
+    { alt: true, key: ' ' }, // Window menu
+    { mod: true, alt: true, key: 'Delete' }, // Security screen
+    { mod: true, key: 'Escape' }, // Start menu (⇧: Task Manager)
+  ],
+};
+
+/**
+ * Keys a browser keeps for itself and never delivers to a page, so in a
+ * browser tab a command bound to one never fires. The desktop app has them.
+ * @type {{mac: KeyBinding[], other: KeyBinding[]}}
+ */
+const BROWSER_CLAIMED = (() => {
+  /** @type {KeyBinding[]} */
+  const both = [
+    { mod: true, key: 'w' }, // Close tab (⇧: close window)
+    { mod: true, key: 't' }, // New tab (⇧: reopen closed tab)
+    { mod: true, key: 'n' }, // New window (⇧: private window)
+    ...['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((key) => ({ mod: true, shift: false, key })), // Nth tab
+  ];
+  return {
+    mac: [...both, { ctrl: true, key: 'Tab' }, { mod: true, key: ',' }],
+    other: [...both, { mod: true, key: 'Tab' }, { mod: true, shift: true, key: 'q' }],
+  };
+})();
+
+/**
+ * Is a binding typing rather than a command — a printable key or Enter, or
+ * Tab, Escape or Backspace without Shift, with no command, Control or Option
+ * modifier? Shift alone does not make a printable key a command: it types the
+ * capital.
+ * @param {KeyBinding} binding
+ * @returns {boolean} True when the key belongs to whatever is being typed into.
+ */
+function isTypingKey(binding) {
+  if (binding.mod || binding.ctrl || binding.alt) return false;
+  const key = binding.key;
+  if (key.length === 1 || key === 'Enter') return true;
+  return !binding.shift && (key === 'Tab' || key === 'Escape' || key === 'Backspace');
+}
+
+/** Keys that are modifiers themselves, never the key of a chord. */
+const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'OS', 'Hyper', 'Super', 'CapsLock', 'Fn', 'FnLock']);
+
+/**
+ * The binding a keydown would be recorded as: the chord a user pressed in a
+ * shortcut editor. `shift` is always stated, so a chord recorded without it
+ * leaves its Shift-ed twin free. On macOS ⌃ is recorded as `ctrl` and ⌘ as
+ * `mod`; off macOS Ctrl is `mod`, and a press with the Windows/Super key is
+ * not recorded at all, since the system owns that key. The macOS Option glyph
+ * (⌥M → 'µ') is recorded as the letter or digit under it, as
+ * {@link eventMatchesBinding} matches it; the Linux Shift+Tab keysym as Tab.
+ * @param {KeyboardEvent} e
+ * @returns {KeyBinding|null} The chord, or null for a press that is no chord
+ *   (a modifier on its own, a dead or unidentified key, the Windows key).
+ */
+export function bindingFromEvent(e) {
+  if (!e || !e.key || MODIFIER_KEYS.has(e.key)) return null;
+  const mac = isMac();
+  if (!mac && e.metaKey) return null;
+  let key = e.key;
+  if (key === 'ISO_Left_Tab' || e.code === 'Tab') key = 'Tab';
+  // Option (or AltGr) can turn the key into another glyph — ⌥M is 'µ' on a Mac,
+  // AltGr+A 'ą' on a Polish layout. Such a press is recorded as the letter or
+  // digit under it, which is what the match falls back to; a press that still
+  // reports a plain letter or digit keeps it, so an AZERTY Alt+A stays A.
+  if (e.altKey && !/^[a-z0-9]$/i.test(key) && typeof e.code === 'string') {
+    const physical = /^Key([A-Z])$/.exec(e.code) ?? /^Digit([0-9])$/.exec(e.code);
+    if (physical?.[1]) key = physical[1];
+  }
+  if (key === 'Dead' || key === 'Unidentified' || key === 'Process') return null;
+  /** @type {KeyBinding} */
+  const binding = { key: key.length === 1 ? key.toLowerCase() : key, shift: e.shiftKey };
+  if (mac ? e.metaKey : e.ctrlKey) binding.mod = true;
+  if (mac && e.ctrlKey) binding.ctrl = true;
+  if (e.altKey) binding.alt = true;
+  return binding;
+}
+
+/**
+ * A binding read from storage, kept to the fields a user's key may carry, or
+ * null when it is not one. Stored data is outside data: anything else in it
+ * (a `platform`, a `displayKey`) is the table's to say, never a stored key's.
+ * @param {unknown} raw
+ * @returns {KeyBinding|null} The binding, or null.
+ */
+function sanitizeBinding(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const b = /** @type {Record<string, unknown>} */ (raw);
+  if (typeof b.key !== 'string' || b.key.length === 0 || b.key.length > 32) return null;
+  /** @type {KeyBinding} */
+  const out = { key: b.key };
+  for (const flag of /** @type {const} */ (['mod', 'ctrl', 'alt'])) {
+    if (b[flag] === true) out[flag] = true;
+  }
+  if (typeof b.shift === 'boolean') out.shift = b.shift;
+  return out;
+}
+
+/**
+ * The half of a {@link ShortcutOverrides} a platform reads.
+ * @param {boolean} mac
+ * @returns {'mac'|'other'} Its family.
+ */
+function familyOf(mac) {
+  return mac ? 'mac' : 'other';
+}
+
+/** The shape of a command id a stored key may name (`pin:@scope/ext/type` included). */
+const COMMAND_ID = /^[\w@:./-]{1,128}$/;
+
+/** The most keys one command may be given. */
+const MAX_KEYS_PER_COMMAND = 4;
+
+/**
+ * One family's half of a stored {@link ShortcutOverrides}, with every
+ * malformed entry dropped. Ids the table does not know are kept: they are the
+ * keys of commands this page lacks (a pin type not installed here), which a
+ * reinstall should find again.
+ * @param {unknown} raw
+ * @returns {Record<string, KeyBinding[]>} The well-formed entries.
+ */
+function sanitizeHalf(raw) {
+  /** @type {Record<string, KeyBinding[]>} */
+  const out = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [id, list] of Object.entries(raw)) {
+    if (!COMMAND_ID.test(id) || id === '__proto__' || id === 'constructor' || id === 'prototype') continue;
+    if (!Array.isArray(list) || list.length > MAX_KEYS_PER_COMMAND) continue;
+    const bindings = list.map(sanitizeBinding);
+    if (bindings.every(Boolean)) out[id] = /** @type {KeyBinding[]} */ (bindings);
+  }
+  return out;
 }
 
 /** What each ⌘1–⌘9 does, said once for the nine. */
@@ -376,6 +621,7 @@ const SHORTCUT_DEFS = [
     // Dispatched by the session popover's hold-to-cycle controller
     // (components/session-popover.js), which reads this binding live.
     external: true,
+    hold: true,
   },
   // ⌘1–⌘9: the app's Nth window, in the order they were opened. Every browser
   // keeps these for its own tabs, on every platform, so only the desktop app has
@@ -386,9 +632,10 @@ const SHORTCUT_DEFS = [
     id: 'switch-window-1',
     label: markForTranslation('Go to window 1'),
     description: WINDOW_KEY_DESCRIPTION,
+    native: true,
     category: markForTranslation('Projects'),
-    defaultBinding: { mod: true, key: '1', platform: 'mac', browserClaims: 'mac' },
-    aliasBindings: [{ mod: true, key: '1', platform: 'other', browserClaims: 'other' }],
+    defaultBinding: { mod: true, shift: false, key: '1', platform: 'mac', browserClaims: 'mac' },
+    aliasBindings: [{ mod: true, shift: false, key: '1', platform: 'other', browserClaims: 'other' }],
     allowInInput: true,
     external: true,
   },
@@ -396,9 +643,10 @@ const SHORTCUT_DEFS = [
     id: 'switch-window-2',
     label: markForTranslation('Go to window 2'),
     description: WINDOW_KEY_DESCRIPTION,
+    native: true,
     category: markForTranslation('Projects'),
-    defaultBinding: { mod: true, key: '2', platform: 'mac', browserClaims: 'mac' },
-    aliasBindings: [{ mod: true, key: '2', platform: 'other', browserClaims: 'other' }],
+    defaultBinding: { mod: true, shift: false, key: '2', platform: 'mac', browserClaims: 'mac' },
+    aliasBindings: [{ mod: true, shift: false, key: '2', platform: 'other', browserClaims: 'other' }],
     allowInInput: true,
     external: true,
   },
@@ -406,9 +654,10 @@ const SHORTCUT_DEFS = [
     id: 'switch-window-3',
     label: markForTranslation('Go to window 3'),
     description: WINDOW_KEY_DESCRIPTION,
+    native: true,
     category: markForTranslation('Projects'),
-    defaultBinding: { mod: true, key: '3', platform: 'mac', browserClaims: 'mac' },
-    aliasBindings: [{ mod: true, key: '3', platform: 'other', browserClaims: 'other' }],
+    defaultBinding: { mod: true, shift: false, key: '3', platform: 'mac', browserClaims: 'mac' },
+    aliasBindings: [{ mod: true, shift: false, key: '3', platform: 'other', browserClaims: 'other' }],
     allowInInput: true,
     external: true,
   },
@@ -416,9 +665,10 @@ const SHORTCUT_DEFS = [
     id: 'switch-window-4',
     label: markForTranslation('Go to window 4'),
     description: WINDOW_KEY_DESCRIPTION,
+    native: true,
     category: markForTranslation('Projects'),
-    defaultBinding: { mod: true, key: '4', platform: 'mac', browserClaims: 'mac' },
-    aliasBindings: [{ mod: true, key: '4', platform: 'other', browserClaims: 'other' }],
+    defaultBinding: { mod: true, shift: false, key: '4', platform: 'mac', browserClaims: 'mac' },
+    aliasBindings: [{ mod: true, shift: false, key: '4', platform: 'other', browserClaims: 'other' }],
     allowInInput: true,
     external: true,
   },
@@ -426,9 +676,10 @@ const SHORTCUT_DEFS = [
     id: 'switch-window-5',
     label: markForTranslation('Go to window 5'),
     description: WINDOW_KEY_DESCRIPTION,
+    native: true,
     category: markForTranslation('Projects'),
-    defaultBinding: { mod: true, key: '5', platform: 'mac', browserClaims: 'mac' },
-    aliasBindings: [{ mod: true, key: '5', platform: 'other', browserClaims: 'other' }],
+    defaultBinding: { mod: true, shift: false, key: '5', platform: 'mac', browserClaims: 'mac' },
+    aliasBindings: [{ mod: true, shift: false, key: '5', platform: 'other', browserClaims: 'other' }],
     allowInInput: true,
     external: true,
   },
@@ -436,9 +687,10 @@ const SHORTCUT_DEFS = [
     id: 'switch-window-6',
     label: markForTranslation('Go to window 6'),
     description: WINDOW_KEY_DESCRIPTION,
+    native: true,
     category: markForTranslation('Projects'),
-    defaultBinding: { mod: true, key: '6', platform: 'mac', browserClaims: 'mac' },
-    aliasBindings: [{ mod: true, key: '6', platform: 'other', browserClaims: 'other' }],
+    defaultBinding: { mod: true, shift: false, key: '6', platform: 'mac', browserClaims: 'mac' },
+    aliasBindings: [{ mod: true, shift: false, key: '6', platform: 'other', browserClaims: 'other' }],
     allowInInput: true,
     external: true,
   },
@@ -446,9 +698,10 @@ const SHORTCUT_DEFS = [
     id: 'switch-window-7',
     label: markForTranslation('Go to window 7'),
     description: WINDOW_KEY_DESCRIPTION,
+    native: true,
     category: markForTranslation('Projects'),
-    defaultBinding: { mod: true, key: '7', platform: 'mac', browserClaims: 'mac' },
-    aliasBindings: [{ mod: true, key: '7', platform: 'other', browserClaims: 'other' }],
+    defaultBinding: { mod: true, shift: false, key: '7', platform: 'mac', browserClaims: 'mac' },
+    aliasBindings: [{ mod: true, shift: false, key: '7', platform: 'other', browserClaims: 'other' }],
     allowInInput: true,
     external: true,
   },
@@ -456,9 +709,10 @@ const SHORTCUT_DEFS = [
     id: 'switch-window-8',
     label: markForTranslation('Go to window 8'),
     description: WINDOW_KEY_DESCRIPTION,
+    native: true,
     category: markForTranslation('Projects'),
-    defaultBinding: { mod: true, key: '8', platform: 'mac', browserClaims: 'mac' },
-    aliasBindings: [{ mod: true, key: '8', platform: 'other', browserClaims: 'other' }],
+    defaultBinding: { mod: true, shift: false, key: '8', platform: 'mac', browserClaims: 'mac' },
+    aliasBindings: [{ mod: true, shift: false, key: '8', platform: 'other', browserClaims: 'other' }],
     allowInInput: true,
     external: true,
   },
@@ -466,9 +720,10 @@ const SHORTCUT_DEFS = [
     id: 'switch-window-9',
     label: markForTranslation('Go to window 9'),
     description: WINDOW_KEY_DESCRIPTION,
+    native: true,
     category: markForTranslation('Projects'),
-    defaultBinding: { mod: true, key: '9', platform: 'mac', browserClaims: 'mac' },
-    aliasBindings: [{ mod: true, key: '9', platform: 'other', browserClaims: 'other' }],
+    defaultBinding: { mod: true, shift: false, key: '9', platform: 'mac', browserClaims: 'mac' },
+    aliasBindings: [{ mod: true, shift: false, key: '9', platform: 'other', browserClaims: 'other' }],
     allowInInput: true,
     external: true,
   },
@@ -490,6 +745,8 @@ const SHORTCUT_DEFS = [
     // meaning, so it is safe to bind app-wide rather than per-surface.
     aliasBindings: [{ alt: true, key: 'n' }],
     allowInInput: true,
+    // Session ▸ New Conversation on macOS.
+    nativeMenu: true,
   },
   {
     id: 'new-window',
@@ -500,6 +757,21 @@ const SHORTCUT_DEFS = [
     defaultBinding: { mod: true, shift: true, key: 'n' },
     allowInInput: true,
     scope: 'window',
+    // Session ▸ New Window on macOS.
+    nativeMenu: true,
+  },
+  {
+    id: 'open-session',
+    label: markForTranslation('Open or connect to a session'),
+    description: markForTranslation('Open a project folder, or connect to a server on another computer.'),
+    category: markForTranslation('Projects'),
+    // ⌘O / Ctrl+O, every platform's Open. shift:false leaves ⇧⌘O free (an
+    // omitted shift is tolerant, see eventMatchesBinding).
+    defaultBinding: { mod: true, shift: false, key: 'o' },
+    allowInInput: true,
+    scope: 'window',
+    // Session ▸ Open… on macOS.
+    nativeMenu: true,
   },
   {
     id: 'quit',
@@ -566,14 +838,14 @@ const SHORTCUT_DEFS = [
     // before the page sees it and re-raises it as `juggler:recent-tab` for the
     // switcher (recent-tab-switcher.js), which ends the gesture on the Control
     // key's own keyup; a browser keeps the key for its own tabs, hence
-    // `browserClaims` on both. On macOS the key is the Control key, which a
-    // binding cannot say (`mod` is ⌘ there), so the listing spells it out — and
-    // since that leaves a bare Tab as the binding, `external` keeps the
-    // dispatcher from ever matching it.
-    defaultBinding: { key: 'Tab', displayKey: '⌃⇥', platform: 'mac', browserClaims: 'mac' },
+    // `browserClaims` on both. On macOS the key is the Control key itself.
+    defaultBinding: { ctrl: true, key: 'Tab', platform: 'mac', browserClaims: 'mac' },
     aliasBindings: [{ mod: true, key: 'Tab', platform: 'other', browserClaims: 'other' }],
     allowInInput: true,
     external: true,
+    hold: true,
+    reverseWithShift: true,
+    native: true,
   },
   {
     id: 'move-tab-up',
@@ -642,7 +914,9 @@ const SHORTCUT_DEFS = [
     label: markForTranslation('Toggle file edit permission'),
     description: markForTranslation('Allow or ask-before file edits for the current conversation.'),
     category: markForTranslation('Conversations'),
-    defaultBinding: { mod: true, key: 'e' },
+    // shift:false leaves ⇧⌘E to the Project files pin (an omitted shift is
+    // tolerant, see eventMatchesBinding).
+    defaultBinding: { mod: true, shift: false, key: 'e' },
     allowInInput: true,
   },
   {
@@ -674,6 +948,7 @@ const SHORTCUT_DEFS = [
     defaultBinding: { shift: true, key: 'Escape' },
     allowInInput: true,
     external: true,
+    fixed: true,
   },
   {
     // The id is the persistence key for a rebinding, so it stays as it is even
@@ -767,6 +1042,8 @@ const SHORTCUT_DEFS = [
     defaultBinding: { mod: true, key: '=', displayKey: '+' },
     allowInInput: true,
     scope: 'app',
+    // View ▸ Zoom In on macOS.
+    nativeMenu: true,
   },
   {
     id: 'zoom-out',
@@ -776,6 +1053,8 @@ const SHORTCUT_DEFS = [
     defaultBinding: { mod: true, key: '-', displayKey: '−' },
     allowInInput: true,
     scope: 'app',
+    // View ▸ Zoom Out on macOS.
+    nativeMenu: true,
   },
   {
     id: 'toggle-tool-grouping',
@@ -875,6 +1154,7 @@ const SHORTCUT_DEFS = [
     category: markForTranslation('Conversations'),
     defaultBinding: { shift: true, key: 'Tab' },
     external: true,
+    hold: true,
   },
   {
     id: 'cycle-model',
@@ -890,6 +1170,7 @@ const SHORTCUT_DEFS = [
     defaultBinding: { mod: true, alt: true, shift: false, key: 'm' },
     allowInInput: true,
     external: true,
+    hold: true,
   },
   {
     id: 'cycle-thinking',
@@ -901,6 +1182,7 @@ const SHORTCUT_DEFS = [
     defaultBinding: { mod: true, alt: true, key: 't' },
     allowInInput: true,
     external: true,
+    hold: true,
   },
   {
     id: 'open-model-picker',
@@ -948,6 +1230,34 @@ const SHORTCUT_DEFS = [
     external: true,
   },
 ];
+
+/**
+ * The keys the board's pin types ship with, by item-type id. Every type the
+ * board can add has a command `pin:<type id>` (its pinboard defines them,
+ * components/pinboard-shell.js); these are the few that ship bound, and the
+ * rest — an extension's types included — wait for the user to give them a key.
+ * Kept here with the rest of the shipped keys, so the table's rules see them.
+ * @type {Record<string, KeyBinding>}
+ */
+export const PIN_COMMAND_KEYS = {
+  // ⇧⌘G / Ctrl+Shift+G, the editors' source-control key. ⌘G is find next, and
+  // the find bar keeps ⇧⌘G for find previous while it has focus.
+  git: { mod: true, shift: true, key: 'g' },
+  // ⇧⌘E / Ctrl+Shift+E, the editors' file explorer key.
+  'project-files': { mod: true, shift: true, key: 'e' },
+  // ⌃` on every platform, the editors' terminal key. ⌘` is the Mac's next
+  // window of the app, so it is the Control key there too.
+  terminal: { ctrl: true, key: '`' },
+};
+
+/**
+ * The command id that opens a pin type's pin.
+ * @param {string} typeId - The item-type id.
+ * @returns {string} Its command id.
+ */
+export function pinCommandId(typeId) {
+  return `pin:${typeId}`;
+}
 
 /**
  * How long an `allowInInput: 'empty'` command stays out of the way after its own
@@ -1009,11 +1319,12 @@ class KeyShortcutManager {
     /** @type {Map<string, ShortcutDef>} @private */
     this._defs = new Map(SHORTCUT_DEFS.map((d) => [d.id, d]));
     /**
-     * Future user overrides (id → binding). Empty today; {@link getBinding}
-     * already prefers it, so making shortcuts customisable is a localized change.
-     * @type {Map<string, KeyBinding>} @private
+     * The user's keys, per platform family. See {@link ShortcutOverrides}.
+     * @type {ShortcutOverrides} @private
      */
-    this._overrides = new Map();
+    this._overlay = { mac: {}, other: {} };
+    /** @type {Set<function(): void>} @private */
+    this._changeListeners = new Set();
     /** @type {Map<string, function(KeyboardEvent): (boolean|undefined)>} @private */
     this._handlers = new Map();
     /**
@@ -1170,6 +1481,24 @@ class KeyShortcutManager {
   }
 
   /**
+   * The commands the shortcut editor lists, grouped like {@link byCategory}:
+   * every one that ships a key on the target platform and surface, every one the
+   * user has given keys or unbound there, and every command defined at run time
+   * (which may ship unbound). A command only the desktop app dispatches is left
+   * out of a browser tab's listing.
+   * @param {boolean} [mac] - Which platform; defaults to the running one.
+   * @param {boolean} [nativeHost] - True for a desktop-app window, false for a
+   *   browser tab; defaults to this page.
+   * @returns {Array<{category: string, shortcuts: ShortcutDef[]}>} Groups in declaration order.
+   */
+  byCategoryForEditor(mac = isMac(), nativeHost = hasNativeHost()) {
+    const defs = [...this._defs.values()].filter((d) => !(d.native && !nativeHost)
+      && (d.group !== undefined || this.isCustomised(d.id, mac)
+        || this.defaultBindings(d.id, mac, nativeHost).length > 0));
+    return this._groupByCategory(defs);
+  }
+
+  /**
    * Group a definition list by category, preserving declaration order.
    * @param {ShortcutDef[]} defs
    * @returns {Array<{category: string, shortcuts: ShortcutDef[]}>} Groups in order.
@@ -1188,10 +1517,10 @@ class KeyShortcutManager {
 
   /**
    * The binding a command is *advertised* by — the one tooltips, tips and the
-   * lead keycap show. A user override if one exists (future), else the first
-   * shipped key that exists on this platform, so a command whose primary chord is
-   * macOS-only advertises its cross-platform key elsewhere instead of a chord
-   * that does nothing.
+   * lead keycap show. The user's first key if they chose their own, else the
+   * first shipped key that exists on this platform, so a command whose primary
+   * chord is macOS-only advertises its cross-platform key elsewhere instead of a
+   * chord that does nothing.
    * @param {string} id
    * @returns {KeyBinding|null} The advertised binding, or null when the command has no key here.
    */
@@ -1203,9 +1532,10 @@ class KeyShortcutManager {
    * Every key that triggers a command on a platform: its default binding followed
    * by any shipped aliases, minus those bound on the other platform only. This is
    * what the dispatcher matches against — {@link getBinding} stays the single
-   * binding a command is advertised by. A user override replaces the command's
-   * keys outright, so an overridden command has no aliases and no platform
-   * filtering: the key the user chose is the key the command answers to.
+   * binding a command is advertised by. The user's keys for this platform
+   * family replace the command's outright, so a customised command has no
+   * aliases and no platform filtering: the keys the user chose are the keys the
+   * command answers to.
    * @param {string} id
    * @param {boolean} [mac] - Which platform to ask about; defaults to the running one.
    * @param {boolean} [nativeHost] - True to ask about a desktop-app window, false
@@ -1213,21 +1543,198 @@ class KeyShortcutManager {
    * @returns {KeyBinding[]} All triggering bindings, or [] if the id is unknown.
    */
   getBindings(id, mac = isMac(), nativeHost = hasNativeHost()) {
-    if (this._overrides.has(id)) return [/** @type {KeyBinding} */ (this._overrides.get(id))];
     const def = this._defs.get(id);
     if (!def) return [];
-    return [def.defaultBinding, ...(def.aliasBindings ?? [])].filter((b) => bindingShipsOn(b, mac, nativeHost));
+    // Only the desktop app dispatches it; a browser tab has nothing to bind.
+    if (def.native && !nativeHost) return [];
+    const own = def.fixed ? undefined : this._overlay[familyOf(mac)][id];
+    if (own) return own.map((b) => ({ ...b }));
+    return this.defaultBindings(id, mac, nativeHost);
   }
 
   /**
-   * Set a user override for a command's binding. Not yet wired to any UI or
-   * persistence — present so the customisation seam exists in exactly one place.
+   * The keys a command ships with on a platform — what {@link getBindings}
+   * answers when the user has not chosen their own, and what a reset restores.
    * @param {string} id
-   * @param {KeyBinding|null} binding - null clears the override (revert to default).
+   * @param {boolean} [mac] - Which platform to ask about; defaults to the running one.
+   * @param {boolean} [nativeHost] - True to ask about a desktop-app window, false
+   *   about a browser tab; defaults to this page.
+   * @returns {KeyBinding[]} The shipped keys there; [] for an unknown id or one shipped unbound.
    */
-  setBinding(id, binding) {
-    if (binding) this._overrides.set(id, binding);
-    else this._overrides.delete(id);
+  defaultBindings(id, mac = isMac(), nativeHost = hasNativeHost()) {
+    const def = this._defs.get(id);
+    if (!def) return [];
+    const shipped = def.defaultBinding ? [def.defaultBinding, ...(def.aliasBindings ?? [])] : [...(def.aliasBindings ?? [])];
+    return shipped.filter((b) => bindingShipsOn(b, mac, nativeHost));
+  }
+
+  /**
+   * Give a command the user's own keys on a platform family, or take them away.
+   * @param {string} id
+   * @param {KeyBinding[]|null} bindings - The keys; an empty list leaves the
+   *   command unbound, and null restores its shipped keys.
+   * @param {boolean} [mac] - Which family; defaults to the running platform's.
+   */
+  setBindings(id, bindings, mac = isMac()) {
+    const half = this._overlay[familyOf(mac)];
+    if (bindings === null) {
+      delete half[id];
+    } else {
+      const clean = bindings.slice(0, MAX_KEYS_PER_COMMAND).map(sanitizeBinding).filter(Boolean);
+      half[id] = /** @type {KeyBinding[]} */ (clean);
+    }
+    this._notifyChange();
+  }
+
+  /**
+   * Define a family of commands at run time, replacing whatever that family
+   * defined before: the pinboard's "Open <pin type>" commands, which follow the
+   * item types the enabled extensions provide. A definition whose id is the
+   * table's, or another family's, is ignored, so a family cannot take a command
+   * over. The user's keys for a command that goes are kept, and are in force
+   * again if it comes back. An empty list removes the family.
+   * @param {string} group - The family.
+   * @param {ShortcutDef[]} defs - Its commands.
+   */
+  setDynamicCommands(group, defs) {
+    for (const [id, def] of [...this._defs]) {
+      if (def.group !== group) continue;
+      this._defs.delete(id);
+      this._handlers.delete(id);
+    }
+    for (const def of defs) {
+      if (this._defs.has(def.id)) continue;
+      this._defs.set(def.id, { ...def, group });
+    }
+    this._notifyChange();
+  }
+
+  /**
+   * A command's label in the UI language.
+   * @param {string} id
+   * @returns {string} Its label, or the id if unknown.
+   */
+  labelText(id) {
+    const def = this._defs.get(id);
+    if (!def) return id;
+    return def.localizedLabel ? def.localizedLabel() : t(def.label);
+  }
+
+  /**
+   * A command's description in the UI language.
+   * @param {string} id
+   * @returns {string} Its description, or '' if unknown.
+   */
+  descriptionText(id) {
+    const def = this._defs.get(id);
+    if (!def) return '';
+    return def.localizedDescription ? def.localizedDescription() : t(def.description);
+  }
+
+  /**
+   * The keys in force, in a desktop window, for every command the desktop app
+   * applies itself: the ones it dispatches natively and the ones its macOS menu
+   * carries. What a page hands the app, so moving or freeing one of those keys
+   * here moves or frees it there. A menu command is handed its first key only:
+   * a menu item has one accelerator, and the rest are the page's (Alt+N, which
+   * stands in for a browser's withheld ⌘N, is never the menu's).
+   * @param {boolean} [mac] - Which platform; defaults to the running one.
+   * @returns {Record<string, KeyBinding[]>} Command id → its keys there.
+   */
+  nativeBindings(mac = isMac()) {
+    /** @type {Record<string, KeyBinding[]>} */
+    const table = {};
+    for (const def of this._defs.values()) {
+      if (!def.native && !def.nativeMenu) continue;
+      const keys = this.getBindings(def.id, mac, true);
+      table[def.id] = def.native ? keys : keys.slice(0, 1);
+    }
+    return table;
+  }
+
+  /**
+   * Whether the user chose a command's keys on a platform family (an unbound
+   * command included).
+   * @param {string} id
+   * @param {boolean} [mac] - Which family; defaults to the running platform's.
+   * @returns {boolean} True when the command's keys there are the user's.
+   */
+  isCustomised(id, mac = isMac()) {
+    return Object.hasOwn(this._overlay[familyOf(mac)], id);
+  }
+
+  /**
+   * The user's keys as plain data, for storage: a copy, never the live overlay.
+   * @returns {ShortcutOverrides} Both families' halves.
+   */
+  overrides() {
+    return JSON.parse(JSON.stringify(this._overlay));
+  }
+
+  /**
+   * Adopt a stored set of the user's keys, replacing whatever was in force.
+   * Malformed entries are dropped; anything not an object is read as none.
+   * @param {unknown} stored - A {@link ShortcutOverrides}, as stored.
+   */
+  replaceOverrides(stored) {
+    const raw = stored && typeof stored === 'object' ? /** @type {Record<string, unknown>} */ (stored) : {};
+    this._overlay = { mac: sanitizeHalf(raw.mac), other: sanitizeHalf(raw.other) };
+    this._notifyChange();
+  }
+
+  /**
+   * Hear every change to the keys in force, to redraw what shows them.
+   * @param {function(): void} listener
+   * @returns {function(): void} Unsubscribes.
+   */
+  onChange(listener) {
+    this._changeListeners.add(listener);
+    return () => { this._changeListeners.delete(listener); };
+  }
+
+  /**
+   * Tell every listener the keys changed. One throwing listener does not keep
+   * the change from the rest.
+   * @private
+   */
+  _notifyChange() {
+    for (const listener of [...this._changeListeners]) {
+      try {
+        listener();
+      } catch (err) {
+        console.error('[KeyShortcutManager] change listener threw', err);
+      }
+    }
+  }
+
+  /**
+   * Whether a key may be given to a command, and what it would collide with:
+   * the shortcut editor's one question. A conflict is any other command that
+   * one press would also fire, by the keys in force on that platform and
+   * surface; scope is not consulted, so two commands never share a key.
+   * @param {string} id - The command the key is for.
+   * @param {KeyBinding} binding - The key.
+   * @param {{mac?: boolean, nativeHost?: boolean}} [where] - The platform and
+   *   surface to judge for; the running ones by default.
+   * @returns {BindingVerdict} The verdict.
+   */
+  validateBinding(id, binding, { mac = isMac(), nativeHost = hasNativeHost() } = {}) {
+    const family = familyOf(mac);
+    /** @type {BindingRefusal|null} */
+    let refusal = null;
+    if (OS_RESERVED[family].some((reserved) => bindingsOverlap(reserved, binding, mac))) {
+      refusal = 'os-reserved';
+    } else if (isTypingKey(binding)) {
+      refusal = 'bare-key';
+    } else if (this._defs.get(id)?.hold && !(binding.mod || binding.ctrl || binding.alt || binding.shift)) {
+      refusal = 'needs-held-modifier';
+    } else if (this._defs.get(id)?.reverseWithShift && binding.shift) {
+      refusal = 'shift-reverses';
+    }
+    const conflicts = [...this._defs.keys()].filter((other) => other !== id
+      && this.getBindings(other, mac, nativeHost).some((b) => bindingsOverlap(b, binding, mac)));
+    const browserClaimed = !nativeHost && BROWSER_CLAIMED[family].some((claimed) => bindingsOverlap(claimed, binding, mac));
+    return { refusal, conflicts, browserClaimed };
   }
 
   /**
@@ -1407,11 +1914,14 @@ export function shortcutMatches(id, e) {
 /**
  * The live key map as plain data for one platform: each category in declaration
  * order, each command with every key it answers to there, already formatted for
- * that platform. Only commands bound on that platform are listed (see
- * {@link KeyShortcutManager#byCategoryForPlatform}). This is the read-only view
- * the extension SDK exposes as `juggler/ui`'s `shortcutTableForPlatform`.
+ * that platform — the user's own keys where they chose them. Only commands bound
+ * on that platform are listed (see
+ * {@link KeyShortcutManager#byCategoryForPlatform}). `label` and `description`
+ * are English source text; `labelText` and `descriptionText` are the same in
+ * the UI language, for a reader to draw. This is the read-only view the
+ * extension SDK exposes as `juggler/ui`'s `shortcutTableForPlatform`.
  * @param {boolean} mac - True for macOS glyphs, false for Ctrl+ style
- * @returns {Array<{category: string, shortcuts: Array<{id: string, label: string, description: string, keys: string[]}>}>} The table
+ * @returns {Array<{category: string, shortcuts: Array<{id: string, label: string, description: string, labelText: string, descriptionText: string, keys: string[], customised: boolean}>}>} The table
  */
 export function shortcutTableForPlatform(mac) {
   return keyShortcutManager.byCategoryForPlatform(mac).map((group) => ({
@@ -1420,7 +1930,21 @@ export function shortcutTableForPlatform(mac) {
       id: def.id,
       label: def.label,
       description: def.description,
+      labelText: keyShortcutManager.labelText(def.id),
+      descriptionText: keyShortcutManager.descriptionText(def.id),
       keys: keyShortcutManager.getBindings(def.id, mac).map((binding) => formatBindingForPlatform(binding, mac)),
+      customised: keyShortcutManager.isCustomised(def.id, mac) && !def.fixed,
     })),
   }));
+}
+
+/**
+ * Hear every change to the keys in force — the user's own, or the commands
+ * listed — to redraw what shows them. Exposed to extensions as `juggler/ui`'s
+ * `onShortcutsChanged`.
+ * @param {function(): void} listener
+ * @returns {function(): void} Unsubscribes.
+ */
+export function onShortcutsChanged(listener) {
+  return keyShortcutManager.onChange(listener);
 }

@@ -352,8 +352,17 @@ machine the server runs on.
 
 ## Keyboard shortcuts
 
-Listed in Settings → Keyboard shortcuts, where what Enter and Escape do can be changed;
-the other bindings are fixed. Current bindings for this platform:
+Listed in Settings → Keyboard shortcuts, where every binding can be changed (click a command's
+keys, then press the new ones in the dialog that opens; a key another command has can be taken
+from it; the dialog also removes a binding or restores the original, and Reset all restores
+every one), along with what Enter and Escape do. Bindings belong to the computer, not the project: in
+the desktop app a change reaches every window on that computer (a window showing another
+computer's sessions shows them read-only), and a browser keeps its own. Keys the operating
+system takes (⌘Q, Alt+F4) and plain typing keys are refused; Shift+Escape (Pause) is fixed.
+Every pinboard item type also has an Open command there (Open Git, Open Terminal...), which
+shows that pin or adds it: Git (⇧⌘G / Ctrl+Shift+G), Project files (⇧⌘E / Ctrl+Shift+E) and
+Terminal (Ctrl+\` on every platform) ship with keys, every other type unbound. This tool sees
+only the shipped bindings, not one user's changes. Shipped bindings for this platform:
 
 {{KEYBOARD_SHORTCUTS}}
 

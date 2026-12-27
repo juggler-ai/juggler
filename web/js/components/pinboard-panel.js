@@ -1068,15 +1068,46 @@ class PinboardPanel extends JugglerElement {
   }
 
   /**
+   * A pin type's key (pin-commands.js): show the board's pin of that type if it
+   * has one — the first, for a type that may have several, since the key is for
+   * getting back to it — or else add one as the picker would, and put the keys
+   * in it. Declines a type that is not enabled, or that cannot be added here
+   * (`canAdd`), leaving the key to whatever else wants it.
+   * @param {string} typeId - The item-type id.
+   * @returns {boolean} True when the key was the board's.
+   */
+  openType(typeId) {
+    const type = pinboardItemRegistry.getType(typeId);
+    if (!type) return false;
+    const existing = pinboardStore.get().find((pin) => pin.type === typeId);
+    if (existing) {
+      pinboardView.reveal(existing.id);
+      this.focusInto();
+      return true;
+    }
+    try {
+      if (type.canAdd(this._activeContext()) !== true) return false;
+    } catch (err) {
+      console.error(`[Pinboard] Item type "${typeId}" failed to answer canAdd:`, err);
+      return false;
+    }
+    void this._add(typeId).then((pin) => {
+      if (pin) this.focusInto();
+    });
+    return true;
+  }
+
+  /**
    * Add a pin of a type, giving the item type its chance to ask for a config
    * first. A picker the user backed out of is not an error.
    * @param {string} typeId - The chosen item-type id.
-   * @returns {Promise<void>}
+   * @returns {Promise<import('../services/pinboard-store.js').Pin|null>} The pin
+   *   added or shown, or null.
    * @private
    */
   async _add(typeId) {
     const type = pinboardItemRegistry.getType(typeId);
-    if (!type) return;
+    if (!type) return null;
     /** @type {Record<string, any>|null} */
     let config = {};
     const abort = new AbortController();
@@ -1084,10 +1115,10 @@ class PinboardPanel extends JugglerElement {
       config = await type.configure({ active: this._activeContext(), signal: abort.signal });
     } catch (err) {
       pinboardView.setStatus(t("Couldn't add that pin. {error}", { error: extractErrorMessage(err) }));
-      return;
+      return null;
     }
-    if (config === null) return;
-    await pinboardView.add(typeId, config);
+    if (config === null) return null;
+    return pinboardView.add(typeId, config);
   }
 }
 

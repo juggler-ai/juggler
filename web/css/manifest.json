@@ -730,7 +730,8 @@
 			"owns": [
 				"--settings-*",
 				"account-add-dialog",
-				"settings-panel"
+				"settings-panel",
+				"shortcut-capture-dialog"
 			]
 		},
 		{

@@ -794,11 +794,16 @@ func installAppMenu(app *application.App, win *application.WebviewWindow, devMod
 	// the desktop app's menu does (menuEventJS, cmd/juggler-app/menu.go), so a
 	// surface's capture listener on the window runs ahead of the page's own.
 	sessionMenu := menu.AddSubmenu("Session")
-	sessionMenu.Add("Open...").
-		SetAccelerator("CmdOrCtrl+o").
+	open := sessionMenu.Add("Open...").
 		OnClick(func(_ *application.Context) {
 			win.ExecJS("document.dispatchEvent(new CustomEvent('juggler:open-project',{bubbles:true}))")
 		})
+	// The page binds ⌘O itself (key-shortcut-manager.js open-session); only
+	// macOS, whose menu accelerator preempts the page's keydown, gives the item
+	// the key, as the desktop app's menu does (pageKey, cmd/juggler-app/menu.go).
+	if runtime.GOOS == "darwin" {
+		open.SetAccelerator("CmdOrCtrl+o")
+	}
 	sessionMenu.AddSeparator()
 	sessionMenu.AddRole(application.CloseWindow)
 

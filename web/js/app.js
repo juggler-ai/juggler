@@ -89,6 +89,7 @@ import { appHelpGuide } from './services/guidance/help-guide.js';
 import { updateWindowTitle } from './utils/window-title.js';
 import { initAttention } from './utils/attention-manager.js';
 import { watchTurnsForEscape, provideEscapeApp } from './services/escape-behaviour.js';
+import { startShortcutStore } from './services/shortcut-store.js';
 import { provideAppSession } from './utils/app-session.js';
 import { initViewportFit } from './utils/viewport-fit.js';
 import { installPressFeedback } from './utils/press-feedback.js';
@@ -1309,6 +1310,10 @@ class JugglerApp {
     }
   }
 }
+
+// The user's keyboard shortcuts, in force before the first keypress can reach
+// the shortcut table.
+startShortcutStore();
 
 // Initialize app when script loads
 const app = new JugglerApp();

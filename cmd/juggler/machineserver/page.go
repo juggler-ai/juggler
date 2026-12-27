@@ -372,11 +372,15 @@ const embedVersion = 1
 //   - 1: a page moves its own window to a session (/s/<id>/).
 //   - 2: a page asks the app to show a session (attach), its server's page
 //     (server-page) and the project it last showed (reopen).
+//   - 3: the app keeps the computer's keyboard shortcuts: a page reads them
+//     (shortcuts), saves them (save-shortcuts) and reports the keys the app
+//     dispatches itself (native-shortcuts). A page on an older app keeps them
+//     itself, so this needs no newer MinAppWindowProtocol.
 //
 // Bump it whenever a page starts relying on an action an older app lacks, and
 // with it WINDOW_PROTOCOL in web/sdk/lib/window-control.js, the page's copy
 // (TestWindowProtocolMatchesThePage).
-const WindowProtocol = 2
+const WindowProtocol = 3
 
 // MinAppWindowProtocol is the oldest app protocol this server's pages work
 // with. An app below it shows its window on this server as a stand-in saying

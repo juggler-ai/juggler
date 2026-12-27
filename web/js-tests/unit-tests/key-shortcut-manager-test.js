@@ -494,20 +494,6 @@ export async function runTests(_ctx) {
     assert(keyShortcutManager.getBindings('does-not-exist').length === 0, 'unknown id has no bindings');
   });
 
-  await run('a user override replaces a command\u2019s keys, aliases included', () => {
-    keyShortcutManager.setBinding('new-conversation', { mod: true, key: 'k' });
-    try {
-      const bindings = keyShortcutManager.getBindings('new-conversation');
-      assert(bindings.length === 1, 'an overridden command answers only to the chosen key');
-      assert(eventMatchesBinding(bindings[0], evt({ ...modProp, key: 'k' })), 'the override matches');
-      assert(!bindings.some((b) => eventMatchesBinding(b, evt({ altKey: true, key: 'n' }))),
-        'the shipped alias is gone once the user picks their own key');
-    } finally {
-      keyShortcutManager.setBinding('new-conversation', null);
-    }
-    assert(keyShortcutManager.getBindings('new-conversation').length === 2, 'clearing restores the defaults');
-  });
-
   // ── Display formatting (platform-correct) ───────────────────────────
   await run('formatBinding renders platform-correct labels', () => {
     assert(keyShortcutManager.formatBinding('undo') === (mac ? '⌘Z' : 'Ctrl+Z'),
@@ -541,19 +527,6 @@ export async function runTests(_ctx) {
     // And it agrees with the navigator-based instance method on this host.
     assert(formatBindingForPlatform(redo, mac) === keyShortcutManager.formatBinding('redo'),
       'explicit-platform formatter should match formatBinding on this host');
-  });
-
-  // ── Customisation override seam ─────────────────────────────────────
-  await run('setBinding overrides and reverts the effective binding', () => {
-    const original = keyShortcutManager.getBinding('undo');
-    try {
-      keyShortcutManager.setBinding('undo', { mod: true, key: 'y' });
-      assert(keyShortcutManager.getBinding('undo').key === 'y', 'override should take effect');
-      assert(keyShortcutManager.formatBinding('undo') === (mac ? '⌘Y' : 'Ctrl+Y'), 'display reflects override');
-    } finally {
-      keyShortcutManager.setBinding('undo', null);
-    }
-    assert(keyShortcutManager.getBinding('undo').key === original.key, 'clearing reverts to default');
   });
 
   // ── register() guards (no real handler mutation) ────────────────────
@@ -969,6 +942,303 @@ export async function runTests(_ctx) {
       }
     });
   });
+
+  // ── Custom bindings ─────────────────────────────────────────────────
+  // The user's keys are kept per platform family, because one stored set can
+  // be read on a Mac and a Windows machine (a remote viewer starts from the
+  // server machine's). Every case puts the overrides back as it found them.
+  const mgr = /** @type {any} */ (keyShortcutManager);
+  /**
+   * Run a body with the custom bindings cleared, restoring them afterwards.
+   * @param {() => (void|Promise<void>)} fn
+   * @returns {Promise<void>} Resolves once the body ran and the overrides are back.
+   */
+  const withOverrides = async (fn) => {
+    const saved = mgr.overrides();
+    mgr.replaceOverrides({});
+    try {
+      await fn();
+    } finally {
+      mgr.replaceOverrides(saved);
+    }
+  };
+
+  await run('a custom binding replaces a command\u2019s keys on its own platform family only', () => withOverrides(() => {
+    mgr.setBindings('new-conversation', [{ mod: true, key: 'k' }], mac);
+    const bindings = keyShortcutManager.getBindings('new-conversation');
+    assert(bindings.length === 1, 'a customised command answers only to the chosen key');
+    assert(eventMatchesBinding(bindings[0], evt({ ...modProp, key: 'k' })), 'the custom key matches');
+    assert(!bindings.some((b) => eventMatchesBinding(b, evt({ altKey: true, key: 'n' }))),
+      'the shipped alias is gone once the user picks their own key');
+    assert(mgr.isCustomised('new-conversation', mac) && !mgr.isCustomised('new-conversation', !mac),
+      'the custom key belongs to this platform family alone');
+    assert(keyShortcutManager.getBindings('new-conversation', !mac).length === 2,
+      'the other family keeps the shipped keys');
+    mgr.setBindings('new-conversation', null, mac);
+    assert(keyShortcutManager.getBindings('new-conversation').length === 2, 'a reset restores the defaults');
+    assert(!mgr.isCustomised('new-conversation', mac), 'and the command is no longer customised');
+  }));
+
+  await run('an empty key list unbinds a command', () => withOverrides(() => {
+    mgr.setBindings('undo', [], mac);
+    assert(keyShortcutManager.getBindings('undo').length === 0, 'an unbound command has no keys');
+    assert(keyShortcutManager.getBinding('undo') === null, 'nor an advertised one');
+    assert(keyShortcutManager.formatBinding('undo') === '', 'and formats to nothing');
+    assert(mgr.isCustomised('undo', mac), 'unbinding is a customisation');
+  }));
+
+  await run('replaceOverrides adopts a stored set, reading each family\u2019s own half', () => withOverrides(() => {
+    mgr.replaceOverrides({ mac: { undo: [{ mod: true, key: 'y' }] }, other: { undo: [{ mod: true, key: 'u' }] } });
+    assert(keyShortcutManager.getBinding('undo').key === (mac ? 'y' : 'u'), 'this family\u2019s half is read');
+    assert(keyShortcutManager.getBindings('undo', !mac)[0].key === (mac ? 'u' : 'y'), 'the other half is the other family\u2019s');
+    // A stored document is outside data: anything malformed is dropped, never thrown on.
+    mgr.replaceOverrides({ mac: 'junk', other: { undo: 'junk', redo: [{ key: 5 }], 'no-such-command': [{ mod: true, key: 'x' }] } });
+    assert(keyShortcutManager.getBinding('undo').key === 'z' && keyShortcutManager.getBinding('redo').key === 'z',
+      'malformed entries leave the defaults in place');
+    const kept = mgr.overrides().other['no-such-command'];
+    assert(kept?.length === 1 && kept[0].mod === true && kept[0].key === 'x',
+      `a key for a command this build lacks (an uninstalled pin type) is kept, so a reinstall finds it: ${JSON.stringify(kept)}`);
+  }));
+
+  await run('a custom binding reaches the dispatcher, and the old key stops', () => withOverrides(() => withStubs(['jump-to-attention'], (fired) => {
+    mgr.setBindings('jump-to-attention', [{ mod: true, alt: true, shift: false, key: 'j' }], mac);
+    pressKey({ ...modProp, key: 'j' });
+    assert(!fired.has('jump-to-attention'), 'the shipped key no longer fires the command');
+    const e = pressKey({ ...modProp, altKey: true, key: 'j', code: 'KeyJ' });
+    assert(fired.has('jump-to-attention') && e.defaultPrevented, 'the custom key fires it');
+  })));
+
+  await run('onChange hears every change, and stops hearing once unsubscribed', () => withOverrides(() => {
+    let heard = 0;
+    const off = mgr.onChange(() => { heard += 1; });
+    try {
+      mgr.setBindings('undo', [{ mod: true, key: 'y' }], mac);
+      mgr.setBindings('undo', null, mac);
+      mgr.replaceOverrides({});
+      assert(heard === 3, `heard ${heard} changes, want 3`);
+    } finally {
+      off();
+    }
+    mgr.setBindings('undo', [], mac);
+    assert(heard === 3, 'an unsubscribed listener is not called');
+  }));
+
+  // ⌃` opens the terminal on every platform, so a binding has to be able to say
+  // "the Control key" on a Mac, where `mod` is ⌘.
+  await run('ctrl is the Control key on every platform', () => {
+    const terminal = { ctrl: true, key: '`' };
+    assert(eventMatchesBinding(terminal, evt({ ctrlKey: true, key: '`', code: 'Backquote' })), 'Control+` matches');
+    assert(!eventMatchesBinding(terminal, evt({ metaKey: true, key: '`', code: 'Backquote' })), '⌘` / Meta+` does not');
+    assert(!eventMatchesBinding(terminal, evt({ key: '`', code: 'Backquote' })), 'a bare ` does not');
+    assert(formatBindingForPlatform(terminal, true) === '⌃`', `mac label: ${formatBindingForPlatform(terminal, true)}`);
+    assert(formatBindingForPlatform(terminal, false) === 'Ctrl+`', `non-mac label: ${formatBindingForPlatform(terminal, false)}`);
+    assert(formatBindingForPlatform({ mod: true, ctrl: true, key: 'f' }, false) === 'Ctrl+F',
+      'off macOS Ctrl is named once, however it was asked for');
+    assert(formatBindingForPlatform({ ctrl: true, alt: true, shift: true, key: 'f', mod: true }, true) === '⌃⌥⇧⌘F',
+      'Apple\u2019s modifier order');
+  });
+
+  await run('bindingFromEvent records the chord that was pressed', () => {
+    const fromEvent = /** @type {any} */ (shortcutModule).bindingFromEvent;
+    assert(typeof fromEvent === 'function', 'no bindingFromEvent export');
+    const g = fromEvent(evt({ ...modProp, shiftKey: true, key: 'G', code: 'KeyG' }));
+    assert(g && g.mod === true && g.shift === true && g.key === 'g' && !g.alt && !g.ctrl,
+      `Mod+Shift+G recorded as ${JSON.stringify(g)}`);
+    const plain = fromEvent(evt({ ...modProp, key: 'k', code: 'KeyK' }));
+    assert(plain.shift === false, 'Shift is pinned off when it was not held, so the twin chord stays free');
+    const optM = fromEvent(evt({ ...modProp, altKey: true, key: 'µ', code: 'KeyM' }));
+    assert(optM.key === 'm' && optM.alt === true, `the macOS Option glyph is recorded as its letter: ${JSON.stringify(optM)}`);
+    const tab = fromEvent(evt({ shiftKey: true, key: 'ISO_Left_Tab', code: 'Tab' }));
+    assert(tab.key === 'Tab', 'the Linux Shift+Tab keysym is recorded as Tab');
+    assert(fromEvent(evt({ shiftKey: true, key: 'Shift', code: 'ShiftLeft' })) === null, 'a modifier alone is no chord');
+    const ctrl = fromEvent(evt({ ctrlKey: true, key: '`', code: 'Backquote' }));
+    assert(mac ? (ctrl.ctrl === true && !ctrl.mod) : (ctrl.mod === true && !ctrl.ctrl),
+      `Control is ${mac ? 'its own key on macOS' : 'the command key off macOS'}: ${JSON.stringify(ctrl)}`);
+    if (!mac) {
+      assert(fromEvent(evt({ metaKey: true, key: 'k', code: 'KeyK' })) === null,
+        'the Windows key belongs to the system and is never recorded');
+    }
+  });
+
+  await run('validateBinding names the commands a key would collide with', () => withOverrides(() => {
+    const redoKey = { mod: true, shift: true, key: 'z' };
+    const v = mgr.validateBinding('undo', redoKey, { mac, nativeHost: false });
+    assert(v.refusal === null, `refused: ${v.refusal}`);
+    assert(JSON.stringify(v.conflicts) === '["redo"]', `conflicts: ${JSON.stringify(v.conflicts)}`);
+    assert(mgr.validateBinding('redo', redoKey, { mac, nativeHost: false }).conflicts.length === 0,
+      'a command never collides with itself');
+    // A Shift-tolerant key overlaps both its Shift-ed and plain twins.
+    const tolerant = mgr.validateBinding('undo', { mod: true, key: 'f' }, { mac, nativeHost: false }).conflicts;
+    assert(tolerant.includes('find-in-conversation') && tolerant.includes('search-project'),
+      `a Shift-tolerant Mod+F collides with both Find keys: ${JSON.stringify(tolerant)}`);
+    // Only the keys in force count: a key the user moved elsewhere frees its chord.
+    mgr.setBindings('redo', [{ mod: true, key: 'y' }], mac);
+    assert(mgr.validateBinding('undo', redoKey, { mac, nativeHost: false }).conflicts.length === 0,
+      'a chord its command no longer holds is free');
+  }));
+
+  await run('validateBinding refuses what the system or typing owns', () => {
+    const refusal = (/** @type {string} */ id, /** @type {any} */ b, m = mac) => mgr.validateBinding(id, b, { mac: m, nativeHost: true }).refusal;
+    assert(refusal('undo', { mod: true, shift: false, key: 'q' }, true) === 'os-reserved', '⌘Q is the Mac\u2019s Quit');
+    assert(refusal('undo', { mod: true, shift: false, key: 'w' }, true) === 'os-reserved', '⌘W is the Mac\u2019s Close');
+    assert(refusal('undo', { alt: true, shift: false, key: 'F4' }, false) === 'os-reserved', 'Alt+F4 closes a Windows window');
+    assert(refusal('undo', { alt: true, shift: false, key: 'Tab' }, false) === 'os-reserved', 'Alt+Tab switches apps');
+    assert(refusal('undo', { mod: true, shift: false, key: 'q' }, false) === null, 'Ctrl+Q is free off macOS');
+    assert(refusal('undo', { shift: false, key: 'g' }) === 'bare-key', 'a bare letter is typing');
+    assert(refusal('undo', { shift: true, key: 'G' }) === 'bare-key', 'and so is a Shift-ed one');
+    assert(refusal('undo', { shift: false, key: 'Enter' }) === 'bare-key', 'Enter belongs to the message box');
+    assert(refusal('undo', { shift: false, key: 'F6' }) === null, 'a bare function key is fine');
+    assert(refusal('cycle-model', { shift: false, key: 'F6' }) === 'needs-held-modifier',
+      'a hold-to-cycle command needs a modifier to hold');
+    assert(refusal('strategy-switch', { shift: true, key: 'Tab' }) === null, 'Shift is a modifier to hold');
+  });
+
+  await run('validateBinding warns of a key a browser keeps, in a browser only', () => {
+    const closeTab = { mod: true, shift: false, key: 'w' };
+    assert(mgr.validateBinding('undo', closeTab, { mac: false, nativeHost: false }).browserClaimed === true,
+      'a browser tab never sees Ctrl+W');
+    assert(mgr.validateBinding('undo', closeTab, { mac: false, nativeHost: true }).browserClaimed === false,
+      'the desktop app does');
+    assert(mgr.validateBinding('undo', { mod: true, alt: true, key: 'u' }, { mac: false, nativeHost: false }).browserClaimed === false,
+      'an ordinary chord is no browser\u2019s');
+  });
+
+  // ── The keys the desktop app dispatches itself ──────────────────────
+  // ⌘1–9 and ⌃Tab reach every window natively; the macOS menu carries New
+  // conversation, New window, Open… and zoom. The page hands the app the keys in
+  // force for each (nativeBindings), so moving one moves the app's too.
+  const windowIds = ['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((n) => `switch-window-${n}`);
+  const menuIds = ['open-session', 'new-conversation', 'new-window', 'zoom-in', 'zoom-out'];
+
+  await run('the app\u2019s own keys are listed in a desktop window only, custom or not', () => withOverrides(() => {
+    for (const id of [...windowIds, 'recent-tab']) {
+      const def = keyShortcutManager.all().find((d) => d.id === id);
+      assert(def?.native === true, `${id} is the app\u2019s to dispatch`);
+      mgr.setBindings(id, [{ mod: true, alt: true, shift: false, key: 'F9' }], mac);
+      assert(keyShortcutManager.getBindings(id, mac, false).length === 0, `${id} has a key in a browser tab`);
+      assert(keyShortcutManager.getBindings(id, mac, true)[0]?.key === 'F9', `${id}\u2019s custom key is lost in a desktop window`);
+    }
+    for (const id of menuIds) {
+      assert(keyShortcutManager.all().find((d) => d.id === id)?.nativeMenu === true, `${id} is carried by the macOS menu`);
+    }
+  }));
+
+  await run('nativeBindings hands the app the keys in force for every command it applies', () => withOverrides(() => {
+    mgr.setBindings('switch-window-1', [], mac);
+    mgr.setBindings('jump-to-attention', [{ mod: true, shift: false, key: '1' }], mac);
+    mgr.setBindings('new-conversation', [{ mod: true, shift: false, key: 'g' }], mac);
+    const table = mgr.nativeBindings(mac);
+    assert(JSON.stringify(Object.keys(table).sort()) === JSON.stringify([...windowIds, 'recent-tab', ...menuIds].sort()),
+      `the commands handed over: ${JSON.stringify(Object.keys(table))}`);
+    assert(table['switch-window-1'].length === 0, 'an unbound window key is handed over unbound, so the app frees ⌘1');
+    assert(table['switch-window-2'][0]?.key === '2', 'a shipped key is handed over as it is');
+    assert(table['new-conversation'].length === 1 && table['new-conversation'][0].key === 'g',
+      'the menu is handed the custom key, without the page-only Alt+N alias');
+    assert(!('jump-to-attention' in table), 'a page command is the page\u2019s, whatever key it has');
+  }));
+
+  await run('giving ⌘1 to a page command collides with window 1 only where the app has it', () => withOverrides(() => {
+    const modOne = { mod: true, shift: false, key: '1' };
+    const desk = mgr.validateBinding('jump-to-attention', modOne, { mac, nativeHost: true });
+    assert(JSON.stringify(desk.conflicts) === '["switch-window-1"]', `desktop conflicts: ${JSON.stringify(desk.conflicts)}`);
+    const tab = mgr.validateBinding('jump-to-attention', modOne, { mac, nativeHost: false });
+    assert(tab.conflicts.length === 0 && tab.browserClaimed, 'a browser tab has no window 1 key, and keeps ⌘1 for its own tabs');
+    // Once window 1 lets go of it, the page command dispatches it.
+    mgr.setBindings('switch-window-1', [], mac);
+    mgr.setBindings('jump-to-attention', [modOne], mac);
+    return withStubs(['jump-to-attention'], (fired) => {
+      const e = pressKey({ ...modProp, key: '1' });
+      assert(fired.has('jump-to-attention') && e.defaultPrevented, 'the page dispatches the freed key');
+    });
+  }));
+
+  await run('recent-tab keeps Shift for going back', () => {
+    const v = mgr.validateBinding('recent-tab', { ctrl: true, shift: true, key: 'Tab' }, { mac, nativeHost: true });
+    assert(v.refusal === 'shift-reverses', `a Shift-ed key for it: ${v.refusal}`);
+    assert(mgr.validateBinding('recent-tab', { alt: true, shift: false, key: 'F7' }, { mac, nativeHost: true }).refusal === null,
+      'any other held modifier will do');
+  });
+
+  await run('open-session is Mod+O, from anywhere, over any menu', () => {
+    const def = keyShortcutManager.all().find((d) => d.id === 'open-session');
+    assert(!!def && def.scope === 'window' && def.allowInInput === true, `open-session: ${JSON.stringify(def)}`);
+    const b = keyShortcutManager.getBinding('open-session');
+    assert(!!b && eventMatchesBinding(b, evt({ ...modProp, key: 'o' })), 'Mod+O opens a session');
+    assert(!eventMatchesBinding(b, evt({ ...modProp, shiftKey: true, key: 'O' })), 'Mod+Shift+O does not');
+  });
+
+  // ── Commands defined at run time ────────────────────────────────────
+  // Every pin type the board can add — an extension's included — has a command
+  // of its own, defined when the type registers rather than in the table.
+  const probeDef = (/** @type {string} */ id, /** @type {any} */ extra = {}) => ({
+    id, label: `Open ${id}`, description: 'A probe.', category: 'Pins', scope: 'window', allowInInput: true, ...extra,
+  });
+
+  await run('a family of commands defined at run time is listed, bound and dispatched', () => withOverrides(() => {
+    try {
+      mgr.setDynamicCommands('probe', [probeDef('pin:alpha', { defaultBinding: { mod: true, alt: true, shift: false, key: 'F8' } }), probeDef('pin:beta')]);
+      assert(keyShortcutManager.all().some((d) => d.id === 'pin:alpha'), 'the command is listed');
+      assert(keyShortcutManager.getBinding('pin:alpha')?.key === 'F8', 'its shipped key is in force');
+      assert(keyShortcutManager.getBindings('pin:beta').length === 0, 'a command may ship unbound');
+      return withStubs(['pin:alpha'], (fired) => {
+        pressKey({ ...modProp, altKey: true, key: 'F8' });
+        assert(fired.has('pin:alpha'), 'and its key dispatches it');
+      });
+    } finally {
+      mgr.setDynamicCommands('probe', []);
+    }
+  }));
+
+  await run('redefining a family replaces it, keeps the user\u2019s keys, and leaves the table alone', () => withOverrides(() => {
+    let heard = 0;
+    const off = mgr.onChange(() => { heard += 1; });
+    try {
+      mgr.setDynamicCommands('probe', [probeDef('pin:alpha'), probeDef('pin:beta')]);
+      mgr.setBindings('pin:beta', [{ mod: true, alt: true, shift: false, key: 'F7' }], mac);
+      mgr.setDynamicCommands('probe', [probeDef('pin:alpha'), probeDef('undo')]);
+      const ids = keyShortcutManager.all().map((d) => d.id);
+      assert(!ids.includes('pin:beta'), 'a command its family no longer names is gone');
+      assert(ids.filter((id) => id === 'undo').length === 1 && keyShortcutManager.getBinding('undo')?.key === 'z',
+        'a family cannot take over a command of the table');
+      assert(mgr.overrides()[mac ? 'mac' : 'other']['pin:beta']?.[0]?.key === 'F7',
+        'the key the user gave a command that went is kept, for when it comes back');
+      mgr.setDynamicCommands('probe', [probeDef('pin:alpha'), probeDef('pin:beta')]);
+      assert(keyShortcutManager.getBinding('pin:beta')?.key === 'F7', 'and is in force again when it does');
+      assert(heard >= 3, 'each redefinition is a change to redraw for');
+    } finally {
+      off();
+      mgr.setDynamicCommands('probe', []);
+    }
+  }));
+
+  // The rules above would be no use if the shipped table broke them.
+  await run('the shipped keys collide with nothing and break no rule', () => withOverrides(() => {
+    // The pin types' shipped keys, as the board defines them.
+    const pinKeys = /** @type {any} */ (shortcutModule).PIN_COMMAND_KEYS;
+    assert(pinKeys && typeof pinKeys === 'object', 'no PIN_COMMAND_KEYS export');
+    for (const typeId of ['git', 'project-files', 'terminal']) {
+      assert(!!pinKeys[typeId], `the ${typeId} pin ships with no key`);
+    }
+    mgr.setDynamicCommands('probe', Object.entries(pinKeys).map(([typeId, binding]) => probeDef(`pin:${typeId}`, { defaultBinding: binding })));
+    /** @type {string[]} */
+    const problems = [];
+    try {
+      for (const m of [true, false]) {
+        for (const host of [true, false]) {
+          for (const def of keyShortcutManager.all()) {
+            for (const b of keyShortcutManager.getBindings(def.id, m, host)) {
+              const v = mgr.validateBinding(def.id, b, { mac: m, nativeHost: host });
+              if (v.refusal) problems.push(`${def.id} ${formatBindingForPlatform(b, m)}: ${v.refusal}`);
+              for (const other of v.conflicts) problems.push(`${def.id} ${formatBindingForPlatform(b, m)} collides with ${other}`);
+            }
+          }
+        }
+      }
+    } finally {
+      mgr.setDynamicCommands('probe', []);
+    }
+    assert(problems.length === 0, [...new Set(problems)].join('; '));
+  }));
 
   // ── Per-project "edits on by default" preference ────────────────────
   await run('default-file-editing preference round-trips through session metadata', () => {

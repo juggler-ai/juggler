@@ -386,6 +386,13 @@ export function setupHeaderControls(session) {
   // Session ▸ Open… (native menu, ⌘O, the overflow menu) bridges to
   // chooseProject via this event, since the Go side can't import the JS module.
   window.addEventListener('juggler:open-project', openProjectCommand(), { signal: wired.signal });
+  // Its key sends the same event, from the document as the menu does, so a
+  // surface that takes Open… over while it is up hears it first. On macOS the
+  // menu carries the key and this runs only in a browser tab.
+  teardown.push(keyShortcutManager.register('open-session', () => {
+    document.dispatchEvent(new CustomEvent('juggler:open-project', { bubbles: true }));
+    return true;
+  }));
 
   // Keyboard shortcuts (undo / redo), on the visible conversation — bindings and
   // platform handling live in the KeyShortcutManager; here we only supply the

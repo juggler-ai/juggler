@@ -2070,6 +2070,42 @@ export async function runTests(_ctx) {
       }
     });
 
+    // Every type the picker offers has a command of its own, which adds the
+    // type's pin as the picker would, or shows the one there — even of a type
+    // that may have several, since a key is for getting back to it.
+    await run('a pin type\u2019s key adds its pin, and shows the one there on the next press', async () => {
+      const { shell, server, teardown } = await mountShell([{ id: 'pin_b', type: 'broken', config: {} }]);
+      const mac = isMac();
+      const key = { mod: true, alt: true, shift: false, key: 'F9' };
+      const press = () => {
+        const e = new KeyboardEvent('keydown', {
+          key: 'F9', altKey: true, metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true,
+        });
+        document.body.dispatchEvent(e);
+        return e;
+      };
+      try {
+        const def = keyShortcutManager.all().find((d) => d.id === 'pin:probe');
+        assert(!!def && def.scope === 'window', `the probe type has a window command: ${JSON.stringify(def)}`);
+        assert(typeof def.localizedLabel === 'function' && def.localizedLabel().includes('Probe'),
+          `it is named for the type: ${def.localizedLabel?.()}`);
+        keyShortcutManager.setBindings('pin:probe', [key], mac);
+        assert(press().defaultPrevented, 'the key is the board\u2019s');
+        await waitFor(() => server.board.some((p) => p.type === 'probe'), 'the probe pin to be added');
+        assert(shell.classList.contains('is-open'), 'the board opens on it');
+        const added = server.board.find((p) => p.type === 'probe');
+        pinboardView.setActivePin('pin_b');
+        press();
+        await nextTask();
+        assert(server.board.filter((p) => p.type === 'probe').length === 1,
+          `the second press adds nothing, got ${JSON.stringify(server.board.map((p) => p.type))}`);
+        assert(pinboardView.getActivePinId() === added.id, 'it shows the pin that is there');
+      } finally {
+        keyShortcutManager.setBindings('pin:probe', null, mac);
+        teardown();
+      }
+    });
+
     await run('a source is pinned once, and asking again reveals it', async () => {
       const { shell, server, teardown } = await mountShell([]);
       try {
@@ -2761,10 +2797,13 @@ export async function runTests(_ctx) {
         assert(bare.shell.hidden, 'with no item type and no pins, the board offers no way in');
         assert(bare.toggle.hidden,
           'and the header toggle goes with it — it lives outside the shell, so it is told');
+        const pinCommands = () => keyShortcutManager.all().map((d) => d.id).filter((id) => id.startsWith('pin:'));
+        assert(pinCommands().length === 0, `with no item type there is no pin to open by key: ${pinCommands()}`);
         pinboardItemRegistry.registerClass(ProbePin, { extensionId: 'test' });
         document.dispatchEvent(new CustomEvent(REGISTRIES_RELOADED));
         assert(!bare.shell.hidden, 'enabling an item type brings the surface back');
         assert(!bare.toggle.hidden, 'and the toggle with it');
+        assert(pinCommands().join() === 'pin:probe', `and a command to open its pin: ${pinCommands()}`);
       } finally {
         bare.teardown();
       }

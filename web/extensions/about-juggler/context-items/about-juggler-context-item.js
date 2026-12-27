@@ -29,8 +29,9 @@ function logLocationFor(platform) {
 /**
  * Render the live keyboard-shortcut table as markdown, each binding formatted
  * for the given platform. Sourced from the app's own KeyShortcutManager, so it
- * always matches the real key map (and any future user overrides) instead of a
- * frozen copy in the corpus.
+ * always matches the shipped key map instead of a frozen copy in the corpus. A
+ * user's own keys are kept by the computer they press them on, which the engine
+ * running this never sees; the corpus says so around the table.
  * @param {boolean} mac - True to render macOS glyphs, false for Ctrl+ style
  * @returns {string} Markdown: one bulleted list per shortcut category
  */

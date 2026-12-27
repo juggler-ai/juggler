@@ -38,7 +38,7 @@ const CONTROL_BASE = (() => {
  * whose comment says what each number adds; the two are kept equal
  * (TestWindowProtocolMatchesThePage).
  */
-export const WINDOW_PROTOCOL = 2;
+export const WINDOW_PROTOCOL = 3;
 
 /**
  * What the app hosting this page says of itself, beside `nativeCtl`: its
@@ -90,6 +90,17 @@ export function hostIsOlder() {
  */
 export function hostMovesNoWindow() {
   return HOST_APP !== null && HOST_APP.protocol < 2;
+}
+
+/**
+ * Whether the app hosting this page keeps this computer's keyboard shortcuts
+ * (protocol 3): it stores them, applies the ones it dispatches itself, and
+ * tells every window it hosts when they change (shortcuts, save-shortcuts,
+ * native-shortcuts). An older app, or no host, leaves them to the page.
+ * @returns {boolean} True when the app keeps them.
+ */
+export function hostKeepsShortcuts() {
+  return HOST_APP !== null && HOST_APP.protocol >= 3;
 }
 
 /**

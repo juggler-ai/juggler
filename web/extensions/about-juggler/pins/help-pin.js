@@ -5,7 +5,9 @@
 
 import PinboardItemType from 'juggler/pinboard-item-type';
 import { translator, formatList } from 'juggler/i18n';
-import { createElement, injectStylesOnce, renderMarkdownWrapped, shortcutTableForPlatform, isMac, copyToClipboard } from 'juggler/ui';
+import {
+  createElement, injectStylesOnce, renderMarkdownWrapped, shortcutTableForPlatform, onShortcutsChanged, isMac, copyToClipboard,
+} from 'juggler/ui';
 import { appHelpGuide } from '../../../js/services/guidance/help-guide.js';
 import { rankFeatures, relevantFeatures, askForLevel, featureStatus, impliedGroups, compareKeys } from '../../../js/services/guidance/feature-ranker.js';
 import { GROUPS } from '../../../js/services/guidance/feature-catalogue.js';
@@ -521,6 +523,13 @@ injectStylesOnce('help-pin-styles', `
 .help-pin__mark--tried {
   background: color-mix(in srgb, var(--info) 14%, transparent);
   color: var(--accent-blue-strong);
+}
+
+/* A shortcut whose keys the reader chose: a fact about the key, not about
+   their use of it, so it wears no colour of its own. */
+.help-pin__mark--changed {
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
 }
 
 .help-pin__topic-head {
@@ -1557,7 +1566,8 @@ class HelpPin extends PinboardItemType {
     };
 
     /**
-     * The live shortcut table, each shortcut the reader has used marked.
+     * The live shortcut table, with the reader's own keys, each shortcut they
+     * have used marked and each whose keys they changed saying so.
      * @param {RankInputs} inputs
      * @returns {HTMLElement} It.
      */
@@ -1572,13 +1582,14 @@ class HelpPin extends PinboardItemType {
         for (const def of group.shortcuts) {
           const li = createElement('li', 'help-pin__row help-pin__row--shortcut');
           const top = createElement('div', 'help-pin__row-head');
-          top.append(createElement('span', 'help-pin__label', t(def.label)));
+          top.append(createElement('span', 'help-pin__label', def.labelText));
           const feature = catalogue.find((f) => f.shortcutId === def.id);
           const m = feature ? mark(feature, featureStatus(feature, inputs, implied)) : null;
           if (m) top.append(m);
+          if (def.customised) top.append(createElement('span', 'help-pin__mark help-pin__mark--changed', t('Your key')));
           const keys = createElement('span', 'help-pin__keys');
           for (const combo of def.keys) keys.append(createElement('kbd', 'help-pin__key', combo));
-          li.append(top, createElement('div', 'help-pin__meta', t(def.description)), keys);
+          li.append(top, createElement('div', 'help-pin__meta', def.descriptionText), keys);
           list.append(li);
         }
         section.append(rowGroup(t(group.category), list));
@@ -1636,6 +1647,8 @@ class HelpPin extends PinboardItemType {
 
     let subscribedTo = conversationId();
     let unsubscribe = guide.subscribe(subscribedTo, refresh);
+    // The shortcuts page lists the reader's keys, which change from Settings.
+    const stopWatchingShortcuts = onShortcutsChanged(() => { if (at === SHORTCUTS_TOPIC) refresh(); });
     render();
     void guide.settle().then(() => {
       settled = true;
@@ -1654,6 +1667,7 @@ class HelpPin extends PinboardItemType {
       },
       teardown() {
         unsubscribe();
+        stopWatchingShortcuts();
         stopWatchingSight?.();
       },
       focus() {

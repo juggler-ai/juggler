@@ -6,6 +6,7 @@ the current release). The project follows semantic versioning.
 
 ## [Unreleased]
 
+- Keyboard shortcuts are editable in Settings; new keys open Git, Project files, Terminal
 - Paired phones move to this computer's .local name, surviving IP changes
 - Devices can pair by typing a password you set on this computer
 - LAN access can let devices in without pairing, after a warning

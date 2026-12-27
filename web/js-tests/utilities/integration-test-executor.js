@@ -418,6 +418,8 @@ import { runTests as runSessionSwitcherTests } from '../unit-tests/session-switc
 import { runTests as runSessionSwitcherViewTests } from '../unit-tests/session-switcher-view-test.js';
 import { runTests as runSessionPopoverTests } from '../unit-tests/session-popover-test.js';
 import { runTests as runKeyShortcutManagerTests } from '../unit-tests/key-shortcut-manager-test.js';
+import { runTests as runShortcutStoreTests } from '../unit-tests/shortcut-store-test.js';
+import { runTests as runShortcutsTabTests } from '../unit-tests/shortcuts-tab-test.js';
 import { runTests as runEscapeBehaviourTests } from '../unit-tests/escape-behaviour-test.js';
 import { runTests as runEnterKeyTests } from '../unit-tests/enter-key-test.js';
 import { runTests as runHoldToCycleTests } from '../unit-tests/hold-to-cycle-test.js';
@@ -718,6 +720,12 @@ const UNIT_TEST_SUITES = [
   { name: 'unit:conversation-area', run: runConversationAreaTests },
   { name: 'unit:trailing-turn-outcome', run: runTrailingTurnOutcomeTests },
   { name: 'unit:key-shortcut-manager', run: runKeyShortcutManagerTests },
+  // Not exclusive, though it writes the shortcuts preference on the shared
+  // origin: no lane but this one starts the store, so no sibling reads it.
+  { name: 'unit:shortcut-store', run: runShortcutStoreTests },
+  // Not exclusive, for the same reason: the cache it writes is read by no
+  // sibling, and its recordings end in the task that began them.
+  { name: 'unit:shortcuts-tab', run: runShortcutsTabTests },
   // Exclusive: the Escape preference is one localStorage key on an origin every
   // lane shares, so writing it mid-run would change a sibling's answer.
   { name: 'unit:escape-behaviour', run: runEscapeBehaviourTests, needsExclusiveRun: true },

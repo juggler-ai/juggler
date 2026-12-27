@@ -328,9 +328,12 @@ func anyRequest(*http.Request) bool { return true }
 //     other window. It goes no further than the window's own close does when
 //     it is the last one: busy sessions are confirmed first (confirmThenQuit),
 //     and the next launch restores every window.
+//   - shortcuts: reading this computer's keyboard shortcuts, which are the
+//     keys of every window the app hosts, its own included (shortcuts.go).
 //
 // Refused it, as app-wide or on this machine's files: locale (the app's
-// language and menus), zoom (the next window's zoom), folder-dropped,
+// language and menus), zoom (the next window's zoom), save-shortcuts and
+// native-shortcuts (this computer's keys, in every window), folder-dropped,
 // pick-directory and pick-file (they answer with a local path), updater and
 // relaunch (they quit the app), switch-server and discover (choosing another
 // server to show), frame-ticket, pair-server, pair-password and the
@@ -341,21 +344,24 @@ func anyRequest(*http.Request) bool { return true }
 // start-server, restart-server, open-local, open-in-browser and download-app,
 // which no page of another server shows.
 var windowActions = map[string]controlAction{
-	"theme":          {handle: (*appState).controlTheme, remote: anyRequest},
-	"title":          {handle: (*appState).controlTitle, remote: anyRequest},
-	"control":        {handle: (*appState).controlWindowState, remote: anyRequest},
-	"attention":      {handle: (*appState).controlAttention, remote: anyRequest},
-	"drafts-flushed": {handle: (*appState).controlDraftsFlushed, remote: anyRequest},
-	"attach":         {handle: (*appState).controlAttach, remote: anyRequest},
-	"server-page":    {handle: (*appState).controlServerPage, remote: anyRequest},
-	"reopen":         {handle: (*appState).controlReopen, remote: anyRequest},
-	"server-lost":    {handle: (*appState).controlServerLost, remote: anyRequest},
-	"open":           {handle: controlOpenURL, remote: anyRequest},
-	"new":            {handle: (*appState).controlNewWindow, remote: anyRequest},
-	"save-file":      {handle: (*appState).controlSaveFile, remote: anyRequest},
-	"locale":         {handle: (*appState).controlLocale},
-	"zoom":           {handle: (*appState).controlZoom},
-	"folder-dropped": {handle: (*appState).controlFolderDropped},
+	"theme":            {handle: (*appState).controlTheme, remote: anyRequest},
+	"title":            {handle: (*appState).controlTitle, remote: anyRequest},
+	"control":          {handle: (*appState).controlWindowState, remote: anyRequest},
+	"attention":        {handle: (*appState).controlAttention, remote: anyRequest},
+	"drafts-flushed":   {handle: (*appState).controlDraftsFlushed, remote: anyRequest},
+	"attach":           {handle: (*appState).controlAttach, remote: anyRequest},
+	"server-page":      {handle: (*appState).controlServerPage, remote: anyRequest},
+	"reopen":           {handle: (*appState).controlReopen, remote: anyRequest},
+	"server-lost":      {handle: (*appState).controlServerLost, remote: anyRequest},
+	"open":             {handle: controlOpenURL, remote: anyRequest},
+	"new":              {handle: (*appState).controlNewWindow, remote: anyRequest},
+	"save-file":        {handle: (*appState).controlSaveFile, remote: anyRequest},
+	"shortcuts":        {handle: (*appState).controlShortcuts, remote: anyRequest},
+	"locale":           {handle: (*appState).controlLocale},
+	"save-shortcuts":   {handle: (*appState).controlSaveShortcuts},
+	"native-shortcuts": {handle: (*appState).controlNativeShortcuts},
+	"zoom":             {handle: (*appState).controlZoom},
+	"folder-dropped":   {handle: (*appState).controlFolderDropped},
 	"pick-directory": {handle: func(a *appState, w http.ResponseWriter, r *http.Request, e *winEntry) {
 		a.controlPickPath(w, r, e, "pick-directory")
 	}},

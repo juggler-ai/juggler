@@ -22,9 +22,13 @@ import (
 // separators skipped, and relabel them by position. A node without a role and
 // with children is a submenu built here; one with neither is an item.
 type menuNode struct {
-	label     msg.Message
-	role      application.Role
-	accel     string
+	label msg.Message
+	role  application.Role
+	accel string
+	// shortcut is the shortcut-table command whose key the item carries
+	// (key-shortcut-manager.js), so a change to that key reaches the item
+	// (applyNativeShortcuts).
+	shortcut  string
 	onClick   func(*application.Context)
 	separator bool
 	children  []menuNode
@@ -92,29 +96,35 @@ func menuSpec(a *appState, devMode bool, goos string) []menuNode {
 	dispatch := func(event string) func(*application.Context) {
 		return exec(menuEventJS(event))
 	}
-	// pageKey is the accelerator of an item whose chord the page binds itself
-	// (key-shortcut-manager.js). On macOS the menu accelerator preempts the
-	// webview's keydown, so the menu is the only path the chord takes. On
-	// Windows the menu is never displayed, and Wails turns its accelerators into
-	// key bindings that run alongside the page's keydown — so the item would act
-	// a second time (two windows for one Ctrl+Shift+N). There the page alone
-	// handles the chord.
-	pageKey := func(accel string) string {
-		if goos == "darwin" {
-			return accel
+	// pageKey is the accelerator of an item whose command the page binds a key
+	// to itself (key-shortcut-manager.js, `nativeMenu`): on macOS the key the
+	// shortcut table gives the command (startupShortcuts, kept current by
+	// applyNativeShortcuts), or accel until a page has reported one. On macOS
+	// the menu accelerator preempts the webview's keydown, so the menu is the
+	// only path the chord takes. On Windows the menu is never displayed, and
+	// Wails turns its accelerators into key bindings that run alongside the
+	// page's keydown — so the item would act a second time (two windows for one
+	// Ctrl+Shift+N). There the page alone handles the chord.
+	pageKey := func(id, accel string) string {
+		if goos != "darwin" {
+			return ""
 		}
-		return ""
+		if keys, named := a.startupShortcuts[id]; named {
+			table, _ := menuAccelerator(keys, goos)
+			return table
+		}
+		return accel
 	}
 
 	session := menuNode{label: msg.New("Session"), children: []menuNode{
-		{label: msg.New("Open or connect to a new session..."), accel: "CmdOrCtrl+o", onClick: dispatch("juggler:open-project")},
+		{label: msg.New("Open or connect to a new session..."), shortcut: "open-session", accel: pageKey("open-session", "CmdOrCtrl+o"), onClick: dispatch("juggler:open-project")},
 		// New Conversation owns Cmd+N (the browser new-tab key most people reach for) and
 		// creates a conversation in the focused window by dispatching the same
 		// event the in-app Cmd+N shortcut fires. On macOS this is the only path
 		// Cmd+N takes (pageKey). A browser reserves that chord for its own New
 		// window and never delivers it to the page, which is why the frontend
 		// binds Alt+N as an alias (see key-shortcut-manager.js).
-		{label: msg.New("New Conversation"), accel: pageKey("CmdOrCtrl+n"), onClick: exec("document.dispatchEvent(new CustomEvent('juggler:new-conversation'))")},
+		{label: msg.New("New Conversation"), shortcut: "new-conversation", accel: pageKey("new-conversation", "CmdOrCtrl+n"), onClick: exec("document.dispatchEvent(new CustomEvent('juggler:new-conversation'))")},
 		// New Window moves to the Shift variant so it stops shadowing New
 		// Conversation's Cmd+N. Like New Conversation, it dispatches into the focused window's page rather
 		// than opening the window here: the page's own newWindow() carries THIS
@@ -123,7 +133,7 @@ func menuSpec(a *appState, devMode bool, goos string) []menuNode {
 		// last-used values, not the source window's — which is what made a new
 		// window adopt the last-active appearance instead of the one it was
 		// launched from.
-		{label: msg.New("New Window"), accel: pageKey("CmdOrCtrl+Shift+n"), onClick: dispatch("juggler:new-window")},
+		{label: msg.New("New Window"), shortcut: "new-window", accel: pageKey("new-window", "CmdOrCtrl+Shift+n"), onClick: dispatch("juggler:new-window")},
 		menuSeparator,
 		{label: msg.NewCtx("menu", "Close"), role: application.CloseWindow},
 	}}
@@ -156,8 +166,8 @@ func menuSpec(a *appState, devMode bool, goos string) []menuNode {
 	// own page zoom — that breaks the fixed layout. The page also handles the
 	// Cmd +/− keypresses directly for browser tabs that have no native menu.
 	view := []menuNode{
-		{label: msg.New("Zoom In"), accel: pageKey("CmdOrCtrl+plus"), onClick: dispatch("juggler:zoom-in")},
-		{label: msg.New("Zoom Out"), accel: pageKey("CmdOrCtrl+-"), onClick: dispatch("juggler:zoom-out")},
+		{label: msg.New("Zoom In"), shortcut: "zoom-in", accel: pageKey("zoom-in", "CmdOrCtrl+plus"), onClick: dispatch("juggler:zoom-in")},
+		{label: msg.New("Zoom Out"), shortcut: "zoom-out", accel: pageKey("zoom-out", "CmdOrCtrl+-"), onClick: dispatch("juggler:zoom-out")},
 		menuSeparator,
 	}
 	if devMode {
@@ -257,6 +267,12 @@ func (a *appState) addMenuNode(menu *application.Menu, n menuNode) {
 		a.trackLabel(item, n.label)
 		if n.accel != "" {
 			item.SetAccelerator(n.accel)
+		}
+		if n.shortcut != "" {
+			if a.menuShortcuts == nil {
+				a.menuShortcuts = map[string]*application.MenuItem{}
+			}
+			a.menuShortcuts[n.shortcut] = item
 		}
 		if n.onClick != nil {
 			item.OnClick(n.onClick)

@@ -45,7 +45,9 @@ import pinboardView from '../services/pinboard-view.js';
 import pinboardItemRegistry from '../registries/pinboard-item-registry.js';
 import wsService from '../services/websocket.js';
 import { REGISTRIES_RELOADED } from '../registries/reload-registries.js';
-import keyShortcutManager from '../services/key-shortcut-manager.js';
+import keyShortcutManager, { pinCommandId } from '../services/key-shortcut-manager.js';
+import { PIN_COMMAND_GROUP, pinCommandDefs, pinCommandTypes } from '../services/pin-commands.js';
+import { whenRegistriesReady } from '../registries/registry-ready.js';
 import { markPopupOpen } from '../utils/popup-manager.js';
 import { attachSwipeDismiss } from '../utils/swipe-dismiss.js';
 import { holdLifted } from '../utils/reorder-drag.js';
@@ -161,6 +163,8 @@ class PinboardShell extends JugglerElement {
     this._reopenSpent = false;
     /** @type {RecentTabSwitcher|null} @private A board window's Ctrl+Tab switcher. */
     this._recentTabs = null;
+    /** @type {Array<() => void>} @private Unregisters the pin types' key handlers. */
+    this._pinCommandsOff = [];
   }
 
   connectedCallback() {
@@ -171,8 +175,17 @@ class PinboardShell extends JugglerElement {
     wsService.on('pinboard-reveal', onReveal);
     this.addCleanup(() => wsService.off('pinboard-reveal', onReveal));
     // Enabling or disabling an extension can be what gives the board its first
-    // item type, or takes its last one away.
-    this.onDocument(REGISTRIES_RELOADED, () => this._syncVisibility());
+    // item type, or takes its last one away — and each type its key.
+    this.onDocument(REGISTRIES_RELOADED, () => {
+      this._syncVisibility();
+      this._syncPinCommands();
+    });
+    this._syncPinCommands();
+    void whenRegistriesReady().then(() => { if (this.isConnected) this._syncPinCommands(); });
+    this.addCleanup(() => {
+      for (const off of this._pinCommandsOff.splice(0)) off();
+      keyShortcutManager.setDynamicCommands(PIN_COMMAND_GROUP, []);
+    });
     this.addCleanup(keyShortcutManager.register('toggle-pinboard', () => this._toggleFromKey()));
     this.addCleanup(keyShortcutManager.register('prev-pin', () => this._cyclePins(-1)));
     this.addCleanup(keyShortcutManager.register('next-pin', () => this._cyclePins(1)));
@@ -600,6 +613,33 @@ class PinboardShell extends JugglerElement {
     if (this.hidden || !pinboardView.isOpen()) return false;
     pinboardView.selectRelative(delta);
     return true;
+  }
+
+  /**
+   * Give every pin type the board can add a command of its own
+   * (services/pin-commands.js), replacing the last set: run whenever the item
+   * types may have changed. In a board's own window the keys add to that board.
+   * @private
+   */
+  _syncPinCommands() {
+    for (const off of this._pinCommandsOff.splice(0)) off();
+    const defs = pinCommandDefs();
+    keyShortcutManager.setDynamicCommands(PIN_COMMAND_GROUP, defs);
+    for (const type of pinCommandTypes()) {
+      this._pinCommandsOff.push(keyShortcutManager.register(pinCommandId(type.id), () => this._openPinType(type.id)));
+    }
+  }
+
+  /**
+   * A pin type's key: its pin, shown or added (PinboardPanel#openType). Passes
+   * the key on while the board is not drawn here.
+   * @param {string} typeId - The item-type id.
+   * @returns {boolean} True when the keystroke was the board's.
+   * @private
+   */
+  _openPinType(typeId) {
+    if (this.hidden || !this._panel) return false;
+    return this._panel.openType(typeId);
   }
 
   /**

@@ -101,6 +101,10 @@ func TestWindowControlActionTable(t *testing.T) {
 		// A whole window's page landing on its server's pairing page hands
 		// pairing to the app, for that window alone.
 		"pair-window": true,
+		// This computer's keyboard shortcuts: every window reads them, so a key
+		// means the same in a window on another computer's server, but only a
+		// window on this computer's own server changes them.
+		"shortcuts": true, "save-shortcuts": false, "native-shortcuts": false,
 	}
 	if len(windowActions) != len(want) {
 		t.Fatalf("windowActions has %d entries, want %d: %v", len(windowActions), len(want), want)

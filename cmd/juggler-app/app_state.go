@@ -350,6 +350,12 @@ type regState struct {
 	// its busy tally and, with work running, its dialog. A quit asked for
 	// meanwhile is that one.
 	confirmingQuit bool
+
+	// nativeTable is the shortcut table in force for the commands the app
+	// dispatches itself, and nativeKeys the app-wide key bindings it made of it,
+	// by canonical accelerator (shortcuts.go).
+	nativeTable map[string][]shortcutKey
+	nativeKeys  map[string]nativeAction
 }
 
 // appState owns the single desktop process and its many windows. It runs one
@@ -406,6 +412,12 @@ type appState struct {
 	// and read on the main thread afterwards.
 	menuBar    *application.Menu
 	menuLabels []menuLabel
+	// menuShortcuts is every menu item whose key is a shortcut-table command's,
+	// by command id, and startupShortcuts the table the menu is built with
+	// (shortcuts.go). Both are written before the menu is built and read on the
+	// main thread afterwards.
+	menuShortcuts    map[string]*application.MenuItem
+	startupShortcuts map[string][]shortcutKey
 	// launched is set once the app has started, before which there is no main
 	// thread to relabel the menus on (relabelMenus).
 	launched atomic.Bool
@@ -626,7 +638,9 @@ func (a *appState) initApplication() {
 	})
 
 	afterAppInit(a.host())
+	a.loadStartupShortcuts()
 	installAppMenu(a, a.devMode)
+	a.startNativeShortcuts()
 }
 
 // run opens windows for the given specs and runs the event loop. Blocks on the
@@ -1447,28 +1461,13 @@ func (a *appState) buildWindow(view windowView, saved core.WindowState, hasSaved
 		fatalf("Window.NewWithOptions returned nil for %s (url=%s) — the native window could not be created", id, fullURL)
 	}
 
-	// Ctrl+Tab / Ctrl+Shift+Tab drive the recent-conversation switcher in THIS
-	// window (WKWebView swallows them before page JS on macOS). Only the Tab press
-	// is claimed: the Control key's own keydown/keyup still reach the page, which
-	// is how the switcher knows when the hold ends. Per-window keybindings target
-	// the focused window correctly.
-	win.RegisterKeyBinding("Ctrl+Tab", func(_ application.Window) {
-		win.ExecJS("window.dispatchEvent(new CustomEvent('juggler:recent-tab',{detail:{direction:'next'}}))")
-	})
-	win.RegisterKeyBinding("Ctrl+Shift+Tab", func(_ application.Window) {
-		win.ExecJS("window.dispatchEvent(new CustomEvent('juggler:recent-tab',{detail:{direction:'prev'}}))")
-	})
-	// ⌘1–⌘9 (Ctrl+1–9 elsewhere) raise the app's Nth window (raiseWindowNumber).
-	// Claimed here rather than by the page, so they reach every window whatever
-	// it shows and wherever focus is in it — a page framed in another, a pin's
-	// own frame, a stand-in, another machine's page. Raising another window
-	// leaves everything in this one as it was, a dialog waiting on the user
-	// included, so nothing in the page needs to stand the key down.
-	for n := 1; n <= 9; n++ {
-		win.RegisterKeyBinding("CmdOrCtrl+"+strconv.Itoa(n), func(_ application.Window) {
-			go a.raiseWindowNumber(n)
-		})
-	}
+	// The recent-conversation switcher's ⌃Tab and the ⌘1–9 that raise the app's
+	// Nth window are bound app-wide, not here, so moving one in Settings moves
+	// it in every window at once (shortcuts.go). They are claimed natively
+	// rather than by the page, so they reach every window whatever it shows and
+	// wherever focus is in it — a page framed in another, a pin's own frame, a
+	// stand-in, another machine's page — and WKWebView swallows ⌃Tab before page
+	// JS on macOS.
 
 	openerRestored := false
 	if opts.openedBy != "" {

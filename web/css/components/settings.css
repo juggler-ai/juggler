@@ -1089,7 +1089,8 @@ settings-panel .shortcut-control {
     gap: var(--space-6);
 }
 
-settings-panel .shortcut-keycap {
+settings-panel .shortcut-keycap,
+.shortcut-capture-dialog .shortcut-keycap {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -1107,6 +1108,141 @@ settings-panel .shortcut-keycap {
     font-size: var(--font-size-lg);
     letter-spacing: 0.06em;
     white-space: nowrap;
+}
+
+/* A command with no key: an empty keycap, dashed, holding a word. */
+settings-panel .shortcut-keycap.shortcut-none,
+.shortcut-capture-dialog .shortcut-none {
+    border-style: dashed;
+    box-shadow: none;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: var(--font-size-base);
+    letter-spacing: normal;
+}
+
+/* A command's keys are one button, which opens the dialog changing them. It
+   draws nothing of its own: the keycaps are what it looks like, and they lift
+   their border to say they can be pressed. */
+settings-panel .shortcut-keys {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-6);
+    padding: 0;
+    background: none;
+    border: none;
+    border-radius: var(--radius-lg);
+    color: inherit;
+    font: inherit;
+}
+
+settings-panel button.shortcut-keys {
+    cursor: pointer;
+}
+
+settings-panel button.shortcut-keys:hover .shortcut-keycap {
+    border-color: var(--text-secondary);
+}
+
+settings-panel button.shortcut-keys:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
+}
+
+/* Keys the user chose: a dot before them. */
+settings-panel .shortcut-custom-mark {
+    width: 0.375rem;
+    height: 0.375rem;
+    border-radius: 50%;
+    background: var(--info);
+}
+
+/* Whose shortcuts these are, beside Reset all. */
+settings-panel .shortcuts-scope {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-16);
+    margin-bottom: var(--space-12);
+}
+
+settings-panel .shortcuts-scope-note {
+    margin: 0;
+}
+
+settings-panel .shortcuts-reset-all {
+    flex-shrink: 0;
+}
+
+/* The dialog recording a command's new key. */
+.shortcut-capture-dialog .shortcut-capture {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-12);
+}
+
+/* Where the keys pressed appear: a dashed well, the command's own keys dimmed
+   in it until a chord is pressed. */
+.shortcut-capture-dialog .shortcut-capture-box {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-10);
+    width: 100%;
+    min-height: 7rem;
+    padding: var(--space-16);
+    background: var(--bg-primary);
+    border: 1px dashed var(--border-color);
+    border-radius: var(--radius-lg);
+    color: inherit;
+    font: inherit;
+    cursor: default;
+}
+
+.shortcut-capture-dialog .shortcut-capture-box:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
+}
+
+.shortcut-capture-dialog .shortcut-capture-keys {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-6);
+}
+
+.shortcut-capture-dialog .shortcut-capture-keys.is-current {
+    opacity: 0.55;
+}
+
+.shortcut-capture-dialog .shortcut-capture-prompt {
+    color: var(--text-secondary);
+    font-size: var(--font-size-base);
+}
+
+.shortcut-capture-dialog .shortcut-capture-notice {
+    color: var(--text-secondary);
+    font-size: var(--font-size-base);
+    line-height: var(--leading-tight);
+}
+
+.shortcut-capture-dialog .shortcut-capture-notice:empty {
+    display: none;
+}
+
+.shortcut-capture-dialog .shortcut-capture-notice.is-refused {
+    color: var(--danger);
+}
+
+.shortcut-capture-dialog .shortcut-capture-notice.is-warning {
+    color: var(--warning);
+}
+
+.shortcut-capture-dialog .shortcut-capture-extras {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-8);
 }
 
 settings-panel .provider-info {

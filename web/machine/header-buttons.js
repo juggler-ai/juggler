@@ -137,6 +137,12 @@ export function mountHeaderButtons(slot, { settings, onAppearance = () => {}, op
   listen(window, 'juggler:zoom-out', stepOut);
   undo.push(keyShortcutManager.register('zoom-in', () => { stepIn(); return true; }));
   undo.push(keyShortcutManager.register('zoom-out', () => { stepOut(); return true; }));
+  // Session ▸ Open…'s key, sending what the menu sends (the page's switcher
+  // takes it, sessions-view.js). On macOS the menu carries the key itself.
+  undo.push(keyShortcutManager.register('open-session', () => {
+    document.dispatchEvent(new CustomEvent('juggler:open-project', { bubbles: true }));
+    return true;
+  }));
   listen(themeButton, 'click', () => { toggleTheme(); });
   // Follow the theme rather than assume the click caused it: Settings and the
   // OS change it too.

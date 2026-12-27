@@ -208,6 +208,11 @@ type workspaceFile struct {
 	// to the default. The zoom itself is a machine preference in the server's
 	// settings.json; this is only the seed a new window's first frame is painted at.
 	LastZoom int `json:"lastZoom,omitempty"`
+	// NativeShortcuts is the last shortcut table a page reported for the
+	// commands the app dispatches itself (shortcuts.go), so the next launch
+	// binds the user's keys before any page has loaded. The keys themselves are
+	// a machine preference in settings.json; this is what the app made of them.
+	NativeShortcuts map[string][]shortcutKey `json:"nativeShortcuts,omitempty"`
 }
 
 // workspaceStore persists the open-window set. One goroutine owns the file;
@@ -221,7 +226,9 @@ type wsSaveReq struct {
 	entries []workspaceEntry // nil leaves the persisted window set unchanged
 	theme   *string          // nil leaves the persisted theme unchanged
 	zoom    *int             // nil leaves the persisted zoom unchanged
-	done    chan struct{}    // non-nil for a synchronous flush
+	// shortcuts, when non-nil, replaces the persisted shortcut table.
+	shortcuts map[string][]shortcutKey
+	done      chan struct{} // non-nil for a synchronous flush
 }
 
 func newWorkspaceStore() *workspaceStore {
@@ -257,6 +264,9 @@ func newWorkspaceStoreAt(path string) *workspaceStore {
 			}
 			if req.zoom != nil {
 				cur.LastZoom = *req.zoom
+			}
+			if req.shortcuts != nil {
+				cur.NativeShortcuts = req.shortcuts
 			}
 			writeWorkspaceFile(w.path, cur)
 			if req.done != nil {
@@ -298,6 +308,23 @@ func (w *workspaceStore) saveZoom(zoom int) {
 		return
 	}
 	w.saves <- wsSaveReq{zoom: &zoom}
+}
+
+// saveNativeShortcuts records the shortcut table in force for the commands the
+// app dispatches itself, preserving the rest. Best-effort and fire-and-forget,
+// like saveZoom; a failure means the next launch binds the last table it
+// recorded until a page reports again.
+func (w *workspaceStore) saveNativeShortcuts(table map[string][]shortcutKey) {
+	if table == nil {
+		return
+	}
+	w.saves <- wsSaveReq{shortcuts: table}
+}
+
+// loadNativeShortcuts returns the persisted shortcut table (nil when absent or
+// corrupt).
+func (w *workspaceStore) loadNativeShortcuts() map[string][]shortcutKey {
+	return readWorkspaceFile(w.path).NativeShortcuts
 }
 
 // loadLastZoom returns the persisted last-used UI zoom (0 when absent/corrupt).

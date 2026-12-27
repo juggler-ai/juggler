@@ -61,9 +61,11 @@ func TestMenuEventsBubbleFromTheDocument(t *testing.T) {
 }
 
 // pageChords are the menu accelerators whose keys the page binds itself
-// (key-shortcut-manager.js: new-conversation, new-window, zoom-in, zoom-out).
+// (key-shortcut-manager.js: new-conversation, new-window, zoom-in, zoom-out,
+// open-session).
 var pageChords = map[string]bool{
 	"CmdOrCtrl+n": true, "CmdOrCtrl+Shift+n": true, "CmdOrCtrl+plus": true, "CmdOrCtrl+-": true,
+	"CmdOrCtrl+o": true,
 }
 
 func menuAccels(nodes []menuNode, into map[string]bool) map[string]bool {
@@ -92,7 +94,29 @@ func TestWindowsMenuLeavesPageChordsToThePage(t *testing.T) {
 			t.Errorf("the macOS menu lost %s", chord)
 		}
 	}
-	if !win["CmdOrCtrl+o"] {
-		t.Error("the Windows menu lost Ctrl+O, which the page does not bind")
+}
+
+// TestMacMenuFollowsTheShortcutTable: a macOS menu item carries the key the
+// user gave its command, or none when they unbound it, from the first frame
+// of a launch; one the table does not name keeps its own. The Windows menu
+// carries none of them whatever the table says.
+func TestMacMenuFollowsTheShortcutTable(t *testing.T) {
+	no := false
+	a := &appState{startupShortcuts: map[string][]shortcutKey{
+		"new-conversation": {{Mod: true, Shift: &no, Key: "g"}},
+		"zoom-in":          {},
+	}}
+	mac := menuAccels(menuSpec(a, false, "darwin"), map[string]bool{})
+	if !mac["CmdOrCtrl+g"] || mac["CmdOrCtrl+n"] {
+		t.Errorf("New Conversation did not move to ⌘G: %v", mac)
+	}
+	if mac["CmdOrCtrl+plus"] {
+		t.Error("Zoom In kept ⌘+ after it was unbound")
+	}
+	if !mac["CmdOrCtrl+Shift+n"] || !mac["CmdOrCtrl+o"] {
+		t.Errorf("items the table does not name lost their keys: %v", mac)
+	}
+	if win := menuAccels(menuSpec(a, false, "windows"), map[string]bool{}); win["CmdOrCtrl+g"] {
+		t.Error("the Windows menu took the custom key, which the page handles")
 	}
 }

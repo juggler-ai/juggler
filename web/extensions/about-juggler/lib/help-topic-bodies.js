@@ -507,9 +507,11 @@ An extension is a folder with a manifest and one file per thing it provides. Ask
 
 // ── Reference ──
 
-const SHORTCUTS = `Every shortcut is listed below, with the keys for this computer. The ones you have used are marked.
+const SHORTCUTS = `Every shortcut is listed below, with the keys for this computer. The ones you have used are marked, and so are the ones whose keys you changed.
 
-The shortcuts themselves cannot be changed. What Enter does (**Send and new line**) and what Escape does while a turn runs (**Escape key**) can, in Settings › Keyboard shortcuts.`;
+To change a shortcut, click its keys in Settings › Keyboard shortcuts and press the keys you want. A key another command has can be taken from it, and the same dialog removes a shortcut or puts back the original. Every pin type has an Open command there too: Git, Project files and Terminal come with keys, the rest are yours to give one.
+
+Shortcuts belong to the computer, not the project. In the desktop app a change reaches every window; a browser keeps its own. What Enter does (**Send and new line**) and what Escape does while a turn runs (**Escape key**) are set on the same page.`;
 
 const STORAGE = `Juggler keeps two kinds of things: what is yours, wherever you work, and what belongs to one project.
 

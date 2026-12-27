@@ -18,6 +18,7 @@ import { desktopHost, olderAppNotice } from './native-host.js';
 import { mountSessionsPage, pageTitle, paintedTheme, RELOAD_FRAME, relayFramerEvents } from './sessions-view.js';
 import { APPEARANCE_EVENT, followFramerAppearance, mountHeaderButtons } from './header-buttons.js';
 import { noteFramedServer } from '../js/services/settings-endpoint.js';
+import { startShortcutStore } from '../js/services/shortcut-store.js';
 import { reportFault } from '../js/utils/fault-report.js';
 import { moveDeviceToName, takeMovedMarker } from './name-move.js';
 
@@ -107,6 +108,8 @@ function takeMovedNotice() {
 
 /** Title the page and its header bar, and mount it. */
 function start() {
+  // The user's keyboard shortcuts, before the header's keys are pressed.
+  startShortcutStore();
   const config = readPageConfig();
   const moved = takeMovedNotice();
   const query = new URL(window.location.href).searchParams;

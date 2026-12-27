@@ -127,6 +127,38 @@ func TestATicketOpensTheFramedPageWithAGrant(t *testing.T) {
 	}
 }
 
+// TestABoundTicketWorksOnlyWhereItWasMinted: a ticket minted with ?bind=1 (a
+// device moving itself onto the server's .local name) is spent only by a call
+// from the address that minted it, so whoever answers for the name in its
+// place and is handed the ticket cannot use it here: not at /pair/enter, not
+// on the sessions page.
+func TestABoundTicketWorksOnlyWhereItWasMinted(t *testing.T) {
+	_, h := gateServer(t)
+	cred := pairDevice(t, h, lanLaptop)
+	bound := func() string {
+		t.Helper()
+		rec := gateCall(h, lanLaptop, ticketHost, "POST", "/api/pair/ticket?bind=1", "", bearer(cred))
+		var got ticketResponse
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil || got.Ticket == "" {
+			t.Fatalf("a bound ticket: %d %s", rec.Code, rec.Body)
+		}
+		return got.Ticket
+	}
+	enter := func(addr, ticket string) *httptest.ResponseRecorder {
+		return gateCall(h, addr, ticketHost, "GET", "/pair/enter?ticket="+url.QueryEscape(ticket)+"&next=%2F", "", pageLoad)
+	}
+	if rec := enter(lanPhone, bound()); rec.Header().Get("Location") != "/pair?next=%2F" || len(rec.Result().Cookies()) != 0 {
+		t.Errorf("a bound ticket entered from elsewhere: %d to %q, cookies %v; want the pairing page, no cookie",
+			rec.Code, rec.Header().Get("Location"), rec.Result().Cookies())
+	}
+	if rec := framedLoad(h, lanPhone, bound()); rec.Code != http.StatusSeeOther {
+		t.Errorf("the sessions page on a bound ticket from elsewhere: %d; want the pairing page", rec.Code)
+	}
+	if rec := enter(lanLaptop, bound()); rec.Header().Get("Location") != "/" || len(rec.Result().Cookies()) == 0 {
+		t.Errorf("a bound ticket entered where it was minted: %d to %q; want / with the cookie", rec.Code, rec.Header().Get("Location"))
+	}
+}
+
 // TestATicketSetsAFirstPartyCookieAndRedirects: a whole window the app opens
 // on a session goes by /pair/enter?ticket=…&next=…, which gives the window the
 // device's cookie — so the session's page, and every page after it, is let

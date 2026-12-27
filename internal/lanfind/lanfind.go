@@ -31,6 +31,7 @@ import (
 
 	"github.com/pion/logging"
 	"github.com/pion/mdns/v2"
+	"golang.org/x/net/dns/dnsmessage"
 	"golang.org/x/net/ipv4"
 	"golang.org/x/net/ipv6"
 )
@@ -38,8 +39,17 @@ import (
 // ServiceType is the DNS-SD service type every Juggler server advertises.
 const ServiceType = "_juggler._tcp"
 
-// txtVersion is the TXT key carrying the advertising server's version.
-const txtVersion = "v"
+// txtVersion is the TXT key carrying the advertising server's version, and
+// txtMachineID the one carrying the first machineIDPrefix characters of its
+// machine id (public already, through GET /api/version), by which a client
+// knows a server again whatever it is called and wherever it is.
+const (
+	txtVersion   = "v"
+	txtMachineID = "id"
+)
+
+// machineIDPrefix is how much of a machine id an announcement carries.
+const machineIDPrefix = 16
 
 // maxInstanceName is the DNS label limit (RFC 6763 §4.1.1) on an instance
 // name, in bytes.
@@ -61,6 +71,11 @@ type Found struct {
 	Port int
 	// Version is the version it announced, "" when it announced none.
 	Version string
+	// MachineID is the start of the machine id it announced (machineIDPrefix
+	// characters), "" when it announced none. Anyone can announce any id, so
+	// it says which server to ask, never which one answered: that is the
+	// machine id the server itself reports.
+	MachineID string
 }
 
 // transport is what this package asks of an mDNS responder: pion's *mdns.Conn,
@@ -105,6 +120,9 @@ func openMulticast(hostName string, logs logging.LoggerFactory) (transport, erro
 	opts := []mdns.ServerOption{mdns.WithLoggerFactory(logs)}
 	if hostName != "" {
 		opts = append(opts, mdns.WithLocalNames(hostName))
+		if types := answerTypes(interfaceAddrs()); types != nil {
+			opts = append(opts, mdns.WithRecordTypes(types...))
+		}
 	}
 	conn, err := mdns.NewServer(v4, v6, opts...)
 	if err != nil {
@@ -151,10 +169,73 @@ func MachineName() string {
 	return InstanceName(host)
 }
 
-// hostLabel is the .local host name a server's SRV record points at: its own
-// name, so this responder never contends with the system's for the
-// machine's hostname.
-func hostLabel(instance string) string {
+// answerTypes is what the responder answers questions of, for a machine with
+// addrs: nil for every type, or every type but AAAA while it has an IPv4
+// address. The responder answers an AAAA question with the first IPv6 address
+// of the interface asked on, which is most often a link-local fe80:: one, and
+// a browser given that for a name drops its zone and fails to connect (Chrome
+// tries it before the A record). A machine with IPv4 is reached by that; one
+// with none has nothing better to answer with.
+func answerTypes(addrs []netip.Addr) []dnsmessage.Type {
+	if !slices.ContainsFunc(addrs, netip.Addr.Is4) {
+		return nil
+	}
+	return []dnsmessage.Type{dnsmessage.TypeA, dnsmessage.TypePTR, dnsmessage.TypeSRV, dnsmessage.TypeTXT}
+}
+
+// interfaceAddrs is every address of this machine's interfaces that are up,
+// not loopback, and multicast: the ones the responder answers on.
+func interfaceAddrs() []netip.Addr {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return nil
+	}
+	var out []netip.Addr
+	for _, ifc := range ifaces {
+		if ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagLoopback != 0 || ifc.Flags&net.FlagMulticast == 0 {
+			continue
+		}
+		out = append(out, addrsOf(ifc)...)
+	}
+	return out
+}
+
+// addrsOf is ifc's unicast addresses, IPv4 unmapped.
+func addrsOf(ifc net.Interface) []netip.Addr {
+	ifAddrs, err := ifc.Addrs()
+	if err != nil {
+		return nil
+	}
+	var out []netip.Addr
+	for _, a := range ifAddrs {
+		ipNet, ok := a.(*net.IPNet)
+		if !ok {
+			continue
+		}
+		if addr, ok := netip.AddrFromSlice(ipNet.IP); ok {
+			out = append(out, addr.Unmap())
+		}
+	}
+	return out
+}
+
+// HostName is the .local name a server called instance claims, n being which
+// claim: 1 for juggler-<label>.local, 2 for juggler-<label>-2.local, and so on,
+// a later one taken when another machine answers for an earlier (RFC 6762 §9).
+// It is its own name, so this responder never contends with the system's for
+// the machine's hostname.
+func HostName(instance string, n int) string {
+	suffix := ""
+	if n > 1 {
+		suffix = "-" + strconv.Itoa(n)
+	}
+	label := hostLabel(instance, maxInstanceName-len("juggler-")-len(suffix))
+	return "juggler-" + label + suffix + ".local"
+}
+
+// hostLabel is instance as a DNS label of at most limit bytes: lower-case
+// letters, digits and hyphens.
+func hostLabel(instance string, limit int) string {
 	label := strings.Map(func(r rune) rune {
 		switch {
 		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
@@ -169,32 +250,54 @@ func hostLabel(instance string) string {
 	if label == "" {
 		label = "server"
 	}
-	if len(label) > maxInstanceName-len("juggler-") {
-		label = label[:maxInstanceName-len("juggler-")]
+	if len(label) > limit {
+		label = strings.TrimRight(label[:limit], "-")
 	}
-	return "juggler-" + label + ".local"
+	return label
 }
 
-// Advertise answers for a Juggler server called name, at port, on every
-// interface until the advertisement is stopped: whoever asks the network for
-// Juggler servers is told of it. It sends nothing unasked; Announce does.
-func Advertise(name string, port int, version string) (*Advertisement, error) {
-	host := hostLabel(name)
+// Spec is what a server advertises: its instance Name, the .local Host it
+// answers for (HostName), its HTTP Port, and its Version and MachineID, either
+// "" to announce none.
+type Spec struct {
+	Name      string
+	Host      string
+	Port      int
+	Version   string
+	MachineID string
+}
+
+// Advertise answers for a Juggler server as spec says, on every interface
+// until the advertisement is stopped: whoever asks the network for Juggler
+// servers, or for its host name, is told of it. It sends nothing unasked;
+// Announce does. The responder reads the interfaces' addresses as it starts,
+// so a server whose addresses change advertises anew.
+func Advertise(spec Spec) (*Advertisement, error) {
+	host := spec.Host
+	if host == "" {
+		host = HostName(spec.Name, 1)
+	}
 	ad := &Advertisement{}
 	conn, err := openTransport(host, responderLogs{&ad.sendFailed})
 	if err != nil {
 		return nil, err
 	}
 	var text []mdns.TXTEntry
-	if version != "" {
-		text = append(text, mdns.NewTXTString(txtVersion, version))
+	if spec.Version != "" {
+		text = append(text, mdns.NewTXTString(txtVersion, spec.Version))
+	}
+	if id := spec.MachineID; id != "" {
+		if len(id) > machineIDPrefix {
+			id = id[:machineIDPrefix]
+		}
+		text = append(text, mdns.NewTXTString(txtMachineID, id))
 	}
 	ad.conn = conn
 	ad.svc = mdns.ServiceInstance{
-		Instance: name,
+		Instance: spec.Name,
 		Service:  ServiceType,
 		Host:     host + ".",
-		Port:     uint16(port), //nolint:gosec // a listening TCP port
+		Port:     uint16(spec.Port), //nolint:gosec // a listening TCP port
 		Text:     text,
 	}
 	if err := conn.Register(ad.svc); err != nil {
@@ -246,10 +349,14 @@ func (b *Browser) seen(evt mdns.ServiceEvent) {
 	if !strings.EqualFold(strings.TrimSuffix(inst.Service, "."), ServiceType) || inst.Port == 0 {
 		return
 	}
-	var version string
+	var version, machineID string
 	for _, e := range inst.Text {
-		if e.Key == txtVersion && e.Value != nil {
+		switch {
+		case e.Value == nil:
+		case e.Key == txtVersion:
 			version = string(e.Value)
+		case e.Key == txtMachineID && len(e.Value) <= machineIDPrefix:
+			machineID = string(e.Value)
 		}
 	}
 	addr := evt.Addr.Unmap()
@@ -261,7 +368,7 @@ func (b *Browser) seen(evt mdns.ServiceEvent) {
 			return
 		}
 		next := maps.Clone(*old)
-		f.Name, f.Port, f.Version = inst.Instance, int(inst.Port), version
+		f.Name, f.Port, f.Version, f.MachineID = inst.Instance, int(inst.Port), version, machineID
 		if addr.IsValid() && !slices.Contains(f.Addrs, addr) {
 			f.Addrs = append(slices.Clone(f.Addrs), addr)
 			slices.SortStableFunc(f.Addrs, func(a, b netip.Addr) int {

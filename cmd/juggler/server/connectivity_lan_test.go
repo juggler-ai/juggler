@@ -124,6 +124,18 @@ func TestSessionExposureIsTheMachineServers(t *testing.T) {
 		}
 	}
 
+	// A query the viewer sent goes on with it, beside the session's own name,
+	// which no viewer's can replace: without it, removing the stranded
+	// devices would remove every one.
+	for _, path := range []string{"/api/connectivity/devices?stranded=1", "/api/connectivity/devices?session=other&stranded=1"} {
+		*calls = nil
+		s.router.ServeHTTP(httptest.NewRecorder(), localRequest(http.MethodDelete, path, ""))
+		want := supervisorCall{method: http.MethodDelete, path: "/api/server/devices", query: "session=sess-1&stranded=1", token: "control-token"}
+		if len(*calls) != 1 || (*calls)[0] != want {
+			t.Errorf("DELETE %s: machine server got %+v, want %+v", path, *calls, want)
+		}
+	}
+
 	exposure := func(s *Server, r *http.Request) any {
 		rec := httptest.NewRecorder()
 		s.router.ServeHTTP(rec, r)

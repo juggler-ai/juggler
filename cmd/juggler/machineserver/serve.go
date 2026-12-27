@@ -407,6 +407,8 @@ func Serve(opts ServeOptions) error {
 		},
 	}
 
+	s.devices.hostGone = hostGone
+	s.passwordPath = filepath.Join(userpaths.ConfigDir(), passwordFileName)
 	s.rememberLeaving()
 	if h := opts.handoff; h != nil {
 		s.appStarted = h.AppStarted
@@ -455,6 +457,8 @@ func Serve(opts ServeOptions) error {
 		// The test harness's servers stay off the network's lists, and off
 		// the LAN announcer's.
 		s.advertise = advertiseLAN
+		s.lookupName = lookupLANName
+		s.lanNamePath = filepath.Join(userpaths.ConfigDir(), "lan-name.json")
 	}
 	s.unlisted = opts.TestChildren
 	defer s.stopAdvertising()

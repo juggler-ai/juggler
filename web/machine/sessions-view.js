@@ -114,6 +114,8 @@ import { markDialog } from '../js/utils/dialog-a11y.js';
  *   getLAN?: () => Promise<import('./control-api.js').LANState>,
  *   setLAN?: (enabled: boolean) => Promise<import('./control-api.js').LANState>,
  *   setLANFindable?: (findable: boolean) => Promise<import('./control-api.js').LANState>,
+ *   setLANOpen?: (open: boolean) => Promise<import('./control-api.js').LANState>,
+ *   putOutOfLAN?: (address: string) => Promise<import('./control-api.js').LANState>,
  *   getTunnel?: () => Promise<import('./control-api.js').TunnelState>,
  *   setTunnel?: (mode: string) => Promise<import('./control-api.js').TunnelState>,
  *   getLaunch?: () => Promise<import('./control-api.js').LaunchState>,
@@ -127,12 +129,20 @@ import { markDialog } from '../js/utils/dialog-a11y.js';
  *   renameDevice?: (id: string, name: string) => Promise<void>,
  *   removeDevice?: (id: string) => Promise<void>,
  *   removeAllDevices?: () => Promise<void>,
+ *   removeStrandedDevices?: () => Promise<void>,
  *   getTailscale?: () => Promise<import('./control-api.js').TailscaleState>,
  *   setTailscaleOwner?: (owner: boolean) => Promise<import('./control-api.js').TailscaleState>,
  *   runTailscaleServe?: () => Promise<import('./control-api.js').TailscaleState>,
+ *   getPairingPassword?: () => Promise<import('./control-api.js').PasswordStatus>,
+ *   setPairingPassword?: (password: string, removeOld: boolean) => Promise<void>,
+ *   clearPairingPassword?: (removeOld: boolean) => Promise<void>,
+ *   resumePairingPassword?: () => Promise<void>,
+ *   suggestPairingPassword?: () => Promise<string>,
  *   forget?: () => Promise<void>,
  *   approvePairRequest?: (id: string, number: string) => Promise<void>,
  *   declinePairRequest?: (id: string) => Promise<void>,
+ *   approvePairRequestNumber?: (number: string) => Promise<{id?: string, name?: string}>,
+ *   declineAllPairRequests?: () => Promise<void>,
  * }} ControlApi
  * @typedef {{
  *   attach: (id: string, project: string, link: string, conversation?: string) => Promise<void>,
@@ -145,6 +155,7 @@ import { markDialog } from '../js/utils/dialog-a11y.js';
  *   reopen?: () => Promise<string>,
  *   frameTicket?: () => Promise<FrameTicket>,
  *   pairServer?: (code: string) => Promise<void>,
+ *   pairPassword?: (password: string) => Promise<void>,
  *   pairRequest?: () => Promise<{number: string, expiresAt?: string}>,
  *   pairRequestWait?: () => Promise<{state: string}>,
  *   pairRequestCancel?: () => Promise<void>,
@@ -162,21 +173,28 @@ import { markDialog } from '../js/utils/dialog-a11y.js';
  *   link to it in the window's WebView would not. frameTicket and pairServer
  *   are a framing page's: what to load the framed server's page on, asked
  *   afresh for every load, and pairing the app with that server on a code
- *   the user typed, which rejects with why the server refused it. The
- *   pairRequest actions are a framing page's too: asking that server to let
+ *   the user typed, which rejects with why the server refused it;
+ *   pairPassword pairs it on that server's pairing password, rejecting
+ *   likewise (a wrong password included). The pairRequest actions are a framing page's too: asking that server to let
  *   this computer in, which answers the number its owner approves it with;
  *   waiting for the answer ("pending" when the wait ran out first, then
  *   "approved" once the app has paired, or "declined" or "expired"); and
  *   withdrawing the request.
- * @typedef {{ticket?: string, pair?: boolean}} FrameTicket
+ * @typedef {{ticket?: string, pair?: boolean, password?: boolean}} FrameTicket
  *   What the framed server's page is loaded on: a ticket, which it is let in
  *   on once; or pair, when the server lets the app in on nothing it holds, and
- *   the user is asked for a code; or neither, for a server that does not pair.
- * @typedef {{name: string, url: string, urls?: string[], version?: string}} FoundServer
- *   A server another computer announces on the network, as the app found it:
- *   the name it announced, and the address it answered at, which is what
- *   choosing it hands the app, among every address it was announced at — any
- *   of which a window on it may be on.
+ *   the user is asked for a code — and first for its pairing password, when it
+ *   has one (password); or neither, for a server that does not pair.
+ * @typedef {{name: string, url: string, urls?: string[], version?: string, machineId?: string, tailnet?: boolean, tailnetName?: string, noPairing?: boolean, sharer?: string}} FoundServer
+ *   A server another computer announces on the network, or the app found on
+ *   the Tailscale tailnet, as the app found it: the name it goes by, and the
+ *   address it answered at, which is what choosing it hands the app, among
+ *   every address it answered or was announced at — any of which a window on
+ *   it may be on. One found on the tailnet (tailnet) carries its MagicDNS name
+ *   (tailnetName); noPairing when it was reached through tailscale serve as
+ *   the user's own machine, which lets the user in without pairing; and
+ *   sharer, the login of whoever shares it into the tailnet, for one that is
+ *   someone else's.
  * @typedef {{servers: FoundServer[], firewall?: boolean, localNetworkDenied?: boolean, localNetworkRemovable?: boolean}} Discovered
  *   What the app has found on the network: the servers, and firewall when the
  *   app has heard no computer but this one on a system (Linux) whose host
@@ -251,9 +269,10 @@ function exposureFailure(err) {
  * The machine's ways in through the control API (ExposureApi), each refusal
  * read as ExposureView reads one.
  * @param {Required<ControlApi>} api - The control API.
+ * @param {boolean} status - The machine server's status is read too, for its line.
  * @returns {import('../js/components/connectivity/exposure-view.js').ExposureApi} The calls.
  */
-function controlExposureApi(api) {
+function controlExposureApi(api, status) {
   /**
    * @template T
    * @param {() => Promise<T>} call
@@ -266,11 +285,14 @@ function controlExposureApi(api) {
       throw exposureFailure(err);
     }
   };
+  const { setLANOpen, putOutOfLAN } = api;
   return {
-    getServer: () => asExposure(() => api.getStatus()),
+    ...(status ? { getServer: () => asExposure(() => api.getStatus()) } : {}),
     getLAN: () => asExposure(() => api.getLAN()),
     setLAN: (enabled) => asExposure(() => api.setLAN(enabled)),
     setFindable: (findable) => asExposure(() => api.setLANFindable(findable)),
+    ...(setLANOpen ? { setOpen: (/** @type {boolean} */ open) => asExposure(() => setLANOpen(open)) } : {}),
+    ...(putOutOfLAN ? { putOut: (/** @type {string} */ address) => asExposure(() => putOutOfLAN(address)) } : {}),
     getTunnel: () => asExposure(() => api.getTunnel()),
     setTunnel: (mode) => asExposure(() => api.setTunnel(mode)),
     getLaunch: () => asExposure(() => api.getLaunch()),
@@ -312,49 +334,22 @@ function controlAccessApi(api, local) {
     if (forget) access.forget = wrap(() => forget());
     return access;
   }
-  const { listDevices, renameDevice, removeDevice, removeAllDevices, getTailscale, setTailscaleOwner, runTailscaleServe } = api;
+  const { listDevices, renameDevice, removeDevice, removeAllDevices, removeStrandedDevices, getTailscale, setTailscaleOwner, runTailscaleServe } = api;
   if (listDevices) access.listDevices = wrap(() => listDevices());
   if (renameDevice) access.renameDevice = (id, name) => /** @type {() => Promise<void>} */ (wrap(() => renameDevice(id, name)))();
   if (removeDevice) access.removeDevice = (id) => /** @type {() => Promise<void>} */ (wrap(() => removeDevice(id)))();
   if (removeAllDevices) access.removeAllDevices = wrap(() => removeAllDevices());
+  if (removeStrandedDevices) access.removeStrandedDevices = wrap(() => removeStrandedDevices());
   if (getTailscale) access.getTailscale = wrap(() => getTailscale());
   if (setTailscaleOwner) access.setTailscaleOwner = (owner) => /** @type {() => Promise<import('./control-api.js').TailscaleState>} */ (wrap(() => setTailscaleOwner(owner)))();
   if (runTailscaleServe) access.runTailscaleServe = wrap(() => runTailscaleServe());
+  const { getPairingPassword, setPairingPassword, clearPairingPassword, resumePairingPassword, suggestPairingPassword } = api;
+  if (getPairingPassword) access.getPassword = wrap(() => getPairingPassword());
+  if (setPairingPassword) access.setPassword = (password, removeOld) => /** @type {() => Promise<void>} */ (wrap(() => setPairingPassword(password, removeOld)))();
+  if (clearPairingPassword) access.clearPassword = (removeOld) => /** @type {() => Promise<void>} */ (wrap(() => clearPairingPassword(removeOld)))();
+  if (resumePairingPassword) access.resumePassword = wrap(() => resumePairingPassword());
+  if (suggestPairingPassword) access.suggestPassword = wrap(() => suggestPairingPassword());
   return access;
-}
-
-/**
- * A way in's row as this page draws it (ExposureChrome): its title,
- * description and warning on the left, its controls on the right.
- * @param {string} title
- * @param {string} description
- * @param {HTMLElement[]} controls - Top to bottom.
- * @param {string} warning - What opening it exposes.
- * @returns {HTMLElement} The row.
- */
-function exposureRow(title, description, controls, warning) {
-  return el('div', { className: 'ms-exposure-row' }, [
-    el('div', { className: 'ms-exposure-info' }, [
-      el('div', { className: 'ms-exposure-title', text: title }),
-      description ? el('p', { className: 'ms-lan-note', text: description }) : null,
-      warning ? el('p', { className: 'connectivity-warning', text: warning }) : null,
-    ]),
-    el('div', { className: 'ms-exposure-controls' }, controls),
-  ]);
-}
-
-/**
- * A way in's Start or Stop as this page draws it (ExposureChrome).
- * @param {string} text
- * @param {'start'|'stop'} kind
- * @returns {HTMLButtonElement} The button.
- */
-function exposureButton(text, kind) {
-  return /** @type {HTMLButtonElement} */ (el('button', {
-    className: `btn btn-sm ${kind === 'stop' ? 'btn-secondary' : 'btn-primary'}`,
-    text,
-    attrs: { type: 'button' },
-  }));
 }
 
 /**
@@ -665,6 +660,8 @@ function openPanelDialog({ title, className, onClose }) {
  *   the page: a session opens in this window through it. Null in a browser.
  * @param {string} [options.notice] - Something to tell the user as the page
  *   opens: why the window shows this page rather than what it was opened for.
+ * @param {string} [options.movedTo] - The name this device was just moved to
+ *   (name-move.js), said once as the page opens; '' for none.
  * @param {HTMLElement|null} [options.header] - The header bar's slot for which
  *   server this is, which the page fills (serverTitle) with the server chooser
  *   beside it when the host can switch servers. None for a page with no header.
@@ -691,6 +688,7 @@ export function mountSessionsPage(root, {
   pollMs = 2000,
   host = null,
   notice = '',
+  movedTo = '',
   header = null,
   framed = null,
   postToFrame,
@@ -726,10 +724,21 @@ export function mountSessionsPage(root, {
 
   root.replaceChildren();
   const banner = el('div', { className: 'ms-banner-slot', attrs: { role: 'status' } });
+  // The warning band while LAN access is open to anyone on this network,
+  // first in the banner, over whatever else it says (ExposureView).
+  const doorBand = el('div', { className: 'ms-door-slot' });
+  banner.append(doorBand);
   // What a project's link is opening, while it opens.
   const opening = el('p', { className: 'ms-lan-note ms-opening', attrs: { role: 'status' } });
   opening.hidden = true;
   const launchError = el('p', { className: 'ms-launch-error', attrs: { role: 'alert' } });
+  // Where this device was moved to, said once.
+  const movedNote = el('p', {
+    className: 'ms-lan-note ms-moved-note',
+    attrs: { role: 'status' },
+    text: movedTo ? t('This computer is now at {name}, so this device keeps working when its address changes. Bookmark this page.', { name: movedTo }) : '',
+  });
+  movedNote.hidden = !movedTo;
 
   // The switcher: the sessions, the recent projects and the ways of opening
   // another, the page's one list. Until the first list arrives, the app's
@@ -824,12 +833,19 @@ export function mountSessionsPage(root, {
     connectInput,
     el('button', { className: 'btn btn-sm btn-primary', text: t('Connect'), attrs: { type: 'submit' } }),
   ]));
-  // Three parts, each set off from the next: this computer; the servers on
+  // Four parts, each set off from the next: this computer; the servers on
   // the network — the one framed, found or not, then those the app has found
-  // — and how one comes to be listed while no other is; and the address box,
-  // under its label, for any other.
+  // — and how one comes to be listed while no other is; those found on the
+  // tailnet, there only while there are any; and the address box, under its
+  // label, for any other.
   const hereList = el('ul', { className: 'ms-chooser-list ms-chooser-here' });
   const foundList = el('ul', { className: 'ms-chooser-list ms-found', attrs: { 'aria-label': t('Found on this network') } });
+  const tailnetList = el('ul', { className: 'ms-chooser-list ms-found', attrs: { 'aria-label': t('On your tailnet') } });
+  const tailnetSection = el('div', { className: 'ms-chooser-section' }, [
+    el('p', { className: 'ms-chooser-label caps-label', text: t('On your tailnet') }),
+    tailnetList,
+  ]);
+  tailnetSection.hidden = true;
   const foundHint = el('p', { className: 'ms-lan-note ms-found-hint', text: t('Other computers appear here when their LAN access is on.') });
   const foundFirewall = firewallHint();
   const foundBlocked = blockedHint(host?.openURL, () => { void refreshFound(); });
@@ -852,6 +868,7 @@ export function mountSessionsPage(root, {
           foundFirewall,
         ])
         : null,
+      host?.discover ? tailnetSection : null,
       el('div', { className: 'ms-chooser-section ms-chooser-connect' }, [
         el('label', { className: 'ms-chooser-label caps-label', text: t('Server address'), attrs: { for: connectInputId } }),
         connectForm,
@@ -893,56 +910,44 @@ export function mountSessionsPage(root, {
   // that misses it; '' until it is found.
   let shownName = '';
 
-  // The machine's ways in, for a viewer on this machine: the two sections are
-  // wrappers the layout looks through, so their rows are spaced alike.
+  // The Connectivity view (ExposureView): everything, for a viewer on this
+  // machine; for one off it, who it is, drawn once — who it is does not
+  // change while the page is up. One let in without pairing pairs no one, and
+  // is shown the warning band.
   const api0 = /** @type {Required<ControlApi>} */ (api);
-  const serverBox = el('div', { className: 'ms-exposure-way' });
-  const lanBox = el('div', { className: 'ms-exposure-way' });
-  const tunnelBox = el('div', { className: 'ms-exposure-way' });
-  // Who can connect: the paired devices and Tailscale for a viewer on this
-  // machine; for one off it, its own row (ExposureView.showYou).
-  const accessBox = el('div', { className: 'ms-exposure-way' });
-  serverBox.hidden = true;
-  lanBox.hidden = true;
-  tunnelBox.hidden = true;
-  accessBox.hidden = true;
+  const viewRoot = el('div', { className: 'ms-exposure-view' });
   const exposure = config.local && api.getLAN && !framed
     ? new ExposureView({
-      serverSection: api.getStatus ? serverBox : undefined,
-      lanSection: lanBox,
-      tunnelSection: tunnelBox,
-      api: controlExposureApi(api0),
-      chrome: { row: exposureRow, button: exposureButton },
+      root: viewRoot,
+      api: controlExposureApi(api0, !!api.getStatus),
       openAddress: host?.openURL,
-      accessSection: accessBox,
       access: controlAccessApi(api, true),
+      bandSlot: doorBand,
     })
     : null;
-  // A viewer off this machine sees only its own row, drawn once: who it is
-  // does not change while the page is up.
   const yours = !config.local && config.you && !framed
     ? new ExposureView({
-      lanSection: el('div'),
-      tunnelSection: el('div'),
-      api: controlExposureApi(api0),
-      chrome: { row: exposureRow, button: exposureButton },
+      root: viewRoot,
+      api: controlExposureApi(api0, false),
       openAddress: host?.openURL,
-      accessSection: accessBox,
-      access: controlAccessApi(api, false),
+      access: config.you.kind === 'network' ? null : controlAccessApi(api, false),
+      bandSlot: doorBand,
     })
     : null;
   yours?.showYou(config.you);
   // Devices asking to connect, first in the section, for the owner — this
   // machine's viewer, or a paired device's — to let in on the number each
   // shows (the events stream lists them for the owner alone).
-  const requestsBox = el('div', { className: 'ms-exposure-way' });
-  const { approvePairRequest, declinePairRequest } = api;
+  const requestsBox = el('div');
+  const { approvePairRequest, declinePairRequest, approvePairRequestNumber, declineAllPairRequests } = api;
   const requests = (exposure || yours) && approvePairRequest && declinePairRequest
     ? new PairRequestsView({
       section: requestsBox,
       api: {
         approve: (id, number) => approvePairRequest(id, number),
         decline: (id) => declinePairRequest(id),
+        ...(approvePairRequestNumber ? { approveNumber: (/** @type {string} */ number) => approvePairRequestNumber(number) } : {}),
+        ...(declineAllPairRequests ? { declineAll: () => declineAllPairRequests() } : {}),
       },
     })
     : null;
@@ -950,10 +955,7 @@ export function mountSessionsPage(root, {
     ? el('section', { className: 'ms-section ms-exposure' }, [
       el('h2', { className: 'caps-label', text: t('Connectivity') }),
       requestsBox,
-      serverBox,
-      lanBox,
-      tunnelBox,
-      accessBox,
+      viewRoot,
     ])
     : null;
   const mainColumn = el('div', { className: 'ms-column ms-main' });
@@ -1060,7 +1062,7 @@ export function mountSessionsPage(root, {
       if (state === 'first-run' || state === 'listing') tellPanel(panel, state);
     }
     const placed = (/** @type {string} */ place) => mountedPanels.filter((p) => p.place === place).map((p) => p.section);
-    const order = [welcome, intro, ...placed('main'), opening, launchError, switcherSection, ...placed('foot')];
+    const order = [welcome, intro, movedNote, ...placed('main'), opening, launchError, switcherSection, ...placed('foot')];
     // Moved only when the order changes, since a move takes the keyboard's focus.
     if (order.some((part, i) => mainColumn.children[i] !== part)) mainColumn.append(...order);
   }
@@ -1092,7 +1094,8 @@ export function mountSessionsPage(root, {
   /**
    * Load the framed server's page in the frame, on a ticket the app mints for
    * this load (host.frameTicket) — or, for a server that lets the app in on
-   * nothing it holds, ask it to let this computer in instead (askToConnect).
+   * nothing it holds, ask for its pairing password when it has one and the app
+   * can pair on it, else ask it to let this computer in (askToConnect).
    * A server the app could not ask, or that did not prove it is the computer
    * the app paired with, is said to be so (showTrouble), never framed with no
    * ticket. An app too old to mint tickets (a bare 404), or a server that does
@@ -1116,7 +1119,12 @@ export function mountSessionsPage(root, {
     }
     if (disposed) return;
     if (answer.pair) {
-      askToConnect();
+      if (answer.password && host?.pairPassword) {
+        asking++;
+        drawPairing({ state: 'password' });
+      } else {
+        askToConnect();
+      }
       return;
     }
     asking++;
@@ -1200,7 +1208,8 @@ export function mountSessionsPage(root, {
   }
 
   /**
-   * Draw the pairing panel in a state: asking; waiting on the owner, with the
+   * Draw the pairing panel in a state: the server's pairing password, with
+   * Ask to connect under it (password); asking; waiting on the owner, with the
    * number to type there and Cancel; declined, expired, withdrawn or refused,
    * with Ask again; or the code box alone (code). The code box is under every
    * one, for a code from the server instead.
@@ -1210,13 +1219,24 @@ export function mountSessionsPage(root, {
     if (!framed || !frame) return;
     const where = framedName(framed);
     /** @type {HTMLElement[]} */
-    const parts = [el('h2', { className: 'ms-frame-pair-title', text: t('Connect this computer to {host}', { host: where }) })];
+    const parts = [el('h2', {
+      className: 'ms-frame-pair-title',
+      text: state === 'password'
+        ? t('Enter the pairing password for {name}', { name: where })
+        : t('Connect this computer to {host}', { host: where }),
+    })];
     const askAgain = () => {
       const again = /** @type {HTMLButtonElement} */ (el('button', { className: 'btn btn-sm btn-primary', text: t('Ask again'), attrs: { type: 'button' } }));
       again.addEventListener('click', () => { askToConnect(); });
       return el('div', { className: 'ms-frame-pair-actions' }, [again]);
     };
     switch (state) {
+      case 'password': {
+        const ask = /** @type {HTMLButtonElement} */ (el('button', { className: 'btn btn-sm btn-neutral', text: t('No password? Ask to connect'), attrs: { type: 'button' } }));
+        ask.addEventListener('click', () => { askToConnect(); });
+        parts.push(...passwordBox(where), el('div', { className: 'ms-frame-pair-actions' }, [ask]));
+        break;
+      }
       case 'asking':
         parts.push(el('p', { className: 'ms-lan-note', text: t('Asking {host} to let this computer in…', { host: where }) }));
         break;
@@ -1263,6 +1283,56 @@ export function mountSessionsPage(root, {
     parts.push(...codeBox(where, state !== 'code'));
     showPanel(parts);
     if (state === 'code') /** @type {HTMLInputElement|null} */ (codePanel.querySelector('input'))?.focus();
+    if (state === 'password') /** @type {HTMLInputElement|null} */ (codePanel.querySelector('input[type="password"]'))?.focus();
+  }
+
+  /**
+   * The box for the framed server's pairing password, which the app pairs on
+   * (host.pairPassword) before loading its page, saying why when it does not
+   * (a wrong password, too many tries). The server's name sits beside it as
+   * the username, hidden, so a password manager keeps the two together.
+   * @param {string} where - The framed server's name.
+   * @returns {HTMLElement[]} Its parts; none for an app that cannot.
+   */
+  function passwordBox(where) {
+    if (!host?.pairPassword) return [];
+    const pairPassword = host.pairPassword;
+    const user = /** @type {HTMLInputElement} */ (el('input', { attrs: { type: 'text', name: 'username', autocomplete: 'username' } }));
+    user.value = where;
+    user.hidden = true;
+    const input = /** @type {HTMLInputElement} */ (el('input', {
+      className: 'field-input ms-launch-input',
+      attrs: { type: 'password', name: 'password', autocomplete: 'current-password', spellcheck: 'false', 'aria-label': t('Pairing password') },
+    }));
+    const submit = /** @type {HTMLButtonElement} */ (el('button', { className: 'btn btn-sm btn-primary', text: t('Connect'), attrs: { type: 'submit' } }));
+    const status = el('p', { className: 'ms-lan-note', text: t('Checking the password…') });
+    status.hidden = true;
+    const error = el('p', { className: 'ms-launch-error', attrs: { role: 'alert' } });
+    error.hidden = true;
+    const form = /** @type {HTMLFormElement} */ (el('form', { className: 'ms-launch ms-connect' }, [user, input, submit]));
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const password = input.value;
+      if (!password.trim()) {
+        input.focus();
+        return;
+      }
+      if (submit.disabled) return;
+      submit.disabled = true;
+      error.hidden = true;
+      status.hidden = false;
+      pairPassword(password).then(() => {
+        if (!disposed) void loadFrame();
+      }, (/** @type {unknown} */ err) => {
+        if (disposed) return;
+        submit.disabled = false;
+        status.hidden = true;
+        error.textContent = err instanceof ControlApiError ? errorText(err) : t('Could not connect to that server.');
+        error.hidden = false;
+        input.select();
+      });
+    });
+    return [form, status, error];
   }
 
   /**
@@ -1373,24 +1443,28 @@ export function mountSessionsPage(root, {
   /**
    * One server the chooser offers: its whole row is the choice, which hands
    * the app the server's address. A row is the server's icon, its name over
-   * where it is, the version it answered with, and a tick on the server the
-   * window shows, which is no choice.
+   * where it is and anything to know before choosing it, the version it
+   * answered with, and a tick on the server the window shows, which is no
+   * choice.
    * @param {string} className - The row's class.
    * @param {string} url - The server's address ('' for this computer).
-   * @param {{name: string, where: string, current: boolean, version?: string}} server -
+   * @param {{name: string, where: string, current: boolean, version?: string, note?: string}} server -
    *   What it is called, where it is (shown under the name), whether the
-   *   window shows it, and its version.
+   *   window shows it, its version, and a line on how it lets this computer
+   *   in, if any.
    * @returns {HTMLElement} Its list item.
    */
-  function choiceRow(className, url, { name, where, current, version }) {
+  function choiceRow(className, url, { name, where, current, version, note }) {
     const address = where ? el('span', { className: 'ms-found-address text-truncate', text: url ? shownAddress(where) : where }) : null;
-    if (address && url) address.title = where;
+    if (address && url) address.title = url === where ? where : url;
+    const noteLine = note ? el('span', { className: 'ms-found-address text-truncate', text: note }) : null;
     const mark = current ? el('span', { className: 'ms-chooser-mark', attrs: { title: t('Current') } }, [icon(CHECK_SVG)]) : null;
     const choice = /** @type {HTMLButtonElement} */ (el('button', { className: 'ms-chooser-choice', attrs: { type: 'button' } }, [
       el('span', { className: 'ms-chooser-icon' }, [icon(url ? DESKTOP_SVG : COMPUTER_SVG)]),
       el('span', { className: 'ms-recent-main' }, [
         el('span', { className: 'ms-recent-name text-truncate', text: name }),
         address,
+        noteLine,
       ]),
       version ? el('span', { className: 'ms-version ms-chooser-version', text: version }) : null,
       mark,
@@ -1427,20 +1501,43 @@ export function mountSessionsPage(root, {
     if (current) shownName = current.name;
     const label = switchButton?.querySelector('.ms-server-label');
     if (label && shown) label.textContent = shownName || serverLocation(config, framed);
-    const others = found.filter((s) => s !== current);
-    const key = JSON.stringify([shown, shownName, found.map((s) => [s.url, s.name, s.version || '', s.urls || []])]);
+    const others = found.filter((s) => s !== current && !s.tailnet);
+    const onTailnet = found.filter((s) => s !== current && s.tailnet);
+    const key = JSON.stringify([shown, shownName, found.map((s) => [s.url, s.name, s.version || '', s.urls || [], s.tailnet === true, s.tailnetName || '', s.noPairing === true, s.sharer || ''])]);
+    /**
+     * A found server's row.
+     * @param {FoundServer} s - The server.
+     * @param {boolean} isCurrent - Whether the window shows it.
+     * @returns {HTMLElement} Its list item.
+     */
+    const foundRow = (s, isCurrent) => choiceRow('ms-found-server', s.url, {
+      name: s.name,
+      where: s.tailnet && s.tailnetName ? s.tailnetName : s.url,
+      current: isCurrent,
+      version: s.version,
+      note: !s.tailnet
+        ? undefined
+        : s.sharer
+          ? t('On {login}’s tailnet. Pairs once.', { login: s.sharer })
+          : s.noPairing ? t('Connects without pairing') : undefined,
+    });
     if (key !== chooserShown) {
       chooserShown = key;
       hereList.replaceChildren(
         choiceRow('ms-chooser-local', '', { name: t('This computer'), where: config.host || '', current: !framed }),
       );
       foundList.replaceChildren(...[
-        current ? choiceRow('ms-found-server', current.url, { name: current.name, where: current.url, current: true, version: current.version }) : null,
+        current && !current.tailnet ? foundRow(current, true) : null,
         framed && !current ? choiceRow('ms-found-server', shown, { name: shownName || framedName(framed), where: shown, current: true }) : null,
-        ...others.map((s) => choiceRow('ms-found-server', s.url, { name: s.name, where: s.url, current: false, version: s.version })),
+        ...others.map((s) => foundRow(s, false)),
+      ].filter((x) => x !== null));
+      tailnetList.replaceChildren(...[
+        current?.tailnet ? foundRow(current, true) : null,
+        ...onTailnet.map((s) => foundRow(s, false)),
       ].filter((x) => x !== null));
     }
-    foundList.hidden = !shown && found.length === 0;
+    foundList.hidden = foundList.childElementCount === 0;
+    tailnetSection.hidden = tailnetList.childElementCount === 0;
     foundBlocked.note.hidden = !blocked;
     foundHint.hidden = others.length > 0 || blocked;
     foundFirewall.hidden = !firewalled || others.length > 0 || blocked;
@@ -1942,12 +2039,12 @@ export function mountSessionsPage(root, {
   /** Redraw the lists and notices from the last answers. */
   function render() {
     if (relaunching) {
-      banner.replaceChildren(el('div', { className: 'ms-unreachable' }, [
+      banner.replaceChildren(doorBand, el('div', { className: 'ms-unreachable' }, [
         el('span', { text: t('Relaunching the Juggler server…') }),
       ]));
     } else if (unreachable) {
       const outOfDate = unreachable.status === 401;
-      banner.replaceChildren(el('div', { className: 'ms-unreachable' }, [
+      banner.replaceChildren(doorBand, el('div', { className: 'ms-unreachable' }, [
         el('span', {
           text: outOfDate
             ? t('This page belongs to a Juggler server that has since restarted. Reload it to continue.')
@@ -1956,9 +2053,9 @@ export function mountSessionsPage(root, {
         outOfDate ? button(t('Reload'), 'btn-secondary', () => reload()) : null,
       ]));
     } else if (installedBuild || refusedForRelaunch || sessions.some((s) => s.relaunchNeeded)) {
-      banner.replaceChildren(relaunchBanner());
+      banner.replaceChildren(doorBand, relaunchBanner());
     } else {
-      banner.replaceChildren();
+      banner.replaceChildren(doorBand);
     }
 
     // The switcher rebuilds only the rows whose content changed, so a click in

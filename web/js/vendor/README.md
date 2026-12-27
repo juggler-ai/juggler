@@ -31,6 +31,7 @@ adds to its size.
 | `prism-{markup-templating,scss,sass,c,cpp,csharp,java,kotlin,ruby,rust,swift,php,yaml,toml,sql,diff,ini,docker,makefile,cmake,properties,groovy}.js` | Prism | 1.30.0 | jsDelivr (`npm/prismjs@1.30.0/components/prism-<lang>.min.js`) | MIT | 2026-09-09; unchanged by 1.30.0 |
 | `xterm/` | [xterm.js](https://github.com/xtermjs/xterm.js) | `@xterm/xterm` 6.0.0; addons fit 0.11.0, web-links 0.12.0, unicode11 0.9.0 | npm tarballs: `package/lib/*.mjs`, `package/css/xterm.css` (see xterm.js notes) | MIT (`xterm/LICENSE`) | 2026-12-17 |
 | `codemirror/` | [CodeMirror 6](https://codemirror.net) | view 6.44.3, state 6.7.6 (every package pinned in `tooling/vendor-codemirror/package.json`) | npm packages bundled by esbuild (see CodeMirror notes) | MIT (`codemirror/LICENSE`) | 2026-12-20 |
+| `noble/` | [@noble/curves](https://github.com/paulmillr/noble-curves) + [@noble/hashes](https://github.com/paulmillr/noble-hashes) | curves 2.5.2, hashes 2.5.1 (pinned in `tooling/vendor-noble/package.json`) | npm packages bundled by esbuild (see noble notes) | MIT (`noble/LICENSE`) | 2026-12-26 |
 | `temml/` | [Temml](https://github.com/ronkok/Temml) | 0.14.1 | `temml` npm tarball: `package/dist/{temml.min.js,Temml-Local.css,Temml.woff2}`, `package/LICENSE` (see Temml notes) | MIT (`temml/LICENSE`) | 2026-12-20 |
 
 The rows marked "before this file existed" were backfilled from the version
@@ -55,6 +56,25 @@ fails only in tests, and one missing from `index.html` fails only in the app.
 `unit:language-coverage` fails when a language `web/sdk/lib/languages.js` can
 resolve has no grammar loaded — a missing grammar otherwise degrades silently to
 uncoloured plain text, which nothing else would notice.
+
+## noble notes
+
+The pairing page's SPAKE2+ prover (`web/machine/spake2plus.js`): P-256 point
+arithmetic and SHA-256, HMAC, HKDF and PBKDF2. They are in JavaScript because a
+pairing page reached over plain HTTP is not a secure context and has no
+`crypto.subtle`. Both libraries are audited, dependency-free, and MIT. The
+recipe is committed in `tooling/vendor-noble/`:
+
+```bash
+cd tooling/vendor-noble && npm ci && npm run build
+```
+
+`noble.js` is the entry. It builds the P-256 point type with `weierstrass()`
+rather than importing `nist.js`'s `p256`, so no ECDSA or other curves are
+bundled. `build.mjs` replaces `noble/` wholesale, banner included, and checks
+that the bundle exports every name the entry does. Both packages carry the same
+MIT text, so one `LICENSE` is shipped; the build fails if that stops being
+true.
 
 ## Temml notes
 

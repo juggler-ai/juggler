@@ -104,8 +104,15 @@ func outcome(errs []error, goos string) error {
 	return errs[0]
 }
 
+// announced is whether addr goes out as one of the host's addresses: never a
+// link-local IPv6 one, which a browser cannot use without its zone, and which
+// would otherwise sit in other machines' caches beside the A record.
+func announced(addr netip.Addr) bool {
+	return addr.Is4() || (addr.Is6() && !addr.Is4In6() && !addr.IsLinkLocalUnicast() && !addr.IsLinkLocalMulticast())
+}
+
 // packet is the announcement for an interface with addrs: the service's PTR,
-// the instance's SRV and TXT, and the host's addresses there.
+// the instance's SRV and TXT, and the host's addresses there (announced).
 func (a *Advertisement) packet(addrs []netip.Addr) ([]byte, error) {
 	service, err := dnsmessage.NewName(a.svc.Service + ".local.")
 	if err != nil {
@@ -146,6 +153,9 @@ func (a *Advertisement) packet(addrs []netip.Addr) ([]byte, error) {
 		},
 	}
 	for _, addr := range addrs {
+		if !announced(addr) {
+			continue
+		}
 		if addr.Is4() {
 			msg.Additionals = append(msg.Additionals, dnsmessage.Resource{
 				Header: header(host, dnsmessage.TypeA, true), Body: &dnsmessage.AResource{A: addr.As4()},
@@ -194,23 +204,9 @@ func sendMulticast(build func([]netip.Addr) ([]byte, error)) []error {
 		if ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagLoopback != 0 || ifc.Flags&net.FlagMulticast == 0 {
 			continue
 		}
-		var addrs []netip.Addr
+		addrs := addrsOf(ifc)
 		var has4, has6 bool
-		ifAddrs, err := ifc.Addrs()
-		if err != nil {
-			continue
-		}
-		for _, a := range ifAddrs {
-			ipNet, ok := a.(*net.IPNet)
-			if !ok {
-				continue
-			}
-			addr, ok := netip.AddrFromSlice(ipNet.IP)
-			if !ok {
-				continue
-			}
-			addr = addr.Unmap()
-			addrs = append(addrs, addr)
+		for _, addr := range addrs {
 			has4 = has4 || addr.Is4()
 			has6 = has6 || addr.Is6()
 		}

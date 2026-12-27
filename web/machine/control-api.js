@@ -43,6 +43,10 @@ export const TOKEN_HEADER = 'X-Juggler-Token';
  * @property {import('../js/components/connectivity/exposure-view.js').Viewer|null} [you] -
  *   Who loaded the page from off this machine, as the server recognised it;
  *   null on this machine.
+ * @property {string} [nameHost] - The server's checked .local name, with its
+ *   port, for a page served on the LAN at an IP address: where a paired
+ *   device moves once it reaches it (name-move.js). '' for none.
+ * @property {string} [machineId] - The machine id the name must answer with.
  */
 
 /**
@@ -60,6 +64,7 @@ export const TOKEN_HEADER = 'X-Juggler-Token';
  * @typedef {import('../js/components/connectivity/exposure-view.js').MintedCode} MintedCode
  * @typedef {import('../js/components/connectivity/exposure-view.js').PairedDevice} PairedDevice
  * @typedef {import('../js/components/connectivity/exposure-view.js').TailscaleState} TailscaleState
+ * @typedef {import('../js/components/connectivity/exposure-view.js').PasswordStatus} PasswordStatus
  */
 
 /**
@@ -85,6 +90,8 @@ export function readPageConfig(doc = document) {
     you: raw.you && typeof raw.you === 'object' && typeof raw.you.kind === 'string'
       ? { kind: raw.you.kind, id: typeof raw.you.id === 'string' ? raw.you.id : '', name: typeof raw.you.name === 'string' ? raw.you.name : '' }
       : null,
+    nameHost: typeof raw.nameHost === 'string' ? raw.nameHost : '',
+    machineId: typeof raw.machineId === 'string' ? raw.machineId : '',
   };
 }
 
@@ -110,6 +117,17 @@ export function pairingUrl(base = '') {
 }
 
 /**
+ * Where a device not yet paired runs the first two steps of pairing with the
+ * password (POST): open to it, and so outside the control API. The third is
+ * pairingUrl's.
+ * @param {string} [base] - The mount path; '' at the root.
+ * @returns {string} The URL to POST to.
+ */
+export function pairPasswordUrl(base = '') {
+  return `${base}/api/pair/password`;
+}
+
+/**
  * Where a device not yet paired asks to connect (POST), and follows or
  * withdraws its request (GET or DELETE, with the request's id): open to it,
  * and so outside the control API.
@@ -119,6 +137,16 @@ export function pairingUrl(base = '') {
  */
 export function pairRequestsUrl(base = '', id = '') {
   return id ? `${base}/api/pair/requests/${encodeURIComponent(id)}` : `${base}/api/pair/requests`;
+}
+
+/**
+ * Where a paired device mints a ticket on its own credential: /api/pair/ticket,
+ * below the path the server is mounted under (name-move.js).
+ * @param {string} [base] - The mount path; '' at the root.
+ * @returns {string} The URL to POST to.
+ */
+export function pairTicketUrl(base = '') {
+  return `${base}/api/pair/ticket`;
 }
 
 /** The header a request's secret travels in (machineserver requestSecretHeader). */
@@ -181,6 +209,8 @@ export class ControlApiError extends Error {
  *   getLAN: () => Promise<LANState>,
  *   setLAN: (enabled: boolean) => Promise<LANState>,
  *   setLANFindable: (findable: boolean) => Promise<LANState>,
+ *   setLANOpen: (open: boolean) => Promise<LANState>,
+ *   putOutOfLAN: (address: string) => Promise<LANState>,
  *   getTunnel: () => Promise<TunnelState>,
  *   setTunnel: (mode: string) => Promise<TunnelState>,
  *   getLaunch: () => Promise<LaunchState>,
@@ -194,12 +224,20 @@ export class ControlApiError extends Error {
  *   renameDevice: (id: string, name: string) => Promise<void>,
  *   removeDevice: (id: string) => Promise<void>,
  *   removeAllDevices: () => Promise<void>,
+ *   removeStrandedDevices: () => Promise<void>,
  *   getTailscale: () => Promise<TailscaleState>,
  *   setTailscaleOwner: (owner: boolean) => Promise<TailscaleState>,
  *   runTailscaleServe: () => Promise<TailscaleState>,
+ *   getPairingPassword: () => Promise<PasswordStatus>,
+ *   setPairingPassword: (password: string, removeOld: boolean) => Promise<void>,
+ *   clearPairingPassword: (removeOld: boolean) => Promise<void>,
+ *   resumePairingPassword: () => Promise<void>,
+ *   suggestPairingPassword: () => Promise<string>,
  *   forget: () => Promise<void>,
  *   approvePairRequest: (id: string, number: string) => Promise<void>,
  *   declinePairRequest: (id: string) => Promise<void>,
+ *   approvePairRequestNumber: (number: string) => Promise<{id?: string, name?: string}>,
+ *   declineAllPairRequests: () => Promise<void>,
  * }} The calls the sessions page makes, and request, any other call under
  *   /api/server — a distribution's own routes there (sdk/lib/page-panels.js).
  */
@@ -269,6 +307,10 @@ export function createControlApi({ token, base = '', fetchImpl = (input, init) =
     setLAN: async (enabled) => /** @type {LANState} */ (await request('PUT', '/lan', { enabled })),
     // Saves whether the server is also findable while LAN access is on.
     setLANFindable: async (findable) => /** @type {LANState} */ (await request('PUT', '/lan', { findable })),
+    // Opens LAN access to anyone on this network, or shuts it to paired
+    // devices only; and puts one device it let in out again.
+    setLANOpen: async (open) => /** @type {LANState} */ (await request('PUT', '/lan', { open })),
+    putOutOfLAN: async (address) => /** @type {LANState} */ (await request('DELETE', `/lan/open/${encodeURIComponent(address)}`)),
     getTunnel: async () => /** @type {TunnelState} */ (await request('GET', '/tunnel')),
     // Opens a tunnel in mode, or with '' closes it.
     setTunnel: async (mode) => /** @type {TunnelState} */ (await request('PUT', '/tunnel', { mode })),
@@ -293,14 +335,29 @@ export function createControlApi({ token, base = '', fetchImpl = (input, init) =
     renameDevice: async (id, name) => { await request('PUT', `/devices/${encodeURIComponent(id)}`, { name }); },
     removeDevice: async (id) => { await request('DELETE', `/devices/${encodeURIComponent(id)}`); },
     removeAllDevices: async () => { await request('DELETE', '/devices'); },
+    removeStrandedDevices: async () => { await request('DELETE', '/devices?stranded=1'); },
     getTailscale: async () => /** @type {TailscaleState} */ (await request('GET', '/tailscale')),
     setTailscaleOwner: async (owner) => /** @type {TailscaleState} */ (await request('PUT', '/tailscale', { owner })),
     runTailscaleServe: async () => /** @type {TailscaleState} */ (await request('POST', '/tailscale/serve')),
+    // The pairing password, this machine's alone to see and change.
+    getPairingPassword: async () => /** @type {PasswordStatus} */ (await request('GET', '/pairing/password')),
+    setPairingPassword: async (password, removeOld) => { await request('PUT', '/pairing/password', { password, removeOld }); },
+    clearPairingPassword: async (removeOld) => { await request('DELETE', `/pairing/password${removeOld ? '?removeOld=1' : ''}`); },
+    resumePairingPassword: async () => { await request('POST', '/pairing/password/resume'); },
+    suggestPairingPassword: async () => {
+      const got = /** @type {{password?: unknown}|null} */ (await request('GET', '/pairing/password/suggestion'));
+      return typeof got?.password === 'string' ? got.password : '';
+    },
     // Devices asking to connect, which the events stream lists for the
     // owner: one is let in on the number its own screen shows, which the
     // server declines it for getting wrong.
     approvePairRequest: async (id, number) => { await request('POST', '/pair-requests/approve', { id, number }); },
     declinePairRequest: async (id) => { await request('POST', '/pair-requests/decline', { id }); },
+    // Lets in whichever request shows number, answering which (404 for none),
+    // and turns every waiting request away.
+    approvePairRequestNumber: async (number) => /** @type {{id?: string, name?: string}} */ (
+      (await request('POST', '/pair-requests/approve', { number })) || {}),
+    declineAllPairRequests: async () => { await request('POST', '/pair-requests/decline', { all: true }); },
     // This device unpairs itself, on its own credential rather than the
     // page's grant.
     forget: async () => {

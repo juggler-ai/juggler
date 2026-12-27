@@ -134,11 +134,11 @@ type fakeAdverts struct {
 	sendFailed atomic.Bool
 }
 
-func (f *fakeAdverts) advertise(name string, port int, version string) (lanAdvert, error) {
+func (f *fakeAdverts) advertise(spec lanfind.Spec) (lanAdvert, error) {
 	if f.fail != nil {
 		return nil, f.fail
 	}
-	f.started = append(f.started, fmt.Sprintf("%s:%d %s", name, port, version))
+	f.started = append(f.started, fmt.Sprintf("%s:%d %s", spec.Name, spec.Port, spec.Version))
 	return fakeAdvert{f}, nil
 }
 

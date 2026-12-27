@@ -41,22 +41,24 @@ async function post(action, query) {
  * turning a refusal into the error it says.
  * @param {string} action - The action (/win/<id>/<action>).
  * @param {string} query - Its query, with the leading '?'.
+ * @param {string} [body] - What to send as the body, for what must not go in
+ *   the address (a password); none by default.
  * @returns {Promise<Response|null>} The reply, or null without a native host.
  */
-async function request(action, query) {
+async function request(action, query, body) {
   const url = windowControlURL(action, query);
   if (!url) return null;
-  const resp = await fetch(url, { method: 'POST' });
+  const resp = await fetch(url, body === undefined ? { method: 'POST' } : { method: 'POST', body });
   if (resp.ok) return resp;
   /** @type {{error?: string, message?: {key?: unknown, params?: unknown}}|null} */
-  const body = await resp.json().catch(() => null);
+  const refusal = await resp.json().catch(() => null);
   // An app that answers an action with a bare 404 predates it: this page's
   // server is newer than the app (an app that has the action says why it
   // refuses).
-  if (resp.status === 404 && !body?.error) {
+  if (resp.status === 404 && !refusal?.error) {
     throw new ControlApiError(resp.status, t('This Juggler app can’t do something this page needs. Update the Juggler app to use this server.'));
   }
-  throw new ControlApiError(resp.status, body?.error || resp.statusText, body?.message);
+  throw new ControlApiError(resp.status, refusal?.error || resp.statusText, refusal?.message);
 }
 
 /**
@@ -121,6 +123,7 @@ export function desktopHost({ external, movesNoWindow = hostMovesNoWindow(), go 
     discover,
     frameTicket,
     pairServer: (code) => post('pair-server', `?code=${encodeURIComponent(code)}`),
+    pairPassword: async (password) => { await request('pair-password', '', password); },
     pairRequest,
     pairRequestWait,
     pairRequestCancel: () => post('pair-request-cancel', ''),
@@ -157,17 +160,19 @@ async function pairRequestWait() {
 
 /**
  * What a framing page loads the framed server's page on: a fresh ticket the
- * app minted, or pair when the app must be paired with that server first, or
- * neither for a server that does not pair.
+ * app minted, or pair when the app must be paired with that server first
+ * (with password when that server has a pairing password), or neither for a
+ * server that does not pair.
  * @returns {Promise<import('./sessions-view.js').FrameTicket>} The app's answer.
  */
 async function frameTicket() {
   const resp = await request('frame-ticket', '');
-  /** @type {{ticket?: unknown, pair?: unknown}|null} */
+  /** @type {{ticket?: unknown, pair?: unknown, password?: unknown}|null} */
   const body = resp ? await resp.json().catch(() => null) : null;
   return {
     ...(typeof body?.ticket === 'string' && body.ticket ? { ticket: body.ticket } : {}),
     ...(body?.pair === true ? { pair: true } : {}),
+    ...(body?.pair === true && body?.password === true ? { password: true } : {}),
   };
 }
 

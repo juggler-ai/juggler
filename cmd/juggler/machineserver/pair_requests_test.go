@@ -260,8 +260,9 @@ func TestOnlyTheRequesterReceivesItsCode(t *testing.T) {
 
 // TestPairingRequestsAreLimitedAndExpire: one request waits per address, a
 // newer one replacing it; a few are asked a minute from one address, and a
-// few wait in all; each lasts five minutes, and an approved one lasts as long
-// as its code.
+// few wait in all. A pending request lasts while its requester keeps polling
+// it, and ends pairRequestIdle after the last poll, so an abandoned one frees
+// its place at once; an approved one lasts as long as its code.
 func TestPairingRequestsAreLimitedAndExpire(t *testing.T) {
 	_, h, clock := pairingServer(t)
 	_, first := askToConnect(t, h, lanLaptop, "PC", "/")
@@ -283,6 +284,9 @@ func TestPairingRequestsAreLimitedAndExpire(t *testing.T) {
 		t.Errorf("asking a minute later: %d", code)
 	}
 
+	if pairRequestsWaiting != 16 {
+		t.Errorf("%d requests may wait; want 16", pairRequestsWaiting)
+	}
 	for i := 1; i < pairRequestsWaiting; i++ {
 		if code, _ := askToConnect(t, h, fmt.Sprintf("192.168.2.%d:1000", i), "Device", "/"); code != http.StatusCreated {
 			t.Fatalf("request %d: %d", i+1, code)
@@ -291,12 +295,25 @@ func TestPairingRequestsAreLimitedAndExpire(t *testing.T) {
 	if code, _ := askToConnect(t, h, "192.168.3.1:1000", "One too many", "/"); code != http.StatusServiceUnavailable {
 		t.Errorf("a request past those waiting: %d; want 503", code)
 	}
-	clock.advance(pairRequestLife)
+	clock.advance(pairRequestIdle)
 	if got := listRequests(t, h); len(got) != 0 {
-		t.Errorf("after their life: %+v; want none", got)
+		t.Errorf("%s after their last poll: %+v; want none", pairRequestIdle, got)
 	}
+
+	_, kept := askToConnect(t, h, lanPhone, "Phone", "/")
+	for range 20 {
+		clock.advance(pairRequestIdle - time.Second)
+		if code, st := pollRequest(t, h, lanPhone, kept.ID, kept.Secret); code != http.StatusOK || st.State != "pending" {
+			t.Fatalf("a request polled within %s of its last poll: %d %+v; want pending", pairRequestIdle, code, st)
+		}
+	}
+	clock.advance(pairRequestIdle)
+	if code, _ := pollRequest(t, h, lanPhone, kept.ID, kept.Secret); code != http.StatusNotFound {
+		t.Errorf("a request unpolled for %s: %d; want 404", pairRequestIdle, code)
+	}
+
 	_, asked := askToConnect(t, h, lanPhone, "Phone", "/")
-	clock.advance(pairRequestLife - time.Second)
+	clock.advance(pairRequestIdle - time.Second)
 	approve(h, "", "", asked.ID, asked.Number)
 	clock.advance(pairingCodeLife - time.Second)
 	if _, st := pollRequest(t, h, lanPhone, asked.ID, asked.Secret); st.State != "approved" {
@@ -305,6 +322,79 @@ func TestPairingRequestsAreLimitedAndExpire(t *testing.T) {
 	clock.advance(time.Second)
 	if code, _ := pollRequest(t, h, lanPhone, asked.ID, asked.Secret); code != http.StatusNotFound {
 		t.Errorf("an approved request past its code's end: %d; want 404", code)
+	}
+}
+
+// TestPairingLimitsGroupIPv6By64: one host makes itself as many IPv6
+// addresses in its /64 as it likes, so every pairing limit keys an IPv6
+// caller by its /64: one request waits per /64, asks and tries at a code are
+// counted per /64. Another /64, and every IPv4 address, is a key of its own.
+// A request still shows the whole address it came from.
+func TestPairingLimitsGroupIPv6By64(t *testing.T) {
+	_, h, _ := pairingServer(t)
+	_, a := askToConnect(t, h, "[2001:db8:1:2::a]:1000", "A", "/")
+	_, b := askToConnect(t, h, "[2001:db8:1:2:ffff::b]:1000", "B", "/")
+	_, c := askToConnect(t, h, "[2001:db8:1:3::c]:1000", "C", "/")
+	if code, _ := pollRequest(t, h, "[2001:db8:1:2::a]:1000", a.ID, a.Secret); code != http.StatusNotFound {
+		t.Errorf("a request from the same /64 as a newer one: %d; want replaced", code)
+	}
+	byID := map[string]string{}
+	for _, q := range listRequests(t, h) {
+		byID[q.ID] = q.Addr
+	}
+	if len(byID) != 2 || byID[b.ID] != "2001:db8:1:2:ffff::b" || byID[c.ID] == "" {
+		t.Errorf("requests by id: %v; want B (shown at its whole address) and C", byID)
+	}
+	for i := 3; i <= pairRequestsPerAddress; i++ {
+		askToConnect(t, h, fmt.Sprintf("[2001:db8:1:2::%x]:1000", i), "More", "/")
+	}
+	if code, _ := askToConnect(t, h, "[2001:db8:1:2::99]:1000", "Past", "/"); code != http.StatusTooManyRequests {
+		t.Errorf("asking past the limit from new addresses in one /64: %d; want 429", code)
+	}
+	for i := range redeemsPerAddress {
+		if rec := redeem(h, fmt.Sprintf("[2001:db8:9:9::%x]:1000", i+1), "WRONGCODE", false); rec.Code != http.StatusBadRequest {
+			t.Fatalf("try %d at a code: %d %s; want 400", i+1, rec.Code, rec.Body)
+		}
+	}
+	if rec := redeem(h, "[2001:db8:9:9::77]:1000", "WRONGCODE", false); rec.Code != http.StatusTooManyRequests {
+		t.Errorf("a try at a code past the limit, from a new address in the /64: %d; want 429", rec.Code)
+	}
+	if rec := redeem(h, "[2001:db8:9:a::1]:1000", "WRONGCODE", false); rec.Code != http.StatusBadRequest {
+		t.Errorf("a try from another /64: %d; want counted on its own (400)", rec.Code)
+	}
+	for _, c := range []struct{ in, want string }{
+		{"2001:db8:1:2::a", "2001:db8:1:2::/64"},
+		{"192.168.1.20", "192.168.1.20"},
+		{"::ffff:192.168.1.20", "192.168.1.20"},
+		{"link:abc", "link:abc"},
+		{"relay:2001:db8::1", "relay:2001:db8::/64"},
+	} {
+		if got := pairingKey(c.in); got != c.want {
+			t.Errorf("pairingKey(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+// TestDeclineAllRequests: the owner can turn every waiting request away at
+// once; each requester's poll then says declined.
+func TestDeclineAllRequests(t *testing.T) {
+	_, h, _ := pairingServer(t)
+	_, a := askToConnect(t, h, lanLaptop, "PC", "/")
+	_, b := askToConnect(t, h, lanPhone, "Phone", "/")
+	rec := call(h, "", "POST", "/api/server/pair-requests/decline", `{"all":true}`, true, nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"declined":2`) {
+		t.Fatalf("decline all: %d %s; want 200 declining 2", rec.Code, rec.Body)
+	}
+	for _, q := range []struct {
+		addr string
+		r    askedRequest
+	}{{lanLaptop, a}, {lanPhone, b}} {
+		if _, st := pollRequest(t, h, q.addr, q.r.ID, q.r.Secret); st.State != "declined" {
+			t.Errorf("after declining all: %+v; want declined", st)
+		}
+	}
+	if got := listRequests(t, h); len(got) != 0 {
+		t.Errorf("waiting after declining all: %+v", got)
 	}
 }
 

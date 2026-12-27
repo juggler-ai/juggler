@@ -33,11 +33,13 @@ const ticketLimit = 1024
 
 // ticket is what a ticket was minted for: the caller that minted it, the
 // device credential it carried (for /pair/enter's cookie; "" for a caller
-// that carried none, as one through Tailscale serve), and until when.
+// that carried none, as one through Tailscale serve), until when, and the
+// caller (callerAddr's key) a bound one may be spent by alone, "" for any.
 type ticket struct {
 	caller  remoteauth.Caller
 	cookie  string
 	expires time.Time
+	boundTo string
 }
 
 // ticketResponse is POST /api/pair/ticket's answer.
@@ -47,8 +49,12 @@ type ticketResponse struct {
 }
 
 // handleMintTicket mints a ticket for the caller, on its credential. POST
-// /api/pair/ticket. The gate has let in only a recognised caller; one on this
-// machine needs none.
+// /api/pair/ticket[?bind=1]. The gate has let in only a recognised caller; one
+// on this machine needs none. With bind=1 the ticket is spent only by a call
+// from the caller's own address: a device moving itself onto the server's
+// .local name (web/machine/name-move.js) hands its ticket to whatever answers
+// for that name, which is not proved to be this server, and a bound ticket is
+// no use to anyone else who does.
 func (s *Server) handleMintTicket(w http.ResponseWriter, r *http.Request) {
 	caller, ok := remoteauth.CallerOf(r)
 	if !ok {
@@ -56,6 +62,9 @@ func (s *Server) handleMintTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t := ticket{caller: caller, expires: s.clock().Add(ticketLife)}
+	if r.URL.Query().Get("bind") == "1" {
+		t.boundTo, _ = callerAddr(r)
+	}
 	if caller.Credential.Kind == remoteauth.Device {
 		t.cookie = s.deviceCredential(r)
 	}
@@ -78,8 +87,10 @@ func (s *Server) mintTicket(t ticket) string {
 	return value
 }
 
-// takeTicket spends value: what it was minted for, once, while it is live.
-func (s *Server) takeTicket(value string) (ticket, bool) {
+// takeTicket spends value for r: what it was minted for, once, while it is
+// live, and from where a bound one was minted. A bound ticket offered from
+// anywhere else is spent all the same, so it cannot be tried twice.
+func (s *Server) takeTicket(value string, r *http.Request) (ticket, bool) {
 	if value == "" {
 		return ticket{}, false
 	}
@@ -100,6 +111,10 @@ func (s *Server) takeTicket(value string) (ticket, bool) {
 	if !s.clock().Before(t.expires) {
 		return ticket{}, false
 	}
+	if from, _ := callerAddr(r); t.boundTo != "" && t.boundTo != from {
+		jlog.Info("[machineserver] refused a ticket bound to %s, offered from %s", t.boundTo, logAddr(r))
+		return ticket{}, false
+	}
 	return t, true
 }
 
@@ -114,7 +129,7 @@ func (s *Server) pageTicket(r *http.Request) (ticket, bool) {
 	if r.Method != http.MethodGet || r.URL.Path != "/" || !r.URL.Query().Has("ticket") {
 		return ticket{}, false
 	}
-	return s.takeTicket(r.URL.Query().Get("ticket"))
+	return s.takeTicket(r.URL.Query().Get("ticket"), r)
 }
 
 // withTicket is r carrying the credential of the ticket it spent.
@@ -137,7 +152,7 @@ func (s *Server) handlePairEnter(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	next := localPath(r.URL.Query().Get("next"))
 	base := s.requestBase(r)
-	t, ok := s.takeTicket(r.URL.Query().Get("ticket"))
+	t, ok := s.takeTicket(r.URL.Query().Get("ticket"), r)
 	if !ok {
 		http.Redirect(w, r, base+"/pair?next="+url.QueryEscape(next), http.StatusSeeOther)
 		return
@@ -145,6 +160,10 @@ func (s *Server) handlePairEnter(w http.ResponseWriter, r *http.Request) {
 	if t.cookie != "" {
 		if id, _ := s.machineID(false); id != "" {
 			s.setDeviceCookie(w, r, id, t.cookie)
+			if s.devices != nil && t.caller.Credential.Kind == remoteauth.Device {
+				_, shown := callerAddr(r)
+				s.devices.seen(t.caller.Credential.ID, deviceUse{Via: s.callerKind(r), Addr: shown, Host: r.Host})
+			}
 		}
 	}
 	jlog.Info("[machineserver] %s entered on a ticket, going on to %s", t.caller.Name(), next)

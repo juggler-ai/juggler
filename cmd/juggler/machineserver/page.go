@@ -145,6 +145,10 @@ type pageConfig struct {
 	// You is the remote caller the page was loaded by, so it can show that
 	// device its own row; nil on this machine.
 	You *remoteauth.Viewer `json:"you,omitempty"`
+	// NameHost and MachineID are where the page may move its device to
+	// (nameHostFor) and the machine id that name must answer with.
+	NameHost  string `json:"nameHost,omitempty"`
+	MachineID string `json:"machineId,omitempty"`
 }
 
 // handlePage serves the sessions page. GET /.
@@ -180,8 +184,10 @@ func (s *Server) servePage(w http.ResponseWriter, r *http.Request, status int, c
 			s.refreshDeviceCookie(w, r, caller)
 		}
 	}
+	nameHost, machine := s.nameHostFor(r)
 	s.renderPage(w, r, status, pageTemplates, pageConfig{Token: token, Version: core.Version, Host: host, Local: local,
-		Open: cfg.Open, OpenMissing: cfg.OpenMissing, Link: cfg.Link, Confirm: cfg.Confirm, Base: base, Panels: panels, You: you})
+		Open: cfg.Open, OpenMissing: cfg.OpenMissing, Link: cfg.Link, Confirm: cfg.Confirm, Base: base, Panels: panels, You: you,
+		NameHost: nameHost, MachineID: machine})
 }
 
 // refreshDeviceCookie gives a paired browser its cookie again, for another
@@ -218,6 +224,13 @@ type pairPageConfig struct {
 	// /api/version answers anyone (lanfind.MachineName): the page says which
 	// computer to pair with, whatever site its address bar shows.
 	Name string `json:"name"`
+	// NameHost is where the page may move its device to (nameHostFor), and
+	// MachineID this machine's id: the id that name must answer with, and the
+	// one a password's exchange is bound to. It is there with either.
+	NameHost  string `json:"nameHost,omitempty"`
+	MachineID string `json:"machineId,omitempty"`
+	// Password is a pairing password set, which the page asks for first.
+	Password bool `json:"password,omitempty"`
 }
 
 // handlePairPage serves the pairing page, which redeems a code (from its
@@ -228,11 +241,21 @@ func (s *Server) handlePairPage(w http.ResponseWriter, r *http.Request) {
 	if paired {
 		s.refreshDeviceCookie(w, r, caller)
 	}
+	nameHost, machine := s.nameHostFor(r)
+	password := s.passwordSet()
+	if password && machine == "" {
+		// The password's exchange is bound to the machine (passwordContext),
+		// however the page was reached; /api/version tells anyone the id.
+		machine, _ = s.machineID(true)
+	}
 	s.renderPage(w, r, http.StatusOK, pairPageTemplates, pairPageConfig{
-		Paired:  paired || s.callerKind(r) == "",
-		Base:    s.requestBase(r),
-		Version: core.Version,
-		Name:    lanfind.MachineName(),
+		Paired:    paired || s.callerKind(r) == "",
+		Base:      s.requestBase(r),
+		Version:   core.Version,
+		Name:      lanfind.MachineName(),
+		NameHost:  nameHost,
+		MachineID: machine,
+		Password:  password,
 	})
 }
 

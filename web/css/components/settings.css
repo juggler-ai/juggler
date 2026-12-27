@@ -1301,58 +1301,13 @@ settings-panel .txn-age-status:empty {
     display: none;
 }
 
-/* The Connectivity form is one column of rows, evenly spaced: the LAN and
-   tunnel sections are wrappers the layout looks through, so a row's spacing
-   never depends on which wrapper it sits in or where. */
+/* The Connectivity form: the band, where the server is, the devices asking
+   to connect, then the view (css/components/connectivity.css), a group's gap
+   apart. The clients are a group of the view; their list is this tab's. */
 settings-panel .settings-connectivity-form {
     display: flex;
     flex-direction: column;
-    gap: var(--space-10);
-}
-
-settings-panel .settings-connectivity-form .provider-field {
-    margin-bottom: 0;
-}
-
-/* A group's heading: the column's gap is the space under it, so its own
-   margin adds only the extra above that sets one group off from the last. */
-settings-panel .settings-connectivity-form .settings-section-heading {
-    margin: var(--space-10) 0 0;
-}
-
-settings-panel .settings-connectivity-form .settings-section-heading:first-child {
-    margin-top: 0;
-}
-
-settings-panel .connectivity-section:not([hidden]) {
-    display: contents;
-}
-
-/* The server's row has no controls, so its description takes the whole row
-   rather than wrapping in the 40% a title column gets. */
-settings-panel .settings-connectivity-form .connectivity-server {
-    grid-template-columns: minmax(0, 1fr);
-}
-
-settings-panel .settings-connectivity-form .connectivity-server > .provider-control:empty {
-    display: none;
-}
-
-/* A way in's Start/Stop sits at its natural width, like a switch would. */
-settings-panel .settings-connectivity-form .provider-control > .btn {
-    align-self: flex-start;
-}
-
-/* Connected-clients box: a "Connected clients" label on the left, and on the
-   right the list of other clients (dot + origin + muted device/time), or a muted
-   empty line. Top-align so the label sits level with the first list row. */
-settings-panel .connectivity-clients {
-    align-items: start;
-}
-
-settings-panel .connectivity-clients-empty {
-    color: var(--text-tertiary);
-    font-size: var(--font-size-base);
+    gap: var(--section-gap);
 }
 
 settings-panel .connectivity-client-list {

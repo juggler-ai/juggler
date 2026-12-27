@@ -38,7 +38,10 @@ import (
 // (pair-request, askToConnect), showing the number its owner approves it
 // with, and waits (pair-request-wait); approved, the app redeems the code it
 // is handed itself. A code typed into the page is redeemed the same way
-// (pair-server). A whole window that lands on the server's own pairing page
+// (pair-server). A server with a pairing password (GET /api/version says
+// pairingPassword) has the page ask for that first, and the app runs the
+// password exchange with it itself (pair-password, pairByPassword), which
+// ends on the same redemption. A whole window that lands on the server's own pairing page
 // hands pairing to the app (pair-window), so this computer pairs once, not
 // once per window.
 //
@@ -48,7 +51,7 @@ import (
 
 // pairedServer is what the app keeps for one server it paired with: the
 // credential, and the address and name it was paired at, to say which server
-// an entry is for.
+// an entry is for — and where the finder asks after it (lanFinder.servers).
 type pairedServer struct {
 	Credential string `json:"credential"`
 	LastURL    string `json:"lastURL"`
@@ -100,6 +103,13 @@ func (p *pairedServers) credential(machine string) string {
 	pairedServersLock <- struct{}{}
 	defer func() { <-pairedServersLock }()
 	return p.read().Servers[machine].Credential
+}
+
+// all is every entry kept, by machine id.
+func (p *pairedServers) all() map[string]pairedServer {
+	pairedServersLock <- struct{}{}
+	defer func() { <-pairedServersLock }()
+	return p.read().Servers
 }
 
 // save keeps entry for machine, in place of any before it. The document is
@@ -214,15 +224,16 @@ func mintTicket(ctx context.Context, root, machine string) (string, error) {
 	return got.Ticket, nil
 }
 
-// pairRefusal is a server refusing a code: its status, and its JSON body,
-// which says why in the page's language ({error, message}).
+// pairRefusal is a server refusing a code, a password exchange or a request
+// to connect: its status, and its JSON body, which says why in the page's
+// language ({error, message}).
 type pairRefusal struct {
 	status int
 	body   json.RawMessage
 }
 
 func (e *pairRefusal) Error() string {
-	return fmt.Sprintf("the server refused the code (%d)", e.status)
+	return fmt.Sprintf("the server refused to pair (%d)", e.status)
 }
 
 // thisComputer is the name this computer pairs as: its host name.
@@ -349,7 +360,124 @@ func withdrawAsk(ctx context.Context, ask *serverAsk) {
 // for its host, and returns the credential and the machine id the server
 // answered with. A refusal is a *pairRefusal.
 func redeemCode(ctx context.Context, root, code string) (cred, machine string, err error) {
-	body, err := json.Marshal(map[string]string{"code": code, "name": thisComputer()})
+	return redeem(ctx, root, map[string]any{"code": code, "name": thisComputer()})
+}
+
+// errWrongPassword is a server's confirmation showing the password tried is
+// not its pairing password (remoteauth.ErrWrongPassword).
+var errWrongPassword = errors.New("not that server's pairing password")
+
+// pairByPassword pairs this computer with the server at root on its pairing
+// password, naming it for its host, and returns the credential and the machine
+// id the server answered with. framed is the id the window last knew the
+// server by ("" for none). The id the exchange is bound to
+// (remoteauth.PasswordContext), and the credential kept under, is the one GET
+// /api/version names now — a server with no identity yet names none, and has
+// made one by the time it opens an exchange, so it is asked again then — and
+// it must differ from no framed id and be proved (proveMachine) before the
+// guess: anyone can claim an id, and a credential kept under one a server
+// cannot prove would stand in for that machine's own.
+//
+// The exchange (machineserver password.go): POST /api/pair/password {} opens
+// it, with the salt and iterations; {exchange, shareP} is the guess, answered
+// with the server's share and confirmation. A confirmation that does not
+// match is errWrongPassword, and the exchange is never redeemed; one that
+// does is redeemed on POST /api/pair {exchange, confirmP}, as a code is. A
+// refusal is a *pairRefusal.
+func pairByPassword(ctx context.Context, root, framed, password string) (cred, paired string, err error) {
+	var machine string
+	if info, ok := probeServer(ctx, root); ok {
+		machine = info.MachineID
+	}
+	if framed != "" && machine != "" && machine != framed {
+		return "", "", fmt.Errorf("pairing with %s by password: it answers as machine %s, not %s", root, machine, framed)
+	}
+	var opened struct {
+		Exchange   string `json:"exchange"`
+		Salt       []byte `json:"salt"`
+		Iterations int    `json:"iterations"`
+	}
+	if err := postPairing(ctx, root, "/api/pair/password", map[string]any{}, &opened); err != nil {
+		return "", "", err
+	}
+	if opened.Exchange == "" || opened.Iterations < 1 {
+		return "", "", fmt.Errorf("pairing with %s by password: no exchange in the answer", root)
+	}
+	if machine == "" {
+		if info, ok := probeServer(ctx, root); ok {
+			machine = info.MachineID
+		}
+		if machine == "" {
+			return "", "", fmt.Errorf("pairing with %s by password: it names no machine to pair with", root)
+		}
+	}
+	if err := proveMachine(ctx, root, machine); err != nil {
+		return "", "", err
+	}
+	w0, w1, err := remoteauth.PasswordScalars(password, opened.Salt, opened.Iterations)
+	if err != nil {
+		return "", "", err
+	}
+	prover, shareP, err := remoteauth.NewPasswordProver(remoteauth.PasswordContext(machine), w0, w1)
+	if err != nil {
+		return "", "", err
+	}
+	var answered struct {
+		ShareV   []byte `json:"shareV"`
+		ConfirmV []byte `json:"confirmV"`
+	}
+	if err := postPairing(ctx, root, "/api/pair/password", map[string]any{"exchange": opened.Exchange, "shareP": shareP}, &answered); err != nil {
+		return "", "", err
+	}
+	confirmP, err := prover.Finish(answered.ShareV, answered.ConfirmV)
+	if errors.Is(err, remoteauth.ErrWrongPassword) {
+		return "", "", errWrongPassword
+	}
+	if err != nil {
+		return "", "", fmt.Errorf("pairing with %s by password: %w", root, err)
+	}
+	cred, paired, err = redeem(ctx, root, map[string]any{"exchange": opened.Exchange, "confirmP": confirmP, "name": thisComputer()})
+	if err == nil && paired != machine {
+		return "", "", fmt.Errorf("pairing with %s by password: it paired as machine %s, not %s", root, paired, machine)
+	}
+	return cred, paired, err
+}
+
+// postPairing posts body to path on the server at root, decoding its 200
+// answer into into. Any other answer is a *pairRefusal.
+func postPairing(ctx context.Context, root, path string, body, into any) error {
+	data, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, root+path, bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := pairingHTTP.Do(req) //nolint:gosec // app-owned server URL, see fetchWindowState
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	got, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<14))
+	if resp.StatusCode != http.StatusOK {
+		if !json.Valid(got) {
+			got = nil
+		}
+		return &pairRefusal{status: resp.StatusCode, body: got}
+	}
+	if err := json.Unmarshal(got, into); err != nil {
+		return fmt.Errorf("%s%s: %w", root, path, err)
+	}
+	return nil
+}
+
+// redeem pairs this computer with the server at root on POST /api/pair with
+// body, asking for the credential back, and returns it and the machine id the
+// server answered with. A refusal is a *pairRefusal.
+func redeem(ctx context.Context, root string, fields map[string]any) (cred, machine string, err error) {
+	body, err := json.Marshal(fields)
 	if err != nil {
 		return "", "", err
 	}

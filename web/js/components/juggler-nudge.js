@@ -225,6 +225,10 @@ class JugglerNudge extends JugglerElement {
       case 'open-mcp-settings':
         openSettings('mcp');
         return;
+      case 'open-pairing-password':
+        this._followed(action);
+        openSettings('connectivity', { pairingPassword: true });
+        return;
       case 'show-context-breakdown':
         this.dispatchEvent(new CustomEvent(CONTEXT_BREAKDOWN_REQUESTED_EVENT, { bubbles: true }));
         return;

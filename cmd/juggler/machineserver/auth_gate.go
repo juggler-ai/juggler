@@ -27,7 +27,7 @@ var extraCheckers []remoteauth.Checker
 // removed here that still carries its old cookie through serve is the owner
 // all the same, rather than refused for the cookie.
 func (s *Server) callerCheckers() []remoteauth.Checker {
-	return append([]remoteauth.Checker{tailscaleChecker{s}, deviceChecker{s}}, extraCheckers...)
+	return append([]remoteauth.Checker{tailscaleChecker{s}, deviceChecker{s}, openLANChecker{s}}, extraCheckers...)
 }
 
 // isOpenPath is whether r is one of the few requests a remote caller with no
@@ -42,7 +42,7 @@ func isOpenPath(r *http.Request) bool {
 		return true
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v"+assetVersion+"/"):
 		return true
-	case r.Method == http.MethodPost && (r.URL.Path == "/api/pair" || r.URL.Path == "/api/pair/requests" || r.URL.Path == "/api/pair/prove"):
+	case r.Method == http.MethodPost && (r.URL.Path == "/api/pair" || r.URL.Path == "/api/pair/password" || r.URL.Path == "/api/pair/requests" || r.URL.Path == "/api/pair/prove"):
 		return true
 	case (r.Method == http.MethodGet || r.Method == http.MethodDelete) && strings.HasPrefix(r.URL.Path, "/api/pair/requests/"):
 		return true

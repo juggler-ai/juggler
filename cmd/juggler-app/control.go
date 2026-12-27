@@ -333,7 +333,8 @@ func anyRequest(*http.Request) bool { return true }
 // language and menus), zoom (the next window's zoom), folder-dropped,
 // pick-directory and pick-file (they answer with a local path), updater and
 // relaunch (they quit the app), switch-server and discover (choosing another
-// server to show), frame-ticket, pair-server and the pair-request actions (the
+// server to show), frame-ticket, pair-server, pair-password and the
+// pair-request actions (the
 // credential this app keeps for the server framed, and its request to
 // connect, which are the outer page's to use), and the stand-in
 // actions retry-server, check-server,
@@ -367,6 +368,7 @@ var windowActions = map[string]controlAction{
 	"discover":              {handle: (*appState).controlDiscover, refusal: &connectFromURLWindowRefusal},
 	"frame-ticket":          {handle: (*appState).controlFrameTicket},
 	"pair-server":           {handle: (*appState).controlPairServer},
+	"pair-password":         {handle: (*appState).controlPairPassword},
 	"pair-request":          {handle: (*appState).controlPairRequest},
 	"pair-request-wait":     {handle: (*appState).controlPairRequestWait},
 	"pair-request-cancel":   {handle: (*appState).controlPairRequestCancel},

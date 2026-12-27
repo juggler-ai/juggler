@@ -57,7 +57,8 @@ var embedProbeHTTP = &http.Client{
 // (machineserver's versionResponse): its version, the name it gives its
 // machine, the embedded sessions page it serves, the window-control protocol
 // of its pages (serverFit), and whether it pairs devices, with the machine id
-// a credential for it is kept under (paired_servers.go).
+// a credential for it is kept under (paired_servers.go) and whether it has a
+// pairing password to pair on (pairByPassword).
 type serverInfo struct {
 	Version              string `json:"version"`
 	Name                 string `json:"name"`
@@ -65,6 +66,7 @@ type serverInfo struct {
 	WindowProtocol       int    `json:"windowProtocol"`
 	MinAppWindowProtocol int    `json:"minAppWindowProtocol"`
 	Pairing              bool   `json:"pairing"`
+	PairingPassword      bool   `json:"pairingPassword"`
 	MachineID            string `json:"machineId"`
 }
 
@@ -189,7 +191,9 @@ func pairServerUnreachable(serverURL string) msg.Message {
 // what to load the framed server's page on: {"ticket": …}, minted with the
 // credential kept for it (mintTicket); {"pair": true} when it lets this app in
 // on no credential held here, which the page then asks the user for a code
-// for (controlPairServer); or {} for a server that does not pair, framed with
+// for (controlPairServer) — with "password": true when the server has a
+// pairing password, which the page asks for first (controlPairPassword),
+// as the server says now; or {} for a server that does not pair, framed with
 // no ticket. A fresh ticket for every frame loaded: each works once.
 //
 // Only the outer page may ask (windowActions), and only in a framed window
@@ -209,7 +213,11 @@ func (a *appState) controlFrameTicket(w http.ResponseWriter, r *http.Request, e 
 	ticket, err := mintTicket(ctx, v.framed, v.framedMachine)
 	switch {
 	case errors.Is(err, errNotPaired):
-		writeJSON(w, http.StatusOK, map[string]any{"pair": true})
+		answer := map[string]any{"pair": true}
+		if info, ok := probeServer(ctx, v.framed); ok && info.PairingPassword {
+			answer["password"] = true
+		}
+		writeJSON(w, http.StatusOK, answer)
 	case err != nil:
 		writeServerTrouble(w, e, v.framed, err)
 	default:
@@ -267,6 +275,67 @@ func (a *appState) controlPairServer(w http.ResponseWriter, r *http.Request, e *
 		return
 	case err != nil:
 		logf("window %s: pairing with %s: %v", e.id, v.framed, err)
+		m := pairServerUnreachable(v.framed)
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": m.English(), "message": m})
+		return
+	}
+	if err := a.keepPairing(r.Context(), e, v, cred, machine); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// pairPasswordNone is pair-password asked with no password.
+var pairPasswordNone = msg.New("Enter the pairing password.")
+
+// pairPasswordWrong is a password the framed server's confirmation showed is
+// not its pairing password. The server's pairing page says the same.
+var pairPasswordWrong = msg.New("That password is wrong. Check it, then try again.")
+
+// maxPairPasswordBytes bounds the body pair-password reads.
+const maxPairPasswordBytes = 1 << 10
+
+// controlPairPassword pairs this app with the framed server on its pairing
+// password, the request's body as the user typed it into the outer sessions
+// page (pairByPassword), and keeps the credential it is handed as
+// controlPairServer does. The password travels in the body, never the URL.
+// A wrong password is 400 saying so; any other refusal is answered as the
+// server answered it (too many tries, paused, no password).
+//
+// Only the outer page may ask (windowActions), and only in a framed window
+// (409 otherwise).
+func (a *appState) controlPairPassword(w http.ResponseWriter, r *http.Request, e *winEntry) {
+	v := a.viewOf(e)
+	if v.framed == "" {
+		w.WriteHeader(http.StatusConflict)
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxPairPasswordBytes+1))
+	if err != nil || len(body) > maxPairPasswordBytes {
+		w.WriteHeader(http.StatusRequestEntityTooLarge)
+		return
+	}
+	password := string(body)
+	if strings.TrimSpace(password) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": pairPasswordNone.English(), "message": pairPasswordNone})
+		return
+	}
+	cred, machine, err := pairByPassword(r.Context(), v.framed, v.framedMachine, password)
+	var refused *pairRefusal
+	switch {
+	case errors.Is(err, errWrongPassword):
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "wrong-password", "message": pairPasswordWrong})
+		return
+	case errors.As(err, &refused):
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(refused.status)
+		if len(refused.body) > 0 {
+			_, _ = w.Write(refused.body)
+		}
+		return
+	case err != nil:
+		logf("window %s: pairing with %s by password: %v", e.id, v.framed, err)
 		m := pairServerUnreachable(v.framed)
 		writeJSON(w, http.StatusBadGateway, map[string]any{"error": m.English(), "message": m})
 		return

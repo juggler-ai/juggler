@@ -3,6 +3,7 @@ module juggler
 go 1.27.0
 
 require (
+	filippo.io/nistec v0.0.4
 	github.com/anthropics/anthropic-sdk-go v1.84.0
 	github.com/bmatcuk/doublestar/v4 v4.10.7
 	github.com/buger/jsonparser v1.7.0

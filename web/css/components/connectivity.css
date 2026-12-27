@@ -5,101 +5,213 @@
  */
 
 @layer components {
-/* The machine's ways in — LAN access and its tunnels — as
-   components/connectivity/exposure-view.js draws them, in a session's
-   Settings → Connectivity and on the machine server's sessions page alike
-   (web/machine/index.html links this sheet too). Each page draws a way in's
-   row and buttons in its own idiom; everything here is what the two share:
-   the warning, the start-with-Juggler checkbox, the error line, and the
-   address cards. The rows are grids on both pages, so a row's addresses and
-   error line span it under its title and controls. */
+/* The Connectivity view, as components/connectivity/exposure-view.js draws
+   it, the same in a session's Settings → Connectivity and on the machine
+   server's sessions page (web/machine/index.html links this sheet too).
 
-/* Under a way in's Start or Stop, whether to start it whenever Juggler starts. */
-.connectivity-launch {
-    display: inline-flex;
-    align-items: center;
-    align-self: flex-start;
-    gap: var(--space-6);
-    color: var(--text-secondary);
-    font-size: var(--font-size-sm);
-    cursor: pointer;
-}
+   The view is a column of groups — Ways in, New devices, Who can connect —
+   each a heading with a one-line answer beside it, over a card of rows. A
+   row is a dot saying its state, its title and status, its controls on the
+   right, and under them a body spanning the row: addresses, folded-away
+   detail, panels being filled in. Above the view: the warning band and the
+   devices asking to connect. */
 
-.connectivity-launch input {
-    cursor: pointer;
-}
-
-.connectivity-warning {
-    color: var(--text-tertiary);
-    font-size: var(--font-size-sm);
-    line-height: var(--leading-tight);
-}
-
-/* A row's addresses span the row's width under its title and control, as
-   cards that wrap. Each card is a QR big enough to scan from a phone, and
-   beside it the address as a link with its copy button — a session's link
-   and the machine's, each under its label, when the card is a session's —
-   then muted lines on how to use it. The QR is dark on light whatever the
-   theme: scanners read an inverted code badly. */
-.connectivity-addresses {
-    grid-column: 1 / -1;
+.connectivity-view {
     display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-12);
-}
-
-.connectivity-address {
-    flex: 1 1 22rem;
-    display: flex;
-    align-items: center;
-    gap: var(--space-16);
-    padding: var(--space-12);
-    border-radius: var(--radius-lg);
-    background: var(--bg-primary);
+    flex-direction: column;
+    gap: var(--section-gap);
     min-width: 0;
 }
 
-.connectivity-address-details {
+.connectivity-view[hidden] {
+    display: none;
+}
+
+/* Groups */
+
+.connectivity-group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    min-width: 0;
+}
+
+.connectivity-group[hidden] {
+    display: none;
+}
+
+.connectivity-group-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-12);
+}
+
+/* Its type is .caps-label-lg's, as every settings section heading's is. */
+.connectivity-group-title {
+    margin: 0;
+    color: var(--text-secondary);
+}
+
+.connectivity-group-summary {
+    color: var(--text-secondary);
+    font-size: var(--font-size-sm);
+}
+
+/* The rows are set apart by a hairline each: every row draws one above it,
+   and the card's clip hides the first one's under its own border. */
+.connectivity-card {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-lg);
+    background: var(--bg-tertiary);
+}
+
+.connectivity-slot:not([hidden]) {
+    display: contents;
+}
+
+.connectivity-slot > .connectivity-row,
+.connectivity-card > .connectivity-row,
+.connectivity-card > .connectivity-error,
+.connectivity-card > .connectivity-subhead,
+.connectivity-card > .connectivity-devices,
+.connectivity-card > .connectivity-more,
+.connectivity-card > .connectivity-card-foot,
+.connectivity-card > .connectivity-client-list {
+    margin-top: -0.0625rem;
+    border-top: 1px solid var(--border-color);
+}
+
+/* Rows */
+
+.connectivity-row {
+    display: grid;
+    grid-template-columns: 0.5rem minmax(0, 1fr) auto;
+    gap: var(--space-2) var(--space-12);
+    align-items: start;
+    padding: var(--space-10) var(--space-16);
+}
+
+.connectivity-dot {
+    width: 0.5rem;
+    height: 0.5rem;
+    margin-top: var(--space-6);
+    border-radius: 50%;
+    background: var(--text-tertiary);
+    opacity: 0.5;
+}
+
+.connectivity-row[data-state="on"] > .connectivity-dot {
+    background: var(--success);
+    opacity: 1;
+}
+
+.connectivity-row[data-state="warning"] > .connectivity-dot {
+    background: var(--warning);
+    opacity: 1;
+}
+
+.connectivity-row[data-state="danger"] {
+    background: color-mix(in srgb, var(--danger) 6%, transparent);
+}
+
+.connectivity-row[data-state="danger"] > .connectivity-dot {
+    background: var(--danger);
+    opacity: 1;
+}
+
+.connectivity-row-main {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+    line-height: var(--leading-tight);
+}
+
+.connectivity-row-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-4) var(--space-8);
+    color: var(--text-primary);
+    font-weight: var(--font-weight-medium);
+}
+
+.connectivity-row-status {
+    color: var(--text-secondary);
+    font-size: var(--font-size-sm);
+}
+
+.connectivity-row-controls {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-6);
+}
+
+.connectivity-row-body {
+    grid-column: 2 / -1;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-6);
+    min-width: 0;
+    margin-top: var(--space-6);
+}
+
+/* A small mark beside a row's title: not encrypted, on. */
+.connectivity-tag {
+    padding: 0 var(--space-6);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-pill);
+    color: var(--text-secondary);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-medium);
+}
+
+.connectivity-tag[data-tone="warning"] {
+    border-color: color-mix(in srgb, var(--warning) 45%, transparent);
+    color: var(--warning);
+}
+
+.connectivity-tag[data-tone="danger"] {
+    border-color: color-mix(in srgb, var(--danger) 50%, transparent);
+    color: var(--danger);
+}
+
+/* Addresses: a link, Copy and QR code on one line; the QR under it when
+   shown, dark on light whatever the theme, since scanners read an inverted
+   code badly. */
+.connectivity-address {
     display: flex;
     flex-direction: column;
     gap: var(--space-6);
     min-width: 0;
 }
 
-/* The drawing has a viewBox and no size, so it fills the box's width and
-   keeps its square. */
-.connectivity-qr {
-    flex: 0 0 auto;
-    width: 9rem;
-    padding: var(--space-8);
-    border-radius: var(--radius-md);
-    background: var(--qr-light);
-    color: var(--qr-dark);
-    line-height: 0;
-}
-
-/* What an address on a session's card opens; the second sits a step below the
-   first's link. */
-.connectivity-address-label {
-    color: var(--text-secondary);
-}
-
-.connectivity-address-row + .connectivity-address-label {
-    margin-top: var(--space-4);
-}
-
 .connectivity-address-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-4);
     min-width: 0;
 }
 
 .connectivity-address-link {
+    min-width: 0;
     color: var(--accent-blue);
     font-family: var(--font-mono);
-    font-size: var(--font-size-base);
+    font-size: var(--font-size-sm);
     overflow-wrap: anywhere;
+}
+
+.connectivity-address-note {
+    color: var(--text-tertiary);
+    font-size: var(--font-size-sm);
 }
 
 .connectivity-address-copy {
@@ -107,8 +219,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 1.75rem;
-    height: 1.75rem;
+    width: 1.5rem;
+    height: 1.5rem;
     padding: var(--space-4);
     color: var(--text-secondary);
 }
@@ -119,36 +231,138 @@
 }
 
 .connectivity-address-copy svg {
-    width: 1rem;
-    height: 1rem;
+    width: 0.875rem;
+    height: 0.875rem;
 }
 
-.connectivity-address-caption,
+.connectivity-qr-panel {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--space-16);
+    padding: var(--space-12);
+    border-radius: var(--radius-md);
+    background: var(--bg-primary);
+}
+
+.connectivity-qr-panel[hidden] {
+    display: none;
+}
+
+.connectivity-qr-spot {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-6);
+}
+
+/* The drawing has a viewBox and no size, so it fills the box's width and
+   keeps its square. */
+.connectivity-qr {
+    width: 8rem;
+    padding: var(--space-6);
+    border-radius: var(--radius-md);
+    background: var(--qr-light);
+    color: var(--qr-dark);
+    line-height: 0;
+}
+
+.connectivity-qr-label {
+    max-width: 8rem;
+    color: var(--text-primary);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-semibold);
+    text-align: center;
+}
+
+.connectivity-qr-details {
+    flex: 1 1 14rem;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+    min-width: 0;
+}
+
+/* Folded-away detail: a summary line, and under it, once opened, what it
+   holds, indented to the summary's text. */
+.connectivity-more {
+    color: var(--text-secondary);
+    font-size: var(--font-size-sm);
+}
+
+.connectivity-more > summary {
+    width: fit-content;
+    cursor: pointer;
+}
+
+.connectivity-more > summary:hover {
+    color: var(--text-primary);
+}
+
+.connectivity-more-body {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-8);
+    padding: var(--space-8) 0 var(--space-4) var(--space-16);
+}
+
+/* Lines and small things */
+
 .connectivity-note {
     color: var(--text-tertiary);
     font-size: var(--font-size-sm);
 }
 
-/* Why other computers won't find this machine: something to act on, so it
-   reads a step above a note, its lines and the settings link stacked. */
-.connectivity-not-announced {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--space-4);
-    color: var(--text-secondary);
+.connectivity-warning-text {
+    color: var(--warning);
+    font-size: var(--font-size-sm);
 }
 
-.connectivity-settings-link {
+.connectivity-error,
+.connectivity-error-text {
+    color: var(--danger);
+    font-size: var(--font-size-sm);
+}
+
+/* Something to act on: macOS keeping the server off the network, password
+   pairing paused. */
+.connectivity-notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-4) var(--space-8);
+    padding: var(--space-6) var(--space-10);
+    border-radius: var(--radius-md);
+    background: var(--notice-bg);
+    color: var(--notice-text);
+    font-size: var(--font-size-sm);
+}
+
+.connectivity-link {
     color: var(--accent-blue);
 }
 
-/* What a Linux server's firewall must let in: a line, then each command on
-   its own row with its copy button. */
-.connectivity-firewall {
+.connectivity-actions {
     display: flex;
-    flex-direction: column;
-    gap: var(--space-4);
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-6);
+}
+
+.connectivity-check {
+    display: inline-flex;
+    align-items: flex-start;
+    gap: var(--space-6);
+    color: var(--text-primary);
+    font-size: var(--font-size-sm);
+    cursor: pointer;
+}
+
+.connectivity-check input {
+    margin-top: var(--space-2);
+    cursor: pointer;
 }
 
 .connectivity-command {
@@ -158,122 +372,68 @@
     overflow-wrap: anywhere;
 }
 
-/* What being findable tells the third party, under LAN access's row. */
-.connectivity-findable-note {
-    grid-column: 1 / -1;
+.connectivity-serve-output {
+    white-space: pre-wrap;
 }
 
-.connectivity-error {
-    grid-column: 1 / -1;
-    color: var(--danger);
-    font-size: var(--font-size-sm);
-}
-
-/* Devices asking to connect: a card each, set apart from the rows, with the
-   box for the number its screen shows beside its answers. */
-.connectivity-requests {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-6);
-}
-
-.connectivity-request {
+.connectivity-firewall {
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
-    padding: var(--space-8);
-    border: 1px solid var(--accent-blue);
-    border-radius: var(--radius-md);
 }
 
-.connectivity-request-title {
-    font-weight: var(--font-weight-semibold);
-    color: var(--text-primary);
-}
-
-.connectivity-request-ask {
+/* A tunnel mode, under a link from anywhere's Other links and options. */
+.connectivity-mode {
     display: flex;
     flex-direction: column;
-    gap: var(--space-6);
-    color: var(--text-secondary);
-    font-size: var(--font-size-sm);
+    align-items: flex-start;
+    gap: var(--space-4);
 }
 
-/* The field and both buttons share one height, the field's. */
-.connectivity-request-form {
-    display: flex;
-    align-items: stretch;
-    gap: var(--space-6);
-}
-
-/* A .field-input .field-input-sm. It is border-box, so its width is the two
-   digits it takes, and a third for the caret, plus its padding and border. */
-.connectivity-request-number {
-    width: calc(3ch + 2 * var(--field-pad-x) + 0.125rem);
-    text-align: center;
-    font-family: var(--font-mono);
-    font-weight: var(--font-weight-semibold);
-}
-
-/* An address card a viewer pairs from shows one thing at a time: at rest,
-   where it is and its choices; then one QR, labelled with who scans it,
-   beside the one link it holds. Pair a device in a row draws its pairing
-   the same, spanning its row. */
-.connectivity-qr-spot {
-    flex: 0 0 auto;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--space-6);
-}
-
-.connectivity-qr-label {
-    max-width: 9rem;
-    text-align: center;
-    font-size: var(--font-size-sm);
-    font-weight: var(--font-weight-semibold);
-    color: var(--text-primary);
-}
-
-/* The address a card at rest is for, as plain text. */
-.connectivity-where {
+.connectivity-mode-title {
     color: var(--text-primary);
     font-weight: var(--font-weight-medium);
 }
 
-.connectivity-pair-slot {
-    grid-column: 1 / -1;
+/* Panels filled in inside a row: a pairing, the password's, the door's
+   confirmation. */
+.connectivity-panel {
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
-    gap: var(--space-6);
+    gap: var(--space-8);
+    padding: var(--space-12);
+    border-radius: var(--radius-md);
+    background: var(--bg-primary);
+}
+
+.connectivity-door-ask {
+    border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
+}
+
+.connectivity-door-ask-title {
+    color: var(--text-primary);
+    font-weight: var(--font-weight-semibold);
 }
 
 .connectivity-pair-slot:empty {
     display: none;
 }
 
-/* A pairing fills its slot, so its link has a width to be cut to. */
-.connectivity-pair {
-    display: flex;
-    align-self: stretch;
-    align-items: center;
-    gap: var(--space-16);
-    flex-wrap: wrap;
-    min-width: 0;
+.connectivity-pair > .connectivity-qr-panel {
+    padding: 0;
 }
 
-.connectivity-pair > .connectivity-address-details {
-    flex: 1 1 16rem;
-}
-
-/* The code a person types, the largest thing beside the QR. */
 .connectivity-code {
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
 }
 
+.connectivity-code-label {
+    color: var(--text-secondary);
+}
+
+/* The code a person types, the largest thing beside the QR. */
 .connectivity-code-text {
     color: var(--text-primary);
     font-family: var(--font-mono);
@@ -284,18 +444,14 @@
 }
 
 /* A pairing's link is long and for copying: one line, cut short. */
-.connectivity-pair .connectivity-address-link {
-    min-width: 0;
-    overflow: hidden;
-    font-size: var(--font-size-sm);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+.connectivity-pair .connectivity-address-row {
+    flex-wrap: nowrap;
 }
 
-.connectivity-pair-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-6);
+.connectivity-pair .connectivity-address-link {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .connectivity-paired,
@@ -311,26 +467,57 @@
     gap: var(--space-6);
 }
 
-/* The paired devices, under Who can connect: each one's name and lines on
-   the left, Rename and Remove on the right. */
+.connectivity-password-input {
+    flex: 1;
+    min-width: 12rem;
+    font-family: var(--font-mono);
+}
+
+/* Who can connect */
+
+.connectivity-subhead {
+    padding: var(--space-8) var(--space-16) var(--space-2);
+    color: var(--text-tertiary);
+}
+
+.connectivity-subhead[data-tone="danger"] {
+    color: var(--danger);
+}
+
+.connectivity-card-note {
+    padding: var(--space-6) var(--space-16);
+}
+
+/* A heading leads into its run, with no line between. */
+.connectivity-subhead + .connectivity-devices,
+.connectivity-subhead + .connectivity-card-note {
+    margin-top: 0;
+    border-top: 0;
+}
+
 .connectivity-devices {
-    grid-column: 1 / -1;
     display: flex;
     flex-direction: column;
-    gap: var(--space-8);
-    margin: 0;
+    margin-inline: 0;
+    margin-bottom: 0;
     padding: 0;
     list-style: none;
 }
 
 .connectivity-device {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
     gap: var(--space-12);
-    padding: var(--space-8) var(--space-12);
-    border-radius: var(--radius-lg);
-    background: var(--bg-primary);
+    padding: var(--space-8) var(--space-16);
+}
+
+.connectivity-device + .connectivity-device {
+    border-top: 1px solid var(--border-color);
+}
+
+.connectivity-device.connectivity-let-in {
+    background: color-mix(in srgb, var(--danger) 6%, transparent);
 }
 
 .connectivity-device-info {
@@ -340,28 +527,193 @@
     min-width: 0;
 }
 
-.connectivity-devices-empty,
-.connectivity-tailscale-command,
-.connectivity-serve-output {
-    grid-column: 1 / -1;
+.connectivity-device-actions {
+    flex: none;
+    display: flex;
+    gap: var(--space-2);
 }
 
-.connectivity-serve-output {
-    white-space: pre-wrap;
-}
-
-/* How the serve this server last ran failed. */
-.connectivity-serve-error {
-    grid-column: 1 / -1;
-    color: var(--danger);
+/* A run of facts on one line, each set apart by a middle dot. */
+.connectivity-facts {
+    color: var(--text-tertiary);
     font-size: var(--font-size-sm);
 }
 
-/* Too narrow for the QR and its address side by side. */
+.connectivity-facts > span + span::before {
+    content: " · ";
+}
+
+.connectivity-stranded {
+    color: var(--warning);
+}
+
+.connectivity-card-foot,
+.connectivity-card-fold {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-6) var(--space-12);
+    padding: var(--space-8) var(--space-16);
+}
+
+.connectivity-card-fold {
+    display: block;
+}
+
+.connectivity-card .connectivity-more-body .connectivity-device {
+    padding-inline: 0;
+}
+
+/* Around the view */
+
+/* Where the server is, for a window that is not on its computer. */
+.connectivity-context {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.connectivity-context[hidden] {
+    display: none;
+}
+
+.connectivity-context-title {
+    color: var(--text-primary);
+    font-weight: var(--font-weight-medium);
+}
+
+/* The machine server's line, last. */
+.connectivity-server {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-6);
+    color: var(--text-tertiary);
+    font-size: var(--font-size-sm);
+}
+
+.connectivity-server[hidden] {
+    display: none;
+}
+
+.connectivity-server-title {
+    color: var(--text-secondary);
+    font-weight: var(--font-weight-medium);
+}
+
+/* While LAN access is open to anyone on this network. */
+.connectivity-door-band {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-8) var(--space-12);
+    padding: var(--space-8) var(--space-12);
+    border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
+    border-radius: var(--radius-lg);
+    background: color-mix(in srgb, var(--danger) 12%, transparent);
+    color: var(--text-primary);
+}
+
+.connectivity-door-band-title {
+    font-weight: var(--font-weight-medium);
+}
+
+.connectivity-door-band-note {
+    color: var(--text-secondary);
+    font-size: var(--font-size-sm);
+}
+
+/* Devices asking to connect: one box over the view, an entry for each, and
+   while two or more wait, one number box under them. */
+.connectivity-requests {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    padding: var(--space-10) var(--space-16);
+    border: 1px solid color-mix(in srgb, var(--accent-blue) 60%, transparent);
+    border-radius: var(--radius-lg);
+    background: color-mix(in srgb, var(--accent-blue) 8%, transparent);
+}
+
+.connectivity-requests[hidden] {
+    display: none;
+}
+
+.connectivity-requests-title {
+    color: var(--text-primary);
+    font-weight: var(--font-weight-semibold);
+}
+
+.connectivity-request {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+}
+
+.connectivity-request-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-12);
+}
+
+.connectivity-request-who {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+}
+
+.connectivity-request-title {
+    color: var(--text-primary);
+    font-weight: var(--font-weight-medium);
+}
+
+.connectivity-request-all {
+    padding-top: var(--space-8);
+    border-top: 1px solid var(--border-color);
+}
+
+.connectivity-request-ask {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+    color: var(--text-secondary);
+    font-size: var(--font-size-sm);
+}
+
+.connectivity-request-ask[hidden] {
+    display: none;
+}
+
+/* The field and both buttons share one height, the field's. */
+.connectivity-request-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: var(--space-6);
+}
+
+/* A .field-input .field-input-sm. It is border-box, so its width is the two
+   digits it takes, and a third for the caret, plus its padding and border. */
+.connectivity-request-number {
+    width: calc(3ch + 2 * var(--field-pad-x) + 0.125rem);
+    font-family: var(--font-mono);
+    font-weight: var(--font-weight-semibold);
+    text-align: center;
+}
+
+/* Too narrow for a row's controls beside its title: they go under it. */
 @media (width <= 36rem) {
-    .connectivity-address {
-        flex-direction: column;
-        align-items: flex-start;
+    .connectivity-row {
+        grid-template-columns: 0.5rem minmax(0, 1fr);
+        padding-inline: var(--space-12);
+    }
+
+    .connectivity-row-controls {
+        grid-column: 2;
+        justify-content: flex-start;
     }
 }
 }

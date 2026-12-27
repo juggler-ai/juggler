@@ -15,9 +15,12 @@ import { ProxySettings } from './proxy-settings.js';
 import * as settingsApi from '../../services/settings-api.js';
 import { t } from '../../../sdk/lib/i18n.js';
 import { ExposureView } from '../connectivity/exposure-view.js';
+import { group } from '../connectivity/parts.js';
 import { PairRequestsView } from '../connectivity/pair-requests-view.js';
 import { appendNumberField } from './number-field.js';
 import { sessionPathOnMachine } from '../../utils/api-url.js';
+import { recordUsage } from '../../services/guidance/usage-signals.js';
+import { reportFact } from '../../services/guidance/facts.js';
 
 /** Polling interval (ms) for refreshing the Connectivity tab while it's open. */
 const CONNECTIVITY_POLL_MS = 2000;
@@ -98,28 +101,20 @@ function clientDeviceLabel(ua) {
 }
 
 /**
- * What the status row says of the server, relative to this window: a
- * headline naming the computer it runs on, and how this window reaches it —
- * for a server on this computer, who started it, when the machine server says.
+ * Where the server is, relative to this window, for a window that is not on
+ * its computer, or one on it with no machine server to name: a headline
+ * naming the computer it runs on, and how this window reaches it. Null for a
+ * window on the server's computer whose machine server the view names.
  * @param {ViewerPlace} place - Where this window is.
- * @param {import('../connectivity/exposure-view.js').ServerStatus|null} server - The machine server's status, for a window on its computer.
+ * @param {boolean} exposure - The view names the machine server (a window on its computer).
  * @param {string} host - The address this window reaches the server at.
- * @returns {{title: string, description: string}} The row's text.
+ * @returns {{title: string, description: string}|null} The line's text.
  */
-function serverPlaceText(place, server, host) {
+function placeText(place, exposure, host) {
   const named = { named: place.machine ? 'yes' : 'no', machine: place.machine };
   switch (place.origin) {
-    case 'local': {
-      const title = t('On this computer');
-      if (!server) return { title, description: t('This window and the Juggler server run on the same computer.') };
-      const params = { pid: server.pid, addr: server.addr };
-      return {
-        title,
-        description: server.appStarted
-          ? t('Started by the Juggler app, which restarts it if it stops. Process {pid} on {addr}.', params)
-          : t('Started from a terminal. If it stops, restart it there, or let the app start a new one. Process {pid} on {addr}.', params),
-      };
-    }
+    case 'local':
+      return exposure ? null : { title: t('On this computer'), description: t('This window and the Juggler server run on the same computer.') };
     case 'lan':
       return {
         title: t('{named, select, yes {On another computer: {machine}} other {On another computer}}', named),
@@ -132,62 +127,8 @@ function serverPlaceText(place, server, host) {
           { transport: place.transport || t('Remote') }),
       };
     default:
-      return { title: t('Juggler server'), description: '' };
+      return null;
   }
-}
-
-/**
- * A provider-field row: a title, description and (for a way in) its warning on
- * the left, its controls stacked on the right — how this tab draws a way in's
- * row (ExposureChrome).
- * @param {string} title
- * @param {string} description
- * @param {HTMLElement[]} controls - Top to bottom.
- * @param {string} [warning] - What opening it exposes.
- * @returns {HTMLElement} The row.
- */
-function fieldRow(title, description, controls, warning) {
-  const row = document.createElement('div');
-  row.className = 'settings-group provider-field';
-  const info = document.createElement('div');
-  info.className = 'provider-info';
-  const name = document.createElement('div');
-  name.className = 'provider-name';
-  name.textContent = title;
-  info.appendChild(name);
-  if (description) {
-    const desc = document.createElement('div');
-    desc.className = 'provider-description';
-    desc.textContent = description;
-    info.appendChild(desc);
-  }
-  if (warning) {
-    const warn = document.createElement('div');
-    warn.className = 'connectivity-warning';
-    warn.textContent = warning;
-    info.appendChild(warn);
-  }
-  const ctrl = document.createElement('div');
-  ctrl.className = 'provider-control';
-  for (const control of controls) ctrl.appendChild(control);
-  row.appendChild(info);
-  row.appendChild(ctrl);
-  return row;
-}
-
-/**
- * A small settings button: how this tab draws a way in's Start or Stop
- * (ExposureChrome).
- * @param {string} text
- * @param {'start'|'stop'} kind
- * @returns {HTMLButtonElement} The button.
- */
-function settingsButton(text, kind) {
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.className = `btn btn-sm ${kind === 'stop' ? 'btn-danger' : 'btn-primary'}`;
-  b.textContent = text;
-  return b;
 }
 
 /**
@@ -201,6 +142,8 @@ const sessionExposureApi = {
   getLAN: () => settingsApi.getLAN(),
   setLAN: (enabled) => settingsApi.setLAN(enabled),
   setFindable: (findable) => settingsApi.setLANFindable(findable),
+  setOpen: (open) => settingsApi.setLANOpen(open),
+  putOut: (address) => settingsApi.putOutOfLAN(address),
   getTunnel: () => settingsApi.getTunnel(),
   setTunnel: (mode) => settingsApi.setTunnel(mode),
   getLaunch: () => settingsApi.getLaunch(),
@@ -222,15 +165,67 @@ function sessionAccessApi(local) {
     return { mint: (path) => settingsApi.mintOwnPairing(path), next, forget: () => settingsApi.forgetThisDevice() };
   }
   return {
-    mint: (path) => settingsApi.mintPairing(path),
+    // A code minted here is minted by hand, which guidance counts.
+    mint: async (path) => {
+      const minted = await settingsApi.mintPairing(path);
+      recordUsage('pair:code');
+      return minted;
+    },
     next,
+    // Whether a password is set is a guidance fact: the hint suggesting one
+    // stands down once it is.
+    getPassword: async () => {
+      const status = await settingsApi.getPairingPassword();
+      reportFact('pairing-password', 'machine', !!status?.set);
+      return status;
+    },
+    setPassword: (password, removeOld) => settingsApi.setPairingPassword(password, removeOld),
+    clearPassword: (removeOld) => settingsApi.clearPairingPassword(removeOld),
+    resumePassword: () => settingsApi.resumePairingPassword(),
+    suggestPassword: () => settingsApi.suggestPairingPassword(),
     listDevices: () => settingsApi.listDevices(),
     renameDevice: (id, name) => settingsApi.renameDevice(id, name),
     removeDevice: (id) => settingsApi.removeDevice(id),
     removeAllDevices: () => settingsApi.removeAllDevices(),
+    removeStrandedDevices: () => settingsApi.removeStrandedDevices(),
     getTailscale: () => settingsApi.getTailscale(),
     setTailscaleOwner: (owner) => settingsApi.setTailscaleOwner(owner),
     runTailscaleServe: () => settingsApi.runTailscaleServe(),
+  };
+}
+
+/**
+ * Whether this tab pairs devices for its viewer: one on this machine, or one
+ * off it the machine server knows — save one let in without pairing, which
+ * pairs no one.
+ * @param {boolean} local - The viewer is on this machine.
+ * @param {import('../connectivity/exposure-view.js').Viewer|null|undefined} you - Who a viewer off it is.
+ * @returns {boolean} It does.
+ */
+function pairsFrom(local, you) {
+  return local || (!!you && you.kind !== 'network');
+}
+
+/**
+ * The calls answering devices asking to connect, with each request the owner
+ * lets in from this machine counted for guidance (pair:approve).
+ * @param {ReturnType<typeof settingsApi.pairRequestsApi>} api
+ * @param {boolean} local - The viewer is on this machine.
+ * @returns {ReturnType<typeof settingsApi.pairRequestsApi>} The calls.
+ */
+function countedApprovals(api, local) {
+  if (!local) return api;
+  return {
+    ...api,
+    approve: async (id, number) => {
+      await api.approve(id, number);
+      recordUsage('pair:approve');
+    },
+    approveNumber: async (number) => {
+      const answer = await api.approveNumber(number);
+      recordUsage('pair:approve');
+      return answer;
+    },
   };
 }
 
@@ -277,17 +272,15 @@ export function renderStreamIdleTimeoutField(container, config) {
  * window onto another computer's server is told so, by that computer's name,
  * and the other clients are placed relative to the server, not to this window.
  *
- * LAN access and tunnels are the machine server's, machine-wide; a viewer on
- * this machine switches them here, through this session (`exposure` in the
- * connectivity state says it may), as on the sessions page — both draw them
- * with ExposureView — and chooses which opens whenever Juggler starts, which
- * the machine server saves. Each way in, once open, shows its addresses as cards to
- * scan, click or copy, each leading to this session. A viewer off the machine
- * is shown the cards of the way it came in by, and no wider one, to read only.
- * Who can connect is drawn by the same view: the paired devices and Tailscale
- * for a viewer on this machine, through this session; for a paired viewer off
- * it, its own row, which pairs another device and forgets itself on its own
- * credential at the machine server. Seeded from the shared
+ * The rest is ExposureView, as the sessions page draws it. LAN access and
+ * tunnels are the machine server's, machine-wide; a viewer on this machine
+ * switches them here, through this session (`exposure` in the connectivity
+ * state says it may), and chooses which opens whenever Juggler starts, which
+ * the machine server saves. Each address leads to this session. A viewer off
+ * the machine is shown the way it came in by, and no wider one, to read only,
+ * with its own row, which pairs another device and forgets itself on its own
+ * credential at the machine server. This session's other clients are a group
+ * of the view. Seeded from the shared
  * loadConfig() fetch, then kept current by its own 2 s poll while visible and
  * by the `clients-changed` ws event even between polls.
  */
@@ -325,20 +318,18 @@ export class ConnectivityTab {
     this._exposure = null;
     /** @type {boolean} @private - Whether the view was made for a viewer that may switch the ways in. */
     this._exposureLocal = false;
+    /** @type {boolean} @private - Whether the view was made to pair devices for its viewer (pairsFrom). */
+    this._exposurePairs = false;
     /** @type {ReturnType<typeof settingsApi.pairRequestsApi>|null} @private - How this viewer answers devices asking to connect; null where it may not. */
     this._requestsApi = null;
     /** @type {PairRequestsView|null} @private - The devices asking to connect, as the last render drew them. */
     this._requests = null;
-    /**
-     * The machine server's status, as last read; only a window on its
-     * computer may read it, and null until it has.
-     * @type {import('../connectivity/exposure-view.js').ServerStatus|null} @private
-     */
-    this._server = null;
     /** @type {string} @private - The server's computer's name, once read; '' until then or when it gives none. */
     this._machine = '';
     /** @type {boolean} @private - Whether the name has been asked for. It is asked once, by a window off that computer. */
     this._machineAsked = false;
+    /** @type {boolean} @private - The pairing password's row was asked to be revealed, and has not been yet. */
+    this._revealPassword = false;
     this.connect();
   }
 
@@ -497,52 +488,49 @@ export class ConnectivityTab {
   }
 
   /**
-   * Read what the status row says of the server — the machine server's
-   * status for a window on its computer, the computer's name for one off it —
-   * then redraw it and the clients, whose labels depend on it.
+   * Read the name of the server's computer, once, for a window off it, then
+   * redraw where the server is and the clients, whose labels depend on it.
    * @private
    * @returns {Promise<void>} Resolves once shown.
    */
   async _refreshPlace() {
     const place = this._place();
-    /** @type {Promise<unknown>[]} */
-    const reads = [];
-    if ((/** @type {any} */ (this.connectivity)).exposure) {
-      reads.push(settingsApi.getServer().then((s) => { this._server = s; }, () => {}));
-    }
     if (place.origin && place.origin !== 'local' && !this._machineAsked) {
       this._machineAsked = true;
-      reads.push(settingsApi.getMachineName().then((name) => { this._machine = name; }, () => {}));
+      await settingsApi.getMachineName().then((name) => { this._machine = name; }, () => {});
     }
-    await Promise.all(reads);
     this._refreshStatusSection();
     this._refreshClientsSection();
   }
 
   /**
-   * (Re)draw the status row: where the server is relative to this window.
-   * Safe to call before the row exists (no-op).
+   * (Re)draw where the server is relative to this window, above the view,
+   * for a window it does not say so to otherwise (placeText). Safe to call
+   * before the line exists (no-op).
    * @private
    */
   _refreshStatusSection() {
-    const section = /** @type {HTMLElement|null} */ (this.host.querySelector('#connectivity-server-section'));
-    if (!section) return;
-    const place = this._place();
-    const { title, description } = serverPlaceText(place, place.origin === 'local' ? this._server : null, window.location.host);
-    const row = fieldRow(title, description, []);
-    row.classList.add('connectivity-server');
-    section.replaceChildren(row);
+    const line = /** @type {HTMLElement|null} */ (this.host.querySelector('#connectivity-server-section'));
+    if (!line) return;
+    const exposure = !!(/** @type {any} */ (this.connectivity)).exposure;
+    const text = placeText(this._place(), exposure, window.location.host);
+    line.hidden = !text;
+    if (!text) return;
+    const title = document.createElement('div');
+    title.className = 'connectivity-context-title';
+    title.textContent = text.title;
+    const description = document.createElement('div');
+    description.className = 'connectivity-note';
+    description.textContent = text.description;
+    line.replaceChildren(title, description);
   }
 
   /**
-   * Render the Connectivity tab content. Under "Server Status": where the
-   * server is relative to this window (_refreshStatusSection), then the
-   * connected-clients box, a standard provider-field row that
-   * _refreshClientsSection fills. Under "Other Devices", shown while either
-   * has something to show: the LAN and tunnel sections — switches for a
-   * window on the server's computer, the way it came in by, to read only, for
-   * one off it. The sections are layout-transparent wrappers, so every row in
-   * a group is spaced alike (settings.css).
+   * Render the Connectivity tab content, as the sessions page draws it: the
+   * warning band, where the server is for a window off its computer, the
+   * devices asking to connect, then the view (ExposureView) — with this
+   * session's other clients, which _refreshClientsSection draws, as a group
+   * of its own in it.
    * @private
    */
   renderConnectivityFields() {
@@ -550,39 +538,15 @@ export class ConnectivityTab {
     if (!container) return;
     container.innerHTML = '';
 
-    const statusHeading = document.createElement('div');
-    statusHeading.className = 'settings-section-heading caps-label-lg';
-    statusHeading.textContent = t('Server Status');
-    container.appendChild(statusHeading);
+    // The warning band, at the top of the tab, while LAN access is open to
+    // anyone on this network (ExposureView).
+    const bandSlot = document.createElement('div');
+    bandSlot.className = 'connectivity-door-slot';
 
-    const serverSection = document.createElement('div');
-    serverSection.id = 'connectivity-server-section';
-    serverSection.className = 'connectivity-section';
-    container.appendChild(serverSection);
-
-    const clientsSection = document.createElement('div');
-    clientsSection.id = 'connectivity-clients-section';
-    clientsSection.className = 'settings-group provider-field connectivity-clients';
-    container.appendChild(clientsSection);
-
-    const accessHeading = document.createElement('div');
-    accessHeading.id = 'connectivity-access-heading';
-    accessHeading.className = 'settings-section-heading caps-label-lg';
-    accessHeading.textContent = t('Other Devices');
-    accessHeading.hidden = true;
-    container.appendChild(accessHeading);
-
-    const lanSection = document.createElement('div');
-    lanSection.id = 'connectivity-lan-section';
-    lanSection.className = 'connectivity-section';
-    lanSection.hidden = true;
-    container.appendChild(lanSection);
-
-    const tunnelSection = document.createElement('div');
-    tunnelSection.id = 'connectivity-tunnel-section';
-    tunnelSection.className = 'connectivity-section';
-    tunnelSection.hidden = true;
-    container.appendChild(tunnelSection);
+    const place = document.createElement('div');
+    place.id = 'connectivity-server-section';
+    place.className = 'connectivity-context';
+    place.hidden = true;
 
     const exposure = !!(/** @type {any} */ (this.connectivity)).exposure;
     // Devices asking to connect, for the owner — a viewer on this machine, or
@@ -590,24 +554,25 @@ export class ConnectivityTab {
     // (refreshConnectivity).
     const requestsSection = document.createElement('div');
     requestsSection.id = 'connectivity-requests-section';
-    container.appendChild(requestsSection);
     const owner = exposure || (/** @type {any} */ (this.connectivity)).you?.kind === 'device';
-    this._requestsApi = owner ? settingsApi.pairRequestsApi(exposure) : null;
+    this._requestsApi = owner ? countedApprovals(settingsApi.pairRequestsApi(exposure), exposure) : null;
     this._requests = this._requestsApi ? new PairRequestsView({ section: requestsSection, api: this._requestsApi }) : null;
 
-    const accessSection = document.createElement('div');
-    accessSection.id = 'connectivity-access-section';
-    accessSection.className = 'connectivity-section';
-    accessSection.hidden = true;
-    container.appendChild(accessSection);
+    const clients = group('clients', t('Connected to this session now'));
+    clients.element.id = 'connectivity-clients-section';
+    clients.element.hidden = false;
+
+    const root = document.createElement('div');
+    root.id = 'connectivity-view';
+    container.append(bandSlot, place, requestsSection, root);
+    this._exposurePairs = pairsFrom(exposure, (/** @type {any} */ (this.connectivity)).you);
     this._exposure = new ExposureView({
-      lanSection,
-      tunnelSection,
+      root,
       api: sessionExposureApi,
-      chrome: { row: fieldRow, button: settingsButton },
       launch: this._exposure?.launch,
-      accessSection,
-      access: exposure || (/** @type {any} */ (this.connectivity)).you ? sessionAccessApi(exposure) : null,
+      access: this._exposurePairs ? sessionAccessApi(exposure) : null,
+      bandSlot,
+      clients: clients.element,
     });
     this._exposureLocal = exposure;
 
@@ -630,10 +595,10 @@ export class ConnectivityTab {
   }
 
   /**
-   * Fetch and show LAN access and the tunnel: to switch, if this viewer may;
-   * else, for a viewer off the server's computer, the way it came in by, to
-   * read only; else neither. A switch in flight owns the sections until it
-   * answers. The "Other Devices" heading shows while either section does.
+   * Fetch and show the view: everything, to switch and manage, if this
+   * viewer may; else, for a viewer off the server's computer, who it is and
+   * the way it came in by, to read only; else only the clients. A switch in
+   * flight owns the ways in until it answers.
    * @private
    * @returns {Promise<void>} Resolves once shown.
    */
@@ -641,7 +606,7 @@ export class ConnectivityTab {
     const connectivity = /** @type {any} */ (this.connectivity);
     // The view is made for one kind of viewer: on this machine, or off it, and
     // who it is. A state that says otherwise draws it afresh.
-    if (this._exposure && (!!connectivity.exposure !== this._exposureLocal || (!this._exposureLocal && !!connectivity.you !== !!this._exposure.hasAccess))) {
+    if (this._exposure && (!!connectivity.exposure !== this._exposureLocal || pairsFrom(!!connectivity.exposure, connectivity.you) !== this._exposurePairs)) {
       this.renderConnectivityFields();
       return;
     }
@@ -657,34 +622,43 @@ export class ConnectivityTab {
     } else {
       view.hide();
     }
-    this._refreshAccessHeading();
+    this._showPasswordRow();
   }
 
   /**
-   * Show the "Other Devices" heading while the LAN or tunnel section shows.
+   * Bring the pairing password's row into view and focus its first button,
+   * once it is drawn (a guidance hint's action opens the tab on it).
+   */
+  revealPairingPassword() {
+    this._revealPassword = true;
+    this._showPasswordRow();
+  }
+
+  /**
+   * Bring the pairing password's row into view, if it was asked for and is
+   * drawn.
    * @private
    */
-  _refreshAccessHeading() {
-    const heading = /** @type {HTMLElement|null} */ (this.host.querySelector('#connectivity-access-heading'));
-    if (!heading) return;
-    const shown = (/** @type {string} */ id) => {
-      const s = /** @type {HTMLElement|null} */ (this.host.querySelector(id));
-      return !!s && !s.hidden;
-    };
-    heading.hidden = !shown('#connectivity-lan-section') && !shown('#connectivity-tunnel-section') && !shown('#connectivity-access-section');
+  _showPasswordRow() {
+    if (!this._revealPassword) return;
+    const row = /** @type {HTMLElement|null} */ (this.host.querySelector('#connectivity-view .connectivity-row[data-row="password"]'));
+    if (!row) return;
+    this._revealPassword = false;
+    row.scrollIntoView({ block: 'center' });
+    row.querySelector('button')?.focus();
   }
 
   /**
-   * (Re)build the connected-clients box contents in place: a "Connected clients"
-   * label and what the list is on the left, and on the right a list with one line per OTHER client
-   * (this window is filtered out by id) — its origin, device, and how long it's
-   * been connected — or a muted "none" line. Safe to call before the box exists
-   * (no-op) and cheap to call on every poll tick (it owns no inputs).
+   * (Re)build the clients group in place: one line per OTHER client (this
+   * window is filtered out by id) — where it is, its device, and how long
+   * it's been connected — or a muted "none" line. Safe to call before the
+   * group exists (no-op) and cheap to call on every poll tick (it owns no
+   * inputs).
    * @private
    */
   _refreshClientsSection() {
-    const section = this.host.querySelector('#connectivity-clients-section');
-    if (!section) return;
+    const card = this.host.querySelector('#connectivity-clients-section .connectivity-card');
+    if (!card) return;
 
     const all = this.connectivity.clients || [];
     // Exclude our own window by id. Before the session id is known (a brief
@@ -694,62 +668,43 @@ export class ConnectivityTab {
     let others = selfId ? all.filter((c) => c.id !== selfId) : all.slice(1);
     // Oldest first, so the list order stays stable as clients join.
     others = others.slice().sort((a, b) => (a.connectedAt || 0) - (b.connectedAt || 0));
-
-    section.innerHTML = '';
-
-    const info = document.createElement('div');
-    info.className = 'provider-info';
-    const name = document.createElement('div');
-    name.className = 'provider-name';
-    name.textContent = t('Connected clients');
-    info.appendChild(name);
-    const desc = document.createElement('div');
-    desc.className = 'provider-description';
-    desc.textContent = t('Other windows, browsers and phones showing this session through the same server, and where each is.');
-    info.appendChild(desc);
     const place = this._place();
 
-    const ctrl = document.createElement('div');
-    ctrl.className = 'provider-control';
-
     if (others.length === 0) {
-      const empty = document.createElement('span');
-      empty.className = 'connectivity-clients-empty';
+      const empty = document.createElement('div');
+      empty.className = 'connectivity-note connectivity-card-note connectivity-clients-empty';
       empty.textContent = t('No other clients connected');
-      ctrl.appendChild(empty);
-    } else {
-      const list = document.createElement('ul');
-      list.className = 'connectivity-client-list';
-      for (const c of others) {
-        const li = document.createElement('li');
-        li.className = 'connectivity-client';
-
-        const dot = document.createElement('span');
-        dot.className = `connectivity-client-dot origin-${c.origin || 'unknown'}`;
-        li.appendChild(dot);
-
-        const originEl = document.createElement('span');
-        originEl.className = 'connectivity-client-origin';
-        originEl.textContent = clientOriginLabel(c, place);
-        li.appendChild(originEl);
-
-        // Device + connected-since, muted. Either may be absent.
-        const device = clientDeviceLabel(c.userAgent);
-        const since = formatTimeAgo(c.connectedAt);
-        const metaText = device && since ? t('{device} — {since}', { device, since }) : (device || since);
-        if (metaText) {
-          const meta = document.createElement('span');
-          meta.className = 'connectivity-client-meta';
-          meta.textContent = metaText;
-          li.appendChild(meta);
-        }
-
-        list.appendChild(li);
-      }
-      ctrl.appendChild(list);
+      card.replaceChildren(empty);
+      return;
     }
+    const list = document.createElement('ul');
+    list.className = 'connectivity-client-list';
+    for (const c of others) {
+      const li = document.createElement('li');
+      li.className = 'connectivity-client';
 
-    section.appendChild(info);
-    section.appendChild(ctrl);
+      const dot = document.createElement('span');
+      dot.className = `connectivity-client-dot origin-${c.origin || 'unknown'}`;
+      li.appendChild(dot);
+
+      const originEl = document.createElement('span');
+      originEl.className = 'connectivity-client-origin';
+      originEl.textContent = clientOriginLabel(c, place);
+      li.appendChild(originEl);
+
+      // Device + connected-since, muted. Either may be absent.
+      const device = clientDeviceLabel(c.userAgent);
+      const since = formatTimeAgo(c.connectedAt);
+      const metaText = device && since ? t('{device} — {since}', { device, since }) : (device || since);
+      if (metaText) {
+        const meta = document.createElement('span');
+        meta.className = 'connectivity-client-meta';
+        meta.textContent = metaText;
+        li.appendChild(meta);
+      }
+
+      list.appendChild(li);
+    }
+    card.replaceChildren(list);
   }
 }

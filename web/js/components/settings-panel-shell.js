@@ -645,6 +645,10 @@ class SettingsPanel extends JugglerElement {
       this._revealModel(options.model);
     }
 
+    if (options.pairingPassword) {
+      /** @type {any} */ (this._tabs.connectivity)?.revealPairingPassword?.();
+    }
+
     // Load config (only fetches from API on first load). The first-load latch is
     // set only when the load actually succeeded: a failed load leaves the panel
     // with nothing rendered, so latching it would make that emptiness permanent

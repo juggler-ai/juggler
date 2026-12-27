@@ -1419,9 +1419,9 @@ export async function runTests() {
 
   // LAN access and tunnels are the machine's, so the sessions page is where
   // they are switched for the whole machine, as a session's Settings →
-  // Connectivity switches them: the same rows, Start and Stop, cards and
+  // Connectivity switches them: the same rows, Start and Stop, addresses and
   // checkboxes, drawn by the same code.
-  await test('on this machine the page switches LAN access, with a card for each address', async () => {
+  await test('on this machine the page switches LAN access, with a line for each address', async () => {
     const api = withExposure(stubApi([]));
     const m = await mountLocal(api);
     try {
@@ -1435,24 +1435,24 @@ export async function runTests() {
       /** @type {HTMLButtonElement} */ (start).click();
       await m.page.pending;
       assert(api.calls.some((c) => c[0] === 'setLAN' && c[1] === true), 'Start did not turn LAN access on');
-      const cards = [...(section?.querySelectorAll('.connectivity-address') || [])];
-      assert(cards.length === 2, `${cards.length} cards, want one per address`);
-      const link = /** @type {HTMLAnchorElement|null} */ (cards[0].querySelector('a.connectivity-address-link'));
-      assert(link?.getAttribute('href') === 'http://192.168.1.4:3939/' && link.target === '_blank', `card link ${link?.getAttribute('href')}`);
-      assert(cards[0].querySelector('.connectivity-qr svg')?.getAttribute('viewBox') === '0 0 21 21' && !!cards[0].querySelector('.copy-button'),
-        'a card lacks its QR or copy button');
+      const lines = [...(section?.querySelectorAll('.connectivity-address') || [])];
+      assert(lines.length === 2, `${lines.length} address lines, want one per address`);
+      const link = /** @type {HTMLAnchorElement|null} */ (lines[0].querySelector('a.connectivity-address-link'));
+      assert(link?.getAttribute('href') === 'http://192.168.1.4:3939/' && link.target === '_blank', `address link ${link?.getAttribute('href')}`);
+      assert(lines[0].querySelector('.connectivity-qr svg')?.getAttribute('viewBox') === '0 0 21 21' && !!lines[0].querySelector('.copy-button'),
+        'an address lacks its QR or copy button');
       const stop = buttonIn(section, 'Stop LAN access');
       assert(!!stop, 'no Stop once LAN access is on');
       /** @type {HTMLButtonElement} */ (stop).click();
       await m.page.pending;
       assert(api.calls.at(-1)?.[0] === 'setLAN' && api.calls.at(-1)?.[1] === false, 'Stop did not turn it off');
-      assert(!section?.querySelector('.connectivity-address'), 'the cards outlived LAN access');
+      assert(!section?.querySelector('.connectivity-address'), 'the addresses outlived LAN access');
     } finally {
       m.dispose();
     }
   });
 
-  await test('on this machine each tunnel mode starts from its own row, and the open one shows its card and Stop', async () => {
+  await test('on this machine each tunnel mode can be started, and the open one shows its link and Stop', async () => {
     const api = withExposure(stubApi([]));
     const m = await mountLocal(api);
     try {
@@ -1464,14 +1464,14 @@ export async function runTests() {
       /** @type {HTMLButtonElement} */ (buttonIn(section, 'Start relay')).click();
       await m.page.pending;
       assert(api.calls.some((c) => c[0] === 'setTunnel' && c[1] === 'cloudflared'), 'Start relay did not open the relay');
-      const card = section?.querySelector('.connectivity-address');
-      assert(card?.querySelector('a')?.getAttribute('href') === 'https://quiet-fox.trycloudflare.com/', 'no card for the open tunnel');
+      const address = section?.querySelector('.connectivity-address');
+      assert(address?.querySelector('a')?.getAttribute('href') === 'https://quiet-fox.trycloudflare.com/', 'no link for the open tunnel');
       assert((section?.textContent || '').includes('Traffic is relayed through Cloudflare.'), 'no relay note');
       assert(!buttonIn(section, 'Start Direct P2P'), 'another mode offers Start while a tunnel is open');
       /** @type {HTMLButtonElement} */ (buttonIn(section, 'Stop Cloudflare Tunnel relay')).click();
       await m.page.pending;
       assert(api.calls.at(-1)?.[0] === 'setTunnel' && api.calls.at(-1)?.[1] === '', 'Stop did not close the tunnel');
-      assert(!section?.querySelector('.connectivity-address'), 'the card outlived the tunnel');
+      assert(!section?.querySelector('.connectivity-address'), 'the link outlived the tunnel');
     } finally {
       m.dispose();
     }
@@ -1578,30 +1578,31 @@ export async function runTests() {
     forget: async () => { api.calls.push(['forget']); },
   });
 
-  await test('a viewer on this machine pairs a phone from an address card, and sees who can connect', async () => {
+  await test('a viewer on this machine pairs a phone with a code, and sees who can connect', async () => {
     const api = withPairing(withExposure(stubApi([])));
     api.lan = { enabled: true, urls: [{ url: 'http://192.168.1.4:3939/', interface: 'en0', qr: QR }] };
     const m = await mountLocal(api);
     try {
-      const who = [...m.root.querySelectorAll('.ms-exposure-row')].find((r) => (r.textContent || '').includes('Who can connect'));
-      assert(!!who && (who.textContent || '').includes('No devices are paired yet.'), `who can connect: ${who?.textContent}`);
-      const card = m.root.querySelector('.ms-exposure .connectivity-address');
-      assert(!card?.querySelector('.connectivity-qr svg'), 'the card shows a QR no one asked a code for');
-      buttonIn(card, 'Pair a device')?.click();
+      const who = /** @type {HTMLElement|null} */ (m.root.querySelector('.ms-exposure [data-group="who"]'));
+      assert(!!who && !who.hidden && (who.textContent || '').includes('No devices are paired yet.'), `who can connect: ${who?.textContent}`);
+      const address = m.root.querySelector('.ms-exposure [data-row="lan"] .connectivity-address');
+      assert(!address?.querySelector('.connectivity-qr-panel:not([hidden]) .connectivity-qr svg'), 'the address shows a QR no one asked for');
+      buttonIn(m.root.querySelector('.ms-exposure [data-row="code"]'), 'Pair a device')?.click();
       await m.page.pending;
       assert(api.calls.some((c) => c[0] === 'mintPairing' && c[1] === '/'), `minted ${JSON.stringify(api.calls)}`);
-      assert((card?.textContent || '').includes('K7QM-2XPA'), `no code on the card: ${card?.textContent}`);
+      const slot = m.root.querySelector('.ms-exposure .connectivity-pair-slot');
+      assert((slot?.textContent || '').includes('K7QM-2XPA'), `no code shown: ${slot?.textContent}`);
       api.devices = [{ id: 'd1', name: 'iPhone · Safari', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 86_400_000).toISOString() }];
       await m.page.refresh();
-      const now = m.root.querySelector('.ms-exposure .connectivity-address');
-      assert((now?.textContent || '').includes('Paired: iPhone · Safari'), `not shown as paired: ${now?.textContent}`);
-      assert((m.root.querySelector('.ms-exposure')?.textContent || '').includes('Added from this computer'), 'the new device is not listed');
-      buttonIn(now, 'Done')?.click();
+      assert((slot?.textContent || '').includes('Paired: iPhone · Safari'), `not shown as paired: ${slot?.textContent}`);
+      assert(!!m.root.querySelector('.ms-exposure [data-group="who"] [data-device="d1"]'), 'the new device is not listed');
+      buttonIn(slot, 'Done')?.click();
       const mints = api.calls.filter((c) => c[0] === 'mintPairing').length;
-      buttonIn(now, 'Open on a paired device')?.click();
+      const now = m.root.querySelector('.ms-exposure [data-row="lan"] .connectivity-address');
+      buttonIn(now, 'QR code')?.click();
       await m.page.pending;
-      assert(!!now?.querySelector('.connectivity-qr svg'), `Open on a paired device shows no QR: ${now?.textContent}`);
-      assert(api.calls.filter((c) => c[0] === 'mintPairing').length === mints, 'opening made a pairing code');
+      assert(!!now?.querySelector('.connectivity-qr-panel:not([hidden]) .connectivity-qr svg'), `the QR code button shows no QR: ${now?.textContent}`);
+      assert(api.calls.filter((c) => c[0] === 'mintPairing').length === mints, 'showing the QR made a pairing code');
     } finally {
       m.dispose();
     }
@@ -1612,9 +1613,15 @@ export async function runTests() {
     const m = await mount(api, { config: { token: 't', version: 'v1.2.3', host: 'studio', you: { kind: 'device', id: 'd1', name: 'Jules’s iPhone' } } });
     try {
       const section = m.root.querySelector('.ms-exposure');
-      assert((section?.textContent || '').includes('This device: Jules’s iPhone'), `row says: ${section?.textContent}`);
+      const yours = /** @type {HTMLElement|null} */ (section?.querySelector('[data-group="you"]') || null);
+      const title = yours?.querySelector('[data-row="you"] .connectivity-row-title');
+      assert(!!yours && !yours.hidden && (title?.textContent || '') === 'Jules’s iPhone', `row says: ${yours?.textContent}`);
+      for (const group of ['ways-in', 'who']) {
+        const g = /** @type {HTMLElement|null} */ (section?.querySelector(`[data-group="${group}"]`) || null);
+        assert(!g || g.hidden, `${group} shown to a device off this machine`);
+      }
       assert(!api.calls.some((c) => ['getLAN', 'getTunnel', 'listDevices'].includes(c[0])), `asked for what is not its own: ${JSON.stringify(api.calls)}`);
-      buttonIn(section, 'Pair a device')?.click();
+      buttonIn(section?.querySelector('[data-row="code"]') || null, 'Pair a device')?.click();
       await m.page.pending;
       assert((section?.textContent || '').includes('K7QM-2XPA'), `no code: ${section?.textContent}`);
     } finally {
@@ -2443,6 +2450,59 @@ export async function runTests() {
       await waitFor(() => !frame.hidden, { description: 'the page framed once let in' });
       assert(new URL(frame.src).searchParams.get('ticket') === 'tk-1', `the frame shows ${frame.src}`);
       assert(panel.hidden, 'the panel still shows once let in');
+    } finally {
+      m.dispose();
+    }
+  });
+
+  // A framed server with a pairing password, which the app is not paired
+  // with, is asked for the password first, and is not asked to let this
+  // computer in until the user chooses to: a request would bother its owner
+  // for nothing. A wrong password says why; the right one loads the page. The
+  // code box stays under it.
+  await test('an unpaired framed server with a pairing password asks for the password first', async () => {
+    const host = stubHost();
+    host.switchServer = async () => {};
+    const answers = [{ pair: true, password: true }, { ticket: 'tk-1' }, { pair: true, password: true }];
+    let asked = 0;
+    host.frameTicket = async () => answers[asked++] || {};
+    let requests = 0;
+    host.pairRequest = async () => { requests++; return { number: '47' }; };
+    host.pairRequestWait = () => new Promise(() => {});
+    host.pairServer = async () => {};
+    /** @type {string[]} */
+    const tried = [];
+    host.pairPassword = async (/** @type {string} */ password) => {
+      tried.push(password);
+      if (password !== 'right words') throw new ControlApiError(400, 'wrong-password', { key: 'That password is wrong. Check it, then try again.' });
+    };
+    const m = await mount(stubApi([]), { host, framed: { server: 'http://devbox.invalid:3939', frameCtl: 'http://127.0.0.1:5555/x/win/w1', name: 'Mac' } });
+    try {
+      const frame = /** @type {HTMLIFrameElement} */ (m.root.querySelector('iframe'));
+      const panel = /** @type {HTMLElement} */ (m.root.querySelector('.ms-frame-pair'));
+      await waitFor(() => !!panel.querySelector('input[type="password"]'), { description: 'the password asked for' });
+      assert((panel.textContent || '').includes('Enter the pairing password for Mac'), `the panel is titled ${panel.textContent}`);
+      assert(requests === 0, 'the server was asked to let this computer in before the user chose to');
+      assert(panel.querySelectorAll('form').length === 2, 'the code box is not under the password');
+      const input = /** @type {HTMLInputElement} */ (panel.querySelector('input[type="password"]'));
+      const form = /** @type {HTMLFormElement} */ (input.closest('form'));
+      input.value = 'wrong words';
+      form.requestSubmit();
+      const error = /** @type {HTMLElement} */ (form.parentElement?.querySelector('[role="alert"]'));
+      await waitFor(() => !error.hidden, { description: 'the wrong password said' });
+      assert(error.textContent === 'That password is wrong. Check it, then try again.', `the refusal reads ${error.textContent}`);
+      input.value = 'right words';
+      form.requestSubmit();
+      await waitFor(() => !frame.hidden, { description: 'the page framed, once paired' });
+      assert(JSON.stringify(tried) === '["wrong words","right words"]', `the app was handed ${JSON.stringify(tried)}`);
+      assert(new URL(frame.src).searchParams.get('ticket') === 'tk-1', `the frame shows ${frame.src}`);
+
+      // Asked again (the credential was removed there), Ask to connect is
+      // there to choose.
+      window.dispatchEvent(new MessageEvent('message', { data: { type: 'juggler:reload-frame' }, source: frame.contentWindow, origin: 'http://devbox.invalid:3939' }));
+      await waitFor(() => !panel.hidden && !!panel.querySelector('input[type="password"]'), { description: 'the password asked for again' });
+      buttonIn(panel, 'No password? Ask to connect')?.click();
+      await waitFor(() => requests === 1, { description: 'the request sent once chosen' });
     } finally {
       m.dispose();
     }

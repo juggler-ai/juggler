@@ -55,6 +55,9 @@ func (s *Server) setupConnectivityRoutes() {
 	api := s.router.PathPrefix("/api").Subrouter()
 	api.HandleFunc("/connectivity", s.handleGetConnectivity).Methods("GET")
 	api.Handle("/connectivity/lan", s.exposureRoute("/api/server/lan")).Methods("GET", "PUT")
+	api.Handle("/connectivity/lan/open/{address}", s.exposureRouteFor(func(r *http.Request) string {
+		return "/api/server/lan/open/" + url.PathEscape(mux.Vars(r)["address"])
+	})).Methods("DELETE")
 	api.Handle("/connectivity/tunnel", s.exposureRoute("/api/server/tunnel")).Methods("GET", "PUT")
 	api.Handle("/connectivity/launch", s.exposureRoute("/api/server/launch")).Methods("GET", "PUT")
 	api.Handle("/connectivity/server", s.exposureRoute("/api/server/status")).Methods("GET")
@@ -67,6 +70,9 @@ func (s *Server) setupConnectivityRoutes() {
 	api.Handle("/connectivity/pair-requests", s.exposureRoute("/api/server/pair-requests")).Methods("GET")
 	api.Handle("/connectivity/pair-requests/approve", s.exposureRoute("/api/server/pair-requests/approve")).Methods("POST")
 	api.Handle("/connectivity/pair-requests/decline", s.exposureRoute("/api/server/pair-requests/decline")).Methods("POST")
+	api.Handle("/connectivity/pairing/password", s.exposureRoute("/api/server/pairing/password")).Methods("GET", "PUT", "DELETE")
+	api.Handle("/connectivity/pairing/password/resume", s.exposureRoute("/api/server/pairing/password/resume")).Methods("POST")
+	api.Handle("/connectivity/pairing/password/suggestion", s.exposureRoute("/api/server/pairing/password/suggestion")).Methods("GET")
 	api.Handle("/connectivity/devices", s.exposureRoute("/api/server/devices")).Methods("GET", "DELETE")
 	api.Handle("/connectivity/devices/{id}", s.exposureRouteFor(func(r *http.Request) string {
 		return "/api/server/devices/" + url.PathEscape(mux.Vars(r)["id"])
@@ -265,8 +271,8 @@ func (s *Server) readSupervisor(ctx context.Context, path string, v any) bool {
 	return json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(v) == nil
 }
 
-// exposureRoute passes a GET or PUT to the machine server's route at path,
-// with the control token, and hands back its answer as it stands. It names
+// exposureRoute passes a call to the machine server's route at path, with its
+// query and the control token, and hands back its answer as it stands. It names
 // this session, so the answer carries, beside each address of the machine,
 // the link that opens this session through it (?session=). Only a viewer on
 // this machine may (the machine server's localOnly, which cannot tell callers
@@ -287,13 +293,21 @@ func (s *Server) exposureRouteFor(path func(*http.Request) string) http.Handler 
 			http.Error(w, "Only this machine can do that.", http.StatusForbidden)
 			return
 		}
-		target := "http://" + s.supervisor.Addr + path(r)
+		// The viewer's query goes on with it (DELETE …/devices?stranded=1 means
+		// something else without it), beside this session's own name, which
+		// no viewer's replaces.
+		query := r.URL.Query()
+		query.Del("session")
 		if s.supervisor.Session != "" {
-			target += "?session=" + url.QueryEscape(s.supervisor.Session)
+			query.Set("session", s.supervisor.Session)
+		}
+		target := "http://" + s.supervisor.Addr + path(r)
+		if len(query) > 0 {
+			target += "?" + query.Encode()
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), supervisorCallTimeout)
 		defer cancel()
-		req, err := http.NewRequestWithContext(ctx, r.Method, target,
+		req, err := http.NewRequestWithContext(ctx, r.Method, target, //nolint:gosec // the host is this machine's own server; only the query is the viewer's
 			http.MaxBytesReader(w, r.Body, maxExposureBody))
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)

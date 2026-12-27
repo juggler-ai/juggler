@@ -63,10 +63,10 @@ func TestDiscoverListsTheServersThatAnswer(t *testing.T) {
 	a := newTestAppState(t)
 	a.finder = &lanFinder{
 		browse: func() (serverSource, error) { return src, nil },
-		probe: func(_ context.Context, u string) (string, bool) {
+		probe: func(_ context.Context, u string) (serverAnswer, bool) {
 			askedCh <- u
 			v, ok := answers[u]
-			return v, ok
+			return serverAnswer{Version: v}, ok
 		},
 		localAddrs: func() map[netip.Addr]bool { return map[netip.Addr]bool{netip.MustParseAddr("192.168.1.2"): true} },
 	}
@@ -110,20 +110,20 @@ func TestDiscoverDoesNotWaitOnADeadAddress(t *testing.T) {
 		browse: func() (serverSource, error) {
 			return &fakeSource{found: []lanfind.Found{{Name: "Moved", Addrs: addrs("192.168.1.9", "fd00::9"), Port: 3939}}}, nil
 		},
-		probe: func(ctx context.Context, u string) (string, bool) {
+		probe: func(ctx context.Context, u string) (serverAnswer, bool) {
 			if u == live {
 				close(liveAsked)
-				return "v1.0.0", true
+				return serverAnswer{Version: "v1.0.0"}, true
 			}
 			select {
 			case <-liveAsked:
 			case <-time.After(10 * time.Second):
 				heldUp.Store(true)
-				return "", false
+				return serverAnswer{}, false
 			}
 			<-ctx.Done()
 			close(calledOff)
-			return "", false
+			return serverAnswer{}, false
 		},
 		localAddrs: func() map[netip.Addr]bool { return nil },
 	}
@@ -165,21 +165,21 @@ func TestDiscoverKeepsTheAddressItListed(t *testing.T) {
 		browse: func() (serverSource, error) {
 			return &fakeSource{found: []lanfind.Found{{Name: "Box", Addrs: addrs("192.168.1.9", "fd00::9"), Port: 3939}}}, nil
 		},
-		probe: func(ctx context.Context, u string) (string, bool) {
+		probe: func(ctx context.Context, u string) (serverAnswer, bool) {
 			lead := first.Load().(string)
 			if u == lead {
 				defer close(answered[lead])
-				return "v1", true
+				return serverAnswer{Version: "v1"}, true
 			}
 			if unlisted.Load() {
 				<-ctx.Done()
-				return "", false
+				return serverAnswer{}, false
 			}
 			select {
 			case <-answered[lead]:
-				return "v1", true
+				return serverAnswer{Version: "v1"}, true
 			case <-ctx.Done():
-				return "", false
+				return serverAnswer{}, false
 			}
 		},
 		localAddrs: func() map[netip.Addr]bool { return nil },
@@ -224,7 +224,7 @@ func TestDiscoverForgivesAMissedAnswer(t *testing.T) {
 		browse: func() (serverSource, error) {
 			return &fakeSource{found: []lanfind.Found{{Name: "Box", Addrs: addrs("192.168.1.9"), Port: 3939}}}, nil
 		},
-		probe:      func(context.Context, string) (string, bool) { return "v1", answers.Load() },
+		probe:      func(context.Context, string) (serverAnswer, bool) { return serverAnswer{Version: "v1"}, answers.Load() },
 		localAddrs: func() map[netip.Addr]bool { return nil },
 	}
 	ask := func() int {
@@ -269,9 +269,9 @@ func TestDiscoverSkipsLinkLocalAddresses(t *testing.T) {
 				{Name: "OnlyLinkLocal", Addrs: addrs("fe80::11%en0"), Port: 3939},
 			}}, nil
 		},
-		probe: func(_ context.Context, u string) (string, bool) {
+		probe: func(_ context.Context, u string) (serverAnswer, bool) {
 			asked <- u
-			return "v1.0.0", true
+			return serverAnswer{Version: "v1.0.0"}, true
 		},
 		localAddrs: func() map[netip.Addr]bool { return nil },
 	}
@@ -380,8 +380,8 @@ func TestDiscoverListsAServerVisitedAtAnotherAddressOnce(t *testing.T) {
 		browse: func() (serverSource, error) {
 			return &fakeSource{found: []lanfind.Found{{Name: "Box", Addrs: addrs("192.168.1.9"), Port: 3939}}}, nil
 		},
-		probe: func(_ context.Context, u string) (string, bool) {
-			return "v1", u != ip || announcedAnswers.Load()
+		probe: func(_ context.Context, u string) (serverAnswer, bool) {
+			return serverAnswer{Version: "v1"}, u != ip || announcedAnswers.Load()
 		},
 		localAddrs: func() map[netip.Addr]bool { return nil },
 	}
@@ -458,7 +458,7 @@ func TestDiscoverNamesTheFirewallWhenItHearsOnlyItself(t *testing.T) {
 				}
 				return &fakeSource{found: found}, nil
 			},
-			probe:      func(context.Context, string) (string, bool) { return "", false },
+			probe:      func(context.Context, string) (serverAnswer, bool) { return serverAnswer{}, false },
 			localAddrs: func() map[netip.Addr]bool { return map[netip.Addr]bool{netip.MustParseAddr("192.168.1.2"): true} },
 		}
 		registerTestWindow(a, "w1")
@@ -508,7 +508,7 @@ func TestDiscoverSaysWhenMacOSBlocksTheApp(t *testing.T) {
 				}
 				return &fakeSource{}, nil
 			},
-			probe:      func(context.Context, string) (string, bool) { return "", false },
+			probe:      func(context.Context, string) (serverAnswer, bool) { return serverAnswer{}, false },
 			localAddrs: func() map[netip.Addr]bool { return nil },
 		}
 		registerTestWindow(a, "w1")
@@ -570,7 +570,7 @@ func TestDiscoverReopensABrowseThatCannotSend(t *testing.T) {
 			starts++
 			return src, nil
 		},
-		probe:      func(context.Context, string) (string, bool) { return "v1", true },
+		probe:      func(context.Context, string) (serverAnswer, bool) { return serverAnswer{Version: "v1"}, true },
 		localAddrs: func() map[netip.Addr]bool { return nil },
 	}
 	if _, _, err := f.servers(context.Background()); err != nil {
@@ -620,7 +620,7 @@ func TestProbeVersionWantsAJugglerAnswer(t *testing.T) {
 		}))
 		v, ok := probeVersion(context.Background(), srv.URL)
 		srv.Close()
-		if v != c.want || ok != c.ok {
+		if v.Version != c.want || ok != c.ok {
 			t.Errorf("%s: probe = %q, %v; want %q, %v", c.name, v, ok, c.want, c.ok)
 		}
 	}
@@ -639,6 +639,6 @@ func TestProbeVersionFollowsNoRedirect(t *testing.T) {
 	}))
 	defer redirect.Close()
 	if v, ok := probeVersion(context.Background(), redirect.URL); ok {
-		t.Errorf("a redirect to a Juggler server was taken as one, version %q", v)
+		t.Errorf("a redirect to a Juggler server was taken as one, version %q", v.Version)
 	}
 }

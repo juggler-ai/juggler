@@ -106,6 +106,11 @@ func (s *Server) serveHeld(w http.ResponseWriter, r *http.Request, credential st
 	}
 	h.open[credential][id] = cancel
 	release()
+	// A caller the open door let in just as it shut is held only after the
+	// door revoked what it let in; asked now it is held, the door ends it.
+	if !s.doorStillHolds(credential) {
+		cancel()
+	}
 	defer func() {
 		defer h.hold()()
 		delete(h.open[credential], id)

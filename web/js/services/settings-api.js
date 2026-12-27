@@ -391,6 +391,26 @@ export function setLAN(enabled) {
 }
 
 /**
+ * PUT /api/connectivity/lan: open LAN access to anyone on this network, so a
+ * device on it comes in without pairing, or shut it to paired devices only.
+ * @param {boolean} open
+ * @returns {Promise<LANState>} LAN access as it now stands.
+ */
+export function setLANOpen(open) {
+  return fetchJson(apiUrl('/connectivity/lan'), { method: 'PUT', body: { open } });
+}
+
+/**
+ * DELETE /api/connectivity/lan/open/{address}: put a device let in without
+ * pairing out again; it stays out until LAN access is next opened to anyone.
+ * @param {string} address
+ * @returns {Promise<LANState>} LAN access as it now stands.
+ */
+export function putOutOfLAN(address) {
+  return fetchJson(apiUrl(`/connectivity/lan/open/${encodeURIComponent(address)}`), { method: 'DELETE' });
+}
+
+/**
  * PUT /api/connectivity/lan: save whether the server is also findable while
  * LAN access is on, in a build that can be.
  * @param {boolean} findable
@@ -486,7 +506,10 @@ export async function forgetThisDevice() {
  *   list: () => Promise<{id: string, name: string, addr: string, via: string, expiresAt?: string}[]>,
  *   approve: (id: string, number: string) => Promise<void>,
  *   decline: (id: string) => Promise<void>,
- * }} The calls.
+ *   approveNumber: (number: string) => Promise<{id?: string, name?: string}>,
+ *   declineAll: () => Promise<void>,
+ * }} The calls. approveNumber lets in whichever request shows number (refused
+ *   when none does); declineAll turns every waiting one away.
  */
 export function pairRequestsApi(local) {
   const at = (/** @type {string} */ path) => (local ? apiUrl(`/connectivity/pair-requests${path}`) : machinePath(`/pair/requests${path}`));
@@ -497,6 +520,8 @@ export function pairRequestsApi(local) {
     },
     approve: async (id, number) => { await fetchJson(at('/approve'), { method: 'POST', body: { id, number } }); },
     decline: async (id) => { await fetchJson(at('/decline'), { method: 'POST', body: { id } }); },
+    approveNumber: async (number) => (await fetchJson(at('/approve'), { method: 'POST', body: { number } })) || {},
+    declineAll: async () => { await fetchJson(at('/decline'), { method: 'POST', body: { all: true } }); },
   };
 }
 
@@ -537,6 +562,15 @@ export async function removeAllDevices() {
 }
 
 /**
+ * DELETE /api/connectivity/devices?stranded=1: unpair every stranded device,
+ * one whose every host is an address this computer no longer has.
+ * @returns {Promise<void>} Resolves once removed.
+ */
+export async function removeStrandedDevices() {
+  await fetchJson(apiUrl('/connectivity/devices?stranded=1'), { method: 'DELETE' });
+}
+
+/**
  * GET /api/connectivity/tailscale: this machine's Tailscale, as its CLI says.
  * @returns {Promise<TailscaleState>} It.
  */
@@ -561,6 +595,56 @@ export function setTailscaleOwner(owner) {
  */
 export function runTailscaleServe() {
   return fetchJson(apiUrl('/connectivity/tailscale/serve'), { method: 'POST' });
+}
+
+/**
+ * @typedef {import('../components/connectivity/exposure-view.js').PasswordStatus} PasswordStatus
+ */
+
+/**
+ * GET /api/connectivity/pairing/password: the pairing password as it stands.
+ * @returns {Promise<PasswordStatus>} It.
+ */
+export function getPairingPassword() {
+  return fetchJson(apiUrl('/connectivity/pairing/password'));
+}
+
+/**
+ * PUT /api/connectivity/pairing/password: set the pairing password.
+ * @param {string} password - At least 8 characters.
+ * @param {boolean} removeOld - Remove the devices paired with the old one too.
+ * @returns {Promise<PasswordStatus>} It as it now stands.
+ */
+export function setPairingPassword(password, removeOld) {
+  return fetchJson(apiUrl('/connectivity/pairing/password'), { method: 'PUT', body: { password, removeOld } });
+}
+
+/**
+ * DELETE /api/connectivity/pairing/password[?removeOld=1]: remove the pairing
+ * password.
+ * @param {boolean} removeOld - Remove the devices paired with it too.
+ * @returns {Promise<PasswordStatus>} It as it now stands.
+ */
+export function clearPairingPassword(removeOld) {
+  return fetchJson(apiUrl(`/connectivity/pairing/password${removeOld ? '?removeOld=1' : ''}`), { method: 'DELETE' });
+}
+
+/**
+ * POST /api/connectivity/pairing/password/resume: turn password pairing back
+ * on after too many wrong tries paused it.
+ * @returns {Promise<PasswordStatus>} It as it now stands.
+ */
+export function resumePairingPassword() {
+  return fetchJson(apiUrl('/connectivity/pairing/password/resume'), { method: 'POST' });
+}
+
+/**
+ * GET /api/connectivity/pairing/password/suggestion: a password to suggest.
+ * @returns {Promise<string>} Random words, joined by hyphens.
+ */
+export async function suggestPairingPassword() {
+  const got = await fetchJson(apiUrl('/connectivity/pairing/password/suggestion'));
+  return typeof got?.password === 'string' ? got.password : '';
 }
 
 // ── Updates ────────────────────────────────────────────────────────────────

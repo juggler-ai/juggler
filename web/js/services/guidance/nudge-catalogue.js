@@ -140,7 +140,7 @@ function heavySource(ctx) {
  * @typedef {object} NudgeAction
  * @property {string} label - English; the view translates it.
  * @property {string} [command] - A slash command id, run against `ctx.thread`.
- * @property {'turn-off-guidance'|'keep-guidance'|'dismiss'|'open-slash-menu'|'open-mcp-settings'|'show-context-breakdown'|'open-help'} [run] - A built-in action.
+ * @property {'turn-off-guidance'|'keep-guidance'|'dismiss'|'open-slash-menu'|'open-mcp-settings'|'show-context-breakdown'|'open-help'|'open-pairing-password'} [run] - A built-in action.
  * @property {string} [topic] - For `open-help`: the help guide's topic to open, '' for its home.
  * @property {boolean} [dismisses] - Following it also closes the hint, as × would: the hint only pointed at it.
  */
@@ -311,6 +311,26 @@ export const NUDGES = Object.freeze([
       tokens: `~${formatTokens(heavySource(ctx)?.tokens ?? 0)}`,
     }),
     actions: [{ label: markForTranslation('See breakdown'), run: 'show-context-breakdown' }],
+  },
+
+  // The owner has let devices in by hand twice — approved a request, or made a
+  // code — on a machine with no pairing password: one would let devices join
+  // without them. Said once, on the root thread's footer, and only where this
+  // window has read that no password is set (Settings → Connectivity, on this
+  // machine); following it or closing it ends it, and setting a password
+  // stands it down. Situational rather than teaching, so an owner who used
+  // the app before usage was recorded hears it too; with guidance off, not at all.
+  {
+    id: 'pairing-password',
+    kind: 'situational',
+    surface: 'footer',
+    hiddenWhenOff: true,
+    title: markForTranslation('Let devices join without you'),
+    body: markForTranslation('Set a pairing password so devices can join without you.'),
+    when: (ctx, usage, facts) => !ctx.thread?.threadItemId
+      && facts.get('pairing-password', 'machine') === false
+      && usage.count('pair:approve') + usage.count('pair:code') >= 2,
+    actions: [{ label: markForTranslation('Set a password'), run: 'open-pairing-password', dismisses: true }],
   },
 
   // Someone who has been using the app for a while and has never once run a

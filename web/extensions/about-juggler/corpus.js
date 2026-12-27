@@ -542,17 +542,43 @@ docs/network.md covers TLS-intercepting and credential-injecting proxies.
 **Reaching Juggler from another device.** The server accepts only this machine until LAN
 access is turned on (sessions page, Settings → Connectivity, juggler server lan on, or
 juggler serve --lan). Every other device — on the LAN, through a reverse proxy or a tunnel
-— pairs once before it can use the server, one of two ways. It can ask to connect: the
+— pairs once before it can use the server, one of three ways. With a pairing password set
+(Pairing password under New devices, on the server's machine, or juggler server
+password set|clear|status|resume), the pairing page asks for it first; it never crosses
+the network (SPAKE2+), wrong guesses are limited, and after 100 that paired nothing
+password pairing pauses until the owner turns it back on there. Use a password used
+nowhere else: on plain-HTTP LAN someone who can alter traffic could capture it as it is
+typed. Changing it keeps devices already paired unless "Also remove the devices paired
+with the old password" is ticked. It can ask to connect: the
 pairing page's Ask to connect (the desktop app asks by itself) shows a two-digit number,
-and the request appears under Who can connect on the server's machine and on every device
+and the request appears at the top of Connectivity on the server's machine and on every device
 already paired with it, where typing that number lets it in (juggler server approve
 <number> does the same in a terminal, and juggler server requests lists who is asking).
-Or it can use a code: Pair a device, in place of each address's QR, shows a one-time code
+Or it can use a code: Pair a device, under New devices, shows a one-time code
 and the QR to scan, good for five minutes (juggler server pair prints one too), and does
 the same on a device already paired. Who can connect, in Settings → Connectivity and on the
-sessions page, lists the paired devices to rename or remove (or juggler server devices).
-With Tailscale, tailscale serve --bg 3939 (the Tailscale row runs it) lets the owner's own
+sessions page, lists the paired devices to rename or remove (or juggler server devices),
+with Remove stranded devices for those last used at an IP address this machine no longer
+has (they go by themselves after 30 days unused), and Decline all when several ask at once.
+The address list leads with the machine's own name, juggler-<computer>.local, once the
+server has checked it answers; a device paired at an IP address moves onto that name by
+itself when it can reach it, so its pairing survives an IP change. Phones that can't
+resolve .local names (Android 11 and older) stay on the IP: a DHCP reservation on your
+router keeps that address fixed.
+With Tailscale, tailscale serve --bg 3939 (the Tailscale row's Publish runs it) lets the owner's own
 Tailscale devices in at the machine's ts.net address without pairing; everyone else pairs.
+On a home network where every device is trusted, Allow… under New devices → Without
+pairing (or juggler server lan open, which asks to type open unless
+--yes) lets any device on this machine's own subnet in as the owner, after a warning; it
+is never saved, ends when LAN access is switched off or the server stops, shows a warning
+band while open, and never lets in callers through a tunnel, the tailnet or a proxy that
+says it forwards (a router forwarding a port from the internet, or a container on this
+machine, it cannot tell apart). Those it lets in can't pair devices or approve requests
+from the pairing pages, but act as the owner, so they could still add a way back: check
+Who can connect after closing it. On your own devices, Tailscale is the
+address that never changes. The desktop app's
+Change server also lists Juggler servers on your Tailscale network, under On your
+tailnet, probing peers only while that list is open.
 The desktop app pairs once per server, for all its windows, and sends its credential only
 to a server that proves it is the machine it paired with. LAN access is plain HTTP.
 SECURITY.md has the full rules.

@@ -15,6 +15,13 @@
 import { assert, waitFor } from '../utilities/test-helpers.js';
 import { underPseudoLocale, assertPseudoLocalized } from '../utilities/pseudo-locale.js';
 import { runPairPage } from '../../machine/pair-view.js';
+import { moveDeviceToName, takeMovedMarker } from '../../machine/name-move.js';
+import { passwordContext, passwordScalars, bytesToBase64, base64ToBytes } from '../../machine/spake2plus.js';
+import { P256Point } from '../../js/vendor/noble/noble.mjs';
+import { respond } from './spake2plus-test.js';
+
+/** A cheap PBKDF2 count for the stand-in server's password. */
+const PASSWORD_ITERATIONS = 1000;
 
 /**
  * @typedef {object} TestResult
@@ -358,6 +365,228 @@ export async function runTests(_ctx) {
     });
     assert(api.calls.length === 0, `called ${JSON.stringify(api.calls.map((c) => c.url))}`);
     assert(!!root.querySelector('form.pair-form'), 'the page asks for no code');
+  });
+
+  // Moving a device onto the server's .local name (machine/name-move.js): the
+  // page was served at an IP address, and the name answers /api/version.
+  const NAME_HOST = 'juggler-mac.local:3939';
+  const VERSION_URL = `GET http://${NAME_HOST}/api/version`;
+  const named = (paired = false) => ({ paired, base: '', version: '1.0.0', nameHost: NAME_HOST, machineId: 'm-1' });
+
+  await run('an unpaired device with a code pairs here, then moves to the name through a bound ticket', async (root) => {
+    const api = routed({
+      [VERSION_URL]: () => ({ status: 200, body: { machineId: 'm-1' } }),
+      'POST /api/pair': () => ({ status: 201, body: { next: '/p/abc/' } }),
+      'POST /api/pair/ticket': () => ({ status: 200, body: { ticket: 'T1' } }),
+    });
+    /** @type {string[]} */
+    const went = [];
+    await runPairPage({
+      root, config: named(), where: { hash: '#code=K7QM2XPA&next=%2Fp%2Fabc%2F', search: '' },
+      go: (url) => { went.push(url); }, fetchImpl: api.fetchImpl, framed: false,
+    });
+    assert(api.calls.some((c) => c.url === '/api/pair' && c.body?.code === 'K7QM2XPA'), 'the code was not redeemed here');
+    assert(api.calls.some((c) => c.url === '/api/pair/ticket?bind=1'), `minted ${JSON.stringify(api.calls.map((c) => c.url))}; want a bound ticket`);
+    assert(went.length === 1 && went[0] === `http://${NAME_HOST}/pair/enter?ticket=T1&next=${encodeURIComponent('/p/abc/')}`, `went to ${JSON.stringify(went)}`);
+  });
+
+  // The name is not proved to be this server, so a device is never sent there
+  // to type a code or a password.
+  await run('an unpaired device with no code is not sent to the name to pair', async (root) => {
+    const api = routed({ [VERSION_URL]: () => ({ status: 200, body: { machineId: 'm-1' } }) });
+    /** @type {string[]} */
+    const went = [];
+    await runPairPage({
+      root, config: named(), where: { hash: '#next=%2Fp%2Fabc%2F', search: '' },
+      go: (url) => { went.push(url); }, fetchImpl: api.fetchImpl, framed: false,
+    });
+    assert(!!root.querySelector('form.pair-form'), 'the page does not ask');
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+    assert(went.length === 0 && api.calls.length === 0, `went to ${JSON.stringify(went)}, called ${JSON.stringify(api.calls.map((c) => c.url))}`);
+  });
+
+  await run('a paired device moves to the name through a ticket, going on to next', async (root) => {
+    const api = routed({
+      [VERSION_URL]: () => ({ status: 200, body: { machineId: 'm-1' } }),
+      'POST /api/pair/ticket': () => ({ status: 200, body: { ticket: 'T1', expiresAt: new Date(Date.now() + 60_000).toISOString() } }),
+    });
+    /** @type {string[]} */
+    const went = [];
+    await runPairPage({
+      root, config: named(true), where: { hash: '#next=%2Fp%2Fabc%2F', search: '' },
+      go: (url) => { went.push(url); }, fetchImpl: api.fetchImpl, framed: false,
+    });
+    const minted = api.calls.find((c) => c.url === '/api/pair/ticket?bind=1');
+    assert(minted?.init.method === 'POST' && minted.init.credentials === 'same-origin', `minted ${JSON.stringify(minted?.init)}`);
+    assert(went.length === 1 && went[0] === `http://${NAME_HOST}/pair/enter?ticket=T1&next=${encodeURIComponent('/p/abc/')}`, `went to ${JSON.stringify(went)}`);
+  });
+
+  await run('the sessions page moves a paired device to the name with the notice marker', async () => {
+    const api = routed({
+      [VERSION_URL]: () => ({ status: 200, body: { machineId: 'm-1' } }),
+      'POST /api/pair/ticket': () => ({ status: 200, body: { ticket: 'T2' } }),
+    });
+    /** @type {string[]} */
+    const went = [];
+    const moved = await moveDeviceToName(named(true), '/?open=x', { fetchImpl: api.fetchImpl, go: (url) => { went.push(url); }, mark: true });
+    assert(moved, 'did not move');
+    const url = new URL(went[0] || 'http://none.invalid/');
+    assert(url.host === NAME_HOST && url.pathname === '/pair/enter' && url.searchParams.get('ticket') === 'T2', `went to ${JSON.stringify(went)}`);
+    const next = url.searchParams.get('next') || '';
+    assert(next.startsWith('/?open=x&'), `next ${next}`);
+    const back = takeMovedMarker(new URL(next, 'http://x.invalid').search);
+    assert(back.moved && back.search === '?open=x', `the marker read back as ${JSON.stringify(back)}`);
+  });
+
+  for (const [label, answer] of /** @type {const} */ ([
+    ['another machine', () => ({ status: 200, body: { machineId: 'm-2' } })],
+    ['no answer', () => Promise.reject(new TypeError('Load failed'))],
+  ])) {
+    await run(`no move when the name gives ${label}`, async (root) => {
+      const api = routed({
+        [VERSION_URL]: answer,
+        'POST /api/pair': () => ({ status: 201, body: { next: '/p/abc/' } }),
+        'POST /api/pair/ticket': () => ({ status: 200, body: { ticket: 'T1' } }),
+      });
+      /** @type {string[]} */
+      const went = [];
+      await runPairPage({
+        root, config: named(), where: { hash: '#code=K7QM2XPA&next=%2Fp%2Fabc%2F', search: '' },
+        go: (url) => { went.push(url); }, fetchImpl: api.fetchImpl, framed: false,
+      });
+      assert(went.length === 1 && went[0] === '/p/abc/', `unpaired went to ${JSON.stringify(went)}`);
+      went.length = 0;
+      await runPairPage({
+        root, config: named(true), where: { hash: '#next=%2Fp%2Fabc%2F', search: '' },
+        go: (url) => { went.push(url); }, fetchImpl: api.fetchImpl, framed: false,
+      });
+      assert(went.length === 1 && went[0] === '/p/abc/', `paired went to ${JSON.stringify(went)}`);
+      assert(!api.calls.some((c) => c.url.startsWith('/api/pair/ticket')), 'minted a ticket');
+      went.length = 0;
+      const moved = await moveDeviceToName(named(true), '/', { fetchImpl: api.fetchImpl, go: (url) => { went.push(url); }, mark: true });
+      assert(!moved && went.length === 0, `the sessions page went to ${JSON.stringify(went)}`);
+    });
+  }
+
+  // Pairing with the password: a stand-in server whose verifier is the real
+  // SPAKE2+ one (respond, unit:spake2plus), set with PASSWORD.
+  const PASSWORD = 'correct horse battery';
+  const salt = new TextEncoder().encode('pair-page-salt-1');
+  const verifier = await (async () => {
+    const { w0, w1 } = await passwordScalars(PASSWORD, salt, PASSWORD_ITERATIONS);
+    const w1n = BigInt(`0x${[...w1].map((b) => b.toString(16).padStart(2, '0')).join('')}`);
+    return { w0, L: P256Point.BASE.multiply(w1n).toBytes(false) };
+  })();
+  const withPassword = (paired = false) => ({ ...config(paired), name: 'Studio Mac', machineId: 'm-1', password: true });
+
+  /**
+   * The password routes, answering as the machine server does, and the redeem
+   * route checking confirmP.
+   * @returns {ReturnType<typeof routed>} The fetch and its calls.
+   */
+  const passwordServer = () => {
+    let expected = '';
+    return routed({
+      'POST /m/api/pair/password': ({ body }) => {
+        if (!body?.exchange) return { status: 200, body: { exchange: 'e1', salt: bytesToBase64(salt), iterations: PASSWORD_ITERATIONS } };
+        const reply = respond(passwordContext('m-1'), verifier.w0, verifier.L, base64ToBytes(body.shareP));
+        expected = bytesToBase64(reply.confirmP);
+        return { status: 200, body: { shareV: bytesToBase64(reply.shareV), confirmV: bytesToBase64(reply.confirmV) } };
+      },
+      'POST /m/api/pair': ({ body }) => (body?.exchange === 'e1' && body.confirmP === expected
+        ? { status: 201, body: { next: body.next } }
+        : { status: 400, body: { error: 'bad-password', message: { key: 'That password did not work.' } } }),
+    });
+  };
+
+  /**
+   * Type a password into the page's password box and submit it.
+   * @param {HTMLElement} root
+   * @param {string} typed
+   */
+  const submitPassword = (root, typed) => {
+    const input = /** @type {HTMLInputElement|null} */ (root.querySelector('input.pair-password'));
+    const form = /** @type {HTMLFormElement|null} */ (root.querySelector('form.pair-password-form'));
+    assert(!!input && !!form, 'the page asks for no password');
+    /** @type {HTMLInputElement} */ (input).value = typed;
+    /** @type {HTMLFormElement} */ (form).requestSubmit();
+  };
+
+  await run('with a password set, the right one pairs and goes on to next', async (root) => {
+    const api = passwordServer();
+    /** @type {string[]} */
+    const went = [];
+    await runPairPage({
+      root, config: withPassword(), where: { hash: '#next=%2Fp%2Fabc%2F', search: '' },
+      go: (url) => { went.push(url); }, fetchImpl: api.fetchImpl, framed: false,
+    });
+    assert(root.querySelector('.pair-title')?.textContent === 'Enter the pairing password for Studio Mac', `titled ${root.querySelector('.pair-title')?.textContent}`);
+    const user = /** @type {HTMLInputElement|null} */ (root.querySelector('input[autocomplete="username"]'));
+    assert(user?.value === 'Studio Mac', `the username field holds ${user?.value}`);
+    assert(/** @type {HTMLInputElement|null} */ (root.querySelector('input.pair-password'))?.autocomplete === 'current-password', 'the password box is not current-password');
+    const folds = [...root.querySelectorAll('details.pair-fold')];
+    assert(folds.length === 2 && folds.every((d) => !/** @type {HTMLDetailsElement} */ (d).open), `the other ways in: ${folds.length}, open ${folds.map((d) => /** @type {HTMLDetailsElement} */ (d).open)}`);
+    assert(!!folds[0]?.querySelector('form.pair-form') && !!folds[1]?.querySelector('.pair-ask-button'), 'the code and Ask to connect are not folded under it');
+    submitPassword(root, PASSWORD);
+    await waitFor(() => went.length > 0 || !!root.querySelector('.pair-password-error:not([hidden])'), 'the password to pair');
+    assert(went[0] === '/m/p/abc/', `went to ${JSON.stringify(went)}; said ${root.querySelector('.pair-password-error')?.textContent}`);
+    const redeemed = api.calls.find((c) => c.url === '/m/api/pair');
+    assert(redeemed?.body?.next === '/p/abc/' && !redeemed.body.code, `redeemed ${JSON.stringify(redeemed?.body)}`);
+  });
+
+  await run('a wrong password is said to be wrong, and nothing is redeemed', async (root) => {
+    const api = passwordServer();
+    /** @type {string[]} */
+    const went = [];
+    await runPairPage({
+      root, config: withPassword(), where: { hash: '', search: '' },
+      go: (url) => { went.push(url); }, fetchImpl: api.fetchImpl, framed: false,
+    });
+    submitPassword(root, 'wrong horse battery');
+    const error = /** @type {HTMLElement|null} */ (root.querySelector('.pair-password-error'));
+    await waitFor(() => !!error && !error.hidden, 'the wrong password said');
+    assert((error?.textContent || '').includes('password is wrong'), `said: ${error?.textContent}`);
+    assert(!api.calls.some((c) => c.url === '/m/api/pair'), 'redeemed with a wrong password');
+    assert(went.length === 0, `went to ${JSON.stringify(went)}`);
+    const button = /** @type {HTMLButtonElement|null} */ (root.querySelector('form.pair-password-form button[type="submit"]'));
+    assert(!!button && !button.disabled, 'Connect stays disabled');
+  });
+
+  await run('a refusal of the try shows the server\'s message', async (root) => {
+    const api = routed({
+      'POST /m/api/pair/password': () => ({ status: 403, body: { error: 'password-paused', message: { key: 'Password pairing is paused after too many wrong tries. Pair with a code, or ask the owner to turn it back on.' } } }),
+    });
+    await runPairPage({
+      root, config: withPassword(), where: { hash: '', search: '' },
+      go: () => {}, fetchImpl: api.fetchImpl, framed: false,
+    });
+    submitPassword(root, PASSWORD);
+    const error = /** @type {HTMLElement|null} */ (root.querySelector('.pair-password-error'));
+    await waitFor(() => !!error && !error.hidden, 'the refusal said');
+    assert((error?.textContent || '').includes('paused after too many wrong tries'), `said: ${error?.textContent}`);
+  });
+
+  await run('with a password set, a code in the address still pairs at once', async (root) => {
+    const api = pairEndpoint([{ status: 201, body: { next: '/p/abc/' } }]);
+    /** @type {string[]} */
+    const went = [];
+    await runPairPage({
+      root, config: withPassword(), where: { hash: '#code=K7QM2XPA&next=%2Fp%2Fabc%2F', search: '' },
+      go: (url) => { went.push(url); }, fetchImpl: api.fetchImpl, framed: false,
+    });
+    assert(api.calls.length === 1 && api.calls[0]?.body?.code === 'K7QM2XPA', `sent ${JSON.stringify(api.calls)}`);
+    assert(went[0] === '/m/p/abc/', `went to ${JSON.stringify(went)}`);
+  });
+
+  await run('with a password set, a refused code opens the code fold to try another', async (root) => {
+    const api = pairEndpoint([{ status: 400, body: REFUSED }]);
+    await runPairPage({
+      root, config: withPassword(), where: { hash: '#code=K7QM2XPA', search: '' },
+      go: () => {}, fetchImpl: api.fetchImpl, framed: false,
+    });
+    const fold = /** @type {HTMLDetailsElement|null} */ (root.querySelector('form.pair-form')?.closest('details') || null);
+    assert(!!fold?.open, 'the refused code is folded away');
+    assert((fold?.querySelector('.pair-error')?.textContent || '').includes('expired or has been used'), 'the refusal is not said');
   });
 
   await run('en-XA: asking to connect speaks the pseudo-locale', async (root) => {

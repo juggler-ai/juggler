@@ -25,6 +25,7 @@ import (
 	"juggler/cmd/juggler/remoteauth"
 	"juggler/cmd/juggler/tunnel"
 	"juggler/internal/ingress"
+	"juggler/internal/lanfind"
 	"juggler/internal/userpaths"
 	"juggler/internal/userpaths/userpathstest"
 )
@@ -57,7 +58,7 @@ var (
 func TestMain(m *testing.M) {
 	// No test announces a server on a real network; TestLANAccessIsAdvertisedWhileOn
 	// watches the announcement through Server.advertise.
-	advertiseLAN = func(string, int, string) (lanAdvert, error) { return fakeAdvert{&fakeAdverts{}}, nil }
+	advertiseLAN = func(lanfind.Spec) (lanAdvert, error) { return fakeAdvert{&fakeAdverts{}}, nil }
 	// Nor does any ask macOS for the local network; countLocalNetworkRequests
 	// watches the asking.
 	requestLocalNetwork = func() {}

@@ -10,8 +10,9 @@
 
    The page is the wordmark over one card, centred in the window: the card
    holds the title and the ways in — asking to connect first, then, under a
-   rule labelled "or", a code from Pair a device — and a footnote sits under
-   it. On a phone the card fills the width. */
+   rule labelled "or", a code from Pair a device; with a pairing password set,
+   the password first and those two folded under it — and a footnote sits
+   under it. On a phone the card fills the width. */
 
 html,
 body {
@@ -222,9 +223,39 @@ body {
     gap: var(--space-10);
 }
 
-.pair-form {
+.pair-form,
+.pair-password-form {
     display: flex;
     gap: var(--space-8);
+}
+
+.pair-password {
+    flex: 1;
+    min-width: 0;
+}
+
+/* With a password set, the password is the way in, and the code and asking
+   are folded under it, each opened by its summary. */
+.pair-password-way {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+}
+
+.pair-fold {
+    border-top: 1px solid var(--border-divider);
+    padding-top: var(--space-12);
+}
+
+.pair-fold > summary {
+    cursor: pointer;
+    color: var(--text-secondary);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
+}
+
+.pair-fold[open] > summary {
+    margin-bottom: var(--space-12);
 }
 
 .pair-code {

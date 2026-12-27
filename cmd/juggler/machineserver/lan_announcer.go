@@ -190,6 +190,9 @@ func (h lanAnnounceHost) Announcement() tunnel.LANAnnouncement {
 		}
 	}
 	a.URLs = announcedURLs(lanAddresses(), port, a.Serving)
+	if host := h.s.lanHost(); host != "" {
+		a.URLs = append([]string{lanRootURL(host, port)}, a.URLs...)
+	}
 	return a
 }
 

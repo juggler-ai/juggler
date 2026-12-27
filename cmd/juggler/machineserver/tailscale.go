@@ -6,19 +6,13 @@ package machineserver
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -29,6 +23,7 @@ import (
 	"juggler/cmd/juggler/remoteauth"
 	"juggler/internal/ingress"
 	"juggler/internal/jlog"
+	"juggler/internal/tailscalecli"
 )
 
 // Tailscale, as the machine server sees it.
@@ -47,22 +42,17 @@ import (
 // Tailscale is not running, no one is let in on serve's header, and the
 // tailnet name is not allowed (hostAllowed).
 
-// tailscaleCLI runs the Tailscale CLI with args, writing what it prints to
-// stdout and stderr. It fails with errNoTailscale when there is none to run.
-// A seam: tests give a fake.
-type tailscaleCLI func(ctx context.Context, stdout, stderr io.Writer, args ...string) error
+// tailscaleCLI runs the Tailscale CLI (tailscalecli.Runner). A seam: tests
+// give a fake.
+type tailscaleCLI = tailscalecli.Runner
 
-// errNoTailscale is the CLI not being installed where it is looked for
-// (findTailscaleCLI).
-var errNoTailscale = errors.New("no Tailscale CLI on this machine")
+// errNoTailscale is the CLI not being installed where it is looked for.
+var errNoTailscale = tailscalecli.ErrNotInstalled
 
 const (
 	// tailscalePollEvery is how often this machine's Tailscale is read again,
 	// so a sign-in, a sign-out, or Tailscale starting or stopping is seen.
 	tailscalePollEvery = 60 * time.Second
-	// tailscaleCallTimeout bounds one read of the CLI, so a daemon that never
-	// answers counts as one that is not there.
-	tailscaleCallTimeout = 10 * time.Second
 	// tailscaleServeWait is how long POST /api/server/tailscale/serve waits for
 	// `tailscale serve` before answering with what it has printed so far: on a
 	// tailnet where serve is not yet enabled, it prints a link to enable it
@@ -167,7 +157,7 @@ func launchTailscale(testChildren bool) *tailscale {
 	if err != nil {
 		jlog.Error("serve: settings load failed, letting the Tailscale owner in: %v", err)
 	}
-	return newTailscale(runTailscaleCLI, gs.Connectivity.TailscaleOwnerOn())
+	return newTailscale(tailscalecli.Run, gs.Connectivity.TailscaleOwnerOn())
 }
 
 // watchTailscale reads this machine's Tailscale now and every
@@ -220,37 +210,21 @@ func (s *Server) refreshTailscale(ctx context.Context) {
 // or nil, with why, while the CLI does not answer or Tailscale is not
 // running.
 func readTailscaleStatus(ctx context.Context, run tailscaleCLI) (*tailscaleSelf, error) {
-	out, err := callTailscale(ctx, run, "status", "--json")
+	st, err := tailscalecli.ReadStatus(ctx, run)
 	if err != nil {
 		return nil, err
 	}
-	var st struct {
-		BackendState string
-		Self         *struct {
-			UserID  int64
-			DNSName string
-			Tags    []string
-		}
-		User map[string]struct{ LoginName string }
-	}
-	if err := json.Unmarshal(out, &st); err != nil {
-		return nil, fmt.Errorf("reading tailscale status: %w", err)
-	}
-	if st.BackendState != "Running" || st.Self == nil || st.Self.DNSName == "" {
-		return nil, fmt.Errorf("tailscale is %s", cmp.Or(st.BackendState, "not running"))
-	}
-	self := &tailscaleSelf{name: strings.ToLower(strings.TrimSuffix(st.Self.DNSName, "."))}
-	if len(st.Self.Tags) == 0 {
-		self.login = st.User[strconv.FormatInt(st.Self.UserID, 10)].LoginName
-	}
-	return self, nil
+	return &tailscaleSelf{
+		name:  strings.ToLower(strings.TrimSuffix(st.Self.DNSName, ".")),
+		login: st.Login(st.Self),
+	}, nil
 }
 
 // readTailscaleServe is the https address `tailscale serve` publishes this
 // server at under name, from `tailscale serve status --json`: the first
 // handler forwarding to this machine on port. "" for none.
 func readTailscaleServe(ctx context.Context, run tailscaleCLI, name, port string) string {
-	out, err := callTailscale(ctx, run, "serve", "status", "--json")
+	out, err := tailscalecli.Call(ctx, run, "serve", "status", "--json")
 	if err != nil || port == "" {
 		return ""
 	}
@@ -291,69 +265,6 @@ func proxiesTo(proxy, port string) bool {
 	}
 	ip := net.ParseIP(u.Hostname())
 	return u.Hostname() == "localhost" || (ip != nil && ip.IsLoopback())
-}
-
-// callTailscale runs the CLI with args for what it prints, bounded by
-// tailscaleCallTimeout; a failure carries what it said.
-func callTailscale(ctx context.Context, run tailscaleCLI, args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, tailscaleCallTimeout)
-	defer cancel()
-	var stdout, stderr bytes.Buffer
-	if err := run(ctx, &stdout, &stderr, args...); err != nil {
-		if said := strings.TrimSpace(stderr.String()); said != "" {
-			return nil, fmt.Errorf("%w: %s", err, said)
-		}
-		return nil, err
-	}
-	return stdout.Bytes(), nil
-}
-
-// runTailscaleCLI is the Tailscale CLI this machine has (findTailscaleCLI).
-func runTailscaleCLI(ctx context.Context, stdout, stderr io.Writer, args ...string) error {
-	path, env, ok := findTailscaleCLI()
-	if !ok {
-		return errNoTailscale
-	}
-	cmd := exec.CommandContext(ctx, path, args...) //nolint:gosec // the Tailscale CLI, found in its known places, with fixed arguments
-	cmd.Env = append(os.Environ(), env...)
-	cmd.Stdout, cmd.Stderr = stdout, stderr
-	return cmd.Run()
-}
-
-// findTailscaleCLI is where this machine's Tailscale CLI is, and what it must
-// be run with: `tailscale` on PATH, else on macOS the app's own binary, which
-// TAILSCALE_BE_CLI makes the CLI, else on Windows tailscale.exe under Program
-// Files.
-func findTailscaleCLI() (path string, env []string, ok bool) {
-	if p, err := exec.LookPath("tailscale"); err == nil {
-		return p, nil, true
-	}
-	var candidates []string
-	switch runtime.GOOS {
-	case "darwin":
-		const app = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
-		if fileExists(app) {
-			return app, []string{"TAILSCALE_BE_CLI=1"}, true
-		}
-	case "windows":
-		for _, dir := range []string{os.Getenv("ProgramFiles"), os.Getenv("ProgramFiles(x86)")} {
-			if dir != "" {
-				candidates = append(candidates, filepath.Join(dir, "Tailscale", "tailscale.exe"))
-			}
-		}
-	}
-	for _, p := range candidates {
-		if fileExists(p) {
-			return p, nil, true
-		}
-	}
-	return "", nil, false
-}
-
-// fileExists is whether path is a file.
-func fileExists(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && !info.IsDir()
 }
 
 // tailscaleChecker lets in a request through `tailscale serve` signed in as

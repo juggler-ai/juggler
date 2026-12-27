@@ -206,7 +206,7 @@ func TestAFramedWindowsTwoSecretsReachWhatTheirPagesMay(t *testing.T) {
 	a := newTestAppState(t)
 	a.finder = &lanFinder{
 		browse:     func() (serverSource, error) { return &fakeSource{}, nil },
-		probe:      func(context.Context, string) (string, bool) { return "", false },
+		probe:      func(context.Context, string) (serverAnswer, bool) { return serverAnswer{}, false },
 		localAddrs: func() map[netip.Addr]bool { return nil },
 	}
 	registerFramed(a, "w1", "http://devbox:3939", "http://127.0.0.1:1", serverProc{})

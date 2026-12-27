@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -138,13 +139,15 @@ func TestAnnounceSaysWhetherTheAnnouncementLeft(t *testing.T) {
 }
 
 // TestAnnounceSendsTheServersRecords: an announcement is an unasked mDNS
-// response (RFC 6762 §8.3) naming the service, its instance's host, port and
-// version, and the host's addresses on the interface it goes out on, the
-// instance's own records marked as its alone (cache-flush).
+// response (RFC 6762 §8.3) naming the service, its instance's host, port,
+// version and machine id, and the host's addresses on the interface it goes
+// out on, the instance's own records marked as its alone (cache-flush). A
+// link-local IPv6 address never goes out: a browser given one for the name
+// drops its zone and fails to connect.
 func TestAnnounceSendsTheServersRecords(t *testing.T) {
 	useFake(t)
-	sends := useSends(t, addrs("192.168.1.4", "fe80::4%en0"))
-	ad, err := Advertise("Jules-MBP", 3939, "v1.2.3")
+	sends := useSends(t, addrs("192.168.1.4", "fe80::4%en0", "fd00::4"))
+	ad, err := Advertise(Spec{Name: "Jules-MBP", Host: "juggler-jules-mbp-2.local", Port: 3939, Version: "v1.2.3", MachineID: "abcdefghijklmnopqrstuvwxyz"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,10 +188,10 @@ func TestAnnounceSendsTheServersRecords(t *testing.T) {
 	}
 	want := []string{
 		"_juggler._tcp.local. TypePTR 120 Jules-MBP._juggler._tcp.local.",
-		"Jules-MBP._juggler._tcp.local. TypeSRV 120 flush juggler-jules-mbp.local.:3939",
-		"Jules-MBP._juggler._tcp.local. TypeTXT 120 flush v=v1.2.3",
-		"juggler-jules-mbp.local. TypeA 120 flush 192.168.1.4",
-		"juggler-jules-mbp.local. TypeAAAA 120 flush fe80::4",
+		"Jules-MBP._juggler._tcp.local. TypeSRV 120 flush juggler-jules-mbp-2.local.:3939",
+		"Jules-MBP._juggler._tcp.local. TypeTXT 120 flush v=v1.2.3,id=abcdefghijklmnop",
+		"juggler-jules-mbp-2.local. TypeA 120 flush 192.168.1.4",
+		"juggler-jules-mbp-2.local. TypeAAAA 120 flush fd00::4",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("announced\n %s\nwant\n %s", strings.Join(got, "\n "), strings.Join(want, "\n "))
@@ -204,7 +207,7 @@ func TestAnnounceReportsRefusedSends(t *testing.T) {
 	prevOS := goos
 	goos = "darwin"
 	t.Cleanup(func() { goos = prevOS })
-	ad, err := Advertise("Jules-MBP", 3939, "")
+	ad, err := Advertise(Spec{Name: "Jules-MBP", Port: 3939})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +230,7 @@ func TestResponderLogsWarningsRateLimited(t *testing.T) {
 	f := useFake(t)
 	useSends(t, addrs("192.168.1.4"))
 	l := useLog(t)
-	ad, err := Advertise("Jules-MBP", 3939, "")
+	ad, err := Advertise(Spec{Name: "Jules-MBP", Port: 3939})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -316,9 +319,43 @@ func TestInstanceName(t *testing.T) {
 	}
 }
 
+// TestResponderAnswersNoAAAAWhileThereIsIPv4: the responder answers an AAAA
+// question with the first IPv6 address of the interface, most often a
+// link-local one no browser can use, so a machine with IPv4 answers A alone.
+func TestResponderAnswersNoAAAAWhileThereIsIPv4(t *testing.T) {
+	if got := answerTypes(addrs("fe80::1", "192.168.1.4", "fd00::4")); slices.Contains(got, dnsmessage.TypeAAAA) || !slices.Contains(got, dnsmessage.TypeA) || !slices.Contains(got, dnsmessage.TypeSRV) {
+		t.Errorf("with IPv4: answers %v; want A, SRV and the rest, never AAAA", got)
+	}
+	if got := answerTypes(addrs("fe80::1", "fd00::4")); got != nil {
+		t.Errorf("IPv6 only: answers %v; want every type", got)
+	}
+}
+
+// TestHostName: a server's first claim is juggler-<label>.local; a later one,
+// taken when another machine answers for it, is numbered, and still a DNS
+// label within its limit however long the machine's name.
+func TestHostName(t *testing.T) {
+	long := strings.Repeat("a", 70)
+	for _, c := range []struct {
+		in   string
+		n    int
+		want string
+	}{
+		{"Jules's Mac", 1, "juggler-jules-s-mac.local"},
+		{"Jules's Mac", 2, "juggler-jules-s-mac-2.local"},
+		{"", 3, "juggler-server-3.local"},
+		{long, 1, "juggler-" + strings.Repeat("a", 55) + ".local"},
+		{long, 12, "juggler-" + strings.Repeat("a", 52) + "-12.local"},
+	} {
+		if got := HostName(c.in, c.n); got != c.want {
+			t.Errorf("HostName(%q, %d) = %q, want %q", c.in, c.n, got, c.want)
+		}
+	}
+}
+
 func TestAdvertiseRegistersTheServerAndStopsOnce(t *testing.T) {
 	f := useFake(t)
-	ad, err := Advertise("Jules's Mac", 3939, "v1.2.3")
+	ad, err := Advertise(Spec{Name: "Jules's Mac", Port: 3939, Version: "v1.2.3"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -355,7 +392,7 @@ func TestBrowseSnapshot(t *testing.T) {
 			e.Addr = netip.MustParseAddr(addr)
 		}
 		if version != "" {
-			e.Instance.Text = []mdns.TXTEntry{mdns.NewTXTString("v", version)}
+			e.Instance.Text = []mdns.TXTEntry{mdns.NewTXTString("v", version), mdns.NewTXTString("id", "id-"+version)}
 		}
 		return e
 	}
@@ -370,7 +407,7 @@ func TestBrowseSnapshot(t *testing.T) {
 
 	want := []Found{
 		{Name: "Alpha", Addrs: []netip.Addr{netip.MustParseAddr("192.168.1.9")}, Port: 4000},
-		{Name: "zed", Addrs: []netip.Addr{netip.MustParseAddr("192.168.1.5"), netip.MustParseAddr("fd00::5")}, Port: 3939, Version: "v2"},
+		{Name: "zed", Addrs: []netip.Addr{netip.MustParseAddr("192.168.1.5"), netip.MustParseAddr("fd00::5")}, Port: 3939, Version: "v2", MachineID: "id-v2"},
 	}
 	if got := b.Snapshot(); !reflect.DeepEqual(got, want) {
 		t.Errorf("Snapshot() =\n %+v\nwant\n %+v", got, want)

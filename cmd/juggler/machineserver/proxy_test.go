@@ -459,7 +459,7 @@ func TestOriginGuardRejectsCrossOrigin(t *testing.T) {
 // as "null".
 func TestOriginGuardAdmitsNullOnlyOnAPreview(t *testing.T) {
 	var reached []string
-	guarded := originGuard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	guarded := (&Server{}).originGuard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		reached = append(reached, r.URL.Path)
 	}))
 	for _, c := range []struct {

@@ -562,4 +562,7 @@ type versionResponse struct {
 	// once the machine has one.
 	Pairing   bool   `json:"pairing,omitempty"`
 	MachineID string `json:"machineId,omitempty"`
+	// PairingPassword is a pairing password set (password.go), which a
+	// device may pair with.
+	PairingPassword bool `json:"pairingPassword,omitempty"`
 }

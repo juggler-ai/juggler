@@ -8,7 +8,10 @@
  * link or QR another device showed — it pairs at once and goes on to `next`,
  * with nothing to tap. A device already paired goes straight on and leaves the
  * code unused. With no code, it names the computer to pair with, says where
- * its pairing QR is, and asks for the code shown with it.
+ * its pairing QR is, and asks for the code shown with it. With a pairing
+ * password set, it asks for the password first (machine/spake2plus.js, so
+ * the password never crosses the network), the code and asking to connect
+ * folded away under it.
  *
  * The code and `next` come from the fragment (`#code=…&next=…`), which reaches
  * no log, Referer or link-preview bot, or from the query, where a tunnel's
@@ -19,7 +22,9 @@
 
 import { serverText, t } from '../sdk/lib/i18n.js';
 import { createCopyButton } from '../sdk/lib/copy-button.js';
-import { pairingUrl, pairRequestsUrl, REQUEST_SECRET_HEADER } from './control-api.js';
+import { pairingUrl, pairPasswordUrl, pairRequestsUrl, REQUEST_SECRET_HEADER } from './control-api.js';
+import { moveDeviceToName } from './name-move.js';
+import { passwordContext, passwordScalars, newPasswordProver, bytesToBase64, base64ToBytes } from './spake2plus.js';
 
 /**
  * @typedef {object} PairConfig
@@ -29,6 +34,13 @@ import { pairingUrl, pairRequestsUrl, REQUEST_SECRET_HEADER } from './control-ap
  * @property {string} version - The server's version.
  * @property {string} [name] - The computer the server runs on, as it announces
  *   itself ("" or absent for none).
+ * @property {string} [nameHost] - The server's checked .local name, with its
+ *   port, for a page served on the LAN at an IP address: where the device
+ *   moves once it reaches it (name-move.js). Absent for none.
+ * @property {string} [machineId] - This machine's id: the one the name must
+ *   answer with, and the one a password's exchange is bound to.
+ * @property {boolean} [password] - A pairing password is set, which the page
+ *   asks for first.
  */
 
 /**
@@ -50,6 +62,9 @@ export function readPairConfig(doc) {
     base: typeof raw.base === 'string' ? raw.base : '',
     version: typeof raw.version === 'string' ? raw.version : '',
     name: typeof raw.name === 'string' ? raw.name : '',
+    nameHost: typeof raw.nameHost === 'string' ? raw.nameHost : '',
+    machineId: typeof raw.machineId === 'string' ? raw.machineId : '',
+    password: raw.password === true,
   };
 }
 
@@ -138,6 +153,102 @@ async function redeemCode(base, code, fetchImpl) {
 }
 
 /**
+ * The server's refusal, as its body says it: the message it was rendered
+ * from, else its English, else fallback.
+ * @param {Record<string, unknown>} body
+ * @param {string} fallback
+ * @returns {string} The line to show.
+ */
+function refusalText(body, fallback) {
+  const message = /** @type {{key?: unknown}|null} */ (body.message && typeof body.message === 'object' ? body.message : null);
+  return serverText(message, typeof body.error === 'string' ? body.error : '') || fallback;
+}
+
+/**
+ * POST body as JSON to url, answering its status and decoded body; null
+ * when the server could not be reached.
+ * @param {(input: string, init: RequestInit) => Promise<Response>} fetchImpl
+ * @param {string} url
+ * @param {unknown} body
+ * @returns {Promise<{ok: boolean, body: Record<string, unknown>}|null>} The answer.
+ */
+async function postJSON(fetchImpl, url, body) {
+  let resp;
+  try {
+    resp = await fetchImpl(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+  } catch {
+    return null;
+  }
+  /** @type {Record<string, unknown>} */
+  let answer = {};
+  try {
+    answer = (await resp.json()) || {};
+  } catch {
+    // No body to read: the status says what happened.
+  }
+  return { ok: resp.ok, body: answer };
+}
+
+/**
+ * Pair with the password (machineserver password.go): open an exchange, derive
+ * the password's secrets over its salt (the slow step, onChecking is told
+ * before it), send the guess, check the server's confirmation — a mismatch is
+ * a wrong password, known here without redeeming — then redeem the exchange
+ * as a code is, going on to next.
+ * @param {object} opts
+ * @param {string} opts.base
+ * @param {string} opts.machineId - The machine the exchange is bound to.
+ * @param {string} opts.password - As typed.
+ * @param {string} opts.next - Where to go once paired.
+ * @param {(input: string, init: RequestInit) => Promise<Response>} opts.fetchImpl
+ * @param {() => void} [opts.onChecking]
+ * @returns {Promise<RedeemResult>} How it went.
+ */
+async function pairWithPassword({ base, machineId, password, next, fetchImpl, onChecking = () => {} }) {
+  const unreachable = t('Could not reach this Juggler server. Check the connection, then try again.');
+  const failed = t('Pairing with the password did not work. Try again.');
+  const opened = await postJSON(fetchImpl, pairPasswordUrl(base), {});
+  if (!opened) return { ok: false, message: unreachable };
+  if (!opened.ok) return { ok: false, message: refusalText(opened.body, failed) };
+  const { exchange, salt, iterations } = opened.body;
+  if (typeof exchange !== 'string' || typeof salt !== 'string' || typeof iterations !== 'number') {
+    return { ok: false, message: failed };
+  }
+  onChecking();
+  let prover;
+  try {
+    const { w0, w1 } = await passwordScalars(password, base64ToBytes(salt), iterations);
+    prover = newPasswordProver(passwordContext(machineId), w0, w1);
+  } catch {
+    return { ok: false, message: failed };
+  }
+  const answered = await postJSON(fetchImpl, pairPasswordUrl(base), { exchange, shareP: bytesToBase64(prover.shareP) });
+  if (!answered) return { ok: false, message: unreachable };
+  if (!answered.ok) return { ok: false, message: refusalText(answered.body, failed) };
+  const { shareV, confirmV } = answered.body;
+  if (typeof shareV !== 'string' || typeof confirmV !== 'string') return { ok: false, message: failed };
+  let confirmP;
+  try {
+    confirmP = prover.finish(base64ToBytes(shareV), base64ToBytes(confirmV));
+  } catch (e) {
+    if (/** @type {{wrongPassword?: boolean}} */ (e)?.wrongPassword) {
+      return { ok: false, message: t('That password is wrong. Check it, then try again.') };
+    }
+    return { ok: false, message: failed };
+  }
+  const paired = await postJSON(fetchImpl, pairingUrl(base), { exchange, confirmP: bytesToBase64(confirmP), next });
+  if (!paired) return { ok: false, message: unreachable };
+  if (!paired.ok) return { ok: false, message: refusalText(paired.body, failed) };
+  return { ok: true, next: localNext(typeof paired.body.next === 'string' ? paired.body.next : next) };
+}
+
+/**
  * The control address of the desktop app window `next` was loaded in, if it
  * was one: the app's own loopback endpoint, as its windows' pages carry it
  * (?nativeCtl=). Anything else — another host, another scheme — is no app's.
@@ -158,6 +269,13 @@ function appControlOf(next) {
 
 /**
  * Run the pairing page in root.
+ *
+ * Served at an IP address with the server's name in its config, the page
+ * pairs the device here, then moves it onto the name if the name answers from
+ * here (name-move.js), through a ticket bound to this device's address, going
+ * on to next. It never sends a device to the name to pair: the name is not
+ * proved to be this server, so a code or a password is typed only at the
+ * address the device opened.
  *
  * Landed on in a desktop app's window (the page it was going to carries the
  * window's control address), it hands pairing to the app, which pairs the
@@ -182,33 +300,58 @@ export async function runPairPage({ root, config, where, go, fetchImpl, framed, 
   const { code, next } = pairParams(where);
   const target = (/** @type {string} */ path) => `${config.base}${path}`;
   const name = config.name || '';
-
   if (framed) {
     drawOlderApp(root, name, `${origin}${config.base}/`);
     return;
   }
+  // A desktop app's window is the app's to pair and move.
+  const ctl = appControlOf(next);
+  const nameHost = !ctl && config.nameHost ? config.nameHost : '';
+  // Going on to path once paired: through the name when this device reaches
+  // it there, else here. A name is served at the root (nameHostFor), so with
+  // one the base is ''.
+  const goOn = async (/** @type {string} */ path) => {
+    if (nameHost && await moveDeviceToName(config, path, { fetchImpl, go, mark: isSessionsPage(path) })) return;
+    go(target(path));
+  };
+  // The ways in the page offers: with a password set (and the machine it is
+  // bound to named), the password first.
+  const ways = {
+    next,
+    go: nameHost ? (/** @type {string} */ url) => { void goOn(url); } : go,
+    fetchImpl, base: config.base, name, machineId: config.password ? config.machineId || '' : '',
+  };
+
   if (config.paired) {
-    go(target(next));
+    await goOn(next);
     return;
   }
   if (code) {
     draw(root, { title: t('Pairing…') });
     const result = await redeemCode(config.base, code, fetchImpl);
     if (result.ok) {
-      go(target(result.next));
+      await goOn(result.next);
       return;
     }
-    drawAsk(root, doc, { error: result.message, next, go, fetchImpl, base: config.base, name });
+    drawAsk(root, doc, { ...ways, error: result.message });
     return;
   }
-  const ctl = appControlOf(next);
   if (ctl) {
     const refused = await handToApp(root, ctl, next, fetchImpl);
     if (refused === null) return;
-    drawAsk(root, doc, { error: refused, next, go, fetchImpl, base: config.base, name });
+    drawAsk(root, doc, { ...ways, error: refused });
     return;
   }
-  drawAsk(root, doc, { error: '', next, go, fetchImpl, base: config.base, name });
+  drawAsk(root, doc, { ...ways, error: '' });
+}
+
+/**
+ * Whether next is the sessions page, which says once that the device moved.
+ * @param {string} next - A path on this server, with its query.
+ * @returns {boolean} It is.
+ */
+function isSessionsPage(next) {
+  return next.split(/[?#]/)[0] === '/';
 }
 
 /**
@@ -335,13 +478,17 @@ function numberTiles(doc, number) {
  * It names the computer to pair with — over a link that comes through another
  * site, the address bar names that site — and says where a code comes from:
  * Pair a device there, whose QR pairs this device with nothing to type.
+ *
+ * With a password set (machineId given), the password comes first, and the
+ * code and asking are folded away under it; a refused code opens its fold.
  * @param {HTMLElement} root
  * @param {Document} doc
- * @param {{error: string, next: string, base: string, name: string, go: (url: string) => void,
- *   fetchImpl: (input: string, init: RequestInit) => Promise<Response>}} opts
+ * @param {{error: string, next: string, base: string, name: string, machineId?: string, go: (url: string) => void,
+ *   fetchImpl: (input: string, init: RequestInit) => Promise<Response>, onEngage?: () => void}} opts -
+ *   onEngage is told once the user types a code or a password, or asks to connect.
  * @returns {void}
  */
-function drawAsk(root, doc, { error, next, base, name, go, fetchImpl }) {
+function drawAsk(root, doc, { error, next, base, name, machineId = '', go, fetchImpl, onEngage = () => {} }) {
   const form = doc.createElement('form');
   form.className = 'pair-form';
   const input = doc.createElement('input');
@@ -365,7 +512,10 @@ function drawAsk(root, doc, { error, next, base, name, go, fetchImpl }) {
 
   const askBox = doc.createElement('div');
   askBox.className = 'pair-ask';
-  const ask = () => { void askToConnect(askBox, { next, base, name, go, fetchImpl }); };
+  const ask = () => {
+    onEngage();
+    void askToConnect(askBox, { next, base, name, go, fetchImpl });
+  };
   const askButton = doc.createElement('button');
   askButton.type = 'button';
   askButton.className = 'btn btn-primary pair-ask-button';
@@ -391,16 +541,33 @@ function drawAsk(root, doc, { error, next, base, name, go, fetchImpl }) {
   );
 
   const card = drawCard(root);
-  card.append(
-    heading(doc, name ? t('Pair this device with {name}', { name }) : t('Pair this device')),
-    askBox,
-    divider(doc),
-    codeWay,
-  );
+  /** @type {HTMLInputElement|null} */
+  let passwordInput = null;
+  if (machineId) {
+    const passwordWay = drawPasswordWay(doc, { base, name, machineId, next, go, fetchImpl, onEngage });
+    passwordInput = passwordWay.input;
+    const codeFold = fold(doc, t('Have a one-time code?'), codeWay);
+    codeFold.open = !!error;
+    card.append(
+      heading(doc, name ? t('Enter the pairing password for {name}', { name }) : t('Enter the pairing password')),
+      passwordWay.box,
+      codeFold,
+      fold(doc, t('No password? Ask to connect'), askBox),
+    );
+  } else {
+    card.append(
+      heading(doc, name ? t('Pair this device with {name}', { name }) : t('Pair this device')),
+      askBox,
+      divider(doc),
+      codeWay,
+    );
+  }
   root.append(paragraph(doc, t('A device already paired with it can pair this one the same way, and juggler server pair prints a code in its terminal.'), 'pair-text pair-aside pair-foot'));
 
+  input.addEventListener('input', onEngage);
   form.addEventListener('submit', (event) => {
     event.preventDefault();
+    onEngage();
     const typed = normalizeCode(input.value);
     if (!typed) return;
     button.disabled = true;
@@ -417,8 +584,99 @@ function drawAsk(root, doc, { error, next, base, name, go, fetchImpl }) {
     });
   });
   // Asking is the way in, so the code field takes the focus only once a code
-  // was refused (on a phone, a focused field raises the keyboard over Ask).
+  // was refused (on a phone, a focused field raises the keyboard over Ask);
+  // with a password set, the password is the way in, and its box takes it.
   if (error) input.focus();
+  else passwordInput?.focus();
+}
+
+/**
+ * A way in folded away under its summary.
+ * @param {Document} doc
+ * @param {string} summary
+ * @param {HTMLElement} content
+ * @returns {HTMLDetailsElement} The fold, closed.
+ */
+function fold(doc, summary, content) {
+  const details = doc.createElement('details');
+  details.className = 'pair-fold';
+  const label = doc.createElement('summary');
+  label.textContent = summary;
+  details.append(label, content);
+  return details;
+}
+
+/**
+ * The password's way in: a box for the password (with the computer's name as
+ * the username beside it, hidden, so a password manager saves the two
+ * together), Connect, and what went wrong last. Connect runs the exchange
+ * (pairWithPassword) and goes on to next.
+ * @param {Document} doc
+ * @param {{base: string, name: string, machineId: string, next: string, go: (url: string) => void,
+ *   fetchImpl: (input: string, init: RequestInit) => Promise<Response>, onEngage: () => void}} opts
+ * @returns {{box: HTMLElement, input: HTMLInputElement}} The way in, and its box.
+ */
+function drawPasswordWay(doc, { base, name, machineId, next, go, fetchImpl, onEngage }) {
+  const form = doc.createElement('form');
+  form.className = 'pair-password-form';
+  if (name) {
+    const user = doc.createElement('input');
+    user.type = 'text';
+    user.name = 'username';
+    user.autocomplete = 'username';
+    user.value = name;
+    user.hidden = true;
+    form.append(user);
+  }
+  const input = doc.createElement('input');
+  input.type = 'password';
+  input.className = 'field-input pair-password';
+  input.name = 'password';
+  input.autocomplete = 'current-password';
+  input.spellcheck = false;
+  input.setAttribute('aria-label', t('Pairing password'));
+  const button = doc.createElement('button');
+  button.type = 'submit';
+  button.className = 'btn btn-primary';
+  button.textContent = t('Connect');
+  form.append(input, button);
+
+  const status = paragraph(doc, '', 'pair-text pair-aside pair-password-status');
+  status.hidden = true;
+  const errorLine = paragraph(doc, '', 'pair-error pair-password-error');
+  errorLine.setAttribute('role', 'alert');
+  errorLine.hidden = true;
+
+  input.addEventListener('input', onEngage);
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    onEngage();
+    const password = input.value;
+    if (!password || button.disabled) return;
+    button.disabled = true;
+    errorLine.hidden = true;
+    status.textContent = t('Connecting…');
+    status.hidden = false;
+    void pairWithPassword({
+      base, machineId, password, next, fetchImpl,
+      onChecking: () => { status.textContent = t('Checking the password…'); },
+    }).then((result) => {
+      if (result.ok) {
+        go(`${base}${result.next}`);
+        return;
+      }
+      button.disabled = false;
+      status.hidden = true;
+      errorLine.textContent = result.message;
+      errorLine.hidden = false;
+      input.select();
+    });
+  });
+
+  const box = doc.createElement('div');
+  box.className = 'pair-password-way';
+  box.append(form, status, errorLine);
+  return { box, input };
 }
 
 /**

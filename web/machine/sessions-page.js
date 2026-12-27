@@ -19,6 +19,7 @@ import { mountSessionsPage, pageTitle, paintedTheme, RELOAD_FRAME, relayFramerEv
 import { APPEARANCE_EVENT, followFramerAppearance, mountHeaderButtons } from './header-buttons.js';
 import { noteFramedServer } from '../js/services/settings-endpoint.js';
 import { reportFault } from '../js/utils/fault-report.js';
+import { moveDeviceToName, takeMovedMarker } from './name-move.js';
 
 /**
  * Load a distribution's panels (PageConfig.panels; sdk/lib/page-panels.js).
@@ -84,9 +85,30 @@ function readFramed(query) {
   };
 }
 
+/**
+ * Whether this page is one a device was just moved to, at the server's name
+ * (name-move.js), taking the marker that says so out of the address, so a
+ * bookmark made of it, or a reload, says nothing again. Only a page that owns
+ * its window rewrites the address: a framed one shares its history.
+ * @returns {boolean} It was moved here.
+ */
+function takeMovedNotice() {
+  const { moved, search } = takeMovedMarker(window.location.search);
+  if (!moved) return false;
+  if (window.top === window) {
+    try {
+      window.history.replaceState(window.history.state, '', `${window.location.pathname}${search}${window.location.hash}`);
+    } catch {
+      // The marker stays in the address; the notice is shown all the same.
+    }
+  }
+  return true;
+}
+
 /** Title the page and its header bar, and mount it. */
 function start() {
   const config = readPageConfig();
+  const moved = takeMovedNotice();
   const query = new URL(window.location.href).searchParams;
   // A desktop window on another computer's server is marked before the first
   // paint (index.html), as the app loads it with ?window=1&external=1. That
@@ -134,6 +156,23 @@ function start() {
       notice: query.get('notice') || (host ? olderAppNotice(config.version) : ''),
       header: document.getElementById('sessions-title'),
       framed,
+      movedTo: moved ? window.location.hostname : '',
+    });
+  }
+  // A paired browser that came in at one of the server's IP addresses moves
+  // onto its name, once the name answers from here. A desktop window, or a
+  // page framed in one, is the app's to place. Once the user has touched the
+  // page, it stays: the move would take them away from what they started.
+  if (!host && !embedded && window.top === window && config.you?.kind === 'device' && config.nameHost) {
+    let touched = false;
+    const touch = () => { touched = true; };
+    document.addEventListener('pointerdown', touch, { capture: true, once: true });
+    document.addEventListener('keydown', touch, { capture: true, once: true });
+    void moveDeviceToName(config, `${window.location.pathname}${window.location.search}`, {
+      fetchImpl: (input, init) => fetch(input, init),
+      go: (url) => { window.location.replace(url); },
+      mark: true,
+      still: () => !touched,
     });
   }
 }

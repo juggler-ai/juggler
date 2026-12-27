@@ -57,6 +57,9 @@ const (
 	Tailscale CredentialKind = "tailscale"
 	// AccountSession is a signed-in account's token.
 	AccountSession CredentialKind = "account-session"
+	// Network is a caller let in as the owner, without pairing, for being on
+	// the machine's own network while its owner has opened LAN access to it.
+	Network CredentialKind = "network"
 )
 
 // Credential is what proved a caller: the thing that can be revoked, and what

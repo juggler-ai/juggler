@@ -79,6 +79,8 @@ const FIXED_EVENTS = new Set([
   'task:stop',          // a background task stopped from the tasks pin
   'turn:stop',          // a running turn or its tools stopped
   'transcript:mode',    // a transcript mode (Detailed, Grouped, Quiet) chosen from the header's menu
+  'pair:approve',       // a device asking to connect let in from this machine (Settings → Connectivity)
+  'pair:code',          // a pairing code minted by hand on this machine (Settings → Connectivity)
 ]);
 
 const ID_PREFIXES = ['shortcut:', 'slash:', 'pin:'];

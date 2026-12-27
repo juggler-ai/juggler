@@ -1,0 +1,14 @@
+{
+  "name": "juggler-vendor-noble",
+  "private": true,
+  "description": "Builds web/js/vendor/noble/ — see web/js/vendor/README.md, noble notes",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "@noble/curves": "2.5.2",
+    "@noble/hashes": "2.5.1",
+    "esbuild": "0.28.2"
+  }
+}

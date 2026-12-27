@@ -121,15 +121,91 @@ type pairingServer struct {
 	// a remote caller with none; forgot is the Authorization of every DELETE.
 	boards sync.Map
 	forgot chan string
+	// password is the pairing password it pairs on too, set before it serves
+	// (withPassword): its GET /api/version says pairingPassword then. opened
+	// is an exchange having been opened, which makes an unnamed server its
+	// identity, as a machine server's step 1 does; guessed counts step 2.
+	password *passwordVerifierForTest
+	opened   atomic.Bool
+	guessed  atomic.Int64
 }
 
-func newPairingServer(t *testing.T) *pairingServer {
+// passwordVerifierForTest is what a pairing server by URL keeps of its
+// password, and its one exchange under way.
+type passwordVerifierForTest struct {
+	salt         []byte
+	w0, record   []byte
+	exchangeLock chan struct{}
+	exchange     *remoteauth.PasswordExchange
+}
+
+// testPassword is the pairing password withPassword gives a pairing server.
+const testPassword = "correct horse battery staple"
+
+// withPassword gives a pairing server the pairing password testPassword.
+func withPassword(p *pairingServer) {
+	salt := []byte("0123456789abcdef")
+	w0, record, err := remoteauth.PasswordVerifier(testPassword, salt, testPasswordIterations)
+	if err != nil {
+		panic(err)
+	}
+	p.password = &passwordVerifierForTest{salt: salt, w0: w0, record: record, exchangeLock: make(chan struct{}, 1)}
+}
+
+// testPasswordIterations keeps PBKDF2 quick in tests.
+const testPasswordIterations = 1000
+
+// passwordStep answers POST /api/pair/password: step 1 opens the one
+// exchange, step 2 answers its guess, as a machine server does.
+func (p *pairingServer) passwordStep(w http.ResponseWriter, r *http.Request) {
+	if p.password == nil {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "no-password", "message": map[string]any{"key": "This computer has no pairing password. Pair with a code instead."}})
+		return
+	}
+	var body struct {
+		Exchange string `json:"exchange"`
+		ShareP   []byte `json:"shareP"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	if body.Exchange == "" {
+		p.opened.Store(true)
+		writeJSON(w, http.StatusOK, map[string]any{"exchange": "x1", "salt": p.password.salt, "iterations": testPasswordIterations})
+		return
+	}
+	p.guessed.Add(1)
+	ex, shareV, confirmV, err := remoteauth.RespondPassword(remoteauth.PasswordContext(pairingMachine), p.password.w0, p.password.record, body.ShareP)
+	if err != nil || body.Exchange != "x1" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad-exchange"})
+		return
+	}
+	p.password.exchangeLock <- struct{}{}
+	p.password.exchange = ex
+	<-p.password.exchangeLock
+	writeJSON(w, http.StatusOK, map[string]any{"shareV": shareV, "confirmV": confirmV})
+}
+
+// passwordConfirmed is whether confirmP finishes the exchange step 2 answered.
+func (p *pairingServer) passwordConfirmed(confirmP []byte) bool {
+	if p.password == nil {
+		return false
+	}
+	p.password.exchangeLock <- struct{}{}
+	defer func() { <-p.password.exchangeLock }()
+	ok := p.password.exchange != nil && p.password.exchange.Confirm(confirmP)
+	p.password.exchange = nil
+	return ok
+}
+
+func newPairingServer(t *testing.T, setUp ...func(*pairingServer)) *pairingServer {
 	t.Helper()
 	p := &pairingServer{
 		identity: pairingIdentity, asked: make(chan string, 16), paired: make(chan [2]string, 16),
 		requested: make(chan string, 16), cancelled: make(chan string, 16), forgot: make(chan string, 16),
 	}
 	p.answer.Store("pending")
+	for _, f := range setUp {
+		f(p)
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodDelete && strings.HasSuffix(r.URL.Path, apipaths.SessionPinboardBoards) {
 			p.forgot <- r.Header.Get("Authorization")
@@ -144,13 +220,15 @@ func newPairingServer(t *testing.T) *pairingServer {
 		switch r.URL.Path {
 		case "/api/version":
 			id := pairingMachine
-			if p.unnamed.Load() && !p.accepts.Load() {
+			if p.unnamed.Load() && !p.accepts.Load() && !p.opened.Load() {
 				id = ""
 			}
 			writeJSON(w, http.StatusOK, map[string]any{
 				"version": "v1.0.0", "protocolVersion": 1, "embedVersion": 1, "name": byURLName,
-				"pairing": true, "machineId": id,
+				"pairing": true, "pairingPassword": p.password != nil, "machineId": id,
 			})
+		case "/api/pair/password":
+			p.passwordStep(w, r)
 		case "/api/pair/prove":
 			p.identity.prove(w, r)
 		case "/api/pair/requests":
@@ -177,10 +255,17 @@ func newPairingServer(t *testing.T) *pairingServer {
 				writeJSON(w, http.StatusOK, map[string]any{"state": state})
 			}
 		case "/api/pair":
-			var body struct{ Code, Name string }
+			var body struct {
+				Code, Name, Exchange string
+				ConfirmP             []byte
+			}
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			p.paired <- [2]string{r.Header.Get("X-Juggler-Return-Credential"), body.Name}
-			if body.Code != goodCode {
+			if body.Exchange != "" && !p.passwordConfirmed(body.ConfirmP) {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad-password"})
+				return
+			}
+			if body.Exchange == "" && body.Code != goodCode {
 				writeJSON(w, http.StatusBadRequest, map[string]any{
 					"error":   "bad-code",
 					"message": map[string]any{"key": "That code has expired or has been used. Ask for a new one."},
@@ -314,6 +399,113 @@ func TestAServerWithNoIdentityYetAsksToPair(t *testing.T) {
 	}
 	if got := newPairedServers().credential(pairingMachine); got != goodCredential {
 		t.Errorf("kept %q under %s; want the credential", got, pairingMachine)
+	}
+}
+
+// controlBody posts action, with body, to window id's control path holding
+// the window's own secret.
+func controlBody(a *appState, id, action, body string) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	a.handleControl(rec, httptest.NewRequest(http.MethodPost, "/"+controlSecretOf(a, id)+"/win/"+id+"/"+action, strings.NewReader(body)))
+	return rec
+}
+
+// TestPairingByPassword: a server with a pairing password says so in GET
+// /api/version, and a window framing it with no credential for it here has
+// its page told to ask for the password first. The app runs the exchange
+// itself: a wrong password is known from the server's confirmation, so it is
+// never redeemed (POST /api/pair is not reached) and nothing is kept; the
+// right one is redeemed asking for the credential back, naming this
+// computer, and the credential is kept under the machine id — learnt once the
+// exchange opened, from a server that had no identity before it — and tickets
+// are minted on it. A server with no password is not said to have one.
+func TestPairingByPassword(t *testing.T) {
+	userpathstest.Isolate(t)
+	a := newTestAppState(t)
+	shown := viewsShown(t)
+	local, on := localServer(t, a)
+	server := newPairingServer(t, withPassword, func(p *pairingServer) { p.unnamed.Store(true) })
+	registerWindow(a, &winEntry{id: "w1", role: roleMain, view: windowView{serverURL: local, server: on}})
+
+	if rec := controlRequest(a, http.MethodPost, "/win/w1/switch-server?url="+url.QueryEscape(server.url)); rec.Code != http.StatusNoContent {
+		t.Fatalf("switch-server = %d %s", rec.Code, rec.Body)
+	}
+	if s := <-shown; s.view.framed != server.url {
+		t.Fatalf("switch-server showed %+v; want %s framed", s.view, server.url)
+	}
+	if code, got := frameTicket(t, a, "w1"); code != http.StatusOK || got["pair"] != true || got["password"] != true {
+		t.Fatalf("frame-ticket from a server with a password = %d %v; want {pair: true, password: true}", code, got)
+	}
+
+	rec := controlBody(a, "w1", "pair-password", "not the password")
+	var refusal struct {
+		Error   string         `json:"error"`
+		Message map[string]any `json:"message"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &refusal); rec.Code != http.StatusBadRequest || err != nil || refusal.Message["key"] != "That password is wrong. Check it, then try again." {
+		t.Errorf("pair-password with a wrong password = %d %s; want 400 saying it is wrong", rec.Code, rec.Body)
+	}
+	if n := server.guessed.Load(); n != 1 {
+		t.Errorf("the wrong password was guessed %d times; want once", n)
+	}
+	select {
+	case got := <-server.paired:
+		t.Errorf("a wrong password was redeemed (%v); want it known wrong before POST /api/pair", got)
+	default:
+	}
+	if all := newPairedServers().all(); len(all) != 0 {
+		t.Errorf("a wrong password kept %v; want nothing", all)
+	}
+
+	if rec := controlBody(a, "w1", "pair-password", ""); rec.Code != http.StatusBadRequest {
+		t.Errorf("pair-password with no password = %d; want 400", rec.Code)
+	}
+	if rec := controlBody(a, "w1", "pair-password", testPassword); rec.Code != http.StatusNoContent {
+		t.Fatalf("pair-password with the password = %d %s", rec.Code, rec.Body)
+	}
+	host, _ := os.Hostname()
+	host = strings.TrimSuffix(host, ".local")
+	if got := <-server.paired; got[0] != "1" || got[1] != host {
+		t.Errorf("the password was redeemed asking %q for the credential, named %q; want it asked for, named %q", got[0], got[1], host)
+	}
+	if got := newPairedServers().credential(pairingMachine); got != goodCredential {
+		t.Errorf("kept %q under %s; want the credential", got, pairingMachine)
+	}
+	if code, got := frameTicket(t, a, "w1"); code != http.StatusOK || got["ticket"] == nil {
+		t.Errorf("frame-ticket once paired = %d %v; want a ticket", code, got)
+	}
+
+	plain := newPairingServer(t)
+	e := registerFramed(a, "w2", plain.url, local, on)
+	a.reg(func(*regState) {
+		e.view.framedPairs, e.view.framedMachine = true, pairingMachine
+	})
+	if code, got := frameTicket(t, a, "w2"); code != http.StatusOK || got["pair"] != true || got["password"] != nil {
+		t.Errorf("frame-ticket from a server with no password = %d %v; want {pair: true} alone", code, got)
+	}
+}
+
+// TestPairingByPasswordNeedsTheMachineProved: a server claiming a machine id it
+// cannot prove (another key) is not paired with by password, whatever the
+// password: the app asks it to prove the id before it guesses, so it makes
+// no guess, redeems nothing and keeps nothing under that id.
+func TestPairingByPasswordNeedsTheMachineProved(t *testing.T) {
+	userpathstest.Isolate(t)
+	a := newTestAppState(t)
+	local, on := localServer(t, a)
+	impostor := newPairingServer(t, withPassword, func(p *pairingServer) { p.identity = newTestIdentity() })
+	e := registerFramed(a, "w1", impostor.url, local, on)
+	a.reg(func(*regState) {
+		e.view.framedPairs, e.view.framedMachine = true, pairingMachine
+	})
+	if rec := controlBody(a, "w1", "pair-password", testPassword); rec.Code == http.StatusNoContent {
+		t.Error("paired by password with a server that cannot prove its machine id")
+	}
+	if n := impostor.guessed.Load(); n != 0 {
+		t.Errorf("guessed %d times at a server that cannot prove its machine id; want none", n)
+	}
+	if all := newPairedServers().all(); len(all) != 0 {
+		t.Errorf("kept %v; want nothing", all)
 	}
 }
 

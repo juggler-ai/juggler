@@ -19,6 +19,7 @@
  * @property {any} [mcpServer] - Reveal this MCP server
  * @property {string} [conversationLog] - Reveal this conversation's log in the Logs tab
  * @property {{provider: string, id: string}} [model] - Reveal this model's Context window field in the Providers tab
+ * @property {boolean} [pairingPassword] - Reveal the pairing password's row in the Connectivity tab
  */
 
 /** @type {((tab?: string, options?: OpenSettingsOptions) => void) | null} */

@@ -119,7 +119,7 @@ func Run(cfg Config) int {
 	// clients of the machine server: they find it through server.json and
 	// drive its control API. Neither starts a server.
 	if len(os.Args) > 1 && (os.Args[1] == "server" || os.Args[1] == "open") {
-		env := machineserver.CLIEnv{Stdout: os.Stdout, Stderr: os.Stderr, OpenBrowser: openInBrowser}
+		env := machineserver.CLIEnv{Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, OpenBrowser: openInBrowser}
 		if os.Args[1] == "server" {
 			return machineserver.RunServerCommand(os.Args[2:], env)
 		}

@@ -5,6 +5,7 @@
 package machineserver
 
 import (
+	"bufio"
 	"cmp"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -22,12 +24,14 @@ import (
 )
 
 // The command line's view of the machine server: `juggler server
-// status|sessions|stop|relaunch|lan|tunnel|pair|requests|approve|devices` and `juggler open <project>`. Each finds the running
+// status|sessions|stop|relaunch|lan|tunnel|pair|password|requests|approve|devices` and `juggler open <project>`. Each finds the running
 // server the way any client on this machine does (Connect) and drives the
 // control API. None starts a server.
 
-// CLIEnv is where a CLI command writes and how it opens a URL in a browser.
+// CLIEnv is where a CLI command reads and writes, and how it opens a URL in a
+// browser. A nil Stdin reads nothing.
 type CLIEnv struct {
+	Stdin          io.Reader
 	Stdout, Stderr io.Writer
 	OpenBrowser    func(url string) error
 }
@@ -53,7 +57,12 @@ Commands:
                          pairs once (server pair, or server approve when it
                          asks) before it can use it. A server starts with it
                          off, unless serve --lan or Settings → Connectivity
-                         says to start it.
+                         says to start it. on shuts the open door.
+  lan open [--yes]       Let any device on this network use Juggler as you
+                         without pairing, until LAN access is switched off or
+                         the server stops. Asks you to type open, unless
+                         --yes. Do this only on a network where you trust
+                         every device.
   tunnel [<mode>|off]    Show the tunnel and the modes this build has, or open
                          one in a mode, or close it. While one is open, anyone
                          with its link reaches the server, and each device
@@ -64,6 +73,18 @@ Commands:
                          server, good once for five minutes, with the
                          addresses to use it at and a QR code of the first.
                          Once paired, the device opens <path> (default /).
+  password [status]      Show whether a pairing password is set. With one, a
+                         device pairs by typing it on the pairing page.
+  password set [--generate] [--remove-old]
+                         Set the pairing password, typed without echo (or
+                         read from a line of stdin), or with --generate four
+                         random words, printed once. Use a password you use
+                         nowhere else. --remove-old also unpairs the devices
+                         paired with the password before.
+  password clear [--remove-old]
+                         Clear the pairing password.
+  password resume        Turn password pairing back on after too many wrong
+                         tries paused it.
   requests               List the devices asking to connect.
   approve <number>       Let in the device asking to connect whose screen
                          shows <number>.
@@ -110,7 +131,10 @@ func RunServerCommand(args []string, env CLIEnv) int {
 		}
 		return cliRelaunch(env)
 	case "lan":
-		if len(rest) > 1 || (len(rest) == 1 && rest[0] != "on" && rest[0] != "off") {
+		switch {
+		case len(rest) == 0, len(rest) == 1 && (rest[0] == "on" || rest[0] == "off" || rest[0] == "open"):
+		case len(rest) == 2 && rest[0] == "open" && rest[1] == "--yes":
+		default:
 			fmt.Fprint(env.Stderr, serverUsage)
 			return 2
 		}
@@ -131,6 +155,8 @@ func RunServerCommand(args []string, env CLIEnv) int {
 		return cliPair(env, *next)
 	case "devices":
 		return cliDevices(env, rest)
+	case "password":
+		return cliPassword(env, rest)
 	case "requests":
 		if len(rest) > 0 {
 			fmt.Fprint(env.Stderr, serverUsage)
@@ -345,10 +371,24 @@ func cliLAN(env CLIEnv, args []string) int {
 		return cliFail(env, "server lan", err)
 	}
 	var st lanResponse
-	if len(args) == 1 {
-		err = c.do(http.MethodPut, "/lan", map[string]bool{"enabled": args[0] == "on"}, &st)
-	} else {
+	switch {
+	case len(args) == 0:
 		err = c.do(http.MethodGet, "/lan", nil, &st)
+	case args[0] == "open":
+		if len(args) == 1 {
+			if err := c.do(http.MethodGet, "/lan", nil, &st); err != nil {
+				return cliFail(env, "server lan", err)
+			}
+			if !confirmOpenDoor(env, st.Networks) {
+				fmt.Fprintln(env.Stderr, "juggler server lan: nothing was changed.")
+				return 1
+			}
+		}
+		err = c.do(http.MethodPut, "/lan", map[string]bool{"open": true}, &st)
+	case args[0] == "on":
+		err = c.do(http.MethodPut, "/lan", map[string]bool{"enabled": true, "open": false}, &st)
+	default:
+		err = c.do(http.MethodPut, "/lan", map[string]bool{"enabled": false}, &st)
 	}
 	if err != nil {
 		return cliFail(env, "server lan", err)
@@ -357,7 +397,14 @@ func cliLAN(env CLIEnv, args []string) int {
 		fmt.Fprintln(env.Stdout, "LAN access is off: the server accepts connections from this machine only.")
 		return 0
 	}
-	fmt.Fprintln(env.Stdout, "LAN access is on: devices on this network reach the server, and each pairs once: it asks to connect (juggler server approve), or uses a code (juggler server pair).")
+	if st.Open {
+		fmt.Fprintln(env.Stdout, "LAN access is OPEN TO ANYONE on this network: any device on it uses Juggler as you, without pairing, until LAN access is switched off (juggler server lan on shuts it to paired devices) or the server stops.")
+		for _, oc := range st.OpenCallers {
+			fmt.Fprintf(env.Stdout, "  let in: %s (last %s)\n", oc.Address, oc.LastSeen.Local().Format("15:04"))
+		}
+	} else {
+		fmt.Fprintln(env.Stdout, "LAN access is on: devices on this network reach the server, and each pairs once: it asks to connect (juggler server approve), or uses a code (juggler server pair).")
+	}
 	if len(st.URLs) == 0 {
 		fmt.Fprintln(env.Stdout, "This machine has no LAN address right now.")
 	}
@@ -365,6 +412,25 @@ func cliLAN(env CLIEnv, args []string) int {
 		fmt.Fprintf(env.Stdout, "  %s  (%s)\n", u.URL, u.Interface)
 	}
 	return 0
+}
+
+// confirmOpenDoor asks for open to be typed before the door to anyone on
+// networks is opened, and reports whether it was.
+func confirmOpenDoor(env CLIEnv, networks []string) bool {
+	where := "this network"
+	if len(networks) > 0 {
+		where = strings.Join(networks, ", ")
+	}
+	fmt.Fprintf(env.Stderr, "Any device on %s will be able to open your sessions and run commands on this computer as you, without pairing: "+
+		"reading and changing your files, and seeing the API keys and other secrets your account can read. LAN access is plain HTTP, so anyone on the network can also read what your sessions show.\n"+
+		"Do this only on a network where you trust every device. It ends when LAN access is switched off or the server stops.\n"+
+		"Type open to let them in: ", where)
+	if env.Stdin == nil {
+		fmt.Fprintln(env.Stderr)
+		return false
+	}
+	line, _ := bufio.NewReader(env.Stdin).ReadString('\n')
+	return strings.TrimSpace(line) == "open"
 }
 
 // cliTunnel shows the tunnel and the modes there are, or with a mode opens a

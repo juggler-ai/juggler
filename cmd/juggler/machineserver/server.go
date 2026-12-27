@@ -22,6 +22,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -89,8 +90,19 @@ type Server struct {
 	// (lanfind.Advertise; see advertiseLAN); nil announces nothing. advert is
 	// the announcement while LAN access is on, and what is known of it
 	// (lan.go).
-	advertise func(name string, port int, version string) (lanAdvert, error)
+	advertise func(spec lanfind.Spec) (lanAdvert, error)
 	advert    atomic.Pointer[advertState]
+	// lookupName asks the network who answers for the server's .local name
+	// (lookupLANName); nil never checks the name, so never shows it, and
+	// never watches the addresses (lan_name.go). lanNamePath is where the
+	// name claimed is kept ("" for memory only), and lanClaim that claim,
+	// read on first use; lanClaimLock is held, by a send, around every read
+	// and change of it (made on first use).
+	lookupName       func(host string) ([]netip.Addr, error)
+	lanNamePath      string
+	lanClaimLockOnce sync.Once
+	lanClaimLock     chan struct{}
+	lanClaim         *lanNameClaim
 	// assets is the web tree the sessions page and its assets are served from
 	// (ServeOptions.Assets); nil serves no page.
 	assets fs.FS
@@ -187,6 +199,15 @@ type Server struct {
 	// first use (pairingState).
 	pairingOnce sync.Once
 	pairing     *pairingState
+	// passwordPath is where the pairing password is kept (password.go), ""
+	// for memory only; password is its state, made on first use.
+	passwordPath string
+	passwordOnce sync.Once
+	password     *passwordState
+	// openDoor is LAN access opened to anyone on this network
+	// (open_door.go), made on first use; never saved.
+	doorOnce sync.Once
+	openDoor *openDoorState
 	// held is the grants and open requests remote callers hold under their
 	// credentials, made on first use (holdings; grants.go).
 	holdingsOnce sync.Once
@@ -332,6 +353,7 @@ func (s *Server) routes() http.Handler {
 	// grant off the network.
 	api.HandleFunc("/lan", s.localOnly(s.handleGetLAN)).Methods("GET")
 	api.HandleFunc("/lan", s.localOnly(s.handleSetLAN)).Methods("PUT")
+	api.HandleFunc("/lan/open/{address}", s.localOnly(s.handlePutOut)).Methods("DELETE")
 	api.HandleFunc("/tunnel", s.localOnly(s.handleGetTunnel)).Methods("GET")
 	api.HandleFunc("/tunnel", s.localOnly(s.handleSetTunnel)).Methods("PUT")
 	api.HandleFunc("/launch", s.localOnly(s.handleGetLaunch)).Methods("GET")
@@ -350,6 +372,11 @@ func (s *Server) routes() http.Handler {
 	api.HandleFunc("/tailscale", s.localOnly(s.handleGetTailscale)).Methods("GET")
 	api.HandleFunc("/tailscale", s.localOnly(s.handleSetTailscale)).Methods("PUT")
 	api.HandleFunc("/tailscale/serve", s.localOnly(s.handleRunTailscaleServe)).Methods("POST")
+	api.HandleFunc("/pairing/password", s.localOnly(s.handleGetPassword)).Methods("GET")
+	api.HandleFunc("/pairing/password", s.localOnly(s.handleSetPassword)).Methods("PUT")
+	api.HandleFunc("/pairing/password", s.localOnly(s.handleClearPassword)).Methods("DELETE")
+	api.HandleFunc("/pairing/password/resume", s.localOnly(s.handleResumePassword)).Methods("POST")
+	api.HandleFunc("/pairing/password/suggestion", s.localOnly(s.handleSuggestPassword)).Methods("GET")
 	api.HandleFunc("/devices", s.localOnly(s.handleListDevices)).Methods("GET")
 	api.HandleFunc("/devices", s.localOnly(s.handleAddDevice)).Methods("POST")
 	api.HandleFunc("/devices", s.localOnly(s.handleRemoveAllDevices)).Methods("DELETE")
@@ -373,6 +400,7 @@ func (s *Server) routes() http.Handler {
 	r.HandleFunc("/pair/requests/approve", s.onCredential(s.handleApproveRequest)).Methods("POST")
 	r.HandleFunc("/pair/requests/decline", s.onCredential(s.handleDeclineRequest)).Methods("POST")
 	r.HandleFunc("/api/pair/prove", s.handleProveMachine).Methods("POST")
+	r.HandleFunc("/api/pair/password", s.handlePasswordExchange).Methods("POST")
 	r.HandleFunc("/api/pair/requests", s.handleAskToConnect).Methods("POST")
 	r.HandleFunc("/api/pair/requests/{id}", s.handlePollRequest).Methods("GET")
 	r.HandleFunc("/api/pair/requests/{id}", s.handleCancelRequest).Methods("DELETE")
@@ -385,7 +413,7 @@ func (s *Server) routes() http.Handler {
 	// What a desktop window showing the page drags by (page.go, IsWindow).
 	r.HandleFunc("/wails/runtime.js", webui.ServeWailsRuntime).Methods("GET")
 	r.HandleFunc("/wails/custom.js", webui.ServeWailsCustomJS).Methods("GET", "HEAD")
-	return s.tunnelGate(s.lanGate(s.hostGuard(originGuard(s.authGate(r)))))
+	return s.tunnelGate(s.lanGate(s.hostGuard(s.originGuard(s.authGate(r)))))
 }
 
 // mintToken returns a fresh random control-API token.
@@ -487,11 +515,16 @@ func (s *Server) hostGuard(next http.Handler) http.Handler {
 // its own, so every module script, fetch and socket it opens says "null". The
 // child forwards those only for a preview's secret (server/preview.go), so
 // what this admits is the previewed app talking to itself.
-func originGuard(next http.Handler) http.Handler {
+//
+// The other is GET /api/version from this server itself at another of its
+// LAN hosts (ownOrigin): a page served at one of its addresses asking whether
+// its device reaches the server's .local name (handleVersion). What that
+// route answers is public already.
+func (s *Server) originGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if o := r.Header.Get("Origin"); o != "" && (o != "null" || !isPreviewPath(r.URL.Path)) {
 			u, err := url.Parse(o)
-			if err != nil || u.Host != r.Host {
+			if err != nil || (u.Host != r.Host && (!isVersionRead(r) || !s.ownOrigin(u))) {
 				http.Error(w, "cross-origin request rejected", http.StatusForbidden)
 				return
 			}
@@ -580,13 +613,20 @@ func (s *Server) status() statusResponse {
 // rendezvous bootstrap checks it before it loads the page. GET /api/version.
 // It says whether the server pairs devices, and names the machine once it has
 // an identity, which it never makes to answer.
-func (s *Server) handleVersion(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) handleVersion(w http.ResponseWriter, r *http.Request) {
+	if o := r.Header.Get("Origin"); o != "" {
+		if u, err := url.Parse(o); err == nil && u.Host != r.Host && s.ownOrigin(u) {
+			w.Header().Set("Access-Control-Allow-Origin", o)
+			w.Header().Add("Vary", "Origin")
+		}
+	}
 	var id string
 	if s.devices != nil {
 		id, _ = s.machineID(false)
 	}
 	writeJSON(w, http.StatusOK, versionResponse{
 		Pairing:              s.devices != nil,
+		PairingPassword:      s.passwordSet(),
 		MachineID:            id,
 		Version:              core.Version,
 		ProtocolVersion:      tunnel.RendezvousProtocolVersion,

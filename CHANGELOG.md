@@ -6,6 +6,10 @@ the current release). The project follows semantic versioning.
 
 ## [Unreleased]
 
+- Paired phones move to this computer's .local name, surviving IP changes
+- Devices can pair by typing a password you set on this computer
+- LAN access can let devices in without pairing, after a warning
+- Change server lists Juggler servers on your Tailscale network
 - Fixed very large conversations taking minutes to open
 - Fixed long conversations stalling the agent and leaving viewers stuck on "Receiving"
 - Compacting no longer copies the conversation's whole history again each time
@@ -13,6 +17,7 @@ the current release). The project follows semantic versioning.
 - Warns when a conversation grows very large, and offers a hand-off
 - Remote viewers get Download for files, in place of Open and Reveal
 - First-run setup spots Ollama or LM Studio and says what's left to start them
+- Connectivity shows ways in, new devices and who can connect at a glance
 - Fixed a failed bin or delete hiding a conversation that still exists
 - Quiet transcript mode folds each turn's work away, leaving messages and answers
 - Soundtrack: hear your agents working as ambient sound; turn it on from the bell

@@ -51,8 +51,16 @@ body {
     flex-shrink: 0;
 }
 
-/* Nothing to say takes no room. */
-.ms-banner-slot:empty {
+/* The banner says each thing in its own block — the open door's warning band
+   first (ms-door-slot), then any notice — and nothing to say takes no room. */
+.ms-banner-slot {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+}
+
+.ms-banner-slot:not(:has(> :not(:empty))),
+.ms-door-slot:empty {
     display: none;
 }
 
@@ -554,56 +562,11 @@ body {
     font-size: var(--font-size-sm);
 }
 
-/* The machine's ways in (a viewer on this machine only): LAN access and each
-   tunnel mode, a card each, as a session's Settings → Connectivity draws them
-   (css/components/connectivity.css has their cards and checkboxes). The two
-   wrappers are looked through, so every row is the section's gap from the
-   next. A row is a grid, so its error line and address cards span it under
-   its title and controls. The controls column fits a button and checkbox at
-   their own width, but never more than 40% of the row: a mode that cannot
-   start says why there, and that reason (an install line with a URL) wraps
-   inside the column rather than squeezing the title to a word a line. */
+/* The Connectivity view (css/components/connectivity.css draws it) and the
+   devices asking to connect over it, at the section's gap. */
 
-.ms-exposure-way:not([hidden]) {
-    display: contents;
-}
-
-.ms-exposure-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) fit-content(40%);
-    align-items: start;
-    gap: var(--space-12) var(--space-16);
-    padding: var(--space-12) var(--space-16);
-    border: 1px solid var(--border-color);
-    border-radius: var(--radius-lg);
-    background: var(--bg-secondary);
-}
-
-.ms-exposure-info {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-4);
-    min-width: 0;
-    line-height: var(--leading-tight);
-}
-
-.ms-exposure-title {
-    font-weight: var(--font-weight-medium);
-}
-
-.ms-exposure-controls {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: var(--space-8);
-}
-
-.ms-exposure-controls .connectivity-launch {
-    align-self: flex-end;
-}
-
-.ms-exposure-controls .connectivity-note {
-    overflow-wrap: anywhere;
+.ms-exposure-view:empty {
+    display: none;
 }
 
 /* Notices. The relaunch's — another build installed in the server's place —
@@ -869,16 +832,5 @@ body {
 
     .ms-header-slot {
         padding-left: var(--space-12);
-    }
-
-    .ms-exposure-row {
-        grid-template-columns: minmax(0, 1fr);
-        padding: var(--space-12);
-    }
-
-    .ms-exposure-controls,
-    .ms-exposure-controls .connectivity-launch {
-        align-items: flex-start;
-        align-self: flex-start;
     }
 }

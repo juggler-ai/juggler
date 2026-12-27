@@ -165,13 +165,16 @@ func deviceCookieName(id string) string {
 }
 
 // pendingCode is a pairing code not yet redeemed: until when, where its device
-// goes next, and who minted it (the credential, "" for this machine, and its
-// name), whom the device it pairs is added by.
+// goes next, who minted it (the credential, "" for this machine, and its
+// name), whom the device it pairs is added by, and how that device is paired
+// (pairedBy: pairedByCode, or pairedByRequest for a code an approved request
+// carries).
 type pendingCode struct {
 	expires     time.Time
 	next        string
 	addedBy     string
 	addedByName string
+	pairedBy    string
 }
 
 // rateWindow admits limit hits per key in any span.
@@ -204,6 +207,13 @@ func (w *rateWindow) recent(key string, now time.Time) []time.Time {
 // room is whether key may hit again now.
 func (w *rateWindow) room(key string, now time.Time) bool {
 	return len(w.recent(key, now)) < w.limit
+}
+
+// unhit takes key's latest hit back.
+func (w *rateWindow) unhit(key string) {
+	if hits := w.hits[key]; len(hits) > 0 {
+		w.hits[key] = hits[:len(hits)-1]
+	}
 }
 
 // hit counts a hit for key now.
@@ -387,16 +397,18 @@ type pairingLink struct {
 	QR        string `json:"qr,omitempty"`
 	Via       string `json:"via"`
 	Interface string `json:"interface,omitempty"`
+	// Name is whether URL is at the server's .local name, which leads.
+	Name bool `json:"name,omitempty"`
 }
 
 // pairingLinks is every address another device reaches the pairing page for
-// code at: each LAN address while LAN access is on, then the running tunnel's
-// link.
+// code at: while LAN access is on, the server's .local name once checked and
+// each LAN address, then the running tunnel's link.
 func (s *Server) pairingLinks(code, next string) []pairingLink {
 	links := []pairingLink{}
 	for _, u := range s.lanState("").URLs {
 		l := newPageLink(strings.TrimSuffix(u.URL, "/") + pairPagePath(code, next, false))
-		links = append(links, pairingLink{URL: l.URL, QR: l.QR, Via: ingress.KindLAN, Interface: u.Interface})
+		links = append(links, pairingLink{URL: l.URL, QR: l.QR, Via: ingress.KindLAN, Interface: u.Interface, Name: u.Name})
 	}
 	if t := s.tunnel.Load(); t != nil {
 		if info := t.info.Load(); info != nil {
@@ -438,11 +450,11 @@ func (s *Server) handleMintPairing(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, errNoIdentity)
 		return
 	}
-	pc := pendingCode{next: localPath(req.Next)}
+	pc := pendingCode{next: localPath(req.Next), pairedBy: pairedByCode}
 	remote := s.callerKind(r) != ""
 	if remote {
 		caller, ok := remoteauth.CallerOf(r)
-		if !ok || caller.Principal.Kind != remoteauth.Owner {
+		if !ok || !mayPair(caller) {
 			writeMessageError(w, http.StatusForbidden, msg.New("Only this computer, or a device paired with it, can pair another device."))
 			return
 		}
@@ -498,8 +510,10 @@ type pairResponse struct {
 
 // handlePair redeems a pairing code, pairing the caller as a new device.
 // POST /api/pair {"code": "K7QM-2XPA", "name": optional}, open to anyone the
-// guards let through. Every try counts against redeemsPerAddress a minute from
-// its address and redeemsOverall from all, a right one included. A code is
+// guards let through; or, with the pairing password, {"exchange": …,
+// "confirmP": …, "name": optional, "next": optional} (password.go), which no
+// limit here counts. Every try counts against redeemsPerAddress a minute from
+// its caller (pairingKey) and redeemsOverall from all, a right one included. A code is
 // spent by its first redemption. The device is named as asked, or for what
 // its User-Agent says it is. The credential goes into a cookie (HttpOnly,
 // SameSite=Lax, for the base path, Secure over https) and, asked with
@@ -510,26 +524,47 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, errNoIdentity)
 		return
 	}
-	now := s.clock()
-	p := s.pairingState()
-	if from, _ := callerAddr(r); !p.tryRedeem(from, now) {
-		m := msg.New("Too many tries. Wait a minute, then try again.")
-		writeJSON(w, http.StatusTooManyRequests, errorBody{Error: tooManyTriesError, Message: &m})
-		return
-	}
 	var req struct {
 		Code string `json:"code"`
 		Name string `json:"name"`
+		// Exchange and ConfirmP redeem a password exchange (password.go) in
+		// place of a code, going on to Next.
+		Exchange string `json:"exchange"`
+		ConfirmP []byte `json:"confirmP"`
+		Next     string `json:"next"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
 		writeMessageError(w, http.StatusBadRequest, msg.New("invalid request body: {error}", "error", err.Error()))
 		return
 	}
-	pc, ok := p.take(normalizeCode(req.Code), now)
-	if !ok {
-		m := msg.New("That code has expired or has been used. Ask for a new one.")
-		writeJSON(w, http.StatusBadRequest, errorBody{Error: badCodeError, Message: &m})
-		return
+	var pc pendingCode
+	if req.Exchange != "" {
+		// The guess was counted when it was made (guessPassword).
+		ok, err := s.redeemPassword(r, req.Exchange, req.ConfirmP)
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, err)
+			return
+		}
+		if !ok {
+			m := msg.New("That password is not right. Check it and try again.")
+			writeJSON(w, http.StatusBadRequest, errorBody{Error: badPasswordError, Message: &m})
+			return
+		}
+		pc = pendingCode{next: localPath(req.Next), pairedBy: pairedByPassword}
+	} else {
+		now := s.clock()
+		p := s.pairingState()
+		if from, _ := callerAddr(r); !p.tryRedeem(pairingKey(from), now) {
+			m := msg.New("Too many tries. Wait a minute, then try again.")
+			writeJSON(w, http.StatusTooManyRequests, errorBody{Error: tooManyTriesError, Message: &m})
+			return
+		}
+		var ok bool
+		if pc, ok = p.take(normalizeCode(req.Code), now); !ok {
+			m := msg.New("That code has expired or has been used. Ask for a new one.")
+			writeJSON(w, http.StatusBadRequest, errorBody{Error: badCodeError, Message: &m})
+			return
+		}
 	}
 	id, err := s.machineID(true)
 	if err == nil && id == "" {
@@ -545,7 +580,10 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		name = deviceNameFromUA(ua)
 	}
-	rec, cred, err := s.devices.add(name, ua, pc.addedBy, pc.addedByName)
+	rec, cred, err := s.devices.add(newDevice{
+		Name: name, UserAgent: ua, AddedBy: pc.addedBy, AddedByName: pc.addedByName, PairedBy: pc.pairedBy, Host: r.Host,
+		KeepsCredential: r.Header.Get(returnCredentialHeader) == "1",
+	})
 	if err != nil {
 		jlog.Error("[machineserver] pairing a device: %v", err)
 		writeError(w, http.StatusInternalServerError, err)
@@ -691,7 +729,10 @@ func (c deviceChecker) Check(r *http.Request) (remoteauth.Caller, bool, error) {
 		return remoteauth.Caller{}, ok, err
 	}
 	_, shown := callerAddr(r)
-	s.devices.seen(rec.ID, s.callerKind(r), shown)
+	s.devices.seen(rec.ID, deviceUse{
+		Via: s.callerKind(r), Addr: shown, Host: r.Host,
+		Bearer: strings.HasPrefix(r.Header.Get("Authorization"), "Bearer "+deviceCredentialPrefix),
+	})
 	owner, err := s.devices.ownerID()
 	if err != nil {
 		return remoteauth.Caller{}, false, err
@@ -728,13 +769,22 @@ type deviceView struct {
 	ExpiresAt   time.Time  `json:"expiresAt"`
 	AddedBy     string     `json:"addedBy,omitempty"`
 	AddedByName string     `json:"addedByName,omitempty"`
+	// PairedBy is how it was paired, "" for before that was kept; Hosts the
+	// hosts it has been used at; Stranded whether every one of them is an
+	// address this machine no longer has (deviceStore.stranded), which
+	// ExpiresAt then reflects.
+	PairedBy string   `json:"pairedBy,omitempty"`
+	Hosts    []string `json:"hosts,omitempty"`
+	Stranded bool     `json:"stranded,omitempty"`
 }
 
-func viewOfDevice(rec deviceRecord) deviceView {
+// view is rec as the list shows it.
+func (d *deviceStore) view(rec deviceRecord) deviceView {
 	v := deviceView{
 		ID: rec.ID, Name: rec.Name, CreatedAt: rec.CreatedAt,
-		LastSeenVia: rec.LastSeenVia, LastAddr: rec.LastAddr, ExpiresAt: rec.expiresAt(),
+		LastSeenVia: rec.LastSeenVia, LastAddr: rec.LastAddr, ExpiresAt: d.expiresAt(rec),
 		AddedBy: rec.AddedBy, AddedByName: rec.AddedByName,
+		PairedBy: rec.PairedBy, Hosts: rec.Hosts, Stranded: d.stranded(rec),
 	}
 	if !rec.LastSeenAt.IsZero() {
 		v.LastSeenAt = &rec.LastSeenAt
@@ -753,7 +803,7 @@ func (s *Server) handleListDevices(w http.ResponseWriter, _ *http.Request) {
 	resp := devicesResponse{Devices: []deviceView{}}
 	if s.devices != nil {
 		for _, rec := range s.devices.list() {
-			resp.Devices = append(resp.Devices, viewOfDevice(rec))
+			resp.Devices = append(resp.Devices, s.devices.view(rec))
 		}
 	}
 	writeJSON(w, http.StatusOK, resp)
@@ -796,13 +846,13 @@ func (s *Server) handleAddDevice(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, errNoIdentity)
 		return
 	}
-	rec, cred, err := s.devices.add(name, r.Header.Get("User-Agent"), "", "")
+	rec, cred, err := s.devices.add(newDevice{Name: name, UserAgent: r.Header.Get("User-Agent"), PairedBy: pairedByAdded})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusCreated, addedDeviceResponse{Device: viewOfDevice(rec), Credential: cred})
+	writeJSON(w, http.StatusCreated, addedDeviceResponse{Device: s.devices.view(rec), Credential: cred})
 }
 
 // noSuchDevice answers a request naming a device not paired.
@@ -845,9 +895,19 @@ func (s *Server) handleRemoveDevice(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// handleRemoveAllDevices unpairs every device. DELETE /api/server/devices;
-// this machine only (localOnly).
-func (s *Server) handleRemoveAllDevices(w http.ResponseWriter, _ *http.Request) {
+// handleRemoveAllDevices unpairs every device, or with ?stranded=1 every
+// stranded one (Remove stranded devices). DELETE /api/server/devices; this
+// machine only (localOnly).
+func (s *Server) handleRemoveAllDevices(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("stranded") == "1" {
+		n := 0
+		if s.devices != nil {
+			n = s.unpair(s.devices.stranded)
+		}
+		jlog.Info("[machineserver] removed every stranded device (%d)", n)
+		writeJSON(w, http.StatusOK, map[string]int{"removed": n})
+		return
+	}
 	n := s.unpair(func(deviceRecord) bool { return true })
 	jlog.Info("[machineserver] removed every paired device (%d)", n)
 	writeJSON(w, http.StatusOK, map[string]int{"removed": n})

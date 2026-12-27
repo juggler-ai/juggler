@@ -41,10 +41,14 @@ type lanAddress struct {
 }
 
 // lanAddresses returns the reachable addresses of this machine's active
-// non-loopback interfaces. Global and unique-local unicast addresses count;
-// loopback, link-local (which needs a zone to be usable) and multicast do not.
-// IPv4 comes first, so the most broadly reachable URL leads.
-func lanAddresses() []lanAddress {
+// non-loopback interfaces (listLANAddresses).
+func lanAddresses() []lanAddress { return listLANAddresses() }
+
+// interfaceLANAddresses reads the interfaces for lanAddresses. Global and
+// unique-local unicast addresses count; loopback, link-local (which needs a
+// zone to be usable) and multicast do not. IPv4 comes first, so the most
+// broadly reachable URL leads.
+func interfaceLANAddresses() []lanAddress {
 	var v4, v6 []lanAddress
 	ifaces, err := net.Interfaces()
 	if err != nil {
@@ -80,10 +84,13 @@ func lanAddresses() []lanAddress {
 	return append(v4, v6...)
 }
 
-// lanURL is one address another device reaches this server at.
+// lanURL is one address another device reaches this server at: its .local
+// name (Name, the first when there is one), or one of its addresses on an
+// interface.
 type lanURL struct {
 	URL       string `json:"url"`
 	Interface string `json:"interface"`
+	Name      bool   `json:"name,omitempty"`
 	// QR is the URL as a QR code, in SVG (qrsvg), for a phone to scan.
 	QR string `json:"qr,omitempty"`
 	// Session is the session the caller asked about, at this address.
@@ -129,14 +136,23 @@ func (s *Server) askedSession(r *http.Request) string {
 // other computers can find it only while they can, and says why not when
 // they cannot.
 type lanResponse struct {
-	Enabled      bool             `json:"enabled"`
-	URLs         []lanURL         `json:"urls"`
+	Enabled bool     `json:"enabled"`
+	URLs    []lanURL `json:"urls"`
+	// Host is the .local name the server is shown at, once checked (lanHost),
+	// which leads URLs.
+	Host         string           `json:"host,omitempty"`
 	Announced    bool             `json:"announced"`
 	NotAnnounced *lanNotAnnounced `json:"notAnnounced,omitempty"`
 	Firewall     *lanFirewall     `json:"firewall,omitempty"`
 	// Findable is whether the server is also findable through the registered
 	// LAN announcer (lan_announcer.go), absent in a build that has none.
 	Findable *findableView `json:"findable,omitempty"`
+	// Open is LAN access open to anyone on this network (open_door.go);
+	// Networks the subnets it lets callers in from, and OpenCallers those
+	// it has let in since it opened.
+	Open        bool             `json:"open,omitempty"`
+	Networks    []string         `json:"networks,omitempty"`
+	OpenCallers []openCallerView `json:"openCallers,omitempty"`
 }
 
 // lanFirewall is what a host firewall must let in for LAN access to work,
@@ -187,10 +203,19 @@ type lanAdvert interface {
 // advertState is the announcement while LAN access is on: the running one
 // (ad), or none when it could not start, and what was last found of it —
 // whether its last announcement left (a nil err), or why it could not start.
+// It answers for host, the claim-th name (lan_name.go), from the addresses
+// addrs it started with; verified is the name checked to lead here. done is
+// closed once it stops.
 type advertState struct {
-	name string
-	ad   lanAdvert
-	last atomic.Pointer[announceResult]
+	name     string
+	host     string
+	claim    int
+	addrs    []lanAddress
+	ad       lanAdvert
+	last     atomic.Pointer[announceResult]
+	verified atomic.Bool
+	done     chan struct{}
+	stopOnce sync.Once
 }
 
 // announceResult is what one announcement, or one try to start them, found:
@@ -200,9 +225,14 @@ type announceResult struct {
 }
 
 func (st *advertState) stop() {
-	if st.ad != nil {
-		st.ad.Stop()
-	}
+	st.stopOnce.Do(func() {
+		if st.done != nil {
+			close(st.done)
+		}
+		if st.ad != nil {
+			st.ad.Stop()
+		}
+	})
 }
 
 // responsibleApp is the app macOS asks the user to let onto the local network
@@ -346,6 +376,10 @@ func (s *Server) lanState(sessionPath string) lanResponse {
 		return resp
 	}
 	resp.Announced, resp.NotAnnounced = s.announcement()
+	resp.Networks = s.doorNetworks()
+	if resp.Open = s.doorOpen(); resp.Open {
+		resp.OpenCallers = s.openCallers()
+	}
 	_, port, err := net.SplitHostPort(s.addr)
 	if err != nil {
 		return resp
@@ -353,13 +387,19 @@ func (s *Server) lanState(sessionPath string) lanResponse {
 	if n, err := strconv.Atoi(port); err == nil && firewallOS == "linux" {
 		resp.Firewall = &lanFirewall{Port: n}
 	}
-	for _, a := range lanAddresses() {
-		root := newPageLink(lanRootURL(a.ip, port))
-		u := lanURL{URL: root.URL, Interface: a.iface, QR: root.QR}
+	add := func(host, iface string) {
+		root := newPageLink(lanRootURL(host, port))
+		u := lanURL{URL: root.URL, Interface: iface, QR: root.QR, Name: iface == ""}
 		if sessionPath != "" {
 			u.Session = newPageLink(strings.TrimSuffix(root.URL, "/") + sessionPath)
 		}
 		resp.URLs = append(resp.URLs, u)
+	}
+	if resp.Host = s.lanHost(); resp.Host != "" {
+		add(resp.Host, "")
+	}
+	for _, a := range lanAddresses() {
+		add(a.ip, a.iface)
 	}
 	return resp
 }
@@ -367,7 +407,11 @@ func (s *Server) lanState(sessionPath string) lanResponse {
 // setLAN switches LAN access, saying where to connect from once it is on, and
 // announces the server on the network for exactly as long as it is, as does
 // the LAN announcer while the server is findable (syncLANAnnouncer).
+// Switching it off shuts the open door (setDoor).
 func (s *Server) setLAN(on bool) {
+	if !on {
+		s.setDoor(false)
+	}
 	if s.lan.Swap(on) == on {
 		return
 	}
@@ -387,8 +431,8 @@ func (s *Server) setLAN(on bool) {
 
 // advertiseLAN is what Serve announces a server with (Server.advertise). A
 // seam: the package's tests announce nothing on a real network.
-var advertiseLAN = func(name string, port int, version string) (lanAdvert, error) {
-	ad, err := lanfind.Advertise(name, port, version)
+var advertiseLAN = func(spec lanfind.Spec) (lanAdvert, error) {
+	ad, err := lanfind.Advertise(spec)
 	if err != nil {
 		return nil, err
 	}
@@ -401,6 +445,10 @@ var advertiseLAN = func(name string, port int, version string) (lanAdvert, error
 // did not leave (no multicast on this network, the OS refusing it) changes
 // nothing else: the server is reachable by its address all the same, and the
 // next read of LAN access tries again (announcement).
+//
+// It answers for the server's .local name too (lan_name.go), which, on a
+// server that checks it (lookupName), it checks in the background once it is
+// announced, and keeps current while LAN access stays on (watchAddresses).
 //
 // LAN access switched off while the announcement starts is caught by the
 // check after it is published: whichever of the two runs second stops it.
@@ -416,8 +464,10 @@ func (s *Server) startAdvertising() {
 	if err != nil {
 		return
 	}
-	st := &advertState{name: lanfind.MachineName()}
-	st.ad, err = s.advertise(st.name, port, core.Version)
+	st := &advertState{name: lanfind.MachineName(), addrs: lanAddresses(), done: make(chan struct{})}
+	st.host, st.claim = s.claimedHost(st.name)
+	machine, _ := s.machineID(false)
+	st.ad, err = s.advertise(lanfind.Spec{Name: st.name, Host: st.host, Port: port, Version: core.Version, MachineID: machine})
 	if err != nil {
 		st.ad = nil
 		st.last.Store(&announceResult{err: err})
@@ -439,6 +489,10 @@ func (s *Server) startAdvertising() {
 		return
 	}
 	s.announce(st)
+	if s.lookupName != nil {
+		checkInBackground(func() { s.checkName(st) })
+		go s.watchAddresses(st)
+	}
 }
 
 // stopAdvertising ends the server's announcement, if one is running.
@@ -471,8 +525,9 @@ func (s *Server) handleGetLAN(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleSetLAN switches LAN access, or saves whether the server is findable
-// (setFindable), and answers with the result. PUT /api/server/lan
-// {"enabled": bool, "findable": bool}, either or both, with ?session= as GET
+// (setFindable), or opens or shuts the door to anyone on this network
+// (setDoor), and answers with the result. PUT /api/server/lan
+// {"enabled": bool, "findable": bool, "open": bool}, any of them, with ?session= as GET
 // has it; this machine only (localOnly). Switching it on asks macOS for the
 // local network first (requestLocalNetwork), so a prompt the user has yet to
 // answer comes up now, while they are looking, even should the announcement
@@ -481,8 +536,9 @@ func (s *Server) handleSetLAN(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Enabled  *bool `json:"enabled"`
 		Findable *bool `json:"findable"`
+		Open     *bool `json:"open"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&req); err != nil || (req.Enabled == nil && req.Findable == nil) {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&req); err != nil || (req.Enabled == nil && req.Findable == nil && req.Open == nil) {
 		writeMessageError(w, http.StatusBadRequest, msg.New("say whether LAN access is on: enabled, true or false"))
 		return
 	}
@@ -501,6 +557,13 @@ func (s *Server) handleSetLAN(w http.ResponseWriter, r *http.Request) {
 			requestLocalNetwork()
 		}
 		s.setLAN(*req.Enabled)
+	}
+	// Switching LAN access off has shut the door already, whatever open says.
+	if req.Open != nil && (req.Enabled == nil || *req.Enabled) {
+		if *req.Open && !s.lan.Load() {
+			requestLocalNetwork()
+		}
+		s.setDoor(*req.Open)
 	}
 	writeJSON(w, http.StatusOK, s.lanState(s.askedSession(r)))
 }

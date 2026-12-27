@@ -32,8 +32,24 @@ const deviceCredentialPrefix = "jdv1_"
 // removed. A constant, not a setting: the list shows each device's date.
 const deviceUnusedLimit = 180 * 24 * time.Hour
 
+// strandedUnusedLimit is how long a stranded device (deviceStore.stranded)
+// may go unused before it is removed: not at once, as a router often hands an
+// address back, but long before deviceUnusedLimit.
+const strandedUnusedLimit = 30 * 24 * time.Hour
+
 // deviceSeenEvery is how often a device's use is written down at most.
 const deviceSeenEvery = time.Hour
+
+// deviceHostsLimit is how many hosts a device's record keeps, the latest.
+const deviceHostsLimit = 8
+
+// How a device came to be paired (deviceRecord.PairedBy).
+const (
+	pairedByCode     = "code"
+	pairedByRequest  = "request"
+	pairedByAdded    = "added"
+	pairedByPassword = "password"
+)
 
 // deviceRecord is one paired device as devices.json keeps it. The credential
 // itself is never kept: only the SHA-256 of its secret, which is random, so
@@ -53,6 +69,18 @@ type deviceRecord struct {
 	// AddedByName what that device was called then, kept once it is removed.
 	AddedBy     string `json:"addedBy,omitempty"`
 	AddedByName string `json:"addedByName,omitempty"`
+	// PairedBy is how it was paired (pairedByCode and the rest), "" for one
+	// paired before that was kept.
+	PairedBy string `json:"pairedBy,omitempty"`
+	// Hosts are the hosts (hostKey) its credential has been used at, the
+	// latest deviceHostsLimit: a browser's cookie is for one host alone, so
+	// these are where it can still be sent from.
+	Hosts []string `json:"hosts,omitempty"`
+	// KeepsCredential is a device that keeps its credential itself and sends
+	// it as a Bearer one (the desktop app, the P2P bootstrap): it was asked
+	// for back when it paired, or has been sent so. Such a device can send it
+	// to whatever address this machine has, so it never strands.
+	KeepsCredential bool `json:"keepsCredential,omitempty"`
 }
 
 // lastUsed is when the device was last used, or paired if never since.
@@ -63,8 +91,15 @@ func (d deviceRecord) lastUsed() time.Time {
 	return d.CreatedAt
 }
 
-// expiresAt is when the device is removed unless it is used before.
+// expiresAt is when the device is removed unless it is used before, if it
+// is not stranded (deviceStore.expiresAt).
 func (d deviceRecord) expiresAt() time.Time { return d.lastUsed().Add(deviceUnusedLimit) }
+
+// hostKey is a Host header's host as a device's record keeps it: lower case,
+// without its port or an IPv6 literal's brackets.
+func hostKey(host string) string {
+	return strings.ToLower(strings.Trim(addrHost(host), "[]"))
+}
 
 // devicesFile is devices.json.
 type devicesFile struct {
@@ -81,6 +116,9 @@ type devicesFile struct {
 type deviceStore struct {
 	path string
 	now  func() time.Time
+	// hostGone is whether a host (hostKey) is an address this machine no
+	// longer has (Server.hostGone); nil strands no device.
+	hostGone func(host string) bool
 
 	// lock is held, by a send, around every read and change of what follows.
 	lock   chan struct{}
@@ -139,12 +177,39 @@ func (d *deviceStore) load() error {
 	return nil
 }
 
-// prune drops every device unused for deviceUnusedLimit, and reports whether
-// it dropped any. Called with the lock held.
+// stranded is whether rec can no longer be used here: it has hosts, and
+// every one is gone (hostGone). A browser's cookie is sent to the host it was
+// set for alone, so a device paired at an address this machine has lost has
+// no way to send it. One whose hosts are not known, that has used a name, or
+// that keeps its credential itself (KeepsCredential), never strands.
+func (d *deviceStore) stranded(rec deviceRecord) bool {
+	if d.hostGone == nil || rec.KeepsCredential || len(rec.Hosts) == 0 {
+		return false
+	}
+	for _, h := range rec.Hosts {
+		if !d.hostGone(h) {
+			return false
+		}
+	}
+	return true
+}
+
+// expiresAt is when rec is removed unless it is used before:
+// strandedUnusedLimit after its last use while it is stranded, else
+// deviceUnusedLimit.
+func (d *deviceStore) expiresAt(rec deviceRecord) time.Time {
+	if d.stranded(rec) {
+		return rec.lastUsed().Add(strandedUnusedLimit)
+	}
+	return rec.expiresAt()
+}
+
+// prune drops every device past expiresAt, and reports whether it dropped
+// any. Called with the lock held.
 func (d *deviceStore) prune() bool {
 	now := d.now()
 	before := len(d.file.Devices)
-	d.file.Devices = slices.DeleteFunc(d.file.Devices, func(r deviceRecord) bool { return !now.Before(r.expiresAt()) })
+	d.file.Devices = slices.DeleteFunc(d.file.Devices, func(r deviceRecord) bool { return !now.Before(d.expiresAt(r)) })
 	return len(d.file.Devices) != before
 }
 
@@ -210,11 +275,18 @@ func (d *deviceStore) ownerID() (string, error) {
 	return d.file.OwnerID, nil
 }
 
-// add pairs a new device named name, as it said it was (userAgent), added by
-// the device addedBy ("" for this machine) called addedByName, and returns its
-// record and the credential that proves it — the one time the credential
-// exists outside the device.
-func (d *deviceStore) add(name, userAgent, addedBy, addedByName string) (deviceRecord, string, error) {
+// newDevice is a device to pair: its Name, what it said it was (UserAgent),
+// the device that AddedBy it ("" for this machine) and that one's
+// AddedByName, how it is PairedBy, the Host it pairs at ("" for none, such as
+// a script's), and whether it KeepsCredential itself.
+type newDevice struct {
+	Name, UserAgent, AddedBy, AddedByName, PairedBy, Host string
+	KeepsCredential                                       bool
+}
+
+// add pairs nd, and returns its record and the credential that proves it —
+// the one time the credential exists outside the device.
+func (d *deviceStore) add(nd newDevice) (deviceRecord, string, error) {
 	defer d.hold()()
 	if err := d.load(); err != nil {
 		return deviceRecord{}, "", err
@@ -229,12 +301,18 @@ func (d *deviceStore) add(name, userAgent, addedBy, addedByName string) (deviceR
 	secret := base64.RawURLEncoding.EncodeToString(secretBytes)
 	rec := deviceRecord{
 		ID:          randomHex(8),
-		Name:        name,
+		Name:        nd.Name,
 		SecretHash:  hashSecret(secret),
 		CreatedAt:   d.now(),
-		UserAgent:   userAgent,
-		AddedBy:     addedBy,
-		AddedByName: addedByName,
+		UserAgent:   nd.UserAgent,
+		AddedBy:     nd.AddedBy,
+		AddedByName: nd.AddedByName,
+		PairedBy:    nd.PairedBy,
+
+		KeepsCredential: nd.KeepsCredential,
+	}
+	if h := hostKey(nd.Host); h != "" {
+		rec.Hosts = []string{h}
 	}
 	d.file.Devices = append(d.file.Devices, rec)
 	if err := d.write(); err != nil {
@@ -268,7 +346,7 @@ func (d *deviceStore) check(cred string) (deviceRecord, bool, error) {
 		if rec.ID != id {
 			continue
 		}
-		if subtle.ConstantTimeCompare([]byte(rec.SecretHash), []byte(want)) != 1 || !d.now().Before(rec.expiresAt()) {
+		if subtle.ConstantTimeCompare([]byte(rec.SecretHash), []byte(want)) != 1 || !d.now().Before(d.expiresAt(rec)) {
 			return deviceRecord{}, false, errUnknownDevice
 		}
 		return rec, true, nil
@@ -276,10 +354,19 @@ func (d *deviceStore) check(cred string) (deviceRecord, bool, error) {
 	return deviceRecord{}, false, errUnknownDevice
 }
 
-// seen records that device id was used just now, over via from addr, written
-// down at most every deviceSeenEvery. A failure to write is logged: it costs
-// only the date in the list.
-func (d *deviceStore) seen(id, via, addr string) {
+// deviceUse is one use of a device's credential: over Via (an ingress kind)
+// from Addr, at Host (a Host header's, "" for none), sent as a Bearer one or
+// not.
+type deviceUse struct {
+	Via, Addr, Host string
+	Bearer          bool
+}
+
+// seen records that device id was used just now, as use says, written down at
+// most every deviceSeenEvery unless it came another way, to a host not yet
+// recorded, or as a Bearer credential for the first time. A failure to write
+// is logged: it costs only the date in the list.
+func (d *deviceStore) seen(id string, use deviceUse) {
 	defer d.hold()()
 	if d.load() != nil {
 		return
@@ -290,10 +377,20 @@ func (d *deviceStore) seen(id, via, addr string) {
 		if rec.ID != id {
 			continue
 		}
-		if now.Sub(rec.LastSeenAt) < deviceSeenEvery && rec.LastSeenVia == via && rec.LastAddr == addr {
+		h := hostKey(use.Host)
+		newHost := h != "" && !slices.Contains(rec.Hosts, h)
+		keeps := use.Bearer && !rec.KeepsCredential
+		if now.Sub(rec.LastSeenAt) < deviceSeenEvery && rec.LastSeenVia == use.Via && rec.LastAddr == use.Addr && !newHost && !keeps {
 			return
 		}
-		rec.LastSeenAt, rec.LastSeenVia, rec.LastAddr = now, via, addr
+		rec.LastSeenAt, rec.LastSeenVia, rec.LastAddr = now, use.Via, use.Addr
+		rec.KeepsCredential = rec.KeepsCredential || use.Bearer
+		if newHost {
+			rec.Hosts = append(rec.Hosts, h)
+			if len(rec.Hosts) > deviceHostsLimit {
+				rec.Hosts = slices.Clone(rec.Hosts[len(rec.Hosts)-deviceHostsLimit:])
+			}
+		}
 		if err := d.write(); err != nil {
 			jlog.Error("[machineserver] recording a device's use: %v", err)
 		}

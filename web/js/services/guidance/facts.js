@@ -31,6 +31,9 @@ const FACTS = Object.freeze({
   // megabytes, from the docSizeMB the worker records on a save (only from a
   // few megabytes up; absent below).
   'conversation-size-mb': 'conversation id → saved document size, whole MB',
+  // Key: 'machine'. Value: whether the machine server has a pairing password
+  // set, as Settings → Connectivity last read it on this machine.
+  'pairing-password': "'machine' → a pairing password is set",
 });
 
 /** Fired on `window` when a fact is reported. */

@@ -62,14 +62,19 @@ Without it the server accepts connections from this machine only. LAN access is
 off whenever the server starts, unless `--lan` or the saved
 `connectivity.lanOnLaunch` in `~/.juggler/settings.json` turns it on, and
 `juggler server lan on|off` switches it while it runs. Each device pairs once
-before it can use the server, one of two ways:
+before it can use the server, one of three ways:
 
+- **It types the pairing password**, once you have set one with `juggler
+  server password set` (`--generate` makes up four random words). The
+  pairing page asks for it first, and the desktop app asks for it too. Wrong
+  guesses are limited, and after 100 that paired nothing, password pairing
+  pauses until `juggler server password resume`.
 - **It asks to connect.** A browser's pairing page has **Ask to connect**, and
   the desktop app asks by itself. The device then shows a two-digit number,
   and the server's log names the request. Run `juggler server approve
   <number>` with the number the device shows (`juggler server requests` lists
-  who is asking), or type it under Who can connect on any device already
-  paired with the server. Once one device is paired, the rest can be let in
+  who is asking), or type it where its request shows at the top of
+  Connectivity on any device already paired with the server. Once one device is paired, the rest can be let in
   from it, with no terminal.
 - **It uses a code.** `juggler server pair` prints a one-time code, good for
   five minutes, with the addresses to use it at and a QR code of the first.
@@ -77,7 +82,11 @@ before it can use the server, one of two ways:
 `juggler server devices` lists the paired devices and removes them
 (`juggler server devices add <name>` pairs a script, printing a credential it
 sends as `Authorization: Bearer …`). LAN access is plain HTTP, so turn it on
-only on networks you trust. While LAN access is on,
+only on networks you trust. `juggler server lan open` (which asks you to type
+`open` unless given `--yes`) lets every device on this machine's own network
+in without pairing until LAN access is switched off or the server stops;
+SECURITY.md says what that gives them, and what it cannot tell apart from a
+device on your network. While LAN access is on,
 the server also announces itself on the network (as `_juggler._tcp`, under this
 machine's name), so the desktop app on another computer lists it to connect to.
 
@@ -115,8 +124,8 @@ above), and an address it doesn't recognise as local, such as a public DNS
 name, must be listed under `connectivity.allowedHosts` in its settings. The
 first time the app connects to it, the window asks the server to let this
 computer in and shows a number: run `juggler server approve <number>` on the
-server, or type the number under Who can connect on a device already paired
-with it. A code from `juggler server pair` works too, typed into the box
+server, or type the number where its request shows at the top of
+Connectivity on a device already paired with it. A code from `juggler server pair` works too, typed into the box
 below. The app keeps the pairing from then on.
 
 `juggler-app --url <address>` opens a one-off window onto a server, which the

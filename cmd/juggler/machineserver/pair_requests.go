@@ -13,8 +13,10 @@ import (
 	"io"
 	"math/big"
 	"net/http"
+	"net/netip"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gorilla/mux"
@@ -38,14 +40,18 @@ import (
 // The owner's list, the events stream and the console never show the number:
 // approving must be from what the device shows.
 
-// pairRequestLife is how long a request waits to be answered.
-const pairRequestLife = 5 * time.Minute
+// pairRequestIdle is how long a pending request waits after its requester
+// last polled it: a requester keeps a poll open (pairRequestPollWait) while
+// it waits, so one that has gone frees its place almost at once, and holding
+// a place takes a poll kept open.
+const pairRequestIdle = 45 * time.Second
 
-// pairRequestsPerAddress is how many requests one address may make a minute.
+// pairRequestsPerAddress is how many requests one caller (pairingKey) may make
+// a minute.
 const pairRequestsPerAddress = 5
 
 // pairRequestsWaiting is how many requests may wait at once.
-const pairRequestsWaiting = 8
+const pairRequestsWaiting = 16
 
 // pairRequestPollWait is the longest a poll with ?wait=1 is held open for a
 // pending request before it is answered pending, so a proxy or tunnel between
@@ -73,15 +79,46 @@ const wrongNumberError = "wrong-number"
 // pairRequest is a device asking to connect: who it says it is, where it asked
 // from, and how it is answered. secretKey is the hash of the secret only the
 // requester holds; code is the pairing code minted for it once approved.
-// from is what tells the requester apart (callerAddr's key), addr where it is
-// shown to be.
+// from is what tells the requester apart (pairingKey), addr where it is
+// shown to be. polled is when its requester last asked after it; expires is
+// when an approved one's code ends (endsAt).
 type pairRequest struct {
 	id, secretKey, number string
 	name, from, addr      string
 	via, ua               string
 	next                  string
-	created, expires      time.Time
+	created, polled       time.Time
+	expires               time.Time
 	state, code           string
+}
+
+// endsAt is when the request is dropped: pairRequestIdle after its last poll
+// while it is pending, else when its code ends.
+func (q *pairRequest) endsAt() time.Time {
+	if q.state == requestPending {
+		return q.polled.Add(pairRequestIdle)
+	}
+	return q.expires
+}
+
+// pairingKey is the key a caller's pairing limits are kept under: callerAddr's
+// key, but for an IPv6 address its /64, as one host makes itself as many
+// addresses in its /64 as it likes. An IPv4 address, mapped or not, is a key
+// of its own, as is a data channel's link.
+func pairingKey(key string) string {
+	prefix, addr := "", key
+	if rest, ok := strings.CutPrefix(key, "relay:"); ok {
+		prefix, addr = "relay:", rest
+	}
+	ip, err := netip.ParseAddr(addr)
+	if err != nil {
+		return key
+	}
+	ip = ip.WithZone("").Unmap()
+	if ip.Is4() {
+		return prefix + ip.String()
+	}
+	return prefix + netip.PrefixFrom(ip, 64).Masked().String()
 }
 
 // pairRequestView is a request as the owner sees it: never its number.
@@ -96,18 +133,18 @@ type pairRequestView struct {
 }
 
 func (q *pairRequest) view() pairRequestView {
-	return pairRequestView{ID: q.id, Name: q.name, Addr: q.addr, Via: q.via, UserAgent: q.ua, CreatedAt: q.created, ExpiresAt: q.expires}
+	return pairRequestView{ID: q.id, Name: q.name, Addr: q.addr, Via: q.via, UserAgent: q.ua, CreatedAt: q.created, ExpiresAt: q.endsAt()}
 }
 
 // where is where the request came from, for the log: its address, else what
 // tells it apart.
 func (q *pairRequest) where() string { return cmp.Or(q.addr, q.from) }
 
-// dropExpiredRequests forgets every request past its life. Called with the
-// lock held.
+// dropExpiredRequests forgets every request past its end (endsAt). Called
+// with the lock held.
 func (p *pairingState) dropExpiredRequests(now time.Time) {
 	for id, q := range p.requests {
-		if !now.Before(q.expires) {
+		if !now.Before(q.endsAt()) {
 			delete(p.requests, id)
 			p.requestsChanged()
 		}
@@ -181,8 +218,8 @@ type askedResponse struct {
 
 // handleAskToConnect makes a pairing request for the caller. POST
 // /api/pair/requests {"name": optional, "next": optional}, open to anyone the
-// guards let through. One request waits per address, a newer one replacing
-// it; pairRequestsPerAddress are made a minute from one address, and
+// guards let through. One request waits per caller (pairingKey), a newer one
+// replacing it; pairRequestsPerAddress are made a minute by one, and
 // pairRequestsWaiting wait in all, past which a request is refused rather
 // than one waiting dropped, so a flood cannot push out the one the owner is
 // about to approve.
@@ -205,13 +242,14 @@ func (s *Server) handleAskToConnect(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		name = deviceNameFromUA(ua)
 	}
-	from, addr := callerAddr(r)
+	key, addr := callerAddr(r)
+	from := pairingKey(key)
 	now := s.clock()
 	secret := mintToken()
 	q := &pairRequest{
 		id: mintToken()[:16], secretKey: grantKey(secret),
 		name: name, from: from, addr: addr, via: s.callerKind(r), ua: ua, next: localPath(req.Next),
-		created: now, expires: now.Add(pairRequestLife), state: requestPending,
+		created: now, polled: now, state: requestPending,
 	}
 	p := s.pairingState()
 	status := func() int {
@@ -251,8 +289,8 @@ func (s *Server) handleAskToConnect(w http.ResponseWriter, r *http.Request) {
 		writeMessageError(w, status, msg.New("Too many devices are asking to connect right now. Try again in a few minutes."))
 		return
 	}
-	jlog.Info("📲 %q asks to connect from %s (%s). To let it in, type the number its screen shows in Who can connect (here, or on a paired device), or run: juggler server approve <number>", name, logAddr(r), viaName(q.via))
-	writeJSON(w, http.StatusCreated, askedResponse{ID: q.id, Secret: secret, Number: q.number, ExpiresAt: q.expires})
+	jlog.Info("📲 %q asks to connect from %s (%s). To let it in, type the number its screen shows at the top of Connectivity (here, or on a paired device), or run: juggler server approve <number>", name, logAddr(r), viaName(q.via))
+	writeJSON(w, http.StatusCreated, askedResponse{ID: q.id, Secret: secret, Number: q.number, ExpiresAt: q.endsAt()})
 }
 
 // viaName is how a caller of kind arrived, for the console.
@@ -282,19 +320,24 @@ func noSuchRequest(w http.ResponseWriter) {
 // handlePollRequest says how the caller's request is going. GET
 // /api/pair/requests/{id}, with its secret in requestSecretHeader, open to
 // anyone the guards let through. With ?wait=1, a pending request's answer
-// waits for a change, up to pairRequestPollWait.
+// waits for a change, up to pairRequestPollWait. A poll keeps a pending
+// request waiting, as it begins and as it is answered (pairRequestIdle).
 func (s *Server) handlePollRequest(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	id, secret := mux.Vars(r)["id"], r.Header.Get(requestSecretHeader)
 	p := s.pairingState()
 	read := func() (requestStateResponse, bool) {
 		defer p.hold()()
-		p.dropExpiredRequests(s.clock())
+		now := s.clock()
+		p.dropExpiredRequests(now)
 		q, ok := p.requestFor(id, secret)
 		if !ok {
 			return requestStateResponse{}, false
 		}
-		out := requestStateResponse{State: q.state, ExpiresAt: q.expires}
+		if q.state == requestPending {
+			q.polled = now
+		}
+		out := requestStateResponse{State: q.state, ExpiresAt: q.endsAt()}
 		if q.state == requestApproved {
 			out.Code, out.Next = q.code, q.next
 		}
@@ -349,7 +392,7 @@ func (s *Server) requestOwner(w http.ResponseWriter, r *http.Request) (remoteaut
 		return remoteauth.Caller{}, false, true
 	}
 	caller, ok := remoteauth.CallerOf(r)
-	if !ok || caller.Principal.Kind != remoteauth.Owner {
+	if !ok || !mayPair(caller) {
 		writeMessageError(w, http.StatusForbidden, msg.New("Only this computer, or a device paired with it, can let another device in."))
 		return remoteauth.Caller{}, true, false
 	}
@@ -399,7 +442,7 @@ func (s *Server) handleApproveRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	now := s.clock()
 	p := s.pairingState()
-	pc := pendingCode{expires: now.Add(pairingCodeLife)}
+	pc := pendingCode{expires: now.Add(pairingCodeLife), pairedBy: pairedByRequest}
 	if remote {
 		pc.addedBy, pc.addedByName = caller.Credential.ID, caller.Name()
 	}
@@ -420,7 +463,7 @@ func (s *Server) handleApproveRequest(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if subtle.ConstantTimeCompare([]byte(q.number), []byte(req.Number)) != 1 {
-				q.state = requestDeclined
+				q.state, q.expires = requestDeclined, q.endsAt()
 				p.requestsChanged()
 				jlog.Info("[machineserver] declined %q (%s): the number typed was not the one it shows", q.name, q.where())
 				status, errKey = http.StatusBadRequest, wrongNumberError
@@ -468,7 +511,8 @@ func approverName(caller remoteauth.Caller, remote bool) string {
 	return caller.Name()
 }
 
-// handleDeclineRequest turns a request away. POST
+// handleDeclineRequest turns a request away, or with {"all": true} every
+// request waiting, answering how many ({"declined": n}). POST
 // /api/server/pair-requests/decline {"id": …}, and POST
 // /pair/requests/decline on a paired device's own credential; the owner only.
 func (s *Server) handleDeclineRequest(w http.ResponseWriter, r *http.Request) {
@@ -476,13 +520,34 @@ func (s *Server) handleDeclineRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		ID string `json:"id"`
+		ID  string `json:"id"`
+		All bool   `json:"all"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
 		writeMessageError(w, http.StatusBadRequest, msg.New("invalid request body: {error}", "error", err.Error()))
 		return
 	}
 	p := s.pairingState()
+	if req.All {
+		n := func() int {
+			defer p.hold()()
+			p.dropExpiredRequests(s.clock())
+			n := 0
+			for _, q := range p.requests {
+				if q.state == requestPending {
+					q.state, q.expires = requestDeclined, q.endsAt()
+					n++
+				}
+			}
+			if n > 0 {
+				p.requestsChanged()
+			}
+			return n
+		}()
+		jlog.Info("[machineserver] declined every request to connect (%d)", n)
+		writeJSON(w, http.StatusOK, map[string]int{"declined": n})
+		return
+	}
 	ok := func() bool {
 		defer p.hold()()
 		p.dropExpiredRequests(s.clock())
@@ -490,7 +555,7 @@ func (s *Server) handleDeclineRequest(w http.ResponseWriter, r *http.Request) {
 		if q == nil || q.state != requestPending {
 			return false
 		}
-		q.state = requestDeclined
+		q.state, q.expires = requestDeclined, q.endsAt()
 		p.requestsChanged()
 		return true
 	}()
@@ -519,7 +584,7 @@ func (s *Server) onCredential(handler http.HandlerFunc) http.HandlerFunc {
 // tell none from not its to see), else nil.
 func (s *Server) requestsForEvents(r *http.Request) []pairRequestView {
 	if s.callerKind(r) != "" {
-		if caller, ok := remoteauth.CallerOf(r); !ok || caller.Principal.Kind != remoteauth.Owner {
+		if caller, ok := remoteauth.CallerOf(r); !ok || !mayPair(caller) {
 			return nil
 		}
 	}

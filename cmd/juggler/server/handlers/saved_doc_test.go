@@ -71,9 +71,12 @@ func TestSavedDocIsClosedWhileTheBodyGoesOut(t *testing.T) {
 		return f, err
 	}
 	held := 0
+	// A read reports os.ErrClosed for a closed file on every platform; Stat on
+	// Windows queries the raw handle and fails with "invalid handle" instead.
+	probe := make([]byte, 1)
 	assertClosed := func() {
 		for _, f := range opened {
-			if _, err := f.Stat(); !errors.Is(err, os.ErrClosed) {
+			if _, err := f.ReadAt(probe, 0); !errors.Is(err, os.ErrClosed) {
 				held++
 			}
 		}

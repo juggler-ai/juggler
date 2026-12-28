@@ -238,3 +238,26 @@ func TestUndoReleasesWhatDroppedEntriesKept(t *testing.T) {
 		t.Errorf("after redo output starts %.4q, want %.4q", got, want)
 	}
 }
+
+// An undo restores what its entry deleted as copies, and the entry it pops
+// keeps the originals while a later undo or redo might follow the links through
+// them. Once ClearHistory leaves nothing to undo or redo, they must go too: an
+// undone fold's originals are a whole copy of the history it folded.
+func TestClearHistoryReleasesWhatAnUndoneFoldKept(t *testing.T) {
+	w := NewConversationWorker("keep-conv", "user:test")
+	t.Cleanup(w.doc.Destroy)
+	w.currentRun().storeState(StateIdle)
+	w.doc.AppendMessage(ConversationItem{Type: "rule", ItemID: "rule-1", Content: "a standing rule"})
+	for i := range 20 {
+		w.tracker.AppendMessage(ConversationItem{Type: ItemTypeAssistant, ItemID: fmt.Sprintf("a-%d", i), Content: version(i)})
+	}
+	foldRootFrom(t, w, 1, "fold-1", "summary")
+	if !w.tracker.Undo() {
+		t.Fatal("undo of the fold changed nothing")
+	}
+	foldRootFrom(t, w, 1, "fold-2", "summary again")
+	w.tracker.ClearHistory()
+	if n := deletedWithContent(w.doc); n > 0 {
+		t.Errorf("%d deleted items still hold content after fold, undo, fold and ClearHistory, want 0", n)
+	}
+}

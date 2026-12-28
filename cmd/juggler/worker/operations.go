@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 
 	ycrdt "github.com/skyterra/y-crdt"
@@ -61,6 +62,11 @@ type OperationTracker struct {
 	// stacked holds every StackItem on the undo or redo stack as of the last
 	// releaseDroppedLocked, so the next one can tell which have left since.
 	stacked map[*ycrdt.StackItem]bool
+	// popped holds the StackItems an undo or redo has applied and taken off the
+	// stacks. What they kept stays kept while a later undo or redo can follow
+	// the Redone links through it, which is for as long as the manager lives;
+	// ClearHistory and a replaced manager release it.
+	popped []*ycrdt.StackItem
 	// pruned counts every group that has left the undo stack from the front —
 	// past maxGroups, by ClearHistory, or with a manager replaced by
 	// refreshScopeIfNeeded — so an undoMark can turn the position it recorded
@@ -181,8 +187,9 @@ func (t *OperationTracker) refreshScopeIfNeeded() {
 	t.undoManager = nil
 	t.pruned += int64(len(old.UndoStack))
 	t.foldGroups = nil
-	t.releaseStackItemsLocked(old, append(append([]*ycrdt.StackItem{}, old.UndoStack...), old.RedoStack...), nil)
+	t.releaseStackItemsLocked(old, slices.Concat(old.UndoStack, old.RedoStack, t.popped), nil)
 	t.stacked = nil
+	t.popped = nil
 	t.ensureUndoManager()
 }
 
@@ -1197,15 +1204,13 @@ func (t *OperationTracker) ClearHistory() {
 	// Nothing cleared can be restored again, so what its entries kept is
 	// released and collected now rather than at the next reload.
 	um := t.undoManager
-	cleared := make([]*ycrdt.StackItem, 0, len(um.UndoStack)+len(um.RedoStack))
-	cleared = append(cleared, um.UndoStack...)
-	cleared = append(cleared, um.RedoStack...)
-	t.releaseStackItemsLocked(um, cleared, nil)
+	t.releaseStackItemsLocked(um, slices.Concat(um.UndoStack, um.RedoStack, t.popped), nil)
 	um.Clear()
 	t.foldGroups = nil
 	t.threadGroups = nil
 	t.clientGroups = nil
 	t.stacked = nil
+	t.popped = nil
 	t.emitUndoState()
 }
 
@@ -1221,7 +1226,8 @@ func (t *OperationTracker) ClearHistory() {
 //
 // An entry popped by the undo or redo that applies it is not released: what it
 // deleted is restored as copies whose Redone links run through the originals,
-// and a later redo follows those links. Only the bookkeeping forgets it.
+// and a later redo follows those links. It goes to popped, which ClearHistory
+// releases.
 // Called under ycrdtMu.
 func (t *OperationTracker) releaseDroppedLocked() {
 	um := t.undoManager
@@ -1246,7 +1252,9 @@ func (t *OperationTracker) releaseDroppedLocked() {
 		}
 	}
 	t.stacked = current
-	if len(dropped) > 0 && !popping {
+	if popping {
+		t.popped = append(t.popped, dropped...)
+	} else if len(dropped) > 0 {
 		t.releaseStackItemsLocked(um, dropped, remaining)
 	}
 }

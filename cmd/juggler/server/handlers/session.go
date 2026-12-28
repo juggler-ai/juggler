@@ -901,8 +901,9 @@ func (api *SessionAPI) HandleGetConversation(w http.ResponseWriter, r *http.Requ
 //
 // The file is the document as of the last save; the live document can only be
 // ahead of it, and the viewer's init then carries the file's state vector and
-// is answered with the difference. The file is opened per request and read
-// only for the range asked, so a save's rename waits on no long transfer.
+// is answered with the difference. The file is held open only for its disk
+// reads, never while a piece goes out (serveSavedDoc), so a save's rename waits
+// on no transfer.
 func (api *SessionAPI) HandleGetConversationState(w http.ResponseWriter, r *http.Request) {
 	convID, ok := ConvIDFromVars(w, r)
 	if !ok {
@@ -913,29 +914,13 @@ func (api *SessionAPI) HandleGetConversationState(w http.ResponseWriter, r *http
 		WriteErr(w, r, http.StatusNotFound, fmt.Errorf("%w: %s", core.ErrConversationNotFound, convID))
 		return
 	}
-	f, err := os.Open(core.ConvDocPath(dir))
-	if err != nil {
+	if err := serveSavedDoc(w, r, core.ConvDocPath(dir)); err != nil {
 		if os.IsNotExist(err) {
 			WriteErr(w, r, http.StatusNotFound, fmt.Errorf("%w: %s", core.ErrConversationNotFound, convID))
 			return
 		}
 		WriteErr(w, r, http.StatusInternalServerError, err)
-		return
 	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		WriteErr(w, r, http.StatusInternalServerError, err)
-		return
-	}
-	h := w.Header()
-	h.Set("Content-Type", "application/octet-stream")
-	// Each piece is pinned to its version by If-Range, so nothing is gained by a
-	// cache keeping one, and a cached piece of a replaced file could be served
-	// against the wrong ETag.
-	h.Set("Cache-Control", "no-store")
-	h.Set("ETag", fmt.Sprintf(`"%x-%x"`, info.Size(), info.ModTime().UnixNano()))
-	http.ServeContent(w, r, "", info.ModTime(), f)
 }
 
 // assetSHARe matches a lowercase hex SHA-256 (exactly 64 hex chars). The asset

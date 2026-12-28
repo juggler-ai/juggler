@@ -34,16 +34,16 @@
 import { extractErrorMessage } from '../../sdk/lib/error-utils.js';
 
 /** Below this size a conversation loads over the WebSocket as before: one message, nothing worth resuming. */
-export const STATE_FETCH_MIN_BYTES = 1024 * 1024;
+const STATE_FETCH_MIN_BYTES = 1024 * 1024;
 
 /** The bytes each ranged request asks for. */
-export const STATE_PIECE_BYTES = 2 * 1024 * 1024;
+const STATE_PIECE_BYTES = 2 * 1024 * 1024;
 
 /** How many times the file may be replaced under one fetch before it gives up. */
-export const STATE_FETCH_MAX_RESTARTS = 3;
+const STATE_FETCH_MAX_RESTARTS = 3;
 
 /** Consecutive failed attempts that gained no bytes before the fetch gives up. */
-export const STATE_FETCH_MAX_IDLE_FAILURES = 8;
+const STATE_FETCH_MAX_IDLE_FAILURES = 8;
 
 const BACKOFF_FIRST_MS = 500;
 const BACKOFF_CAP_MS = 10000;

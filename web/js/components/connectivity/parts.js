@@ -245,7 +245,7 @@ export function outLink(url, text, open, className = 'connectivity-link') {
  * @param {string} svg
  * @returns {HTMLElement} The box.
  */
-export function qrBox(svg) {
+function qrBox(svg) {
   const code = document.createElement('div');
   code.className = 'connectivity-qr';
   code.setAttribute('aria-hidden', 'true');

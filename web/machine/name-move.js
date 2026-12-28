@@ -30,13 +30,13 @@
 import { pairTicketUrl } from './control-api.js';
 
 /** How long the name has to answer before the device stays where it is. */
-export const NAME_CHECK_MS = 4000;
+const NAME_CHECK_MS = 4000;
 
 /**
  * The query parameter that marks a sessions page a device was moved to, for
  * it to say so once (takeMovedMarker).
  */
-export const MOVED_PARAM = 'movedToName';
+const MOVED_PARAM = 'movedToName';
 
 /**
  * Where the page may move its device, as the server's config names it.
@@ -58,7 +58,7 @@ export const MOVED_PARAM = 'movedToName';
  * @param {FetchImpl} fetchImpl
  * @returns {Promise<boolean>} It does; false on any failure.
  */
-export async function nameAnswers({ nameHost = '', machineId = '' }, fetchImpl) {
+async function nameAnswers({ nameHost = '', machineId = '' }, fetchImpl) {
   if (!nameHost || !machineId) return false;
   const abort = new AbortController();
   const timer = setTimeout(() => { abort.abort(); }, NAME_CHECK_MS);

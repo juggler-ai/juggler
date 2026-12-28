@@ -54,7 +54,7 @@ const USUAL_PORT = 3939;
  * What LAN access warns of.
  * @returns {string} The warning.
  */
-export function lanWarning() {
+function lanWarning() {
   return t('Each device pairs once with a code before it can use Juggler here. LAN traffic is not encrypted: anyone who can watch this network can read it.');
 }
 
@@ -77,7 +77,7 @@ function tunnelWarning() {
  * @param {{note?: string, lan: boolean, extra?: string}} kind - The interface to name, whether it is a LAN address, and a note it always shows.
  * @returns {HTMLElement} The line.
  */
-export function addressWithQR(address, ctx, { note = '', lan, extra = '' }) {
+function addressWithQR(address, ctx, { note = '', lan, extra = '' }) {
   const page = address.session || address;
   /** @type {Node[]} */
   const beside = [];
@@ -263,7 +263,7 @@ export function lanRow(lan, ctx, on) {
  * @param {'title'|'description'|'startLabel'|'relayNote'|'unavailableHint'} field
  * @returns {string} The text ('' when the mode has none).
  */
-export function modeText(mode, field) {
+function modeText(mode, field) {
   return specText(mode, field);
 }
 

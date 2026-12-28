@@ -196,6 +196,16 @@ const DYNAMIC_IMPORTS = [
     why: 'the sandbox\'s import() of the user\'s own project files: never a module of this tree',
   },
   {
+    file: 'tooling/vendor-noble/build.mjs', expr: 'pathToFileURL(path.join(here, \'noble.js\')).href',
+    targets: [], names: '*',
+    why: 'the vendoring script reading its own entry\'s exports, to check the bundle kept every one: Node tooling, not loaded by the app',
+  },
+  {
+    file: 'tooling/vendor-noble/build.mjs', expr: 'pathToFileURL(path.join(outDir, \'noble.mjs\')).href',
+    targets: [], names: '*',
+    why: 'the vendoring script reading the bundle it just wrote (web/js/vendor/noble, vendored and left out of the tree)',
+  },
+  {
     file: 'web/js/engine-host-node.mjs', expr: 'engineEntry',
     targets: ['web/js/engine-app.js'], names: [],
     why: 'resolved from the engine snapshot\'s root, where engine_snapshot.go writes this file as engine-host.mjs',

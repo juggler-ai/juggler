@@ -55,7 +55,7 @@ export function expired(minted) {
  * @param {boolean} local - The viewer is on this machine.
  * @returns {import('./exposure-view.js').PairingLink|null} The link, or null for none.
  */
-export function pairingLinkFor(minted, chosen, local) {
+function pairingLinkFor(minted, chosen, local) {
   const links = minted.links || [];
   if (local) return (chosen && links.find((l) => originOf(l.url) === chosen)) || links[0] || null;
   const own = globalThis.location?.origin || '';

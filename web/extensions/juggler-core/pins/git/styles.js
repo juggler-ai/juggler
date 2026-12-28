@@ -2281,13 +2281,18 @@ export function injectGitClientStyles() {
 /* A ref's lozenge: a solid fill per kind, from the context-item presets, whose
    --ci-text reads on every one of them in either theme (deep fills under white
    in dark, pale ones under ink in light). The UI face, a small corner and
-   tight padding keep a row of them narrow. */
+   tight padding keep a row of them narrow. A chip is one line, never wider than
+   --git-chip-max (history-place's chipPx counts it so), its name cut with an
+   ellipsis past that: wrapping inside it would stand it taller than its row. */
 .git-history__chip {
   --git-chip-fill: var(--ci-preset-slate);
+  --git-chip-max: 16rem;
 
   display: inline-flex;
   align-items: center;
+  max-width: var(--git-chip-max);
   gap: var(--space-2);
+  white-space: nowrap;
   margin-right: var(--space-4);
   padding: 0 var(--space-4);
   font-family: var(--font-ui);
@@ -2298,6 +2303,21 @@ export function injectGitClientStyles() {
   background: var(--git-chip-fill);
   border-radius: var(--radius-sm);
   vertical-align: 0.05em;
+}
+
+.git-history__chip > svg {
+  flex: none;
+}
+
+.git-history__chip-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* On two lines, nor wider than the column, where that is narrower still. */
+.git-history__row--tall .git-history__chip {
+  max-width: min(var(--git-chip-max), 100%);
 }
 
 /* A reflog row's move, in git's words, ahead of the commit's subject. */

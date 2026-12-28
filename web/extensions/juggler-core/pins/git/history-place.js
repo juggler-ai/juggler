@@ -390,10 +390,11 @@ export function createHistoryPlace(host) {
   const chipEl = (chip) => {
     const el = createElement('span', 'git-history__chip');
     el.dataset.kind = chip.kind;
-    if (chip.title) el.title = chip.title;
+    // A long name is cut short with an ellipsis, so its whole is in the title.
+    el.title = chip.title ? `${chip.text}\n${chip.title}` : chip.text;
     if (chip.kind === 'wt' || chip.kind === 'detached') el.append(icon('wt'));
     if (chip.kind === 'tag') el.append(icon('tag'));
-    el.append(document.createTextNode(chip.text));
+    el.append(createElement('span', 'git-history__chip-text', chip.text));
     // A branch at the same commit as its upstream stands for both.
     if (chip.upstream) {
       el.dataset.upstream = chip.upstream;
@@ -421,6 +422,7 @@ export function createHistoryPlace(host) {
    * @property {string} chipFont - A chip's face.
    * @property {string} headFont - The checked-out branch's chip's face.
    * @property {number} chipPx - An empty chip, with its margin.
+   * @property {number} chipMaxPx - The widest a chip is drawn, with its margin.
    * @property {number} iconPx - What an icon adds to a chip.
    * @property {string} reflogFont - A reflog move's face.
    * @property {number} reflogPx - A reflog move's margin.
@@ -462,10 +464,12 @@ export function createHistoryPlace(host) {
     const chipStyle = getComputedStyle(bare);
     const reflogStyle = getComputedStyle(reflog);
     const subjectStyle = getComputedStyle(subject);
+    const chipMargin = parseFloat(chipStyle.marginLeft) + parseFloat(chipStyle.marginRight);
     const read = {
       chipFont: fontOf(chipStyle),
       headFont: fontOf(getComputedStyle(head)),
-      chipPx: bare.getBoundingClientRect().width + parseFloat(chipStyle.marginLeft) + parseFloat(chipStyle.marginRight),
+      chipPx: bare.getBoundingClientRect().width + chipMargin,
+      chipMaxPx: (parseFloat(chipStyle.maxWidth) || Infinity) + chipMargin,
       iconPx: iconed.getBoundingClientRect().width - bare.getBoundingClientRect().width,
       reflogFont: fontOf(reflogStyle),
       reflogPx: parseFloat(reflogStyle.marginLeft) + parseFloat(reflogStyle.marginRight),
@@ -486,7 +490,7 @@ export function createHistoryPlace(host) {
     let px = chipWidths.get(key);
     if (px === undefined) {
       const icons = Number(chip.kind === 'tag' || chip.kind === 'wt' || chip.kind === 'detached') + Number(Boolean(chip.upstream));
-      px = m.chipPx + icons * m.iconPx + textPx(chip.text, chip.kind === 'head' ? m.headFont : m.chipFont);
+      px = Math.min(m.chipMaxPx, m.chipPx + icons * m.iconPx + textPx(chip.text, chip.kind === 'head' ? m.headFont : m.chipFont));
       chipWidths.set(key, px);
     }
     return px;

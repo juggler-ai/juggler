@@ -501,5 +501,19 @@ export async function runTests() {
       'without Help, the hint keeps its other buttons');
   });
 
+  // An agent with tools of its own: said once, wherever such a model runs.
+  await run('16: runs-own-tools', () => {
+    const e = real();
+    const acp = { conversationId: 'c1', thread: root, facts: { runsOwnTools: true } };
+    eq(id(e.nudgeFor('footer', acp)), 'runs-own-tools', 'the thread\'s model runs its own tools');
+    eq(id(e.nudgeFor('footer', { conversationId: 'c1', thread: root })), null, 'not for a model whose every action is Juggler\'s');
+    eq(id(e.nudgeFor('footer', { ...acp, thread: sub })), 'runs-own-tools', 'a sub-thread on such a model too');
+    e.setShown(false);
+    eq(e.nudgeFor('footer', acp), null, 'never with guidance off');
+    e.setShown(true);
+    e.dismiss('runs-own-tools', acp);
+    eq(id(e.nudgeFor('footer', { ...acp, conversationId: 'c2' })), null, 'dismissed once, for good');
+  });
+
   return { passed, failed, errors };
 }

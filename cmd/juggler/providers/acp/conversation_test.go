@@ -322,7 +322,8 @@ func TestConversationPermissionBridge(t *testing.T) {
 		},
 	})
 
-	// The client's approval response is the next line it writes.
+	// The client's answer is the next line it writes. The turn has nobody to
+	// ask and the spec names no Approver, so it is declined.
 	resp := fa.readMsg(t)
 	if string(resp.ID) != "100" {
 		t.Fatalf("response id = %s, want 100", resp.ID)
@@ -331,8 +332,8 @@ func TestConversationPermissionBridge(t *testing.T) {
 	if err := json.Unmarshal(resp.Result, &pr); err != nil {
 		t.Fatalf("decode permission response: %v", err)
 	}
-	if pr.Outcome.Outcome != "selected" || pr.Outcome.OptionID != "allow" {
-		t.Fatalf("outcome = %+v, want selected/allow", pr.Outcome)
+	if pr.Outcome.Outcome != "selected" || pr.Outcome.OptionID != "deny" {
+		t.Fatalf("outcome = %+v, want selected/deny", pr.Outcome)
 	}
 
 	fa.writeResult(t, prompt.ID, promptResult{StopReason: "end_turn"})

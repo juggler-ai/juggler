@@ -76,6 +76,10 @@ type Command struct {
 	Path string
 	Args []string
 	Env  map[string]string
+	// Options are session config options set on every new or resumed
+	// session, keyed by the option id the agent gives them, after the spec's
+	// own mode and model (applyPresets). One the agent rejects fails the turn.
+	Options map[string]string
 }
 
 // SessionInfo is what one session of an agent offers: the models its model

@@ -46,5 +46,8 @@ func Info() provider.ProviderInfo {
 		// An agent keeps its session's history and is sent only the newest
 		// message; Juggler never compacts it.
 		KeepsOwnHistory: true,
+		// An agent edits and runs commands with its own tools, out of Juggler's
+		// diffs and checkpoints.
+		RunsOwnTools: true,
 	}
 }

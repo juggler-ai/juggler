@@ -132,7 +132,8 @@ function heavySource(ctx) {
  *   the meter's reading went, by source, and who adds the provider's own context (footer). `atStart`: the
  *   conversation has not got going — the start cost before a first message, or a first reply that
  *   measured the provider's own context.
- * @property {Record<string, any>} [facts] - Anything else the surface knows.
+ * @property {Record<string, any>} [facts] - Anything else the surface knows. The footer sets
+ *   `runsOwnTools` when the thread's model runs tools of its own (an ACP agent).
  */
 
 /**
@@ -311,6 +312,23 @@ export const NUDGES = Object.freeze([
       tokens: `~${formatTokens(heavySource(ctx)?.tokens ?? 0)}`,
     }),
     actions: [{ label: markForTranslation('See breakdown'), run: 'show-context-breakdown' }],
+  },
+
+  // The thread's model is an agent with tools of its own (an ACP agent): what
+  // it edits and runs with them happens inside its process, so none of it
+  // reaches diffs or checkpoints, and the user would otherwise find out by
+  // looking for a change that is not there. Said once, the first time such a
+  // model runs; with guidance off, not at all, since it has no button to keep.
+  {
+    id: 'runs-own-tools',
+    kind: 'situational',
+    surface: 'footer',
+    scope: 'user',
+    hiddenWhenOff: true,
+    title: markForTranslation('This agent also uses its own tools.'),
+    body: markForTranslation('Edits and commands it makes with its own tools don’t appear in Juggler’s diffs or checkpoints.'),
+    when: (ctx) => ctx.facts?.runsOwnTools === true,
+    actions: [{ label: markForTranslation('Got it'), run: 'dismiss' }],
   },
 
   // The owner has let devices in by hand twice — approved a request, or made a

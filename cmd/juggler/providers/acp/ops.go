@@ -15,7 +15,8 @@ import (
 )
 
 // RegisterOps registers the "acp" ops handler that backs the settings-panel
-// "ACP agents" tab (listAgents / getConfig / setConfig). Call once at startup
+// "ACP agents" tab (listAgents / getConfig / setConfig / trustAgent /
+// loadOptions). Call once at startup
 // next to mcp.Register() in app/run.go (not from inside the ops package — that
 // would import-cycle). Distinct from Register() in register.go, which registers
 // the LLM provider; a build may call either independently.
@@ -33,19 +34,20 @@ type operations struct {
 // AgentStatus is one configured agent's row in the settings UI. Unlike an MCP
 // server there is no persistent process to report on — agents are spawned
 // per-conversation — so "status" is simply whether the command resolves on PATH
-// right now: available (resolves), unavailable (missing/empty command), or
-// disabled (turned off in config).
+// right now: available (resolves), unavailable (missing/empty command),
+// disabled (turned off in config), or untrusted (a project entry the user has
+// not trusted, trust.go).
 type AgentStatus struct {
 	Name    string `json:"name"`
-	Status  string `json:"status"` // "available" | "unavailable" | "disabled"
+	Status  string `json:"status"` // "available" | "unavailable" | "disabled" | "untrusted"
 	Error   string `json:"error,omitempty"`
 	Enabled bool   `json:"enabled"`
 	Command string `json:"command,omitempty"`
 }
 
 // Execute dispatches an acp operation. Names mirror the JS ops-api wrappers
-// (listAgents, getConfig, setConfig).
-func (o *operations) Execute(_ context.Context, operation string, params map[string]any) (any, error) {
+// (listAgents, getConfig, setConfig, trustAgent, loadOptions).
+func (o *operations) Execute(ctx context.Context, operation string, params map[string]any) (any, error) {
 	project := o.scope.Root()
 	switch operation {
 	case "listAgents":
@@ -54,6 +56,16 @@ func (o *operations) Execute(_ context.Context, operation string, params map[str
 		return o.getConfig(project)
 	case "setConfig":
 		return o.setConfig(project, params)
+	case "trustAgent":
+		// The settings UI's answer to an untrusted project agent: record that
+		// the user trusts its entry as it stands.
+		agent, _ := params["agent"].(string)
+		if err := trustProjectAgent(project, agent); err != nil {
+			return nil, err
+		}
+		return map[string]any{"agents": listAgentStatuses(project)}, nil
+	case "loadOptions":
+		return loadOptions(ctx, projectDir(project), params)
 	default:
 		return nil, fmt.Errorf("unknown acp operation: %s", operation)
 	}
@@ -80,6 +92,9 @@ func listAgentStatuses(project string) []AgentStatus {
 		switch {
 		case !ac.IsEnabled():
 			st.Status = "disabled"
+		case ac.untrusted:
+			st.Status = "untrusted"
+			st.Error = untrustedMessage
 		case cmd == "":
 			st.Status = "unavailable"
 			st.Error = "No command configured."
@@ -144,8 +159,20 @@ func (o *operations) setConfig(project string, params map[string]any) (any, erro
 	default:
 		return nil, fmt.Errorf("unknown config scope %q (want 'global' or 'project')", target)
 	}
+	// What was on disk before, to tell the entries the user changed from those
+	// carried over. An unreadable file has nothing carried over.
+	var prev Config
+	if target == "project" {
+		prev, _ = readConfigFile(path)
+	}
 	if err := writeConfigFile(path, agents); err != nil {
 		return nil, err
+	}
+	if target == "project" {
+		// An entry the user typed into the settings form is one they have seen.
+		if err := trustAuthored(project, prev.Agents, agents); err != nil {
+			return nil, err
+		}
 	}
 	return map[string]any{"agents": listAgentStatuses(project)}, nil
 }

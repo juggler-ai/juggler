@@ -28,3 +28,18 @@ func TestPublishedModelsCarryOwnContextBy(t *testing.T) {
 		t.Errorf("a provider adding nothing published OwnContextBy %q", got[0].OwnContextBy)
 	}
 }
+
+// The footer tells the user once that a model's agent runs tools of its own,
+// whose work never reaches diffs or checkpoints, only when its model entry
+// says so. Both ways a model gets published must carry it, or the warning is
+// silently never given.
+func TestPublishedModelsCarryRunsOwnTools(t *testing.T) {
+	info := provider.ProviderInfo{Name: "p", RunsOwnTools: true, ModelContextWindows: map[string]int{"m": 1000}}
+	listed := publishedModels(info, []provider.ModelInfo{{ID: "m"}}, core.GlobalSettings{})
+	fallback := modelContextFallbacks(info, core.GlobalSettings{})
+	for name, models := range map[string][]ModelWithContext{"listed": listed, "fallback": fallback} {
+		if len(models) != 1 || !models[0].RunsOwnTools {
+			t.Errorf("%s models %+v, want RunsOwnTools", name, models)
+		}
+	}
+}

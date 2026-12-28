@@ -118,7 +118,9 @@ func newConversationCache(projectPath func() string) *conversationCache {
 }
 
 // GetOrOpen returns the cached Conversation for the key, opening a new one if
-// absent, and binds threadID ("" is the root thread) to it. If the thread was
+// absent, and binds threadID ("" is the root thread) to it. A thread that
+// changed only its model, alone on a handle that can switch in place, keeps
+// that handle (switchInPlace). Otherwise, if the thread was
 // bound to another handle of the conversation (its provider or model switched),
 // it is retired from that handle: the handle is closed once no thread is bound
 // to it, and otherwise only the thread's own work on it is cancelled, leaving
@@ -216,6 +218,43 @@ func pending[K comparable](m map[K]<-chan struct{}, key K) <-chan struct{} {
 	default:
 		return done
 	}
+}
+
+// switchInPlace moves the thread's handle to key without reopening it, when
+// all that changed is the model, the thread is the only one bound to the
+// handle, nothing is still being cancelled on it, and the handle can switch
+// itself (provider.ModelSwitcher). The entry is then re-keyed: the handle and
+// its live state are kept. Reports false, changing nothing, otherwise. Runs in
+// the actor.
+func switchInPlace(key conversationCacheKey, threadID string, entries map[conversationCacheKey]provider.Conversation,
+	bound map[threadRef]conversationCacheKey, users map[conversationCacheKey]map[string]struct{},
+	retiring map[conversationCacheKey]<-chan struct{}) (provider.Conversation, bool) {
+	ref := threadRef{convID: key.convID, threadID: threadID}
+	prev, ok := bound[ref]
+	if !ok || prev == key {
+		return nil, false
+	}
+	sameButModel := prev
+	sameButModel.model = key.model
+	if sameButModel != key {
+		return nil, false
+	}
+	if _, in := users[prev][threadID]; !in || len(users[prev]) != 1 || pending(retiring, prev) != nil {
+		return nil, false
+	}
+	conv, open := entries[prev]
+	if !open {
+		return nil, false
+	}
+	switcher, can := conv.(provider.ModelSwitcher)
+	if !can || !switcher.SwitchModel(key.model) {
+		return nil, false
+	}
+	jlog.Info("conversation cache: %s switched %s in place, %s → %s", key.convID, key.providerName, prev.model, key.model)
+	entries[key], users[key], bound[ref] = conv, users[prev], key
+	delete(entries, prev)
+	delete(users, prev)
+	return conv, true
 }
 
 // runActor owns the entries map; serialises every read and write so the
@@ -320,6 +359,10 @@ func (cc *conversationCache) runActor() {
 			if existing, ok := entries[op.key]; ok {
 				bind(op.key, op.threadID)
 				op.respCh <- cacheResult{conv: existing}
+				continue
+			}
+			if conv, ok := switchInPlace(op.key, op.threadID, entries, bound, users, retiring); ok {
+				op.respCh <- cacheResult{conv: conv}
 				continue
 			}
 			info, _ := provider.GetProviderInfo(op.key.providerName)

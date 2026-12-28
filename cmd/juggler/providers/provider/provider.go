@@ -899,6 +899,18 @@ type Conversation interface {
 	Close() error
 }
 
+// ModelSwitcher is a Conversation that can carry on under another model of
+// its provider in place — an ACP agent, whose live session selects the model
+// as an option — rather than being closed and reopened, which would end its
+// processes and start them again. The conversation cache asks it when a
+// thread's model changes and nothing else does, and the thread is the only
+// one on the handle; on true, the handle serves the new model from its next
+// turn. It runs inside the cache's actor, so it must not block or do I/O;
+// false (a model it cannot reach that way) has the cache open a new handle.
+type ModelSwitcher interface {
+	SwitchModel(model string) bool
+}
+
 // ModelCapabilities is the immutable model-limit snapshot used when a provider
 // is initialized. Callers should populate it from trusted model metadata rather
 // than from request content.
@@ -1147,6 +1159,14 @@ type ProviderInfo struct {
 	// would be asked of the agent as a prompt of Juggler's own making. The
 	// zero value is a provider sent the whole conversation each turn.
 	KeepsOwnHistory bool
+	// RunsOwnTools marks a provider whose agent has tools of its own besides
+	// Juggler's — an ACP agent, which edits files and runs commands inside its
+	// own process. What it does with them never reaches Juggler's diffs,
+	// checkpoints or transcript tool calls, which the browser tells the user
+	// once (the runs-own-tools hint). The zero value is a provider whose every
+	// action is one of Juggler's tool calls; the Claude Code CLI, whose
+	// built-in tools are denied, is one.
+	RunsOwnTools bool
 	// SpawnsLocalProcess marks a provider Juggler runs as a subprocess of its
 	// own, in the conversation's working directory — the CLI agents, not the
 	// HTTP APIs. It is the property a workspace has to be able to host: in a

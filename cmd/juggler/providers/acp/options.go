@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 )
 
 // A session's config options are the agent's own settings for it — its model,
@@ -206,18 +207,85 @@ func (s *session) setOption(ctx context.Context, category, value string) (bool, 
 	if opt.current() == value && !s.isStale(category) {
 		return true, nil
 	}
-	raw, err := s.rpc.call(ctx, "session/set_config_option", setConfigOptionParams{
-		SessionID: s.sessionID, ConfigID: opt.ID, Value: value,
-	})
-	if err != nil {
-		return false, fmt.Errorf("acp session/set_config_option %s=%s: %w", opt.ID, value, err)
+	if err := s.putOption(ctx, opt.ID, value); err != nil {
+		return false, err
 	}
 	s.clearStale(category)
+	return true, nil
+}
+
+// putOption sends session/set_config_option for the option with id and adopts
+// the whole set the agent answers with. The agent's error is wrapped, so
+// errors.As still reaches its rpcError.
+func (s *session) putOption(ctx context.Context, id, value string) error {
+	raw, err := s.rpc.call(ctx, "session/set_config_option", setConfigOptionParams{
+		SessionID: s.sessionID, ConfigID: id, Value: value,
+	})
+	if err != nil {
+		return fmt.Errorf("acp session/set_config_option %s=%s: %w", id, value, err)
+	}
 	var res configOptionsResult
 	if json.Unmarshal(raw, &res) == nil && res.ConfigOptions != nil {
 		s.setOptions(res.ConfigOptions)
 	}
-	return true, nil
+	return nil
+}
+
+// adoptThoughtDefault takes the reasoning level the session holds now as the
+// one a turn with no level of its own returns to.
+func (s *session) adoptThoughtDefault() {
+	if thought, ok := findOption(s.options(), categoryThoughtLevel); ok {
+		s.thoughtDefault = thought.current()
+	}
+}
+
+// preset is one option a user configured for an agent (AgentConfig.Options):
+// the option's id and the value to send for it.
+type preset struct{ id, value string }
+
+// presets lists an agent's configured options in the order they are sent. The
+// session's model option leads, because an agent may list other values for
+// the rest once its model changes; the others follow by id, so every session
+// sends them alike. With pickerModel set the model option is left out: a model
+// chosen in the picker overrides the one the options name.
+func (s *session) presets(configured map[string]string, pickerModel bool) []preset {
+	lead := ""
+	if m, ok := findOption(s.options(), categoryModel); ok {
+		lead = m.ID
+	}
+	out := make([]preset, 0, len(configured))
+	for id, value := range configured {
+		if id == lead && pickerModel {
+			continue
+		}
+		out = append(out, preset{id, value})
+	}
+	slices.SortFunc(out, func(a, b preset) int {
+		switch {
+		case a.id == lead:
+			return -1
+		case b.id == lead:
+			return 1
+		}
+		return strings.Compare(a.id, b.id)
+	})
+	return out
+}
+
+// applyPresets sends each preset as configured, whether or not the agent
+// listed that id or value: the user named them, so an agent that refuses one
+// fails the session with its own reason. The reasoning level the session then
+// holds becomes the one a turn with no level of its own returns to.
+func (s *session) applyPresets(ctx context.Context, presets []preset) error {
+	for _, p := range presets {
+		if err := s.putOption(ctx, p.id, p.value); err != nil {
+			return err
+		}
+	}
+	if len(presets) > 0 {
+		s.adoptThoughtDefault()
+	}
+	return nil
 }
 
 // info is what the session offers as its options now stand.

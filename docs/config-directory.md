@@ -11,6 +11,7 @@ delete.
 ├── credentials.json        API keys (owner-only, 0600)
 ├── mcp.json                MCP servers for every project (see mcp.md)
 ├── mcp-trust.json          the project MCP servers you trusted
+├── acp-trust.json          the project ACP agents you trusted
 ├── mcp-oauth.json          MCP server sign-ins (owner-only, 0600)
 ├── default-model.json      your chosen default model
 ├── env.json                variables for every command, in every project (see project-env.md)

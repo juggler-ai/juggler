@@ -6,6 +6,7 @@ package acp
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -25,7 +26,14 @@ type AgentConfig struct {
 	Command string            `json:"command,omitempty"`
 	Args    []string          `json:"args,omitempty"`
 	Env     map[string]string `json:"env,omitempty"`
+	// Options are session config options set on every new or resumed
+	// session, keyed by the option id the agent gives them, such as "model".
+	Options map[string]string `json:"options,omitempty"`
 	Enabled *bool             `json:"enabled,omitempty"` // default true when absent
+
+	// untrusted marks a project entry the user has not trusted (trust.go). Set
+	// by loadMergedConfig; never read from or written to a file.
+	untrusted bool
 }
 
 // IsEnabled reports whether the agent should appear as a model. Absent = enabled.
@@ -82,6 +90,11 @@ func readConfigFile(path string) (Config, error) {
 // project entries overriding global ones of the same name. The returned map is
 // never nil. Either file being absent is fine; a malformed file returns its
 // error so the caller can surface it.
+//
+// A project's acp.json can arrive with a cloned repository, so each of its
+// entries is marked untrusted unless the user has trusted that exact entry
+// (trust.go), and resolveAgent will not run it. A project entry that replaces
+// a global one of the same name is a different agent, so it is gated too.
 func loadMergedConfig(projectRoot string) (map[string]AgentConfig, error) {
 	global, err := readConfigFile(globalConfigPath())
 	if err != nil {
@@ -95,7 +108,12 @@ func loadMergedConfig(projectRoot string) (map[string]AgentConfig, error) {
 	for name, ac := range global.Agents {
 		merged[name] = ac
 	}
+	var trusted map[string]bool
 	for name, ac := range project.Agents {
+		if trusted == nil {
+			trusted = readTrusted()
+		}
+		ac.untrusted = !trusted[trustFingerprint(projectRoot, name, ac)]
 		merged[name] = ac // project wins
 	}
 	return merged, nil
@@ -136,7 +154,7 @@ func coerceAgentConfig(entry any) (AgentConfig, error) {
 
 // resolveAgent looks up the named agent in the merged config and resolves its
 // command on PATH. Errors are user-facing (surfaced at turn time): unknown
-// name, disabled, no command, or command-not-found.
+// name, disabled, untrusted, no command, or command-not-found.
 func resolveAgent(projectRoot, name string) (Command, error) {
 	merged, err := loadMergedConfig(projectRoot)
 	if err != nil {
@@ -149,15 +167,28 @@ func resolveAgent(projectRoot, name string) (Command, error) {
 	if !ac.IsEnabled() {
 		return Command{}, fmt.Errorf("acp: agent %q is disabled", name)
 	}
+	if ac.untrusted {
+		return Command{}, fmt.Errorf("acp: agent %q %s", name, untrustedMessage)
+	}
+	c, err := ac.launch()
+	if err != nil {
+		return Command{}, fmt.Errorf("acp: agent %q %w", name, err)
+	}
+	return c, nil
+}
+
+// launch resolves the entry's command on PATH into what spawnAgent runs. Its
+// errors read on from a subject the caller supplies ("acp: agent X ...").
+func (ac AgentConfig) launch() (Command, error) {
 	cmd := strings.TrimSpace(ac.Command)
 	if cmd == "" {
-		return Command{}, fmt.Errorf("acp: agent %q has no command configured", name)
+		return Command{}, errors.New("has no command configured")
 	}
 	path, err := exec.LookPath(cmd)
 	if err != nil {
-		return Command{}, fmt.Errorf("acp: agent %q command %q not found on PATH: %w", name, cmd, err)
+		return Command{}, fmt.Errorf("command %q not found on PATH: %w", cmd, err)
 	}
-	return Command{Path: path, Args: ac.Args, Env: ac.Env}, nil
+	return Command{Path: path, Args: ac.Args, Env: ac.Env, Options: ac.Options}, nil
 }
 
 // enabledAgentNames returns the sorted names of every enabled agent with a

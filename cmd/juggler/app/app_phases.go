@@ -18,6 +18,7 @@ import (
 	"juggler/cmd/juggler/core"
 	"juggler/cmd/juggler/mcp"
 	"juggler/cmd/juggler/providers/accounts"
+	"juggler/cmd/juggler/providers/acp"
 	"juggler/cmd/juggler/providers/claudecode"
 	"juggler/cmd/juggler/providers/provider"
 	"juggler/cmd/juggler/server"
@@ -263,6 +264,9 @@ func (a *App) initServer() error {
 	// first result event; rebroadcast the provider list when it does so the UI's
 	// context gauge fills in (it stays blank until then rather than guessing).
 	claudecode.SetModelInfoChangedHook(srv.RefreshProviders)
+	// An ACP agent's models are learned by running it (a session, or Load
+	// options in settings); put them in the picker as they are saved.
+	acp.SetModelsChangedHook(srv.RefreshProviders)
 	// Who is signed in to an account, and whether it is, is learned after it
 	// is registered; once known it is on the account's card, and a label tells
 	// a default account apart in the picker from the type's other accounts.

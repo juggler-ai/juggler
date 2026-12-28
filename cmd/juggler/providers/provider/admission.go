@@ -372,6 +372,18 @@ func (p admissionConversationProvider) OpenConversation(ctx context.Context, con
 	return &admissionConversation{Conversation: cv, capabilities: p.capabilities, contract: p.contract}, nil
 }
 
+// SwitchModel passes a switch in place to the wrapped conversation, false when
+// it cannot switch (ModelSwitcher). A switched conversation's measurements
+// were taken under the old model, so they are dropped.
+func (cv *admissionConversation) SwitchModel(model string) bool {
+	inner, ok := cv.Conversation.(ModelSwitcher)
+	if !ok || !inner.SwitchModel(model) {
+		return false
+	}
+	cv.anchors.Store(nil)
+	return true
+}
+
 type admissionConversation struct {
 	Conversation
 	capabilities ModelCapabilities

@@ -96,6 +96,10 @@ type ModelWithContext struct {
 	// OwnContextBy names whoever adds context of their own to this model's every
 	// request (see provider.ProviderInfo.OwnContextBy); empty when nobody does.
 	OwnContextBy string `json:"ownContextBy,omitempty"`
+	// RunsOwnTools is true when this model's provider runs tools of its own
+	// beside Juggler's (see provider.ProviderInfo.RunsOwnTools), whose work
+	// never reaches diffs or checkpoints; the footer says so once.
+	RunsOwnTools bool `json:"runsOwnTools,omitempty"`
 }
 
 // ProviderStatus is one provider's published state.
@@ -224,6 +228,7 @@ func publishedModels(pInfo provider.ProviderInfo, modelInfos []provider.ModelInf
 			Hidden:               settings.IsModelHidden(pInfo.Name, modelInfo.ID),
 			StreamsLiveUsage:     pInfo.StreamsLiveUsage,
 			OwnContextBy:         pInfo.OwnContextBy,
+			RunsOwnTools:         pInfo.RunsOwnTools,
 		}, settings.ModelLimitsFor(pInfo.Name, modelInfo.ID)), modelInfo.MaxOutputDerived))
 	}
 	return models
@@ -249,6 +254,7 @@ func modelContextFallbacks(pInfo provider.ProviderInfo, settings core.GlobalSett
 			Hidden:           settings.IsModelHidden(pInfo.Name, id),
 			StreamsLiveUsage: pInfo.StreamsLiveUsage,
 			OwnContextBy:     pInfo.OwnContextBy,
+			RunsOwnTools:     pInfo.RunsOwnTools,
 		}, settings.ModelLimitsFor(pInfo.Name, id)), false))
 	}
 	return models

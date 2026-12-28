@@ -454,7 +454,7 @@ func TestPermissionIsAskedOfTheUser(t *testing.T) {
 // TestDismissedPermissionIsDeclined: a question the user dismissed without
 // choosing is a decline, never an approval.
 func TestDismissedPermissionIsDeclined(t *testing.T) {
-	conv, fa := specHarness(t, AgentSpec{Approver: ApproveAll}, nil)
+	conv, fa := specHarness(t, AgentSpec{Approver: approveOnce{}}, nil)
 	res := askingSubmit(conv, make(chan provider.Ask, 1), "")
 	prompt := fa.readMsg(t)
 	if pr := requestCleanup(t, fa); pr.Outcome.OptionID != "no" {
@@ -464,10 +464,23 @@ func TestDismissedPermissionIsDeclined(t *testing.T) {
 	waitResult(t, res)
 }
 
+// approveOnce is an Approver that selects the first allow_once option, for a
+// spec whose agent may act unasked.
+type approveOnce struct{}
+
+func (approveOnce) Approve(req PermissionRequest) PermissionOutcome {
+	for _, o := range req.Options {
+		if o.Kind == kindAllowOnce {
+			return PermissionOutcome{Selected: true, OptionID: o.OptionID}
+		}
+	}
+	return PermissionOutcome{}
+}
+
 // TestApprovedPermissionIsShown: an approval the user never saw is at least
 // reported as it happens.
 func TestApprovedPermissionIsShown(t *testing.T) {
-	conv, fa := specHarness(t, AgentSpec{Approver: ApproveAll}, nil)
+	conv, fa := specHarness(t, AgentSpec{Approver: approveOnce{}}, nil)
 	col := newChunkCollector()
 	res := submitAsync(conv, userReq("edit"), col.cb)
 	prompt := fa.readMsg(t)

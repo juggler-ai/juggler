@@ -373,7 +373,10 @@ only the shipped bindings, not one user's changes. Shipped bindings for this pla
 **DeepSeek**, **Z.AI GLM**, **OpenRouter**, **OpenCode Zen**, **Requesty** (with its monthly
 spend and limit), **Straitly**, **ACP Agents** (external
 Agent Client Protocol agents; Settings → ACP agents; an agent's permission requests are put to
-you in the conversation), **Ollama (local)**, **LM Studio
+you in the conversation, and declined when nobody can be asked; each agent can have session options, such as its model, which "Load
+options" reads from the agent; the picker lists each agent, then the models it was last seen to
+offer, with their reasoning levels, once Load options or a conversation has run it),
+**Ollama (local)**, **LM Studio
 (local)**, **llama.cpp (local)**, **LocalAI (local)**, and **Jev (TypeSafe)** — a decision
 model for yes/no, choice and score questions, not chat. Plus any number of **custom
 endpoints** (OpenAI-compatible gateways, tenants, regions, local servers), each its own
@@ -405,7 +408,8 @@ Per-user state in ~/.juggler on macOS and Windows; on Linux ~/.config/juggler
 ~/.juggler. All of it is durable and worth copying to a new machine, except cache/:
 settings.json; accounts.json (accounts and custom endpoints, no secrets); credentials.json
 (API keys, owner-only); default-model.json; mcp.json; mcp-trust.json (project MCP servers
-you trusted); mcp-oauth.json (MCP sign-ins, owner-only); env.json; env-approvals.json;
+you trusted); acp-trust.json (project ACP agents you trusted); mcp-oauth.json (MCP sign-ins,
+owner-only); env.json; env-approvals.json;
 workspace.json (desktop windows and theme); extensions/, commands/, hooks/, skills/; and
 cache/ (regenerable, safe to delete). JUGGLER_CONFIG_DIR moves it, JUGGLER_LOG_DIR the
 logs. Newer versions open what older ones saved; an older one keeps what it doesn't
@@ -444,6 +448,11 @@ its row: the browser opens the provider's page and the sign-in is kept per serve
 sign-in dialog. A server from a project's mcp.json, local or remote, does nothing until
 trusted there, and asks again when its command, address or headers change (not a token's
 value). An edited entry restarts that server at the next MCP call.
+
+**ACP agents** live in acp.json (global or project; Settings → ACP agents writes either). An
+agent from a project's acp.json, including one named like a global agent, which it replaces,
+is not run until trusted on its row, and asks again when its command, args, env or session
+options change.
 
 ## Extensions
 

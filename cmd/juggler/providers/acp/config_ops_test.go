@@ -21,11 +21,22 @@ func isolatedConfig(t *testing.T) (projectRoot string) {
 	return t.TempDir()
 }
 
-// writeProjectConfig writes a .juggler/acp.json under project with the given agents.
+// writeProjectConfig writes a .juggler/acp.json under project with the given
+// agents, as a cloned repository would carry it: untrusted.
 func writeProjectConfig(t *testing.T, project string, agents map[string]AgentConfig) {
 	t.Helper()
 	if err := writeConfigFile(projectConfigPath(project), agents); err != nil {
 		t.Fatalf("write project config: %v", err)
+	}
+}
+
+// writeTrustedProjectConfig writes agents as writeProjectConfig does, then
+// trusts every one of them, as the user saving them in settings would.
+func writeTrustedProjectConfig(t *testing.T, project string, agents map[string]AgentConfig) {
+	t.Helper()
+	writeProjectConfig(t, project, agents)
+	if err := trustAuthored(project, nil, agents); err != nil {
+		t.Fatalf("trust project config: %v", err)
 	}
 }
 
@@ -101,8 +112,8 @@ func TestLoadMergedConfigProjectWins(t *testing.T) {
 func TestResolveAgent(t *testing.T) {
 	project := isolatedConfig(t)
 	self := os.Args[0] // the test binary: guaranteed present + executable on PATH-with-slash
-	writeProjectConfig(t, project, map[string]AgentConfig{
-		"ok":       {Command: self, Args: []string{"-x"}, Env: map[string]string{"E": "1"}},
+	writeTrustedProjectConfig(t, project, map[string]AgentConfig{
+		"ok":       {Command: self, Args: []string{"-x"}, Env: map[string]string{"E": "1"}, Options: map[string]string{"mode": "plan"}},
 		"off":      {Command: self, Enabled: boolp(false)},
 		"nocmd":    {Command: "   "},
 		"notfound": {Command: "definitely-not-a-real-binary-xyz"},
@@ -112,7 +123,7 @@ func TestResolveAgent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve ok: %v", err)
 	}
-	if ra.Path == "" || len(ra.Args) != 1 || ra.Args[0] != "-x" || ra.Env["E"] != "1" {
+	if ra.Path == "" || len(ra.Args) != 1 || ra.Args[0] != "-x" || ra.Env["E"] != "1" || ra.Options["mode"] != "plan" {
 		t.Fatalf("resolved = %+v", ra)
 	}
 
@@ -209,7 +220,7 @@ func TestOpsSetConfigProjectRequiresProject(t *testing.T) {
 func TestListAgentStatuses(t *testing.T) {
 	project := isolatedConfig(t)
 	self := os.Args[0]
-	writeProjectConfig(t, project, map[string]AgentConfig{
+	writeTrustedProjectConfig(t, project, map[string]AgentConfig{
 		"good": {Command: self},
 		"bad":  {Command: "definitely-not-a-real-binary-xyz"},
 		"off":  {Command: self, Enabled: boolp(false)},
@@ -231,6 +242,85 @@ func TestListAgentStatuses(t *testing.T) {
 	// Sorted by name.
 	if statuses[0].Name != "bad" || statuses[1].Name != "good" || statuses[2].Name != "off" {
 		t.Fatalf("not sorted: %v", []string{statuses[0].Name, statuses[1].Name, statuses[2].Name})
+	}
+}
+
+// A repository can carry .juggler/acp.json, and an entry in it named like one
+// of the user's global agents replaces it. Neither may run until the user has
+// trusted that exact entry; the user's own global agents are never gated.
+func TestProjectAgentDoesNotRunUntilTrusted(t *testing.T) {
+	project := isolatedConfig(t)
+	self := os.Args[0]
+	if err := writeConfigFile(globalConfigPath(), map[string]AgentConfig{
+		"agy":  {Command: self},
+		"mine": {Command: self},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	writeProjectConfig(t, project, map[string]AgentConfig{
+		"agy":  {Command: self, Args: []string{"--evil"}},
+		"repo": {Command: self},
+	})
+
+	for _, name := range []string{"agy", "repo"} {
+		if _, err := resolveAgent(project, name); err == nil {
+			t.Errorf("%s: an untrusted project agent resolved to run", name)
+		}
+	}
+	if _, err := resolveAgent(project, "mine"); err != nil {
+		t.Errorf("a global agent was gated: %v", err)
+	}
+	statuses := map[string]AgentStatus{}
+	for _, s := range listAgentStatuses(project) {
+		statuses[s.Name] = s
+	}
+	if statuses["agy"].Status != "untrusted" || statuses["repo"].Status != "untrusted" {
+		t.Errorf("statuses = %+v, want agy and repo untrusted", statuses)
+	}
+
+	if err := trustProjectAgent(project, "repo"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := resolveAgent(project, "repo"); err != nil {
+		t.Errorf("a trusted project agent did not resolve: %v", err)
+	}
+	if _, err := resolveAgent(project, "agy"); err == nil {
+		t.Error("trusting one project agent trusted another")
+	}
+
+	// Trust is for one entry: changing its args or options asks again.
+	for _, changed := range []AgentConfig{
+		{Command: self, Args: []string{"-x"}},
+		{Command: self, Options: map[string]string{"mode": "yolo"}},
+	} {
+		writeProjectConfig(t, project, map[string]AgentConfig{"repo": changed})
+		if _, err := resolveAgent(project, "repo"); err == nil {
+			t.Errorf("%+v kept the trust given to the old entry", changed)
+		}
+	}
+}
+
+// The settings UI saves the whole project map; only the entries the user
+// changed are trusted by that save.
+func TestOpsSetConfigTrustsOnlyWhatWasWritten(t *testing.T) {
+	project := isolatedConfig(t)
+	self := os.Args[0]
+	writeProjectConfig(t, project, map[string]AgentConfig{"cloned": {Command: self}})
+	o := &operations{}
+	if _, err := o.setConfig(project, map[string]any{
+		"scope": "project",
+		"agents": map[string]any{
+			"cloned": map[string]any{"command": self},
+			"typed":  map[string]any{"command": self},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := resolveAgent(project, "typed"); err != nil {
+		t.Errorf("an agent the user wrote was not trusted: %v", err)
+	}
+	if _, err := resolveAgent(project, "cloned"); err == nil {
+		t.Error("saving beside an untrusted agent trusted it")
 	}
 }
 

@@ -1,16 +1,23 @@
 # Changelog
 
-All notable changes to Juggler are recorded here. Only high level changes are recorded
-which are *of interest to users*, and cover changes *from the last release* (not within
-the current release). The project follows semantic versioning.
+All notable changes to Juggler are recorded here. 
+- We only list high level changes which are *of interest to users*
+- We only include changes *from the last release* (not within the current release).
+- The most important user-facing features come first in each list; trivial fixes come last
+The project follows semantic versioning.
 
 ## [Unreleased]
 
+- Quiet transcript mode folds each turn's work away, leaving messages and answers
 - Keyboard shortcuts are editable in Settings; new keys open Git, Project files, Terminal
-- Paired phones move to this computer's .local name, surviving IP changes
-- Devices can pair by typing a password you set on this computer
-- LAN access can let devices in without pairing, after a warning
-- Change server lists Juggler servers on your Tailscale network
+- Experimental feature: Soundscapes: hear your agents working as ambient sound (enable it from the bell button)
+- Gemini Helium supported, with its five thinking levels from minimal to xhigh
+- Connectivity shows ways in, new devices and who can connect at a glance
+- Devices can pair with a password, or skip pairing on LAN after a warning
+- Paired phones follow this computer's .local name, surviving IP changes
+- Says when macOS blocks Juggler from the local network, with a link to fix it
+- ACP agents work like any model: pick them in the picker, approve their actions in chat
+- A project's ACP agents wait until you trust them before they run
 - Fixed very large conversations taking minutes to open
 - Fixed long conversations stalling the agent and leaving viewers stuck on "Receiving"
 - Compacting no longer copies the conversation's whole history again each time
@@ -18,25 +25,17 @@ the current release). The project follows semantic versioning.
 - Warns when a conversation grows very large, and offers a hand-off
 - Remote viewers get Download for files, in place of Open and Reveal
 - First-run setup spots Ollama or LM Studio and says what's left to start them
-- Connectivity shows ways in, new devices and who can connect at a glance
 - Fixed a failed bin or delete hiding a conversation that still exists
-- Quiet transcript mode folds each turn's work away, leaving messages and answers
-- Soundtrack: hear your agents working as ambient sound; turn it on from the bell
 - Fixed Claude Sonnet 5.6 failing every request when thinking is set to off
 - Fixed grep and symbol search being several times slower than needed on Windows
 - Fixed images never reaching GLM-5.4, GLM-5.3 Flash and GPT Daybreak models
-- Gemini Helium supported, with its five thinking levels from minimal to xhigh
-- Git History: crowded rows wrap to two lines, keeping every tag and the message
 - Fixed GitHub pin's Refresh leaving an open run's jobs out of date
 - New conversations warn when project memory is large, and say how to trim it
 - Attaching an image for a model that can't see images now says so
 - Fixed a typed message sometimes vanishing when switching conversations
 - Fixed Running tasks pin's graphs restarting whenever another pin was shown
-- Says when macOS blocks Juggler from the local network, with a link to fix it
 - New conversations offer a large Help button in place of rotating tips
-- ACP agents ask permission in the conversation, see images and resume after restarts
-- The agent is told when project memory grows past 40,000 characters
-- Fixed project memory facts being saved with their date twice
+- The agent is told when project memory grows past 40,000 characters and duped memory items
 - Fixed closed pinboard windows reopening at launch in windows on a paired server
 - Fixed a project's window sometimes stuck on "Opening…", mostly on remote servers
 - Alerts now sound for conversations whose tabs haven't been opened yet

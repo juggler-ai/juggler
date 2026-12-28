@@ -4,59 +4,25 @@
 
 package acp
 
-import "testing"
+import (
+	"testing"
 
-func TestApproveAll(t *testing.T) {
-	tests := []struct {
-		name         string
-		options      []permissionOption
-		wantSelected bool
-		wantOptionID string
-	}{
-		{
-			name: "prefers allow_once",
-			options: []permissionOption{
-				{OptionID: "always", Kind: kindAllowAlways},
-				{OptionID: "once", Kind: kindAllowOnce},
-				{OptionID: "no", Kind: "reject_once"},
-			},
-			wantSelected: true,
-			wantOptionID: "once",
-		},
-		{
-			name: "falls back to allow_always",
-			options: []permissionOption{
-				{OptionID: "no", Kind: "reject_once"},
-				{OptionID: "always", Kind: kindAllowAlways},
-			},
-			wantSelected: true,
-			wantOptionID: "always",
-		},
-		{
-			name: "falls back to first non-reject",
-			options: []permissionOption{
-				{OptionID: "custom", Kind: "custom_kind"},
-				{OptionID: "no", Kind: "reject_always"},
-			},
-			wantSelected: true,
-			wantOptionID: "custom",
-		},
-		{
-			name:         "no options declines",
-			options:      nil,
-			wantSelected: false,
-		},
+	"juggler/cmd/juggler/providers/provider"
+)
+
+// An agent configured in acp.json asks for permission with nobody to answer
+// (a hidden call): nothing is approved on the user's behalf.
+func TestConfiguredAgentsDeclineUnattended(t *testing.T) {
+	isolatedConfig(t)
+	p, err := NewClient(provider.Config{Model: "agy"})
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			out := ApproveAll.Approve(PermissionRequest{Options: tc.options})
-			if out.Selected != tc.wantSelected {
-				t.Fatalf("selected = %v, want %v", out.Selected, tc.wantSelected)
-			}
-			if tc.wantSelected && out.OptionID != tc.wantOptionID {
-				t.Fatalf("optionID = %q, want %q", out.OptionID, tc.wantOptionID)
-			}
-		})
+	out := p.(*Client).spec.Approver.Approve(PermissionRequest{Options: []permissionOption{
+		{OptionID: "ok", Kind: kindAllowOnce},
+		{OptionID: "no", Kind: kindRejectOnce},
+	}})
+	if !out.Selected || out.OptionID != "no" {
+		t.Fatalf("outcome = %+v, want the reject option", out)
 	}
 }

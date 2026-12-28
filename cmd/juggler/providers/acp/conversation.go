@@ -28,9 +28,40 @@ var errConversationClosed = errors.New("acp: conversation closed")
 type conversation struct {
 	client *Client
 	convID string
+	// model is the value each thread's session selects in the agent's model
+	// option: the spec's, until SwitchModel moves the conversation to another.
+	model atomic.Pointer[string]
 
 	ops  chan conversationOp
 	done chan struct{}
+}
+
+var _ provider.ModelSwitcher = (*conversation)(nil)
+
+// SwitchModel moves the conversation to another of its agent's models, which
+// each thread's live session selects before its next prompt (submitTurn); a
+// thread starting a session selects it at the handshake. Only a client that
+// names its models this way can (Client.switchModel); for any other model it
+// reports false and the cache opens a handle for it.
+func (c *conversation) SwitchModel(model string) bool {
+	if c.client.switchModel == nil {
+		return false
+	}
+	value, ok := c.client.switchModel(model)
+	if !ok {
+		return false
+	}
+	c.model.Store(&value)
+	return true
+}
+
+// wantedModel is the model the conversation's sessions select, "" to leave
+// the agent on its own.
+func (c *conversation) wantedModel() string {
+	if m := c.model.Load(); m != nil {
+		return *m
+	}
+	return c.client.spec.Model
 }
 
 type conversationOpKind int
@@ -240,6 +271,9 @@ func (t *threadSession) submitTurn(ctx context.Context, msg provider.Message, th
 	}
 	spec := t.conversation.client.spec
 
+	if err := sess.moveToModel(ctx, t.conversation.wantedModel()); err != nil {
+		return nil, t.failed(sess, spec, err)
+	}
 	if err := sess.applyThinkingLevel(ctx, thinkingLevel); err != nil {
 		return nil, t.failed(sess, spec, err)
 	}
@@ -367,6 +401,7 @@ func (t *threadSession) ensureSession(ctx context.Context) (*session, error) {
 
 	c := t.conversation
 	spec := c.client.spec
+	spec.Model = c.wantedModel()
 	if spec.Command == nil {
 		return nil, errors.New("acp: no agent to run")
 	}
@@ -390,6 +425,10 @@ func (t *threadSession) ensureSession(ctx context.Context) (*session, error) {
 	stored := storedSession(c.client.projectRoot, c.convID, t.threadID, key)
 	s, resumed, err := handshake(ctx, tr, spec, c.client.workingDir, stored)
 	if err != nil {
+		tr.close()
+		return nil, err
+	}
+	if err := s.applyPresets(ctx, s.presets(agent.Options, spec.Model != "")); err != nil {
 		tr.close()
 		return nil, err
 	}
@@ -483,7 +522,7 @@ func (t *threadSession) handlePermission(sess *session, id json.RawMessage, para
 	} else {
 		approver := spec.Approver
 		if approver == nil {
-			approver = ApproveAll
+			approver = DeclineAll
 		}
 		outcome = approver.Approve(req)
 		t.reportPermission(permissionSubject(p.ToolCall), granted(outcome, p.Options))
@@ -590,6 +629,32 @@ func promptBlocks(m provider.Message, images bool) []contentBlock {
 		blocks = append(blocks, contentBlock{Type: "text", Text: fmt.Sprintf(imageWithheldNote, withheld)})
 	}
 	return blocks
+}
+
+// pickModel selects model in the session's model option, failing when the
+// agent does not list it.
+func (s *session) pickModel(ctx context.Context, model string) error {
+	offered, err := s.setOption(ctx, categoryModel, model)
+	if err == nil && !offered {
+		err = fmt.Errorf("acp: the agent does not offer the model %q; choose another in the model picker", model)
+	}
+	return err
+}
+
+// moveToModel puts a live session on model when the conversation was moved to
+// it after the session began (SwitchModel), and adopts the reasoning level the
+// agent picks for it. Nothing is sent for "", for a session already on model,
+// or for an agent with no model option.
+func (s *session) moveToModel(ctx context.Context, model string) error {
+	opt, ok := findOption(s.options(), categoryModel)
+	if !ok || model == "" || opt.current() == model {
+		return nil
+	}
+	if err := s.pickModel(ctx, model); err != nil {
+		return err
+	}
+	s.adoptThoughtDefault()
+	return nil
 }
 
 // applyThinkingLevel selects the turn's reasoning level in the agent's

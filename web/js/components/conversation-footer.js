@@ -1283,6 +1283,7 @@ class ConversationFooter extends JugglerElement {
       ...(typeof turnStartedAt === 'number' ? { turnStartedAt } : {}),
       ...(this._nudgeTokens ? { tokens: this._nudgeTokens } : {}),
       ...(breakdown ? { contextBreakdown: breakdown } : {}),
+      ...(this._threadModelEntry()?.runsOwnTools ? { facts: { runsOwnTools: true } } : {}),
     };
   }
 

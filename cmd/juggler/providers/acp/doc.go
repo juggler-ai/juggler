@@ -95,8 +95,9 @@
 // with Juggler's own buttons, so a "don't ask again" saves a Juggler rule. A
 // request with no Juggler equivalent is put to the user with the agent's own
 // options. A dismissal is a refusal. Without a user — a hidden call — the
-// spec's Approver answers (ApproveAll for the agents in acp.json, DeclineAll
-// for an agent that must not act unasked), and the decision is shown in the transcript. A later phase
+// spec's Approver answers (DeclineAll, for the agents in acp.json and when a
+// spec names none: nobody is there to approve), and the decision is shown in
+// the transcript. A later phase
 // negotiates fs/* + terminal/* on and routes them through cmd/juggler/ops so
 // agent edits enter juggler's diff/checkpoint/audit trail.
 //
@@ -117,8 +118,22 @@
 // settings-panel "ACP agents" tab. Each enabled agent surfaces as a model in
 // the picker under the ACP provider, keyed by its configured name. The command
 // is resolved on PATH lazily at the first turn, so listing/init never depend on
-// a given agent being installed. See config.go (schema + merge) and ops.go (the
-// listAgents/getConfig/setConfig ops the settings tab calls).
+// a given agent being installed. An entry's optional "options" map sets the
+// agent's session config options by id, such as its model, on every new or
+// resumed session, model first (applyPresets); an option the agent rejects
+// fails the turn. The settings tab's "Load options" fills that map from what
+// the agent offers: loadOptions runs the agent as the form describes it
+// through Discover, a one-off probe session with nothing prompted. What a probe
+// or a session learns of the models an agent offers is saved
+// (models_cache.go), and the picker lists each as "<agent>/<model>" beside the
+// agent's own name (parseModelID). Moving a conversation between one agent's
+// models keeps its sessions: the handle switches in place
+// (conversation.SwitchModel) and each session selects the model before its
+// next prompt. A project
+// entry is not run until the user has trusted it as it stands (trust.go). See
+// config.go (schema + merge) and ops.go (the
+// listAgents/getConfig/setConfig/trustAgent/loadOptions ops the settings tab
+// calls).
 //
 // # File map
 //
@@ -134,8 +149,14 @@
 //   - permission.go  : session/request_permission → the asker, or Approver.
 //   - translate.go   : an agent's tool call as the Juggler call it amounts to.
 //   - conversation.go: provider.Conversation impl + inbound handler.
+//   - discover.go    : Discover, a one-off probe session: the options and
+//     models an agent offers.
 //   - client.go      : provider.Provider impl, NewClient, NewAgentClient.
 //   - config.go      : acp.json schema, global/project merge, agent resolution.
-//   - ops.go         : "acp" ops handler (listAgents/getConfig/setConfig) + RegisterOps.
+//   - trust.go       : the trust store for project agents (acp-trust.json).
+//   - models_cache.go: the models each agent was seen to offer (acp-models.json).
+//   - ops.go         : "acp" ops handler (listAgents/getConfig/setConfig/
+//     trustAgent/loadOptions) + RegisterOps.
+//   - load_options.go: loadOptions, the settings form's "Load options".
 //   - register.go    : Info() + Register() (provider registry hook).
 package acp

@@ -1714,6 +1714,30 @@ settings-panel .mcp-tool-filter-name {
     white-space: nowrap;
 }
 
+/* ACP agent form: session options. Offered ones are a label/select grid;
+   the rest reuse the repeatable-row look of the env list. */
+settings-panel .acp-options {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+}
+
+settings-panel .acp-offered-grid {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: var(--space-6);
+    align-items: center;
+}
+
+settings-panel .acp-offered {
+    display: contents;
+}
+
+settings-panel .acp-options-actions {
+    display: flex;
+    gap: var(--space-6);
+}
+
 settings-panel .mcp-enabled-field {
     flex-direction: row;
     align-items: center;

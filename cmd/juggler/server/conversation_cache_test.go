@@ -347,3 +347,81 @@ func TestConversationCacheAllowUnknownLimitsFlowsToAdmission(t *testing.T) {
 		t.Fatalf("opened = %+v, want exactly one passthrough submit", *opened)
 	}
 }
+
+// switchingConversation can carry on under the models in accepts.
+type switchingConversation struct {
+	capabilityCacheConversation
+	accepts  map[string]bool
+	switched []string
+}
+
+func (c *switchingConversation) SwitchModel(model string) bool {
+	if !c.accepts[model] {
+		return false
+	}
+	c.switched = append(c.switched, model)
+	return true
+}
+
+type switchingProvider struct{ opened *[]*switchingConversation }
+
+func (p *switchingProvider) Name() string { return "test_switching_cache" }
+func (p *switchingProvider) ListModelsWithInfo(context.Context) ([]provider.ModelInfo, error) {
+	return nil, nil
+}
+func (p *switchingProvider) OpenConversation(context.Context, string) (provider.Conversation, error) {
+	conv := &switchingConversation{accepts: map[string]bool{"model-b": true}}
+	*p.opened = append(*p.opened, conv)
+	return conv, nil
+}
+
+// A thread changing only its model, alone on a handle that can switch in
+// place, keeps that handle and its live state rather than having it closed
+// and reopened. A handle another thread is bound to is never switched under
+// it, and one that cannot reach the model is replaced as before.
+func TestConversationCacheSwitchesModelInPlace(t *testing.T) {
+	const providerName = "test_switching_cache"
+	var inits int
+	var opened []*switchingConversation
+	provider.RegisterProvider(provider.ProviderInfo{Name: providerName, AllowUnknownLimits: true}, func(provider.Config) (provider.Provider, error) {
+		inits++
+		return &switchingProvider{opened: &opened}, nil
+	})
+	cache := newConversationCache(nil)
+	t.Cleanup(cache.Shutdown)
+	open := func(threadID, model string) provider.Conversation {
+		t.Helper()
+		conv, err := cache.GetOrOpen(context.Background(), "conv", threadID, providerName, model, core.ProviderCredential{}, provider.ModelCapabilities{}, "")
+		if err != nil {
+			t.Fatalf("GetOrOpen(%q, %q): %v", threadID, model, err)
+		}
+		return conv
+	}
+
+	first := open("", "model-a")
+	if open("", "model-b") != first {
+		t.Fatal("a model the handle can switch to opened a new handle")
+	}
+	if inits != 1 || opened[0].closed || len(opened[0].switched) != 1 {
+		t.Fatalf("inits=%d closed=%v switched=%v, want the one handle switched to model-b", inits, opened[0].closed, opened[0].switched)
+	}
+	if open("", "model-b") != first {
+		t.Fatal("the switched handle is not the one cached for its new model")
+	}
+
+	// A model it cannot reach: replaced, as before.
+	if open("", "model-c") == first || !opened[0].closed {
+		t.Fatal("a refused switch did not replace the handle")
+	}
+
+	// With a sibling thread on the handle, switching it would move the
+	// sibling's model too: a new handle instead.
+	shared := open("", "model-a")
+	open("sub", "model-a")
+	if open("sub", "model-b") == shared {
+		t.Fatal("a handle shared with another thread was switched under it")
+	}
+	if n := len(opened); n != 4 || len(opened[2].switched) != 0 {
+		t.Fatalf("opened %d handles, the shared one switched %v; want 4 and none", n, opened[2].switched)
+	}
+}

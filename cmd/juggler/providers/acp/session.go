@@ -233,17 +233,11 @@ func handshake(ctx context.Context, tr *transport, spec AgentSpec, cwd, resumeID
 		return nil, false, err
 	}
 	if spec.Model != "" {
-		ok, err := s.setOption(ctx, categoryModel, spec.Model)
-		if err != nil {
+		if err := s.pickModel(ctx, spec.Model); err != nil {
 			return nil, false, err
 		}
-		if !ok {
-			return nil, false, fmt.Errorf("acp: the agent does not offer the model %q; choose another in the model picker", spec.Model)
-		}
 	}
-	if thought, ok := findOption(s.options(), categoryThoughtLevel); ok {
-		s.thoughtDefault = thought.current()
-	}
+	s.adoptThoughtDefault()
 	return s, resumed, nil
 }
 

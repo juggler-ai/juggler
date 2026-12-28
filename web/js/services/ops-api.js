@@ -2240,8 +2240,8 @@ export async function mcpSetConfig(params, signal) {
  * PATH right now.
  * @typedef {object} AcpAgentStatus
  * @property {string} name - Configured agent name (also its model id)
- * @property {'available'|'unavailable'|'disabled'} status - Resolvability/enabled state
- * @property {string} [error] - Why unavailable (missing/empty command)
+ * @property {'available'|'unavailable'|'disabled'|'untrusted'} status - Resolvability/enabled state; untrusted is a project entry the user has not trusted
+ * @property {string} [error] - Why unavailable (missing/empty command) or untrusted
  * @property {boolean} enabled - Whether the agent is enabled in config
  * @property {string} [command] - The configured launch command
  */
@@ -2273,6 +2273,44 @@ export async function acpGetConfig(signal) {
  */
 export async function acpSetConfig(params, signal) {
   return callOp('acp', 'setConfig', params, signal);
+}
+
+/**
+ * Trust a project agent (from the project's .juggler/acp.json) as its entry
+ * stands. A project agent never runs until this is called or the user writes
+ * it through acpSetConfig.
+ * @param {{agent: string}} params
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<{agents: AcpAgentStatus[]}>} Updated agent list
+ */
+export async function acpTrustAgent(params, signal) {
+  requireParam(params, 'agent');
+  return callOp('acp', 'trustAgent', params, signal);
+}
+
+/**
+ * A select option an ACP agent offers for its sessions.
+ * @typedef {object} AcpOfferedOption
+ * @property {string} id - Its id: the key it takes in an agent's `options`
+ * @property {string} [label] - The agent's label for it
+ * @property {string} [value] - The value a session holds once the sent options are set
+ * @property {{value: string, label?: string}[]} values - Every value it takes
+ */
+
+/**
+ * A sent option the agent would not take.
+ * @typedef {{id: string, value: string, reason: string}} AcpRefusedOption
+ */
+
+/**
+ * "Load options": run an agent as the settings form describes it, saved or
+ * not, send it `options`, and report what it offers. No prompt is sent.
+ * @param {{command: string, args?: string[], env?: Record<string, string>, options?: Record<string, string>}} params
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<{offered: AcpOfferedOption[], refused?: AcpRefusedOption}>} What it offers, and the first sent option it refused
+ */
+export async function acpLoadOptions(params, signal) {
+  return callOp('acp', 'loadOptions', params, signal);
 }
 
 // ============================================================================

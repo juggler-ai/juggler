@@ -16,8 +16,8 @@ import (
 // when there is no user to ask: a turn whose context carries no
 // provider.UserAsker, such as a hidden call. With one, the request is put to
 // the user instead (askUser). A provider picks its Approver with its
-// AgentSpec: ApproveAll for the agents configured in acp.json, DeclineAll for
-// an agent that must not act unasked.
+// AgentSpec; the agents configured in acp.json, and a spec that names none,
+// get DeclineAll: with nobody there, nothing is approved on the user's behalf.
 type Approver interface {
 	Approve(req PermissionRequest) PermissionOutcome
 }
@@ -65,9 +65,8 @@ type permissionOutcomeWire struct {
 
 // permission option kinds.
 const (
-	kindAllowOnce   = "allow_once"
-	kindAllowAlways = "allow_always"
-	kindRejectOnce  = "reject_once"
+	kindAllowOnce  = "allow_once"
+	kindRejectOnce = "reject_once"
 )
 
 // granted reports whether outcome lets the agent go ahead: an option was
@@ -135,16 +134,6 @@ func permissionSubject(toolCall json.RawMessage) string {
 	}
 }
 
-// ApproveAll approves every request by selecting an "allow" option. It prefers
-// allow_once over allow_always, and falls back to the first offered option if
-// the agent labels none as an allow kind. With no options it declines. The
-// user pointed juggler at this agent, so juggler is the trust boundary and
-// auto-approval keeps a self-contained agent unblocked; each approval is shown
-// in the transcript as it happens.
-var ApproveAll Approver = allowApprover{}
-
-type allowApprover struct{}
-
 // DeclineAll declines every request, selecting the agent's reject_once option,
 // for an agent that must not act unasked: with nobody there to ask, Juggler
 // does not answer on the user's behalf. It never
@@ -162,45 +151,4 @@ func (declineApprover) Approve(req PermissionRequest) PermissionOutcome {
 		}
 	}
 	return PermissionOutcome{Selected: false}
-}
-
-func (allowApprover) Approve(req PermissionRequest) PermissionOutcome {
-	if opt, ok := pickAllowOption(req.Options); ok {
-		return PermissionOutcome{Selected: true, OptionID: opt}
-	}
-	return PermissionOutcome{Selected: false}
-}
-
-// pickAllowOption chooses the option to select: an allow_once if present, else
-// an allow_always, else the first non-reject option. Reports ok=false when no
-// options were offered, or when every option is a reject kind (nothing to
-// allow) — the caller declines in that case.
-func pickAllowOption(options []permissionOption) (string, bool) {
-	if len(options) == 0 {
-		return "", false
-	}
-	var allowAlways, firstNonReject string
-	for _, o := range options {
-		switch strings.ToLower(o.Kind) {
-		case kindAllowOnce:
-			return o.OptionID, true
-		case kindAllowAlways:
-			if allowAlways == "" {
-				allowAlways = o.OptionID
-			}
-		}
-		if firstNonReject == "" && !strings.HasPrefix(strings.ToLower(o.Kind), "reject") {
-			firstNonReject = o.OptionID
-		}
-	}
-	if allowAlways != "" {
-		return allowAlways, true
-	}
-	if firstNonReject != "" {
-		return firstNonReject, true
-	}
-	// Every option is a reject kind: there is nothing to "allow", so decline
-	// rather than auto-select a reject (which the agent could read as a
-	// deliberate choice). The caller maps ok=false to a cancelled outcome.
-	return "", false
 }

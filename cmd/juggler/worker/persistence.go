@@ -45,7 +45,7 @@ func (w *ConversationWorker) loadStateFromDisk(mustExist bool) error {
 	}
 
 	if len(data) > 0 {
-		if err := w.doc.ApplySyncUpdate(data); err != nil {
+		if err := w.doc.LoadSavedState(data); err != nil {
 			return fmt.Errorf("failed to apply state: %w", err)
 		}
 	}
@@ -175,6 +175,7 @@ func (r *run) startSave() {
 		r.endSave(nil)
 		return
 	}
+	r.recordDocSize(len(state))
 
 	r.saver.inBackground(func() func() {
 		started := time.Now()
@@ -194,6 +195,25 @@ func (r *run) startSave() {
 		stored := r.listStored()
 		return func() { r.sweepAfterSave(stored) }
 	})
+}
+
+// docSizeFloorMB is the size below which a conversation gets no docSizeMB
+// record, so the many small ones never carry it.
+const docSizeFloorMB = 5
+
+// recordDocSize writes the encoded document's size, in whole megabytes, to the
+// docSizeMB metadata the viewer's large-conversation nudge reads. The write is
+// itself a change, broadcast to every client and asking for another save, so it
+// is coarse and made only when the figure moves: the save it asks for encodes a
+// document a few bytes larger, sees the same figure, and writes nothing. Once a
+// conversation has a record it is kept current below the floor too, so one that
+// shrinks never reports its old size. Run goroutine only.
+func (r *run) recordDocSize(bytes int) {
+	mb := bytes >> 20
+	if mb < docSizeFloorMB && r.doc.GetMetadata(keyDocSizeMB) == nil {
+		return
+	}
+	r.doc.SetMetadataIfChanged(keyDocSizeMB, mb)
 }
 
 // sweepAfterSave deletes the stored files that neither the document nor its

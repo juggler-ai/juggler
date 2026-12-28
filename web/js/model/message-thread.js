@@ -1638,6 +1638,9 @@ export default class MessageThread {
     if (!this.threadItemId) return;
     if (this.container?.get?.('boundedCompaction') !== true) return;
     if (this.container?.get?.('handedOff') === true) return;
+    // A superseded fold's summary is carried forward by the fold that
+    // superseded it; a stub has no transcript to summarise.
+    if (this.container?.get?.('superseded') || this.container?.get?.('foldRef')) return;
     await workerManager.resummarizeCompactionThread(this.conversation.id, this.threadItemId);
   }
 

@@ -16,7 +16,8 @@
 
 import { assert } from '../utilities/test-helpers.js';
 import { isAlias, canonicalThread, itemGoal, itemRunRecord, itemRunSettled, threadRunRecords,
-  promoteThreadView } from '../../js/model/thread-alias.js';
+  promoteThreadView, isSupersededFold } from '../../js/model/thread-alias.js';
+import { ColumnSelectionState } from '../../js/utils/column-selection.js';
 import { getThreadDisplayContent, getThreadStatus, threadCostFigures } from '../../js/utils/thread-display.js';
 
 /**
@@ -499,6 +500,91 @@ export async function runTests() {
       'an alias reports the figures of the thread it views');
     passed++;
   } catch (e) { failed++; errors.push(`thread cost figures: ${msg(e)}`); }
+
+  /**
+   * A doc whose array holds the given items, integrated; a field holding an
+   * array of field records becomes a nested items Y.Array.
+   * @param {Array<Record<string, any>>} records - Item records.
+   * @returns {any[]} The integrated item Y.Maps.
+   */
+  const integrated = (records) => {
+    /**
+     * @param {Record<string, any>} r - An item record.
+     * @returns {any} Its Y.Map.
+     */
+    const toMap = (r) => {
+      const m = new Y.Map();
+      for (const [k, v] of Object.entries(r)) {
+        if (k === 'items') {
+          const arr = new Y.Array();
+          arr.insert(0, v.map(toMap));
+          m.set(k, arr);
+        } else {
+          m.set(k, v);
+        }
+      }
+      return m;
+    };
+    const doc = new Y.Doc();
+    const arr = doc.getArray('items');
+    doc.transact(() => arr.insert(0, records.map(toMap)));
+    return arr.toArray();
+  };
+  const run = (/** @type {string} */ id) => ({ runToolUseId: id, runToolName: 'Explore', runToolInput: { goal: id } });
+
+  // --- a superseded fold's runs are its superseder's ---
+  // A later fold leaves an earlier one in place, superseded, and carries its
+  // run records forward on its own foldedRuns. Reading both would pair every
+  // call the earlier fold carries twice. Mirrors threadRunRecords in
+  // worker/llm_request.go.
+  try {
+    const [thread] = integrated([{
+      type: 'thread', itemId: 'session', goal: 'explore',
+      items: [
+        { type: 'thread', itemId: 'fold-a', boundedCompaction: true, result: 'a', superseded: 'fold-b', foldedRuns: [run('tu-1')] },
+        { type: 'thread', itemId: 'fold-b', boundedCompaction: true, result: 'b', foldedRuns: [run('tu-1'), run('tu-2')] },
+        { type: 'user', itemId: 'invoc-3', content: 'go', ...run('tu-3') }
+      ]
+    }]);
+    const ids = threadRunRecords(thread).map(r => r.toolUseId).join(',');
+    assert(ids === 'tu-1,tu-2,tu-3', `one record per call, the superseded fold's read once through its superseder; got ${ids}`);
+    const nested = thread.get('items').toArray();
+    assert(isSupersededFold(nested[0]) && !isSupersededFold(nested[1]) && !isSupersededFold(nested[2]),
+      'only the fold carrying superseded is a superseded fold');
+    passed++;
+  } catch (e) { failed++; errors.push(`superseded fold run records: ${msg(e)}`); }
+
+  // --- a fold's stub opens the fold it stands for ---
+  // A fold that superseded an earlier one nests a stub for it: goal and result,
+  // no transcript. Opening the stub — by a click, or by any route that names
+  // it by id (openThread, revealItem, auto-follow resolve an id to a selection
+  // chain first) — opens the earlier fold, which stands beside the later one.
+  try {
+    const items = integrated([
+      { type: 'thread', itemId: 'fold-a', boundedCompaction: true, result: 'first summary', superseded: 'fold-b',
+        items: [{ type: 'user', itemId: 'ancient', content: 'the first task' }] },
+      { type: 'thread', itemId: 'fold-b', boundedCompaction: true, result: 'second summary',
+        items: [
+          { type: 'thread', itemId: 'stub-a', boundedCompaction: true, result: 'first summary', foldRef: 'fold-a' },
+          { type: 'user', itemId: 'fresh', content: 'the second task' }
+        ] }
+    ]);
+    const rootThread = { container: new Y.Map(), items };
+    const isThread = (/** @type {any} */ it) => it.get('type') === 'thread';
+    const state = new ColumnSelectionState();
+    for (const [route, selections] of /** @type {Array<[string, string[]]>} */ ([
+      ['a click on the stub', ['fold-b', 'stub-a']],
+      ['the id route', state.resolveThreadChain(items, 'stub-a', isThread)]
+    ])) {
+      state.selections = selections;
+      const chain = state.resolveColumnChain(rootThread, isThread, { mode: 'detailed' });
+      assert(chain.length === 3, `${route}: root + fold-b + the stub's column, got ${chain.length}`);
+      assert(chain[2].threadItemId === 'fold-a' && chain[2].threadYMap === items[0],
+        `${route}: the stub's column is the fold it names, got ${chain[2].threadItemId}`);
+      assert(chain[2].viewItemId === 'stub-a', `${route}: the selection still names the stub`);
+    }
+    passed++;
+  } catch (e) { failed++; errors.push(`fold stub opens its fold: ${msg(e)}`); }
 
   return { passed, failed, errors };
 }

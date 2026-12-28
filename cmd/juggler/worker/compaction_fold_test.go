@@ -13,6 +13,53 @@ import (
 	ycrdt "github.com/skyterra/y-crdt"
 )
 
+// liveFolds lists the compaction folds in items that no later fold has
+// superseded.
+func liveFolds(items []ConversationItem) []ConversationItem {
+	var folds []ConversationItem
+	for _, it := range items {
+		if it.Type == ItemTypeThread && it.BoundedCompaction && it.Superseded == "" {
+			folds = append(folds, it)
+		}
+	}
+	return folds
+}
+
+// requireSupersededBy asserts that the fold priorID stands in items, left in
+// place and superseded by fold, its transcript still holding transcriptHas
+// (when given), and that fold nests a stub naming it, which it returns.
+func requireSupersededBy(t *testing.T, items []ConversationItem, priorID string, fold ConversationItem, transcriptHas string) ConversationItem {
+	t.Helper()
+	var prior *ConversationItem
+	for i := range items {
+		if items[i].ItemID == priorID {
+			prior = &items[i]
+		}
+	}
+	if prior == nil {
+		t.Fatalf("the prior fold %s is gone from %s; it must stay in place", priorID, itemIDs(items))
+	}
+	if prior.Superseded != fold.ItemID {
+		t.Fatalf("the prior fold %s is superseded by %q, want %q", priorID, prior.Superseded, fold.ItemID)
+	}
+	if transcriptHas != "" && !strings.Contains(string(prior.Items), transcriptHas) {
+		t.Fatalf("the prior fold %s lost its transcript: %s", priorID, prior.Items)
+	}
+	for _, nested := range threadNestedItems(fold) {
+		if nested.FoldRef == priorID {
+			if nested.ItemID == priorID || len(nested.Items) != 0 || !nested.BoundedCompaction {
+				t.Fatalf("the stub for %s is %+v, want a transcript-less fold under its own id", priorID, nested)
+			}
+			if threadResultString(nested) != threadResultString(*prior) {
+				t.Fatalf("the stub for %s carries %q, want the prior result %q", priorID, threadResultString(nested), threadResultString(*prior))
+			}
+			return nested
+		}
+	}
+	t.Fatalf("fold %s nests no stub naming %s: %s", fold.ItemID, priorID, itemIDs(threadNestedItems(fold)))
+	return ConversationItem{}
+}
+
 // echoableTurn is a user turn long enough for an echo of it to be recognisable
 // as one: the reducer only calls a reply a copy when it reproduces a run of the
 // source longer than compactionEchoWindow.
@@ -239,11 +286,11 @@ func TestFoldConversationForCompactionNothingFoldable(t *testing.T) {
 }
 
 // TestFoldConversationForCompactionSwallowsPriorSummary verifies the
-// convergence invariant: a fold swallows an existing summarized compaction
-// thread, so the root converges to a single fold thread instead of
-// accumulating one summary per fold. The swallowed summary nests with its
-// run-control flags dropped and its folded transcript kept, so earlier history
-// stays browsable inside it.
+// convergence invariant: a fold supersedes an existing summarized compaction
+// thread, so the root converges to a single live fold instead of accumulating
+// one summary per fold. The prior fold stays where it stood, transcript
+// intact, and the new fold nests a stub for it with its run-control flags
+// dropped.
 func TestFoldConversationForCompactionSwallowsPriorSummary(t *testing.T) {
 	w := NewConversationWorker("test-conv", "user:test")
 	defer w.doc.Destroy()
@@ -269,25 +316,17 @@ func TestFoldConversationForCompactionSwallowsPriorSummary(t *testing.T) {
 		t.Fatalf("fold = (%q, %v, %v), want folded success", threadID, folded, err)
 	}
 	items := w.doc.GetItems()
-	if len(items) != 1 || items[0].ItemID != threadID {
-		t.Fatalf("root = %d items (%+v), want the single new fold thread", len(items), items)
+	live := liveFolds(items)
+	if len(items) != 2 || items[0].ItemID != priorSummaryID || len(live) != 1 || live[0].ItemID != threadID {
+		t.Fatalf("root = %s, want [prior fold, the single live new fold]", itemIDs(items))
 	}
+	stub := requireSupersededBy(t, items, priorSummaryID, live[0], "ancient history")
 	nested := w.doc.GetItemsFromArray(w.doc.GetThreadItemsArray(threadID))
-	if len(nested) != 3 {
-		t.Fatalf("nested item count = %d, want 3 (condensed prior summary + fresh user + prompt)", len(nested))
+	if len(nested) != 3 || nested[0].FoldRef != priorSummaryID {
+		t.Fatalf("nested = %s, want 3 (prior fold's stub + fresh user + prompt)", itemIDs(nested))
 	}
-	condensed := nested[0]
-	if condensed.ItemID != priorSummaryID || !condensed.BoundedCompaction {
-		t.Fatalf("nested[0] = %+v, want the condensed prior summary", condensed)
-	}
-	if got := threadResultString(condensed); got != "earlier summary" {
-		t.Fatalf("condensed summary result = %q, want the prior summary text", got)
-	}
-	if !strings.Contains(string(condensed.Items), "ancient history") {
-		t.Fatalf("condensed summary lost its folded transcript: %s", condensed.Items)
-	}
-	if condensed.NeedsStrategyRun || condensed.ForceTool != "" || condensed.CompactionPromptItemID != "" {
-		t.Fatalf("condensed summary kept run-control flags: %+v", condensed)
+	if stub.NeedsStrategyRun || stub.ForceTool != "" || stub.CompactionPromptItemID != "" {
+		t.Fatalf("the stub kept run-control flags: %+v", stub)
 	}
 	if nested[1].ItemID != freshUID {
 		t.Fatalf("nested[1] = %q, want the fresh user turn %q", nested[1].ItemID, freshUID)

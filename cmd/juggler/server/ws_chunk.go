@@ -6,10 +6,13 @@ package server
 
 import (
 	"encoding/binary"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/buger/jsonparser"
 	"github.com/gorilla/websocket"
 )
 
@@ -143,13 +146,15 @@ func (c *WSClient) writesWhole(size int, binary bool) bool {
 	return size <= wsChunkThreshold
 }
 
-// writeChunked writes one oversized payload as a run of chunk frames.
+// writeChunked writes one oversized payload as a run of chunk frames. orderKey
+// is the payload's wsOrderKey: what may overtake the run between its frames
+// (letOvertake).
 //
 // Only writePump calls it (through writeOne), so the one-writer-per-connection
-// rule gorilla requires still holds, and the run is contiguous: no other
-// message can interleave with it and the client can rely on the frames arriving
-// in order. The id rides along regardless so that if that ever stops being true
-// the client can detect it rather than silently splice two messages together.
+// rule gorilla requires still holds. The frames of one run go in index order,
+// but they need not be contiguous: whole messages that may overtake the run are
+// written between them, and the client places each frame by its run's id and
+// index, so nothing between two frames disturbs the run.
 //
 // Each frame is written through NextWriter and two Writes — the header, then a
 // slice of the caller's payload — so nothing the size of the payload is copied
@@ -157,7 +162,7 @@ func (c *WSClient) writesWhole(size int, binary bool) bool {
 // than once for the whole run: a run is exactly as many independent writes as
 // it has frames, and holding one deadline across all of them would give a large
 // document less time per byte the larger it got.
-func (c *WSClient) writeChunked(payload []byte, kind byte) error {
+func (c *WSClient) writeChunked(payload []byte, kind byte, orderKey string) error {
 	c.chunkSeq++
 	id := c.chunkSeq
 	size := c.chunkSize()
@@ -193,6 +198,138 @@ func (c *WSClient) writeChunked(payload []byte, kind byte) error {
 		if err = w.Close(); err != nil {
 			return err
 		}
+		if index < total-1 && !c.letOvertake(orderKey) {
+			return errOvertakeFailed
+		}
 	}
 	return nil
+}
+
+// errOvertakeFailed ends a chunk run whose connection failed while writing a
+// message that overtook it. writeOne has already reported that failure, and the
+// connection can carry nothing more, so the run ends without a second report.
+var errOvertakeFailed = errors.New("a message overtaking a chunk run failed to write")
+
+// On a slow link a chunk run takes minutes — a full-state sync of a large
+// conversation to a phone, say. Were everything queued behind it to wait for
+// all of it — the server's heartbeat, which the viewer's stall watchdog judges
+// the link by, and every other conversation's traffic — one large transfer
+// would freeze the whole link, and the watchdog could take a live link for a
+// dead one.
+//
+// So between a run's frames the writer takes what is queued and writes at once
+// whatever may safely overtake the run. The rest is held, in order, and written
+// as soon as the run is done, before anything more is taken from the queue
+// (writeHeld). What may overtake:
+//
+//   - control traffic that nothing builds on and that builds on nothing — the
+//     heartbeat — always;
+//   - a small message for another conversation, unless a held message may
+//     concern that conversation too.
+//
+// Anything for the run's own conversation keeps its place behind it: a delta
+// applied before the state it builds on is parked in Yjs as pending, and a
+// ready overtaking the initial sync would let the loader go on early. So does
+// anything that names no conversation (it may concern any of them), anything
+// too big to write whole (a run of its own nested inside this one), and
+// anything behind a held message that may concern it. Conversations' streams
+// are independent of one another, which is the whole of what makes overtaking
+// safe; within each stream and for everything unlabelled, the order is the
+// order the queue delivered.
+
+// heldWrite is a message a chunk run's drain took from the queue that could not
+// overtake the run, with its wsOrderKey.
+type heldWrite struct {
+	msg      wsMessage
+	orderKey string
+}
+
+// wsOrderKey reads which ordering stream a payload belongs to: its
+// conversation, or "" for one that names none and so may concern any. control
+// is true for a message with no place in any stream (the heartbeat).
+//
+// It reads only what is cheap to reach: a Yjs frame's header, or the top-level
+// type and conversationId a JSON message carries near its front (every producer
+// emits them before any bulk, as describeWSMessage relies on too).
+func wsOrderKey(payload []byte, binary bool) (key string, control bool) {
+	if binary {
+		if f, err := parseYjsFrame(payload); err == nil {
+			return f.convID, false
+		}
+		return "", false
+	}
+	if msgType, err := jsonparser.GetString(payload, "type"); err == nil && msgType == string(frameHeartbeat) {
+		return "", true
+	}
+	if conv, err := jsonparser.GetString(payload, "conversationId"); err == nil {
+		return conv, false
+	}
+	return "", false
+}
+
+// letOvertake takes what is queued without waiting, writes each message that
+// may overtake the run whose wsOrderKey is runKey, and holds the rest for
+// writeHeld. It reports whether the connection can still be written.
+//
+// It takes no more once cap(send) messages are held, so a run holds at most
+// one queue's worth beyond the queue itself, and a producer that outpaces the
+// link still meets backpressure: the queue fills and its sends block.
+func (c *WSClient) letOvertake(runKey string) bool {
+	for len(c.held) < cap(c.send) {
+		var msg wsMessage
+		select {
+		case msg = <-c.send:
+		default:
+			return true
+		}
+		if msg.raw == nil {
+			payload, err := json.Marshal(msg.json)
+			if err != nil {
+				// Held as it is; writeOne reports the failure when it comes round.
+				c.hold(msg, "")
+				continue
+			}
+			msg = wsMessage{raw: payload}
+		}
+		key, control := wsOrderKey(msg.raw, msg.binary)
+		overtakes := control || (key != "" && key != runKey &&
+			c.heldKeys[key] == 0 && c.heldKeys[""] == 0 &&
+			c.writesWhole(len(msg.raw), msg.binary))
+		if !overtakes {
+			c.hold(msg, key)
+			continue
+		}
+		if !c.writeOne(msg) {
+			return false
+		}
+	}
+	return true
+}
+
+// hold queues msg behind the current chunk run.
+func (c *WSClient) hold(msg wsMessage, orderKey string) {
+	if c.heldKeys == nil {
+		c.heldKeys = make(map[string]int)
+	}
+	c.held = append(c.held, heldWrite{msg: msg, orderKey: orderKey})
+	c.heldKeys[orderKey]++
+}
+
+// writeHeld writes, in order, every message held behind a chunk run, reporting
+// whether the pump may continue. A held message may itself be chunked, holding
+// more behind it; those join the end of the line.
+func (c *WSClient) writeHeld() bool {
+	for len(c.held) > 0 {
+		next := c.held[0]
+		c.held[0] = heldWrite{}
+		c.held = c.held[1:]
+		if c.heldKeys[next.orderKey]--; c.heldKeys[next.orderKey] == 0 {
+			delete(c.heldKeys, next.orderKey)
+		}
+		if !c.writeOne(next.msg) {
+			return false
+		}
+	}
+	c.held = nil
+	return true
 }

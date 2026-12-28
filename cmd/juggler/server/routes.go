@@ -245,6 +245,8 @@ func (s *Server) setupSessionRoutes(sessionAPI *handlers.SessionAPI) {
 	api.HandleFunc("/session/conversations/{convId}", sessionAPI.HandleGetConversation).Methods("GET")
 	api.HandleFunc("/session/conversations/{convId}", sessionAPI.HandleUpdateConversation).Methods("PUT")
 	api.HandleFunc("/session/conversations/{convId}", sessionAPI.HandleDeleteConversation).Methods("DELETE").Name(routeConversationDelete)
+	// The saved document in Range pieces, for a viewer's resumable first sync.
+	api.HandleFunc("/session/conversations/{convId}/state", sessionAPI.HandleGetConversationState).Methods("GET", "HEAD")
 	api.HandleFunc("/session/conversations/{convId}/name", sessionAPI.HandleRenameConversation).Methods("PATCH")
 	// A message sent into a conversation, and its turn stopped, from outside any
 	// viewer: the typed send's intake and the Stop button's cancel.

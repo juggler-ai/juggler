@@ -129,6 +129,9 @@ func endsOnToolResults(items []ConversationItem) bool {
 	for _, it := range slices.Backward(items) {
 		switch it.Type {
 		case ItemTypeThread:
+			if it.Superseded != "" {
+				continue // reaches no wire
+			}
 			return !it.BoundedCompaction
 		case ItemTypeToolAction, ItemTypeMetaToolResult:
 			return true

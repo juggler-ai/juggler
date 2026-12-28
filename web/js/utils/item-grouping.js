@@ -344,6 +344,8 @@ function isBlankText(content, thinking) {
 function rendersNothing(item) {
   const type = field(item, 'type');
   if (type === MESSAGE_TYPES.USER) return !!field(item, 'continuation');
+  // A fold a later fold superseded is reached through that fold's stub.
+  if (type === MESSAGE_TYPES.THREAD && field(item, 'boundedCompaction') === true && field(item, 'superseded')) return true;
   if (type === MESSAGE_TYPES.TOOL_ACTION) return resultField(item, 'resultType') === 'context';
   if (type === MESSAGE_TYPES.ASSISTANT || type === MESSAGE_TYPES.THINKING) {
     const stored = field(item, 'content');
@@ -456,7 +458,8 @@ function opensTurn(item) {
  * @returns {boolean} True for a fold.
  */
 function isFold(item) {
-  return field(item, 'type') === MESSAGE_TYPES.THREAD && field(item, 'boundedCompaction') === true;
+  return field(item, 'type') === MESSAGE_TYPES.THREAD && field(item, 'boundedCompaction') === true
+    && !field(item, 'superseded');
 }
 
 /**

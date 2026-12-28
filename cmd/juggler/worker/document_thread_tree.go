@@ -23,10 +23,47 @@ import (
 // walkAllItems still visits aliases; they are items, and id lookups must find
 // them.
 func walkThreads(arr *ycrdt.YArray, visit func(m *ycrdt.YMap, nested *ycrdt.YArray, parentThreadID string) bool) bool {
-	return walkThreadsWithParent(arr, "", visit)
+	return walkThreadsWithParent(arr, "", false, visit)
 }
 
-func walkThreadsWithParent(arr *ycrdt.YArray, parentID string, visit func(m *ycrdt.YMap, nested *ycrdt.YArray, parentThreadID string) bool) bool {
+// Folded history is never live. A summarized compaction fold
+// (summarizedFoldLocked) holds, nested under it, the transcript it moved out of
+// the conversation as that transcript stood, and nothing runs any of it again.
+// walkLiveThreads and walkLiveItems are walkThreads and walkAllItems for the
+// scans that look for work to do — the liveness tick's tool drive and finalize,
+// the strategy-switch and denial-cascade passes — and they visit a summarized
+// fold as an item but nothing beneath it, so those scans cost what the live
+// conversation holds, not what its history does.
+//
+// It is enforced where something could make folded history live: a fold refuses
+// to take a tool call in flight (toolInFlightUnder, on the immediate /compact and
+// the queued one alike), pickup starts no thread beneath a fold
+// (checkForNewThreads), the reducer never descends into a summarized fold
+// (runVerdict), and an intake that names a thread at or beneath a fold is
+// refused (refuseFoldedThread). A walk that must find every item — an id
+// lookup, an export — still uses walkThreads or walkAllItems.
+
+// summarizedFoldLocked reports whether m is a compaction fold carrying its
+// committed summary: summarizedCompactionThread asked of the live CRDT, reading
+// "has a result" as threadRunSettledLocked does. Caller MUST hold ycrdtMu.
+func summarizedFoldLocked(m *ycrdt.YMap) bool {
+	return yMapString(m, keyType) == ItemTypeThread && isFoldLocked(m) && yMapString(m, keyResult) != ""
+}
+
+// isFoldLocked reports whether m is a compaction fold, summarized or not: the
+// thread whose nested items are archived history. Caller MUST hold ycrdtMu.
+func isFoldLocked(m *ycrdt.YMap) bool {
+	return yMapBool(m, keyBoundedCompaction)
+}
+
+// walkLiveThreads is walkThreads without the history summarized folds hold: a
+// summarized fold is visited with a nil nested array, and nothing nested in it
+// is visited. See "Folded history is never live" above.
+func walkLiveThreads(arr *ycrdt.YArray, visit func(m *ycrdt.YMap, nested *ycrdt.YArray, parentThreadID string) bool) bool {
+	return walkThreadsWithParent(arr, "", true, visit)
+}
+
+func walkThreadsWithParent(arr *ycrdt.YArray, parentID string, live bool, visit func(m *ycrdt.YMap, nested *ycrdt.YArray, parentThreadID string) bool) bool {
 	if arr == nil {
 		return false
 	}
@@ -42,11 +79,14 @@ func walkThreadsWithParent(arr *ycrdt.YArray, parentID string, visit func(m *ycr
 			continue
 		}
 		nested, _ := yMapArray(m, keyItems)
+		if live && summarizedFoldLocked(m) {
+			nested = nil
+		}
 		if visit(m, nested, parentID) {
 			return true
 		}
 		myID := yMapString(m, keyItemID)
-		if walkThreadsWithParent(nested, myID, visit) {
+		if walkThreadsWithParent(nested, myID, live, visit) {
 			return true
 		}
 	}
@@ -57,6 +97,17 @@ func walkThreadsWithParent(arr *ycrdt.YArray, parentID string, visit func(m *ycr
 // recurses into thread children. The visitor receives the Y.Map and the itemId
 // of the enclosing thread ("" at root level). Return true to stop early.
 func walkAllItems(arr *ycrdt.YArray, currentThreadID string, visit func(m *ycrdt.YMap, currentThreadID string) bool) bool {
+	return walkItems(arr, currentThreadID, false, visit)
+}
+
+// walkLiveItems is walkAllItems without the history summarized folds hold: a
+// summarized fold is visited, and nothing nested in it is. See "Folded history
+// is never live" above.
+func walkLiveItems(arr *ycrdt.YArray, currentThreadID string, visit func(m *ycrdt.YMap, currentThreadID string) bool) bool {
+	return walkItems(arr, currentThreadID, true, visit)
+}
+
+func walkItems(arr *ycrdt.YArray, currentThreadID string, live bool, visit func(m *ycrdt.YMap, currentThreadID string) bool) bool {
 	if arr == nil {
 		return false
 	}
@@ -68,10 +119,10 @@ func walkAllItems(arr *ycrdt.YArray, currentThreadID string, visit func(m *ycrdt
 		if visit(m, currentThreadID) {
 			return true
 		}
-		if itemType := yMapString(m, keyType); itemType == ItemTypeThread {
+		if itemType := yMapString(m, keyType); itemType == ItemTypeThread && (!live || !summarizedFoldLocked(m)) {
 			if nested, _ := yMapArray(m, keyItems); nested != nil {
 				myID := yMapString(m, keyItemID)
-				if walkAllItems(nested, myID, visit) {
+				if walkItems(nested, myID, live, visit) {
 					return true
 				}
 			}
@@ -104,6 +155,30 @@ func (cd *ConversationDocument) threadItemsArrayLocked(threadItemID string) *ycr
 		return cd.getItems()
 	}
 	return findThreadItemsArray(cd.getItems(), threadItemID)
+}
+
+// threadInFold reports whether threadItemID is a compaction fold or stands
+// beneath one at any depth: archived history, which no intake may run again.
+// It asks isFoldLocked, as pickup and the queue walk do, of the thread and
+// each thread above it.
+func (cd *ConversationDocument) threadInFold(threadItemID string) bool {
+	if threadItemID == "" {
+		return false
+	}
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
+	archived := map[string]bool{}
+	inFold := false
+	walkThreads(cd.getItems(), func(m *ycrdt.YMap, _ *ycrdt.YArray, parentID string) bool {
+		id := yMapString(m, keyItemID)
+		archived[id] = archived[parentID] || isFoldLocked(m)
+		if id == threadItemID {
+			inFold = archived[id]
+			return true
+		}
+		return false
+	})
+	return inFold
 }
 
 // HasThread reports whether a thread with this itemId is in the document.
@@ -589,14 +664,15 @@ func (cd *ConversationDocument) resolveEffectiveStrategyID(threadItemID string) 
 	return defaultStrategyID
 }
 
-// effectiveStrategyIDs resolves every thread's effective strategy, keyed by
-// threadItemID ("" = root): what ResolveEffectiveStrategyID answers for each, in
-// one walk. The walk is depth-first, so a thread's parent is resolved before it.
+// effectiveStrategyIDs resolves every live thread's effective strategy, keyed
+// by threadItemID ("" = root): what ResolveEffectiveStrategyID answers for each,
+// in one walk. Threads nested in a summarized fold are history and not included
+// (walkLiveThreads). The walk is depth-first, so a thread's parent is resolved before it.
 func (cd *ConversationDocument) effectiveStrategyIDs() map[string]string {
 	cd.ycrdtMu.Lock()
 	defer cd.ycrdtMu.Unlock()
 	out := map[string]string{"": cd.resolveEffectiveStrategyID("")}
-	walkThreads(cd.getItems(), func(m *ycrdt.YMap, _ *ycrdt.YArray, parentID string) bool {
+	walkLiveThreads(cd.getItems(), func(m *ycrdt.YMap, _ *ycrdt.YArray, parentID string) bool {
 		id := yMapString(m, keyItemID)
 		if id == "" {
 			return false

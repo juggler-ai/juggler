@@ -33,8 +33,10 @@
  */
 
 import { extractErrorMessage } from '../../sdk/lib/error-utils.js';
-import { fetchJson } from './http.js';
+import { fetchJson, withApiToken } from './http.js';
 import { apiUrl } from '../utils/api-url.js';
+import { fetchSavedState } from './state-fetch.js';
+import { isEngine } from '../../sdk/lib/client-role.js';
 
 /**
  * How long to wait after a failed auto-load before trying that conversation
@@ -370,6 +372,47 @@ export class ConversationLoader {
   }
 
   /**
+   * Fetch a large conversation's saved document over HTTP, in resumable pieces
+   * (services/state-fetch.js), and apply it, so the worker's init carries this
+   * document's state vector and is answered with only the difference. A first
+   * sync over the WebSocket is all or nothing: a link that drops partway costs
+   * the whole document again on reconnect.
+   *
+   * Viewers only, the local desktop one included: over loopback it is a plain
+   * file read and a small delta in place of the whole document framed down the
+   * socket. Not the engine, which the worker seeds itself, and not a viewer on
+   * the juggler.studio path, whose HTTP rides the same data channel as its
+   * socket and is buffered whole, so there is nothing to resume. Any failure
+   * leaves the document as it was, and the load proceeds as it would have.
+   *
+   * While the fetch runs no init is outstanding, so the worker manager leaves
+   * the conversation out of its reconnect catch-up (beginStateFetch): an init
+   * sent then would carry an empty vector and be answered with everything.
+   * Closing the conversation aborts the fetch, and the load with it.
+   * @param {string} conversationId - Conversation ID
+   * @param {import('../model/conversation.js').default} conversation - Its (empty) conversation
+   * @returns {Promise<void>}
+   * @private
+   */
+  async _fetchSavedState(conversationId, conversation) {
+    if (isEngine() || /** @type {any} */ (globalThis).window?.__jugglerStudio) return;
+    const signal = this._wm.beginStateFetch(conversationId);
+    try {
+      const state = await fetchSavedState(
+        apiUrl(`/session/conversations/${encodeURIComponent(conversationId)}/state`),
+        { headers: withApiToken({}), signal }
+      );
+      if (state) conversation.applySavedState(state);
+    } catch (err) {
+      // Closed mid-fetch: the load is over, not to be carried on another way.
+      if (signal.aborted) throw err;
+      console.warn(`[ConversationLoader] Couldn't fetch the saved state of ${conversationId}; loading it over the WebSocket:`, err);
+    } finally {
+      this._wm.endStateFetch(conversationId);
+    }
+  }
+
+  /**
    * Internal implementation of existing conversation loading
    * @param {string} conversationId - Conversation ID
    * @param {import('../model/session.js').default} session - Parent session
@@ -402,7 +445,13 @@ export class ConversationLoader {
         session.adoptConversation(conversationId, conversation, { from: 'loader.loadExisting' });
       }
 
-      // 3. Spawn worker with LoadFromDisk flag
+      // 3. A document this viewer holds none of is fetched over HTTP first when
+      // it is large, so the init below carries its state vector.
+      if (!conversation.hasRootItemsArray) {
+        await this._fetchSavedState(conversationId, conversation);
+      }
+
+      // 4. Spawn worker with LoadFromDisk flag
       const initData = {
         id: conversationId,
         loadFromDisk: true  // Backend will load from disk and send metadata
@@ -418,13 +467,13 @@ export class ConversationLoader {
       }
       await this._wm.spawnWorker(conversationId, initData);
 
-      // 4. Wait for ready and get metadata from backend
+      // 5. Wait for ready and get metadata from backend
       const metadata = await this._wm.waitForWorkerReady(conversationId);
       if (!metadata) {
         throw new Error(`Worker did not provide metadata for existing conversation ${conversationId}`);
       }
 
-      // 5. Populate stub with metadata (properties are mutable). The name
+      // 6. Populate stub with metadata (properties are mutable). The name
       // comes from the on-disk folder name, populated when the manifest
       // was loaded — don't overwrite it from worker metadata.
       const metadataObj = /** @type {{ created?: string; defaultModelConfig?: any; currentStrategyId?: string }} */ (metadata);
@@ -449,7 +498,7 @@ export class ConversationLoader {
       // conv.rootItems immediately after this call see the synced state.
       conversation.flushPendingSyncs();
 
-      // 6. Activate Yjs sync. All yjs-sync was captured from the start, so the
+      // 7. Activate Yjs sync. All yjs-sync was captured from the start, so the
       // doc is already complete here.
       conversation.activateYjsSync();
 

@@ -151,8 +151,8 @@ func boundedFoldsIn(items []ConversationItem) int {
 // TestSessionFoldsConvergeToOneSummary is the convergence guard for a long-lived
 // session. Every other transcript folds to [standing context][one summary]
 // [recent tail]; a session must too, however many times it has been called. Two
-// passes here, with a fresh run between them: the second swallows the first's
-// summary rather than settling beside it.
+// passes here, with a fresh run between them: the second supersedes the
+// first's summary rather than settling beside it live.
 //
 // The two properties that make that safe are asserted alongside it, because a
 // fold that converges by losing them is worse than one that does not converge.
@@ -191,9 +191,11 @@ func TestSessionFoldsConvergeToOneSummary(t *testing.T) {
 	commitFoldSummaryForTest(t, w, secondFoldID, "what the first three runs found")
 
 	items := w.doc.GetItemsFromArray(arr)
-	if n := boundedFoldsIn(items); n != 1 {
-		t.Fatalf("summaries after two passes = %d, want one: %s", n, itemIDs(items))
+	live := liveFolds(items)
+	if len(live) != 1 || live[0].ItemID != secondFoldID {
+		t.Fatalf("live summaries after two passes = %d, want one: %s", len(live), itemIDs(items))
 	}
+	requireSupersededBy(t, items, foldID, live[0], "")
 	if items[0].ItemID != "seeded-rule" {
 		t.Errorf("the standing context moved: %s", itemIDs(items))
 	}

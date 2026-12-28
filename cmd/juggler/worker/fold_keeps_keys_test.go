@@ -20,8 +20,9 @@ import (
 // llmCreated, delegated and readOnly stamps, a tool action's executor and a
 // notice's source. Every one of them, and the Y type each value had, must come
 // through the fold at every depth. The one deliberate
-// exception is a prior summarized fold, which sheds its run-control fields
-// (condenseForRefold).
+// exception is a prior summarized fold, which is not moved at all: it stays
+// where it stands, superseded, and the fold nests a stub for it
+// (foldStubLocked) without its run-control fields.
 func TestCompactionFoldKeepsEveryKeyOfWhatItFolds(t *testing.T) {
 	w := NewConversationWorker("test-fold-keys", "user:test")
 	defer w.doc.Destroy()
@@ -63,10 +64,7 @@ func TestCompactionFoldKeepsEveryKeyOfWhatItFolds(t *testing.T) {
 	}
 	// The summary the way the fold's callers build it: the range as read, then
 	// the prompt.
-	nestedItems := []ConversationItem{}
-	for _, it := range items[0:4] {
-		nestedItems = append(nestedItems, condenseForRefold(it))
-	}
+	nestedItems := append([]ConversationItem{}, items[0:4]...)
 	nestedItems = append(nestedItems, ConversationItem{Type: ItemTypeUser, ItemID: promptID, Content: "summarize"})
 	nestedJSON, err := json.Marshal(nestedItems)
 	if err != nil {
@@ -83,27 +81,37 @@ func TestCompactionFoldKeepsEveryKeyOfWhatItFolds(t *testing.T) {
 	w.doc.ycrdtMu.Lock()
 	defer w.doc.ycrdtMu.Unlock()
 	arr := w.doc.ensureItems()
-	sum, _ := arr.Get(0).(*ycrdt.YMap)
+	left, _ := arr.Get(0).(*ycrdt.YMap)
+	if left == nil || yMapString(left, "itemId") != "prior" || yMapString(left, "superseded") != "sum" {
+		t.Fatalf("the prior fold is not left first, superseded by the new one: %v", arr.ToJson())
+	}
+	if !left.Has("needsStrategyRun") || yMapString(left, "compactionPromptItemId") != "prior-prompt" {
+		t.Errorf("the prior fold left in place must keep every key: %v", left.ToJson())
+	}
+	sum, _ := arr.Get(1).(*ycrdt.YMap)
 	if sum == nil || yMapString(sum, "itemId") != "sum" {
-		t.Fatalf("the fold's summary is not first: %v", arr.ToJson())
+		t.Fatalf("the fold's summary does not follow the prior fold: %v", arr.ToJson())
 	}
 	folded, _ := sum.Get("items").(*ycrdt.YArray)
 	if folded == nil || folded.GetLength() != 5 {
 		t.Fatalf("the summary must hold the four folded items and its prompt, in order; got %v", sum.ToJson())
 	}
 	at := func(i int) *ycrdt.YMap { m, _ := folded.Get(ycrdt.Number(i)).(*ycrdt.YMap); return m }
-	for i, want := range []string{"prior", "u1", "t1", "n1", promptID} {
-		if got := yMapString(at(i), "itemId"); got != want {
+	for i, want := range []string{"", "u1", "t1", "n1", promptID} {
+		if got := yMapString(at(i), "itemId"); want != "" && got != want {
 			t.Fatalf("folded item %d is %q, want %q", i, got, want)
 		}
 	}
 
-	prior := at(0)
-	if prior.Has("needsStrategyRun") || prior.Has("compactionPromptItemId") {
-		t.Errorf("a prior summarized fold must shed its run-control fields: %v", prior.ToJson())
+	stub := at(0)
+	if yMapString(stub, "foldRef") != "prior" || yMapString(stub, "itemId") == "prior" {
+		t.Errorf("the prior fold must nest as a stub under an id of its own, naming it: %v", stub.ToJson())
 	}
-	if yMapString(prior, "goal") == "" || !yMapBool(prior, "boundedCompaction") {
-		t.Errorf("a prior summarized fold must keep what identifies it: %v", prior.ToJson())
+	if stub.Has("needsStrategyRun") || stub.Has("compactionPromptItemId") {
+		t.Errorf("a prior summarized fold's stub must shed its run-control fields: %v", stub.ToJson())
+	}
+	if yMapString(stub, "goal") == "" || yMapString(stub, "result") != "earlier summary" || !yMapBool(stub, "boundedCompaction") {
+		t.Errorf("a prior summarized fold's stub must keep what identifies it: %v", stub.ToJson())
 	}
 
 	thread := at(2)

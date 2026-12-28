@@ -52,7 +52,7 @@ import { highlightCode } from '../../sdk/lib/syntax-highlight.js';
 import contextItemRegistry from '../registries/context-item-registry.js';
 import apiService from '../services/api.js';
 import { plain } from '../model/item-accessor.js';
-import { itemGoal } from '../model/thread-alias.js';
+import { itemGoal, isSupersededFold } from '../model/thread-alias.js';
 import { stripThinkingTags } from './content-utils.js';
 import { getThreadDisplayContent, paintThreadSummary } from './thread-display.js';
 import { wrapWithIcon, createErrorArticle } from './icon-message-renderer.js';
@@ -222,6 +222,7 @@ function exportRow(item, ctx) {
   if (isUserMessage(item)) return renderUser(item, ctx);
   if (isAssistantMessage(item)) return renderAssistant(item, ctx);
   if (isToolActionMessage(item)) return renderTool(item, ctx);
+  if (isSupersededFold(item)) return null;
   if (isThreadMessage(item)) return renderThread(item, ctx);
   if (isErrorMessage(item)) return renderError(item, ctx);
   return null;

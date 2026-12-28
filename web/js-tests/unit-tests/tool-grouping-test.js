@@ -57,6 +57,7 @@ import {
   isTurnGroupId,
   isPreambleGroupId,
   groupAnchorId,
+  paintsNoRow,
 } from '../../js/utils/item-grouping.js';
 import contextItemRegistry from '../../js/registries/context-item-registry.js';
 import { setUserPref, setWindowPref } from '../../js/services/prefs.js';
@@ -1202,6 +1203,25 @@ export async function runTests() {
     await setTranscriptMode(originalMode);
     host.remove();
   }
+
+  // --- a superseded fold paints no row ---
+  // A fold a later fold superseded stays in place with its transcript, reached
+  // through the later fold's stub. It has no row of its own (paintsNoRow, which
+  // the grouping and the selection both consult), and in quiet mode it rides
+  // along as an item rather than opening a turn tile of its own.
+  try {
+    const { items } = build([
+      item({ type: 'thread', itemId: 'fold-a', boundedCompaction: true, result: 'first', superseded: 'fold-b' }),
+      item({ type: 'thread', itemId: 'fold-b', boundedCompaction: true, result: 'second' }),
+      item({ type: 'user', itemId: 'u-next', content: 'carry on' }),
+    ]);
+    assert(paintsNoRow(items[0]), 'a superseded fold paints no row');
+    assert(!paintsNoRow(items[1]), 'the live fold paints its row');
+    const entries = buildDisplayItems(items, { mode: 'quiet' }).entries;
+    assert(entries.every((/** @type {any} */ e) => !isGroupEntry(e) || !e.members?.includes(items[0])),
+      'quiet mode folds no superseded fold into a tile');
+    passed++;
+  } catch (e) { failed++; errors.push(`superseded fold row: ${msg(e)}`); }
 
   return { passed, failed, errors };
 }

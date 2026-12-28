@@ -32,7 +32,8 @@ import {
   hasUnsettledToolInTree,
 } from '../model/thread-navigation.js';
 import { threadSpinnerWork } from '../utils/spinner-work.js';
-import { WORKSPACE_ID_KEY, INITIALISED_KEY } from '../model/conversation.js';
+import { WORKSPACE_ID_KEY, INITIALISED_KEY, DOC_SIZE_MB_KEY } from '../model/conversation.js';
+import { reportFact } from '../services/guidance/facts.js';
 import { liveMessageForThread, threadTitle } from '../utils/thread-display.js';
 import { appendDeleteControls } from '../utils/panel-delete-controls.js';
 import { findNeighborItemId } from '../services/context-item-utilities.js';
@@ -264,9 +265,11 @@ class ConversationArea extends JugglerElement {
       if (event.keysChanged.has(WORKSPACE_ID_KEY) || event.keysChanged.has(INITIALISED_KEY)) {
         this._refreshConversationTop();
       }
+      if (event.keysChanged.has(DOC_SIZE_MB_KEY)) this._reportDocSize();
       // Selection is local per-column, held by ColumnSelection.
     };
     conversation.observeMetadata(this._metadataObserver);
+    this._reportDocSize();
 
     // The other half of what the banner reads: the session's workspace table,
     // replaced whole by every `workspaces-changed` broadcast. A binding can
@@ -289,6 +292,18 @@ class ConversationArea extends JugglerElement {
     // Follow streaming growth if the message thread is already available.
     // Otherwise it starts when setMessageThread() is called.
     if (this._messageThread) this._setupStreamingScrollObserver(conversation);
+  }
+
+  /**
+   * Report the conversation's saved size, as the worker last recorded it, for
+   * the guidance that depends on it. Nothing is reported before a record
+   * exists (small conversations never get one).
+   * @private
+   */
+  _reportDocSize() {
+    const conversation = this._conversation;
+    const mb = conversation?.getMetadata(DOC_SIZE_MB_KEY);
+    if (conversation?.id && typeof mb === 'number') reportFact('conversation-size-mb', conversation.id, mb);
   }
 
   /**

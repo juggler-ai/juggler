@@ -67,7 +67,7 @@ func (r *run) handleInit(payload json.RawMessage) {
 		// alone: a page load inits every conversation it shows, so a broadcast
 		// would ship each whole document to every other viewer and the engine once
 		// per tab per load, and none of them needs it. The engine is seeded by its
-		// own paths — the first-init broadcast below, resync-to-origin when it
+		// own paths — the first init (syncLoadedState), resync-to-origin when it
 		// attaches, and pushStateToEngine ahead of every tool command.
 		if len(msg.StateVector) > 0 {
 			if delta := r.doc.GetStateUpdate(msg.StateVector); len(delta) > 0 {
@@ -93,6 +93,7 @@ func (r *run) handleInit(payload json.RawMessage) {
 		"path":         "first",
 		"origin":       r.inbox.origin(),
 		"loadFromDisk": msg.Conversation.LoadFromDisk,
+		"delta":        len(msg.StateVector) > 0,
 	})
 	// An init whose load failed is tried again here, and a save begun since reads
 	// the stores and the log replaced below.
@@ -266,8 +267,7 @@ func (r *run) handleInit(payload json.RawMessage) {
 	// re-drive). Factored out so the fork-parked suppression is unit-testable.
 	r.reconcileProcessingStateOnLoad()
 
-	// Broadcast state to frontend so it can sync
-	r.broadcastFullState()
+	r.syncLoadedState(msg.StateVector)
 
 	// Broadcast initial undo state so clients know undo availability after load
 	r.sendUndoState(r.tracker.CanUndo(), r.tracker.CanRedo())
@@ -292,10 +292,40 @@ func (r *run) handleInit(payload json.RawMessage) {
 	}
 }
 
+// syncLoadedState sends the document a first init has just loaded to those who
+// need it. A client that inits with a state vector holds the document up to that
+// vector — a viewer that fetched the saved file over HTTP before connecting
+// (GET /api/session/conversations/{id}/state) — and is answered with only the
+// ops it lacks, addressed to it alone; the engine, which must hold every
+// conversation it executes tools for, is seeded on its own push path
+// (engineSession.nextPush), which also records what it was sent. Other clients
+// get nothing: whatever they hold, their own init asks for it.
+//
+// An init with no vector, or with no client to answer (a server seed), gets
+// full state broadcast to every client, the engine included.
+func (r *run) syncLoadedState(vector []byte) {
+	origin := r.inbox.origin()
+	if len(vector) == 0 || origin == "" {
+		r.broadcastFullState()
+		return
+	}
+	if delta := r.doc.GetStateUpdate(vector); len(delta) > 0 {
+		r.replyWS(marshalYjsSync(delta, false))
+	}
+	if engine := r.callbacks.engineClientID(); engine != "" && engine != origin {
+		if update, ok := r.engine.nextPush(r.doc); ok {
+			r.callbacks.sendToEngine(marshalYjsSync(update, false))
+		}
+	}
+}
+
 func (r *run) handleSendMessage(payload json.RawMessage) {
 	var msg SendMessageMessage
 	if !r.decodePayload("send-message", payload, &msg) {
 		r.sendError(malformedMessageError("send-message"))
+		return
+	}
+	if r.refuseFoldedThread(msg.ThreadItemID) {
 		return
 	}
 
@@ -1589,7 +1619,7 @@ func (r *run) handleRetryTruncatedTurn(payload json.RawMessage) {
 		return
 	}
 	dest, ok := r.resolveThread(m.ThreadItemID)
-	if !ok || r.threadBusy(m.ThreadItemID) {
+	if !ok || r.threadBusy(m.ThreadItemID) || r.refuseFoldedThread(m.ThreadItemID) {
 		return
 	}
 	items := r.itemsIn(dest)

@@ -234,15 +234,18 @@ func lastInvocationIndex(items []ConversationItem) int {
 // already carrying.
 //
 // Reading the earlier fold's records is what makes repeated folds converge. A
-// fold nests a prior summarized fold in its condensed form (condenseForRefold),
-// which keeps foldedRuns and drops everything else, so each pass leaves ONE
-// fold carrying every call the thread has ever taken rather than a chain of
-// them.
+// fold supersedes a prior summarized fold in its range (see "A later fold whose
+// range covers a summarized fold" in compaction.go), so each pass leaves ONE
+// live fold carrying every call the thread has ever taken rather than a chain of
+// them. A fold already superseded adds nothing: the fold that superseded it
+// carries its records, and counting both would count them twice.
 func foldedRunsIn(items []ConversationItem) []FoldedRun {
 	var runs []FoldedRun
 	for _, it := range items {
 		if it.Type == ItemTypeThread && it.BoundedCompaction {
-			runs = append(runs, it.FoldedRuns...)
+			if it.Superseded == "" {
+				runs = append(runs, it.FoldedRuns...)
+			}
 			continue
 		}
 		if !isInvocationMessage(it) {

@@ -93,7 +93,7 @@ func (w *ConversationWorker) finalizeToolsAbsentFromExecReportExcept(liveThreads
 	}
 	var cands []cand
 	w.doc.withYDoc(func() {
-		walkAllItems(w.doc.getItems(), "", func(m *ycrdt.YMap, threadID string) bool {
+		walkLiveItems(w.doc.getItems(), "", func(m *ycrdt.YMap, threadID string) bool {
 			if liveThreads[threadID] {
 				return false
 			}

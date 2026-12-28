@@ -146,6 +146,12 @@ type WSClient struct {
 	// atomic because only writePump ever touches it — unlike lastSendAt, which
 	// crosses goroutines. See writeChunked.
 	chunkSeq uint64
+	// held is what a chunk run took from send that could not overtake it, in
+	// queue order, and heldKeys counts it by wsOrderKey. Written out by
+	// writeHeld before anything more is taken from send. Only writePump
+	// touches either. See letOvertake.
+	held     []heldWrite
+	heldKeys map[string]int
 	// binarySync is whether this client asked for Yjs sync as binary frames
 	// (sync=binary on the upgrade; see ws_yjs_frame.go). Set once, before the
 	// client's message loop starts, and only read after.
@@ -171,6 +177,14 @@ func generateClientID() string {
 // is display metadata for the connected-clients UI; stats may be nil (accounting
 // disabled).
 func NewWSClient(conn *websocket.Conn, role ClientRole, viewerID string, info ClientInfo, stats *wsStats) *WSClient {
+	client := newWSClient(conn, role, viewerID, info, stats)
+	go client.writePump()
+	return client
+}
+
+// newWSClient is NewWSClient without the writer goroutine, which the caller
+// starts — a test that needs messages already queued when it starts.
+func newWSClient(conn *websocket.Conn, role ClientRole, viewerID string, info ClientInfo, stats *wsStats) *WSClient {
 	client := &WSClient{
 		ID:       generateClientID(),
 		Role:     role,
@@ -184,7 +198,6 @@ func NewWSClient(conn *websocket.Conn, role ClientRole, viewerID string, info Cl
 	// The upgrade response is itself something this connection has just carried,
 	// so the link starts idle from now rather than from the zero time.
 	client.lastSendAt.Store(time.Now().UnixNano())
-	go client.writePump()
 	return client
 }
 
@@ -214,7 +227,7 @@ func (c *WSClient) writePump() {
 	for {
 		select {
 		case msg := <-c.send:
-			if !c.writeOne(msg) {
+			if !c.writeOne(msg) || !c.writeHeld() {
 				return
 			}
 		case <-c.closed:
@@ -224,7 +237,7 @@ func (c *WSClient) writePump() {
 			for {
 				select {
 				case msg := <-c.send:
-					if !c.writeOne(msg) {
+					if !c.writeOne(msg) || !c.writeHeld() {
 						return
 					}
 					continue
@@ -284,7 +297,8 @@ func (c *WSClient) writeOne(msg wsMessage) bool {
 				"no client accepts one this large whole",
 				len(payload), describeWSMessage(payload), wsChunkCount(len(payload), c.chunkSize()), c.Role, c)
 		}
-		err = c.writeChunked(payload, chunkKind)
+		orderKey, _ := wsOrderKey(payload, msg.binary)
+		err = c.writeChunked(payload, chunkKind, orderKey)
 	} else {
 		// Armed fresh per write. SetWriteDeadline only records the time; gorilla
 		// applies it to the socket inside its write lock, in the same critical
@@ -292,6 +306,9 @@ func (c *WSClient) writeOne(msg wsMessage) bool {
 		// close frames gorilla sends from the read goroutine via WriteControl.
 		_ = c.conn.SetWriteDeadline(time.Now().Add(wsWriteTimeout))
 		err = c.conn.WriteMessage(messageType, payload)
+	}
+	if errors.Is(err, errOvertakeFailed) {
+		return false
 	}
 	if err != nil {
 		// What failed matters as much as that it failed: a peer that hangs up

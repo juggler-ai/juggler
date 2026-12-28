@@ -27,6 +27,10 @@ const FACTS = Object.freeze({
   // Key: conversation id. Value: how full the root thread's context is, 0 to
   // 1, as its context meter last read it.
   'context-fraction': 'conversation id → context used, 0 to 1',
+  // Key: conversation id. Value: the size of its saved document in whole
+  // megabytes, from the docSizeMB the worker records on a save (only from a
+  // few megabytes up; absent below).
+  'conversation-size-mb': 'conversation id → saved document size, whole MB',
 });
 
 /** Fired on `window` when a fact is reported. */

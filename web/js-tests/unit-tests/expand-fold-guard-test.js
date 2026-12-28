@@ -8,9 +8,10 @@
  * Expand splices a thread's items up and drops the tile. A thread with no items
  * to splice would make that a plain delete: the tile goes, nothing replaces it,
  * and whatever the tile itself carried goes with it. A compaction fold reaches
- * exactly this shape — a re-fold condenses a prior fold to goal + result and
- * drops its transcript, leaving a tile whose summary is the only surviving
- * record of the conversation it stands for.
+ * a related shape — a re-fold nests a stub for a prior fold (goal + result, no
+ * items), whose summary stands for a transcript kept elsewhere. Expanding the
+ * fold holding the stub drops the stub and makes the fold it names live again;
+ * a lone item-less tile is refused outright.
  * @module unit-tests/expand-fold-guard-test
  */
 
@@ -51,8 +52,9 @@ export async function runTests() {
     const tilePresent = (itemId) =>
       root.items.some((/** @type {any} */ it) => it.get?.('itemId') === itemId);
 
-    // A condensed fold: goal + result, no items. This is what condenseForRefold
-    // writes (worker/compaction.go) — the `items` key is absent, not empty.
+    // An item-less fold: goal + result, no items, the shape of the stub a later
+    // fold nests for one it superseded (foldStubLocked, worker/compaction.go) —
+    // the `items` key is absent, not empty.
     root.addEvent({
       type: 'thread',
       itemId: 'condensed-fold',
@@ -115,6 +117,36 @@ export async function runTests() {
     assert(conversation.expandThread('handoff-fold') === false,
       'a handoff fold must refuse to expand');
     assert(tilePresent('handoff-fold'), 'and keep its tile');
+    passed++;
+
+    // A fold that superseded an earlier one: the earlier fold stands beside it,
+    // superseded, and the later fold nests a stub for it. Expanding the later
+    // fold must not bring the stub up as a live fold naming one that is still
+    // hidden: the stub goes, and the fold it names is live again where it is.
+    root.addEvent({
+      type: 'thread', itemId: 'prior-fold', goal: 'Compacted conversation history',
+      boundedCompaction: true, result: 'first summary', superseded: 'later-fold',
+      items: [{ type: 'user', itemId: 'prior-1', content: 'the first task' }]
+    });
+    root.addEvent({
+      type: 'thread', itemId: 'later-fold', goal: 'Compacted conversation history',
+      boundedCompaction: true, result: 'second summary',
+      items: [
+        { type: 'thread', itemId: 'stub-prior', goal: 'Compacted conversation history',
+          boundedCompaction: true, result: 'first summary', foldRef: 'prior-fold' },
+        { type: 'user', itemId: 'later-1', content: 'the second task' }
+      ]
+    });
+    assert(conversation.expandThread('prior-fold') === false,
+      'a superseded fold must refuse to expand: the live fold\'s stub would name nothing');
+    assert(conversation.expandThread('later-fold') === true, 'the later fold expands');
+    const prior = root.items.find((/** @type {any} */ it) => it.get?.('itemId') === 'prior-fold');
+    assert(prior && prior.get('superseded') === undefined,
+      'the fold the stub named is live again, in place');
+    assert(!root.items.some((/** @type {any} */ it) => it.get?.('foldRef')),
+      'no stub comes up into the parent');
+    assert(root.items.some((/** @type {any} */ it) => it.get?.('content') === 'the second task'),
+      'the rest of the later fold is spliced up');
     passed++;
   } catch (e) {
     failed++;

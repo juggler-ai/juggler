@@ -186,6 +186,29 @@ func TestUndoAfterCapRestoresTheMostRecentEntries(t *testing.T) {
 	}
 }
 
+// Clearing the undo history (clear-undo-stacks) leaves nothing that can be
+// restored, so what the cleared entries kept must go then, not at the next
+// reload.
+func TestClearHistoryReleasesWhatTheStackKept(t *testing.T) {
+	f := newKeepFixture(t, 100)
+	for i := range 20 {
+		f.overwrite(t, version(i))
+	}
+	if n := deletedWithContent(f.doc); n < 20 {
+		t.Fatalf("fixture: %d deleted items hold content before the clear, want the 20 replaced values kept", n)
+	}
+	f.tracker.ClearHistory()
+	if n := deletedWithContent(f.doc); n > 0 {
+		t.Errorf("%d deleted items still hold content after ClearHistory, want 0", n)
+	}
+	if size := len(f.doc.GetStateUpdate(nil)); size > 5_000 {
+		t.Errorf("encoded doc is %d bytes after ClearHistory, want under 5000 (one live 1 KB value)", size)
+	}
+	if got, want := f.output(t), version(19); got != want {
+		t.Errorf("after ClearHistory output starts %.4q, want the last value %.4q", got, want)
+	}
+}
+
 // A fresh edit after an undo drops the redo stack, and an undo consumes the
 // entry it reverts; what only those entries kept can never come back.
 func TestUndoReleasesWhatDroppedEntriesKept(t *testing.T) {

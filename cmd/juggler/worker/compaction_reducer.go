@@ -562,24 +562,51 @@ func (r *boundedReducer) packCompactionChunks(pass int, records []string) ([]str
 // original array position. Rendering through itemWireMessages — the same
 // allowlist the live turn uses — means UI-only fields such as displayData or the
 // raw result blob's fullResult never enter the record, with no field denylist to
-// keep in sync. Exactly one record per item preserves recovery's index-aligned
-// prefix slicing (recovery.go slices records by item index).
+// keep in sync.
+//
+// Index is the item's position among the items that have a record: a superseded
+// fold, which reaches no wire, has none and takes no position, so a fold left in
+// place under a later one shifts no record the summarizer reads.
 type canonicalCompactionRecord struct {
 	Index    int              `json:"index"`
 	Messages []map[string]any `json:"messages"`
 }
 
+// canonicalCompactionRecords is the canonical source of items: one record per
+// item, but for the prompt item promptID names and superseded folds.
 func canonicalCompactionRecords(items []ConversationItem, promptID string) ([]string, error) {
-	records := make([]string, 0, len(items))
+	byItem, err := canonicalRecordsByItem(items, promptID)
+	if err != nil {
+		return nil, err
+	}
+	records := make([]string, 0, len(byItem))
+	for _, rec := range byItem {
+		if rec != "" {
+			records = append(records, rec)
+		}
+	}
+	return records, nil
+}
+
+// canonicalRecordsByItem is canonicalCompactionRecords index-aligned with items,
+// "" standing for each item that has no record, for recovery's slicing of the
+// records by item index.
+func canonicalRecordsByItem(items []ConversationItem, promptID string) ([]string, error) {
+	records := make([]string, len(items))
+	superseded := 0
 	for i, item := range items {
+		if item.Superseded != "" {
+			superseded++
+			continue
+		}
 		if item.ItemID == promptID {
 			continue
 		}
-		encoded, err := json.Marshal(canonicalCompactionRecord{Index: i, Messages: itemWireMessages(item, items)})
+		encoded, err := json.Marshal(canonicalCompactionRecord{Index: i - superseded, Messages: itemWireMessages(item, items)})
 		if err != nil {
 			return nil, fmt.Errorf("item %d (%q): %w", i, item.ItemID, err)
 		}
-		records = append(records, "<record>"+string(encoded)+"</record>")
+		records[i] = "<record>" + string(encoded) + "</record>"
 	}
 	return records, nil
 }

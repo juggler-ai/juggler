@@ -55,6 +55,18 @@ func threadNotFoundError(id string) msg.Message {
 	return msg.New("Thread item {id} not found", "id", id)
 }
 
+// foldedThreadError reports an intake addressed to a thread that is compacted
+// history: a compaction fold, or a thread beneath one (threadInFold).
+func foldedThreadError() msg.Message {
+	return msg.New("That thread is compacted history and can't run again. Send from the conversation instead.")
+}
+
+// toolInFlightCompactError refuses an immediate /compact of a thread that still
+// holds a tool call in flight (toolInFlightUnder).
+func toolInFlightCompactError() msg.Message {
+	return msg.New("a tool call is still running in this thread")
+}
+
 // notSignedInReport is the error item for a provider that refused a call on
 // authentication grounds and gave no hint: Juggler's lead, then the
 // provider's own account as data.

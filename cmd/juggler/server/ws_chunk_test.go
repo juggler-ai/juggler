@@ -309,6 +309,16 @@ func TestOffersDeflate(t *testing.T) {
 // caller's goroutine, so wire is too.
 func wsDeflatingPair(t *testing.T) (*WSClient, *websocket.Conn, *bytes.Buffer) {
 	t.Helper()
+	client, peer, wire := wsDeflatingPairIdle(t)
+	go client.writePump()
+	return client, peer, wire
+}
+
+// wsDeflatingPairIdle is wsDeflatingPair with the client's writer not yet
+// started, so a test can queue messages and know exactly what the writer finds
+// waiting when it does start.
+func wsDeflatingPairIdle(t *testing.T) (*WSClient, *websocket.Conn, *bytes.Buffer) {
+	t.Helper()
 
 	upgraded := make(chan *websocket.Conn, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -352,7 +362,7 @@ func wsDeflatingPair(t *testing.T) (*WSClient, *websocket.Conn, *bytes.Buffer) {
 		t.Fatal("the upgrade never completed")
 	}
 
-	client := NewWSClient(conn, ClientRoleViewer, "", ClientInfo{}, nil)
+	client := newWSClient(conn, ClientRoleViewer, "", ClientInfo{}, nil)
 	client.deflates = true
 	t.Cleanup(client.Close)
 	return client, peer, wire
@@ -459,6 +469,113 @@ func TestChunkRunsAreNamedApart(t *testing.T) {
 	}
 	if ids[0] == ids[1] {
 		t.Errorf("both messages were sent under id %d; a lost frame would splice them", ids[0])
+	}
+}
+
+// chunkRunTraffic queues one conversation's chunked full-state sync and, behind
+// it, a mix of what a busy link carries, then starts the writer and reads
+// everything back. It returns what the peer received, in order — a chunk frame
+// as "chunk", anything else by describeWSMessage — and the position of the
+// run's last chunk.
+//
+// The writer starts only once everything is queued, so the whole backlog is
+// waiting from the run's first frame: what overtakes the run is decided by the
+// rules alone, never by how fast the writer happened to be.
+func chunkRunTraffic(t *testing.T) (got []string, lastChunk int) {
+	t.Helper()
+	client, peer, _ := wsDeflatingPairIdle(t)
+
+	update := make([]byte, 256*1024)
+	_, _ = rand.Read(update)
+	big := encodeYjsFrame(yjsFrame{kind: yjsFrameKindSync, convID: "conv_a", update: update})
+	delta := encodeYjsFrame(yjsFrame{kind: yjsFrameKindSync, convID: "conv_a", update: []byte("delta")})
+	envelope := func(conv, workerType string) []byte {
+		return []byte(`{"type":"worker-message","conversationId":"` + conv +
+			`","workerMsgType":"` + workerType + `","payload":{"type":"` + workerType + `"}}`)
+	}
+
+	queue := []wsMessage{
+		{raw: big, binary: true},
+		// Builds on the sync: held.
+		{raw: delta, binary: true},
+		// Control: overtakes.
+		{json: serverBeat},
+		// The same conversation: held.
+		{raw: envelope("conv_a", "ready")},
+		// Another conversation: overtakes.
+		{raw: envelope("conv_b", "status")},
+		// No conversation, so it may concern any: held.
+		{raw: []byte(`{"type":"conversations-changed"}`)},
+		// Queued behind a held message that may concern it: held.
+		{raw: envelope("conv_c", "status")},
+	}
+	for _, msg := range queue {
+		client.send <- msg
+	}
+	wantChunks := wsChunkCount(len(big), wsDeflatedChunkSize)
+	go client.writePump()
+
+	var reassembled []byte
+	chunks := 0
+	_ = peer.SetReadDeadline(time.Now().Add(10 * time.Second))
+	for len(got) < wantChunks+len(queue)-1 {
+		_, msg, err := peer.ReadMessage()
+		if err != nil {
+			t.Fatalf("reading after %v: %v", got, err)
+		}
+		if h, data, ok := parseWSChunkHeader(msg); ok {
+			if int(h.index) != chunks {
+				t.Fatalf("chunk arrived at index %d, want %d", h.index, chunks)
+			}
+			chunks++
+			reassembled = append(reassembled, data...)
+			if chunks == wantChunks {
+				lastChunk = len(got)
+			}
+			got = append(got, "chunk")
+			continue
+		}
+		got = append(got, describeWSMessage(msg))
+	}
+	if !bytes.Equal(reassembled, big) {
+		t.Fatalf("the run reassembled to %d bytes, want %d, and they differ", len(reassembled), len(big))
+	}
+	return got, lastChunk
+}
+
+// TestControlAndOtherConversationsOvertakeAChunkRun is the regression test for a
+// remote viewer whose link froze behind one large conversation's sync: on a slow
+// link a run of chunk frames takes minutes, and everything queued behind it —
+// the server's heartbeat, every other conversation's traffic — waited for all
+// of it, until the viewer's watchdog judged a live link dead.
+func TestControlAndOtherConversationsOvertakeAChunkRun(t *testing.T) {
+	got, lastChunk := chunkRunTraffic(t)
+	for _, want := range []string{"heartbeat", "status (conv_b)"} {
+		at := -1
+		for i, label := range got {
+			if label == want {
+				at = i
+				break
+			}
+		}
+		if at < 0 || at > lastChunk {
+			t.Errorf("%s arrived at %d, after the run's last chunk at %d; it should overtake the run: %v",
+				want, at, lastChunk, got)
+		}
+	}
+}
+
+// TestTheSameConversationKeepsItsPlaceBehindAChunkRun pins what may not
+// overtake: a delta applied before the state it builds on is parked in Yjs as
+// pending, and a ready overtaking the initial sync lets the loader go on early.
+// Nor may anything overtake a message that is itself waiting, since what follows
+// it may build on it.
+func TestTheSameConversationKeepsItsPlaceBehindAChunkRun(t *testing.T) {
+	got, lastChunk := chunkRunTraffic(t)
+	want := []string{"yjs-sync (conv_a, binary)", "ready (conv_a)", "conversations-changed", "status (conv_c)"}
+	after := got[lastChunk+1:]
+	if strings.Join(after, " | ") != strings.Join(want, " | ") {
+		t.Errorf("after the run came %v, want %v, in that order (everything: %v)", after, want, got)
 	}
 }
 

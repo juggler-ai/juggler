@@ -11,7 +11,7 @@
  */
 
 import { buildDisplayItems, findGroup, isGroupId, modeOfGroupId } from './item-grouping.js';
-import { canonicalThread } from '../model/thread-alias.js';
+import { canonicalThread, foldStubTarget } from '../model/thread-alias.js';
 import { isYMap } from '../model/item-accessor.js';
 
 /**
@@ -311,6 +311,9 @@ class ColumnSelectionState {
     const chain = [{ type: /** @type {const} */ ('conversation'), container: rootThread.container, threadItemId: undefined }];
 
     let currentItems = rootThread.items;
+    // Every thread level walked so far, for the fold a stub names (foldStubTarget).
+    /** @type {unknown[]} */
+    const levels = [currentItems];
     for (let i = 0; i < this.selections.length; i++) {
       let selectedId = this.selections[i];
       if (!selectedId) break;
@@ -392,8 +395,10 @@ class ColumnSelectionState {
         // one tile per call, each carrying its own result; every one of them
         // opens the SAME column, because they are views of one transcript. The
         // selection keeps naming the tile the user clicked — so that tile stays
-        // highlighted — and only the column it opens is the canonical's.
-        const thread = canonicalThread(selectedItem, currentItems);
+        // highlighted — and only the column it opens is the canonical's. A
+        // fold's stub for an earlier fold it superseded opens that fold the
+        // same way: the stub holds no transcript, the fold it names does.
+        const thread = foldStubTarget(selectedItem, levels) ?? canonicalThread(selectedItem, currentItems);
         if (!isYMap(thread)) break;
         const nestedItems = thread.get('items');
         if (!nestedItems) break;
@@ -408,6 +413,7 @@ class ColumnSelectionState {
         });
 
         currentItems = listItems(nestedItems);
+        levels.push(currentItems);
       } else {
         chain.push({
           type: /** @type {const} */ ('properties'),

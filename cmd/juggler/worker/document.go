@@ -107,6 +107,10 @@ type ConversationDocument struct {
 	// tag the delta that apply produces with its writer. Guarded by ycrdtMu.
 	applyingFrom string
 
+	// loadingSaved is true for the length of LoadSavedState's apply, so the update
+	// observer leaves that update out of the outbound stream. Guarded by ycrdtMu.
+	loadingSaved bool
+
 	// revision counts the transactions that changed the document, local and
 	// applied alike, so two reads at the same revision read the same document.
 	// A state vector cannot say that: a deletion does not advance it. Guarded
@@ -226,7 +230,7 @@ func (cd *ConversationDocument) RegisterSyncCallbacks(
 	cd.doc.On("update", &ycrdt.ObserverHandler{
 		Callback: func(v ...any) {
 			if len(v) > 0 {
-				if update, ok := v[0].([]byte); ok {
+				if update, ok := v[0].([]byte); ok && !cd.loadingSaved {
 					// Fires inside Transact, so ycrdtMu is already held —
 					// append directly (unbounded, never dropped) and nudge the
 					// coalesced wake-up.
@@ -389,6 +393,24 @@ func (cd *ConversationDocument) refreshItemsCache() {
 // if items changed, so we don't need to manually trigger it here.
 func (cd *ConversationDocument) ApplySyncUpdate(update []byte) error {
 	return cd.applySyncUpdateWithOrigin(update, nil, "")
+}
+
+// LoadSavedState is ApplySyncUpdate for the document's own saved state, read
+// from disk as its worker starts. Its update is not queued for broadcast: it is
+// the whole document, and who needs it — the client whose init loaded it, the
+// engine — is sent it by the init itself, as full state or as the difference
+// from what that client says it holds (handleInit). Queued, it would go to
+// every client the worker knows, whatever each already holds.
+func (cd *ConversationDocument) LoadSavedState(state []byte) error {
+	if len(state) == 0 {
+		return nil
+	}
+	cd.ycrdtMu.Lock()
+	defer cd.ycrdtMu.Unlock()
+	cd.loadingSaved = true
+	defer func() { cd.loadingSaved = false }()
+	cd.applySyncUpdateLocked(state, nil, "")
+	return nil
 }
 
 // EngineDerivedOrigin is the transaction origin used when applying sync
@@ -657,7 +679,7 @@ func refoldFromLive(summary ConversationItem, current []ConversationItem, start,
 // to follow). Callers must be inside an active Transact and hold ycrdtMu.
 //
 // The summary's nested copy of the folded items is taken from the live maps
-// being folded, read before they are deleted (foldedItemSnapshot) — not from
+// being folded, read before they are deleted (snapshotYValue) — not from
 // summary.Items, which went through ConversationItem and so holds only the
 // fields it declares. A fold moves history and must not edit it: a key a
 // plugin or the browser wrote, or a draft held as a Y.Map, nests as it stood.
@@ -667,32 +689,66 @@ func refoldFromLive(summary ConversationItem, current []ConversationItem, start,
 // The summary is stamped with the round-trips whose output the fold leaves
 // standing (TailTxnIDs), read in this same hold, so a turn that landed after
 // the caller planned the fold is counted too.
+//
+// A summarized fold in the range is never moved: it stays where it stands, as
+// a kept index does, and the summary supersedes it (see "A later fold whose
+// range covers a summarized fold" in compaction.go). One still live is marked
+// superseded with the summary's id and stands in the nested copy as its stub;
+// one already superseded is left untouched, its stub being in the fold that
+// superseded it. The folds left standing close up ahead of the summary even
+// with summaryFirst, so the summary stands after every fold it supersedes.
 func spliceSummaryIntoPrefix(arr *ycrdt.YArray, start, count int, keep []int, summary ConversationItem, summaryFirst bool) {
 	kept := make(map[int]bool, len(keep))
 	for _, i := range keep {
 		kept[i] = true
 	}
-	summary.TailTxnIDs = roundTripsLeftStanding(arr, start, count, kept)
+	var superseding []*ycrdt.YMap
 	var folded []yNode
-	if summary.Items != nil {
-		for i := start; i < start+count; i++ {
-			if !kept[i] {
-				folded = append(folded, foldedItemSnapshot(arr.Get(ycrdt.Number(i))))
+	priorFolds, priorFoldsFirst := 0, 0
+	for i := start; i < start+count; i++ {
+		if kept[i] {
+			continue
+		}
+		v := arr.Get(ycrdt.Number(i))
+		if m, ok := v.(*ycrdt.YMap); ok && summarizedFoldLocked(m) {
+			kept[i] = true
+			priorFolds++
+			if len(keep) == 0 || i < keep[0] {
+				priorFoldsFirst++
 			}
+			if yMapString(m, keySuperseded) == "" {
+				superseding = append(superseding, m)
+				if summary.Items != nil {
+					folded = append(folded, itemYNode(foldStubLocked(m)))
+				}
+			}
+			continue
+		}
+		if summary.Items != nil {
+			folded = append(folded, snapshotYValue(v))
 		}
 	}
-	if len(keep) == 0 {
-		arr.Delete(ycrdt.Number(start), ycrdt.Number(count))
-	} else {
-		for i := start + count - 1; i >= start; i-- {
-			if !kept[i] {
-				arr.Delete(ycrdt.Number(i), 1)
-			}
-		}
+	summary.TailTxnIDs = roundTripsLeftStanding(arr, start, count, kept)
+	for _, m := range superseding {
+		m.Set(keySuperseded, summary.ItemID)
 	}
-	at := start + len(keep)
+	// Delete each run of folded items with one call, from the end so the
+	// indices before it stand.
+	for end := start + count; end > start; {
+		if kept[end-1] {
+			end--
+			continue
+		}
+		from := end - 1
+		for from > start && !kept[from-1] {
+			from--
+		}
+		arr.Delete(ycrdt.Number(from), ycrdt.Number(end-from))
+		end = from
+	}
+	at := start + len(keep) + priorFolds
 	if summaryFirst {
-		at = start
+		at = start + priorFoldsFirst
 	}
 	insertFoldSummary(arr, at, summary, folded)
 }

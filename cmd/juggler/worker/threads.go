@@ -205,6 +205,9 @@ func (r *run) creationParent(parentThreadItemID string, fallback threadContext) 
 	if !ok {
 		return threadContext{}, fmt.Errorf("thread item %s not found", parentThreadItemID)
 	}
+	if r.doc.threadInFold(parentThreadItemID) {
+		return threadContext{}, fmt.Errorf("thread item %s is compacted history", parentThreadItemID)
+	}
 	return named, nil
 }
 

@@ -14,6 +14,7 @@ import { extractErrorMessage } from '../../sdk/lib/error-utils.js';
 import { isConversationalItemType, itemField, MESSAGE_TYPES } from '../../sdk/lib/message.js';
 import MessageThread from './message-thread.js';
 import { plainToYMap, plain, plainRecord, arrayItems, isItemView } from './item-accessor.js';
+import { foldStubTarget, isSupersededFold } from './thread-alias.js';
 import { settleRunCancelled } from './run-records.js';
 import { statusHoldsTurn } from './processing-status.js';
 import strategyRegistry from '../registries/strategy-registry.js';
@@ -85,6 +86,13 @@ export const WORKSPACE_ID_KEY = 'workspaceId';
  * and its root-relative seeding has run.
  */
 export const INITIALISED_KEY = 'initialised';
+
+/**
+ * Doc-metadata key holding the saved document's size in whole megabytes, which
+ * the worker records on a save once a conversation is a few megabytes in
+ * (`recordDocSize`, `worker/persistence.go`).
+ */
+export const DOC_SIZE_MB_KEY = 'docSizeMB';
 
 /**
  * Doc-metadata key naming the tree the seeding pass has already been run
@@ -674,7 +682,7 @@ class Conversation {
     }
 
     const rowIds = new Set(messageThread.items
-      .filter(item => !ROWLESS_ITEM_TYPES.has(String(item.get('type') ?? '')))
+      .filter(item => !ROWLESS_ITEM_TYPES.has(String(item.get('type') ?? '')) && !isSupersededFold(item))
       .map(item => item.get('itemId')));
 
     // Seal the undo group on both sides. The worker's UndoManager merges
@@ -1714,7 +1722,14 @@ class Conversation {
    * tool at the parent level. Refuses a fold whose result is the model's own
    * note (`handedOff`) too: Undo is what reverses one, since expanding would drop
    * the note it reads from and splice back a call that says its context was
-   * replaced.
+   * replaced. Refuses a superseded fold, which the live fold that superseded it
+   * stands for: expanding it would leave that fold's stub naming nothing.
+   *
+   * A fold that superseded earlier ones nests a stub for each (`foldRef`). Its
+   * fold stands beside this one, superseded, with its transcript, so expanding
+   * drops the stub and makes that fold live again where it stands, in the same
+   * transaction: a stub spliced up would be a second copy of a summary whose
+   * original is hidden, pointing at a fold that no longer supersedes it.
    * @param {string} threadItemId - The thread to expand.
    * @returns {boolean} True if expanded.
    */
@@ -1722,6 +1737,7 @@ class Conversation {
     const threadYMap = this.findItemById(threadItemId);
     if (!threadYMap || threadYMap.get?.('type') !== 'thread') return false;
     if (threadYMap.get('handedOff') === true) return false;
+    if (isSupersededFold(threadYMap)) return false;
     if (hasUnsettledToolInTree(threadYMap.get('items'))) return false;
 
     const parentContainer = this.findParentContainer(threadItemId);
@@ -1736,7 +1752,14 @@ class Conversation {
     // owns exactly one, so carrying the child's up would duplicate it. Only the
     // placeholder is stripped; every other item moves up unchanged.
     const nested = threadYMap.get('items');
+    /** @type {import('yjs').Map<unknown>[]} */
+    const revived = [];
     const snapshots = arrayItems(nested).flatMap(it => {
+      const target = foldStubTarget(it, [parentThread.items]);
+      if (target) {
+        if (target.get('superseded') === threadItemId) revived.push(target);
+        return [];
+      }
       const snapshot = plainRecord(it);
       return snapshot && !(snapshot.itemId === 'SYSTEM_1' || snapshot.type === 'system-prompt') ? [snapshot] : [];
     });
@@ -1748,6 +1771,7 @@ class Conversation {
     if (!snapshots.length) return false;
 
     this.atomicUpdate(() => {
+      for (const fold of revived) fold.delete('superseded');
       parentThread.deleteAt(idx);
       const ymaps = snapshots.map(s => plainToYMap(s));
       parentThread.ensureYarray().insert(idx, ymaps);
@@ -3255,6 +3279,19 @@ class Conversation {
     }
     this._doc.noteResyncAnswered(workerStateVector);
     return this._doc.updateSince(workerStateVector);
+  }
+
+  /**
+   * Apply the conversation's saved document, fetched over HTTP before its
+   * worker's init (services/state-fetch.js), so the init carries this
+   * document's state vector and is answered with only what the saved file
+   * lacks. Applied at once rather than batched: the init that follows reads the
+   * vector.
+   * @param {Uint8Array} state - The saved document: the encoding of a whole Yjs state
+   */
+  applySavedState(state) {
+    this._doc.applySyncUpdate(state);
+    this._doc.flushPendingUpdates();
   }
 
   /**

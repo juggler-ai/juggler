@@ -86,6 +86,25 @@ function isLong(tokens) {
 }
 
 /**
+ * A conversation whose saved document is this many megabytes counts as large:
+ * every load, save and viewer sync handles the whole of it, and on older
+ * hardware each one is felt well before here.
+ */
+const LARGE_CONVERSATION_MB = 25;
+
+/**
+ * The saved size of the conversation on screen when it counts as large (see
+ * {@link LARGE_CONVERSATION_MB}), otherwise null.
+ * @param {NudgeContext} ctx
+ * @param {import('./facts.js').FactsView} facts
+ * @returns {number|null} Its size in whole megabytes, or null.
+ */
+function largeSize(ctx, facts) {
+  const mb = facts.get('conversation-size-mb', ctx.conversationId);
+  return typeof mb === 'number' && mb >= LARGE_CONVERSATION_MB ? mb : null;
+}
+
+/**
  * The one source someone could act on that holds most of a big setup — the
  * initial context, before anything is written — when the footer's reading
  * has one and the conversation is still at its start; otherwise null. Once a
@@ -136,8 +155,8 @@ function heavySource(ctx) {
  *   conversation's thread, beside the context meter.
  * @property {string} [title] - English headline.
  * @property {string} body - English, one or two sentences.
- * @property {(ctx: NudgeContext) => Record<string, string|number>} [bodyParams] - What fills the body's
- *   placeholders, read off the context it was shown for.
+ * @property {(ctx: NudgeContext, facts: import('./facts.js').FactsView) => Record<string, string|number>} [bodyParams] - What
+ *   fills the body's placeholders, read off the context it was shown for and the page's facts.
  * @property {string|string[]} [feature] - The feature-catalogue id it teaches; once that is known (every one, for a
  *   list) it retires for good.
  * @property {number} [turnLongerThan] - Shown only while a turn is running there and has run this long (ms);
@@ -194,11 +213,33 @@ export const NUDGES = Object.freeze([
     actions: [{ label: markForTranslation('Draft one'), command: 'init' }],
   },
 
+  // A conversation whose saved document has grown huge is slow to load, save
+  // and sync whatever its context reads: compacting folds turns into a
+  // sub-thread but keeps them in the document, so only a fresh conversation
+  // helps. Ahead of long-conversation, and in its place while it applies (see
+  // there): both end in a hand-off, and one hint about it is enough. About this
+  // conversation, so its dismissal is too; on the root thread, where /handoff
+  // belongs.
+  {
+    id: 'large-conversation',
+    kind: 'situational',
+    surface: 'footer',
+    scope: 'conversation',
+    title: markForTranslation('This conversation is very large.'),
+    body: markForTranslation('This conversation is {mb} MB, which makes it slow to load, save and sync. Hand off to a fresh conversation to keep going quickly.'),
+    when: (ctx, usage, facts) => !ctx.thread?.threadItemId && largeSize(ctx, facts) !== null,
+    bodyParams: (ctx, facts) => ({ mb: largeSize(ctx, facts) ?? 0 }),
+    compactWhen: (usage) => usage.count('slash:handoff') > 0,
+    actions: [{ label: markForTranslation('Hand off'), command: 'handoff' }],
+  },
+
   // A long conversation costs more every turn and the model reads it less
   // well, auto-compaction or not. About this conversation, so its dismissal is
   // too; never retired, because knowing about /compact does not make a
   // conversation short — once they have compacted or handed off, the buttons
-  // stand alone. On the root thread; a sub-thread has its own twin below.
+  // stand alone. On the root thread; a sub-thread has its own twin below. Not
+  // while large-conversation applies, which already offers the hand-off: closing
+  // that one is not to bring this one up in its place.
   {
     id: 'long-conversation',
     kind: 'situational',
@@ -206,7 +247,7 @@ export const NUDGES = Object.freeze([
     scope: 'conversation',
     title: markForTranslation('This conversation is getting long.'),
     body: markForTranslation('Compact it to fold the older turns into a summary, or hand off, which continues the task in a fresh conversation.'),
-    when: (ctx) => !ctx.thread?.threadItemId && isLong(ctx.tokens),
+    when: (ctx, usage, facts) => !ctx.thread?.threadItemId && isLong(ctx.tokens) && largeSize(ctx, facts) === null,
     compactWhen: (usage) => usage.count('slash:compact') > 0 || usage.count('slash:handoff') > 0,
     actions: [
       { label: markForTranslation('Compact'), command: 'compact' },

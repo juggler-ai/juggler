@@ -54,6 +54,7 @@ func yMapToReducerItemShallow(m *ycrdt.YMap) ConversationItem {
 		Cancelled:         yMapBool(m, keyCancelled),
 		Goal:              yMapString(m, keyGoal),
 		BoundedCompaction: yMapBool(m, keyBoundedCompaction),
+		Superseded:        yMapString(m, keySuperseded),
 		SessionName:       yMapString(m, keySessionName),
 		AliasOf:           yMapString(m, keyAliasOf),
 		RunToolUseID:      yMapString(m, keyRunToolUseID),

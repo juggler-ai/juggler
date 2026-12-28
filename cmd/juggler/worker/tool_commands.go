@@ -162,7 +162,7 @@ func (w *ConversationWorker) driveToolActionsExcept(liveThreads map[string]bool)
 	var settled []map[string]any
 
 	w.doc.withYDoc(func() {
-		walkAllItems(w.doc.getItems(), "", func(m *ycrdt.YMap, threadID string) bool {
+		walkLiveItems(w.doc.getItems(), "", func(m *ycrdt.YMap, threadID string) bool {
 			if liveThreads[threadID] {
 				return false
 			}
@@ -474,13 +474,14 @@ func (w *ConversationWorker) cascadeBatchDenialsExcept(liveThreads map[string]bo
 	w.doc.ycrdtMu.Lock()
 	defer w.doc.ycrdtMu.Unlock()
 
-	// Every array that can hold a batch: the root, plus each sub-thread's items.
+	// Every array that can hold a batch: the root, plus each live sub-thread's
+	// items.
 	type threadArray struct {
 		id  string
 		arr *ycrdt.YArray
 	}
 	arrays := []threadArray{{id: "", arr: w.doc.getItems()}}
-	walkThreads(w.doc.getItems(), func(m *ycrdt.YMap, nested *ycrdt.YArray, _ string) bool {
+	walkLiveThreads(w.doc.getItems(), func(m *ycrdt.YMap, nested *ycrdt.YArray, _ string) bool {
 		if nested != nil {
 			id := yMapString(m, keyItemID)
 			arrays = append(arrays, threadArray{id: id, arr: nested})

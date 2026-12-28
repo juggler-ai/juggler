@@ -437,6 +437,11 @@ func (r *run) handleCompact(payload json.RawMessage) {
 		r.reply(ack)
 		return
 	}
+	if r.doc.threadInFold(dest.itemID) {
+		ack.Result = map[string]any{"folded": false, "error": foldedThreadError().String()}
+		r.reply(ack)
+		return
+	}
 	if keepsOwnHistory(r.doc.ResolveEffectiveModelConfig(dest.itemID)) {
 		ack.Result = map[string]any{"folded": false, "error": errAgentKeepsHistory.Error()}
 		r.reply(ack)
@@ -456,15 +461,23 @@ func (r *run) handleCompact(payload json.RawMessage) {
 	//
 	// A request that asks to queue (/compact) waits in the thread's queue instead
 	// of being refused, and so does one finding a tool call still in flight in the
-	// thread it would fold (compaction_queued.go).
+	// thread it would fold (compaction_queued.go). One that does not ask is
+	// refused for either: a fold takes a call as it stands, and nothing settles a
+	// call it has archived (toolInFlightLocked).
 	busy := r.threadActivity(dest.itemID) != ActivityNone || r.anyRunState() != StateIdle
-	if msg.QueueIfBusy && (busy || r.toolInFlightUnder(dest.itemID)) && r.queueCompaction(dest.itemID, msg.KeepRecent) {
+	toolInFlight := r.toolInFlightUnder(dest.itemID)
+	if msg.QueueIfBusy && (busy || toolInFlight) && r.queueCompaction(dest.itemID, msg.KeepRecent) {
 		ack.Result = map[string]any{"folded": false, "queued": true}
 		r.reply(ack)
 		return
 	}
 	if busy {
 		ack.Result = map[string]any{"folded": false, "error": "conversation is busy"}
+		r.reply(ack)
+		return
+	}
+	if toolInFlight {
+		ack.Result = map[string]any{"folded": false, "error": toolInFlightCompactError().String()}
 		r.reply(ack)
 		return
 	}
@@ -551,62 +564,94 @@ func summarizedCompactionThread(it ConversationItem) bool {
 	return it.Type == ItemTypeThread && it.BoundedCompaction && hasThreadResult(it)
 }
 
-// condenseForRefold returns the form in which an item nests inside a new
-// compaction fold. A summarized prior compaction thread sheds its prompt pointer
-// and run-control flags, which belonged to the summarization run it has
-// finished. Every other item nests verbatim.
+// A later fold whose range covers a summarized fold supersedes it rather than
+// moving it. y-crdt has no move: nesting the earlier fold would copy its whole
+// transcript into the later fold's update, so every fold would write — and
+// every viewer receive, and the undo stack hold twice — the size of all the
+// history before it. Instead the earlier fold stays where it stands, transcript
+// and all, marked superseded with the later fold's id (keySuperseded), and the
+// later fold nests a stub in its place (foldStubLocked): the fields the wire,
+// the run records and the dropped-file note read, and a foldRef naming the fold
+// whose transcript it stands for. Compaction still moves history and never
+// deletes it; it just never copies it.
 //
-// Its folded transcript (Items) nests with it, so every earlier compaction
-// stays browsable at any depth: compaction moves history, it never deletes it.
-// Keeping it costs the model nothing — a thread's wire form (appendThreadMessages)
-// is its goal + result and never reads Items, so the reducer's source and
-// fingerprint see the prior summary exactly as the live conversation rendered it.
-// FoldedRuns survive for the same reason: they are the caller's pairing for
-// calls that have already returned.
-func condenseForRefold(it ConversationItem) ConversationItem {
-	if !summarizedCompactionThread(it) {
-		return it
-	}
-	return ConversationItem{
+// A superseded fold reaches nothing the model reads (appendThreadMessages,
+// canonicalCompactionRecords, threadRunRecords, foldedRunsIn) and is drawn as
+// no row; it is reached through its stub. It is still a summarized fold, so
+// every walk that keeps out of folded history keeps out of it. An undo of the
+// later fold clears the mark with the rest of the group, leaving the earlier
+// fold live again.
+
+// foldStubLocked is the stub a fold nests in place of m, a summarized fold its
+// range covers: m's goal and result, its handoff flags (a handoff fold's result
+// is still the model's note, and still shown as its tool's), its run records and
+// the dropped files it holds, under a fresh item id, with FoldRef naming m. The
+// prompt pointer and run-control flags belonged to m's finished summarization
+// run and are left behind. Callers MUST hold ycrdtMu.
+func foldStubLocked(m *ycrdt.YMap) ConversationItem {
+	stub := ConversationItem{
 		Type:              ItemTypeThread,
-		ItemID:            it.ItemID,
-		Timestamp:         it.Timestamp,
-		Goal:              it.Goal,
-		Result:            it.Result,
+		ItemID:            generateItemID(),
+		Timestamp:         yMapString(m, keyTimestamp),
+		Goal:              yMapString(m, keyGoal),
+		Result:            yMapRawJSON(m, keyResult),
 		BoundedCompaction: true,
-		// A handoff fold stays one when nested: its result is still the model's
-		// note, not a summary, and it is still shown as its tool's.
-		HandedOff:  it.HandedOff,
-		FoldedBy:   it.FoldedBy,
-		Items:      it.Items,
-		FoldedRuns: it.FoldedRuns,
+		HandedOff:         yMapBool(m, keyHandedOff),
+		FoldedBy:          yMapString(m, keyFoldedBy),
+		FoldRef:           yMapString(m, keyItemID),
 	}
+	if raw := yMapRawJSON(m, keyFoldedRuns); raw != nil {
+		var runs []FoldedRun
+		if json.Unmarshal(raw, &runs) == nil {
+			stub.FoldedRuns = runs
+		}
+	}
+	if nested, ok := yMapArray(m, keyItems); ok {
+		stub.FoldedDroppedFiles = droppedFilesUnderLocked(nested)
+	}
+	return stub
 }
 
-// foldedItemSnapshot reads one item of a range being folded in the form it nests
-// in the fold, every key and every value's shape included: verbatim, except that
-// a summarized prior compaction thread keeps only the fields condenseForRefold
-// keeps. Callers MUST hold ycrdtMu.
-func foldedItemSnapshot(v any) yNode {
-	n := snapshotYValue(v)
-	m, ok := v.(*ycrdt.YMap)
-	// Only a compaction thread can be a summarized one; the two keys rule out
-	// every other item without decoding it.
-	if !ok || yMapString(m, keyType) != ItemTypeThread || !yMapBool(m, keyBoundedCompaction) {
+// droppedFilesUnderLocked is foldedDroppedFiles read from the live array arr
+// rather than from JSON, so a stub's list costs a walk of the fold's items, not
+// an encoding of its transcript. Callers MUST hold ycrdtMu.
+func droppedFilesUnderLocked(arr *ycrdt.YArray) []FoldedDroppedFile {
+	var files []FoldedDroppedFile
+	for i := range int(arr.GetLength()) {
+		m, ok := arr.Get(ycrdt.Number(i)).(*ycrdt.YMap)
+		if !ok {
+			continue
+		}
+		switch yMapString(m, keyType) {
+		case ItemTypeDroppedFile:
+			files = append(files, droppedFileEntry(yMapToConversationItem(m)))
+		case ItemTypeThread:
+			if raw := yMapRawJSON(m, keyFoldedDroppedFiles); raw != nil {
+				var carried []FoldedDroppedFile
+				if json.Unmarshal(raw, &carried) == nil {
+					files = append(files, carried...)
+				}
+			}
+			if nested, ok := yMapArray(m, keyItems); ok {
+				files = append(files, droppedFilesUnderLocked(nested)...)
+			}
+		}
+	}
+	return files
+}
+
+// itemYNode is item as the yNode conversationItemToYMap would build, for an
+// item with no nested items.
+func itemYNode(item ConversationItem) yNode {
+	n := yNode{isMap: true, entries: map[string]yNode{}}
+	data, err := json.Marshal(item)
+	var fields map[string]any
+	if err != nil || json.Unmarshal(data, &fields) != nil {
 		return n
 	}
-	item := yMapToConversationItem(m)
-	if !summarizedCompactionThread(item) {
-		return n
-	}
-	data, err := json.Marshal(condenseForRefold(item))
-	var keep map[string]json.RawMessage
-	if err != nil || json.Unmarshal(data, &keep) != nil {
-		return n
-	}
-	for key := range n.entries {
-		if _, ok := keep[key]; !ok {
-			delete(n.entries, key)
+	for k, v := range fields {
+		if v != nil {
+			n.entries[k] = yNode{plain: convertToYcrdt(v)}
 		}
 	}
 	return n
@@ -643,10 +688,11 @@ type compactFoldOptions struct {
 // folded-compaction summarizer, which also merges the whole operation into one
 // undo group (undoGrouping.markCompactionStart).
 //
-// Convergence invariant: each fold SWALLOWS prior summarized compaction
-// threads (nested whole, transcript included, see condenseForRefold),
-// so the conversation always converges to [standing context][one summary
-// thread][recent tail] — summaries never accumulate, and each new summary
+// Convergence invariant: each fold SUPERSEDES prior summarized compaction
+// threads in its range (left in place, a stub nested for each, see "A later
+// fold whose range covers a summarized fold"), so the conversation always
+// converges to [standing context][one live summary thread][recent tail] —
+// live summaries never accumulate, and each new summary
 // carries the prior one's content forward as part of its source. A session
 // thread converges the same way: earlier invocation messages fold like any
 // other content, with their run records preserved on the fold (foldedRunsIn).

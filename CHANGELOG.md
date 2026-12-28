@@ -7,6 +7,10 @@ the current release). The project follows semantic versioning.
 ## [Unreleased]
 
 - Fixed very large conversations taking minutes to open
+- Fixed long conversations stalling the agent and leaving viewers stuck on "Receiving"
+- Compacting no longer copies the conversation's whole history again each time
+- Viewers resume loading a large conversation after a dropped link, not restart
+- Warns when a conversation grows very large, and offers a hand-off
 - Remote viewers get Download for files, in place of Open and Reveal
 - First-run setup spots Ollama or LM Studio and says what's left to start them
 - Fixed a failed bin or delete hiding a conversation that still exists

@@ -1207,6 +1207,26 @@ type ConversationItem struct {
 	// (spliceSummaryIntoPrefix); set only on fold threads.
 	TailTxnIDs []string `json:"tailTxnIds,omitempty"`
 
+	// Superseded names the fold that took this summarized fold's place: a later
+	// fold whose range covered it. The superseded fold stays where it stood,
+	// transcript and all, so history is never copied; the later fold nests a
+	// stub for it (FoldRef) and carries its summary forward. A superseded fold
+	// reaches no wire and no run record, and draws no row of its own: it is
+	// reached only through its stub. Set only on fold threads, by the splice
+	// (spliceSummaryIntoPrefix).
+	Superseded string `json:"superseded,omitempty"`
+	// FoldRef is set on a stub nested in a fold, and names the superseded fold
+	// the stub stands for. The stub carries what the fold's wire form and run
+	// records read (goal, result, handedOff/foldedBy, foldedRuns,
+	// FoldedDroppedFiles) and none of its transcript; opening it opens that
+	// fold.
+	FoldRef string `json:"foldRef,omitempty"`
+	// FoldedDroppedFiles is a stub's copy of the dropped files its fold holds,
+	// at any depth, in transcript order — what foldedDroppedFilesNote would
+	// read from that fold's items — so the note of the fold holding the stub
+	// names them without reaching into the superseded fold. Set only on stubs.
+	FoldedDroppedFiles []FoldedDroppedFile `json:"foldedDroppedFiles,omitempty"`
+
 	// Thread provenance and capability, stamped when a thread is made or a human
 	// first engages it (threads.go). LLMCreated: a model's create_thread call
 	// made it, which puts it under the run budget and spend ceiling.
@@ -1385,6 +1405,15 @@ type FoldedRun struct {
 	Goal      string          `json:"runGoal,omitempty"`
 	Status    string          `json:"runStatus,omitempty"`
 	Result    string          `json:"runResult,omitempty"`
+}
+
+// FoldedDroppedFile is one dropped file a fold holds, as foldedDroppedFilesNote
+// names it: the item's id, its filename and, for a drop stored in the project,
+// the path it was saved at (empty for an inline drop).
+type FoldedDroppedFile struct {
+	ItemID   string `json:"itemId"`
+	Filename string `json:"filename"`
+	SavedAt  string `json:"savedAt,omitempty"`
 }
 
 // TaskSourceRef identifies the background task whose output produced an injected

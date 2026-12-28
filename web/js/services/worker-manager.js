@@ -222,6 +222,12 @@ export class WorkerManager {
      * @private
      */
     this._lastHeardAt = new Map();
+    /**
+     * Conversations whose saved document is being fetched ahead of their init
+     * (beginStateFetch), each with the controller that ends its fetch.
+     * @type {Map<string, AbortController>}
+     */
+    this._stateFetches = new Map();
 
     /**
      * Per-instance salt for request/ack ids. The worker broadcasts an ack to
@@ -462,6 +468,8 @@ export class WorkerManager {
     this._workers.delete(conversationId);
     this._spawning.delete(conversationId);
     this._lastHeardAt.delete(conversationId);
+    this._stateFetches.get(conversationId)?.abort();
+    this._stateFetches.delete(conversationId);
     if (entry) this._abandonPendingReady(entry, `Conversation ${conversationId} was closed while its worker was starting`);
     // A createThread awaiting this conversation can never be answered now: its
     // reply arrives as a worker message for a worker this manager no longer
@@ -1174,7 +1182,7 @@ export class WorkerManager {
   resyncReadyConversations() {
     if (!this._session) return;
     for (const [conversationId, entry] of this._workers) {
-      if (!entry.ready) continue;
+      if (!entry.ready || this._stateFetches.has(conversationId)) continue;
       const conversation = this._session.conversations.get(conversationId);
       if (!conversation) continue;
       try {
@@ -1187,6 +1195,34 @@ export class WorkerManager {
         console.warn(`[WorkerManager] resync failed for ${conversationId}:`, err);
       }
     }
+  }
+
+  /**
+   * Mark a conversation whose saved document is being fetched over HTTP ahead
+   * of its init (ConversationLoader#_fetchSavedState). Until endStateFetch, the
+   * reconnect catch-up leaves it alone: its document is still empty, so an init
+   * or resync sent from it would ask the worker for the whole document — the
+   * transfer the fetch, which carries on across the reconnect, exists to make
+   * resumable. The load sends the init itself once the fetch ends.
+   *
+   * Closing the conversation ({@link terminate}) aborts the fetch through the
+   * signal returned: nothing will be waiting for what it brings.
+   * @param {string} conversationId - Conversation ID
+   * @returns {AbortSignal} Aborted when the conversation is closed mid-fetch
+   */
+  beginStateFetch(conversationId) {
+    this._stateFetches.get(conversationId)?.abort();
+    const controller = new AbortController();
+    this._stateFetches.set(conversationId, controller);
+    return controller.signal;
+  }
+
+  /**
+   * End what {@link beginStateFetch} began.
+   * @param {string} conversationId - Conversation ID
+   */
+  endStateFetch(conversationId) {
+    this._stateFetches.delete(conversationId);
   }
 
   /**
@@ -1204,7 +1240,7 @@ export class WorkerManager {
    */
   reinitPendingConversations() {
     for (const [conversationId, entry] of this._workers) {
-      if (entry.ready || !entry.serialized) continue;
+      if (entry.ready || !entry.serialized || this._stateFetches.has(conversationId)) continue;
       this._sendInit(conversationId, entry.serialized);
       // The worker answers this init from the start; time spent on the one
       // the dead link carried is no measure of it.

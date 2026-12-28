@@ -26,6 +26,8 @@
  *      saying when; never with guidance off; snoozed by ×; retired once the
  *      guide's long-turn features are known; absent when Help cannot open.
  *  15. "Learn more" links a hint's feature topic, but not in its buttons-only form.
+ *  16. large-conversation: from 25 MB, on the root thread, saying the size, and
+ *      in place of long-conversation while it applies.
  *  13. The real catalogue retires through the feature catalogue: usage, a
  *      probe or "I know this" in the guide each retire the hints teaching it. (Its kinds and surfaces are `NudgeEntry`'s
  *      types, so the type checker holds those.)
@@ -271,6 +273,28 @@ export async function runTests() {
     e.dismiss('long-conversation', { conversationId: 'c1' });
     eq(id(e.nudgeFor('footer', { conversationId: 'c1', thread: root, tokens: { total: 75_000, budget: 100_000 } })), null, 'dismissed for c1');
     eq(id(e.nudgeFor('footer', { conversationId: 'c2', thread: root, tokens: { total: 75_000, budget: 100_000 } })), 'long-conversation', 'not for c2');
+  });
+
+  await run('16: large-conversation', () => {
+    /**
+     * @param {number|undefined} mb - The c1 document's size fact.
+     * @returns {ReturnType<typeof createNudgeEngine>} An engine over it.
+     */
+    const sized = (mb) => real({ facts: mb === undefined ? {} : { 'conversation-size-mb': { c1: mb } } });
+    const c1 = { conversationId: 'c1', thread: root };
+    const long = { ...c1, tokens: { total: 75_000, budget: 100_000 } };
+    eq(id(sized(25).nudgeFor('footer', c1)), 'large-conversation', 'at 25 MB');
+    eq(id(sized(24).nudgeFor('footer', c1)), null, 'not at 24 MB');
+    eq(id(sized(undefined).nudgeFor('footer', c1)), null, 'not before a size is known');
+    eq(id(sized(40).nudgeFor('footer', { ...c1, thread: sub })), null, 'not on a sub-thread');
+    const n = sized(40).nudgeFor('footer', c1);
+    eq(n?.params, { mb: 40 }, 'says the size');
+    eq(n?.actions.map((a) => a.command ?? a.run), ['handoff'], 'hand off');
+    const both = sized(40);
+    eq(id(both.nudgeFor('footer', long)), 'large-conversation', 'ahead of long-conversation, which compacting would not cure');
+    both.dismiss('large-conversation', { conversationId: 'c1' });
+    eq(id(both.nudgeFor('footer', long)), null, 'and closing it stands long-conversation down too: one hint about the same remedy');
+    eq(id(sized(24).nudgeFor('footer', long)), 'long-conversation', 'long-conversation as before below the size');
   });
 
   // A heavy setup: most of what every message sends is one source someone can

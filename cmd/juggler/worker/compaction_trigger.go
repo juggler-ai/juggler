@@ -419,7 +419,7 @@ func contextRecoverySignature(items []ConversationItem) recoverySignature {
 	raw, _ := json.Marshal(items)
 	boundary := ""
 	for _, item := range items {
-		if item.Type == ItemTypeThread && item.BoundedCompaction {
+		if item.Type == ItemTypeThread && item.BoundedCompaction && item.Superseded == "" {
 			boundary = item.ItemID
 			break
 		}
@@ -597,9 +597,15 @@ func (r *run) compactToFit(limitErr *provider.ContextLimitExceededError, modelCo
 	promptID := generateItemID()
 
 	items := r.getTargetItems()
-	records, err := canonicalCompactionRecords(items, promptID)
+	recordsByItem, err := canonicalRecordsByItem(items, promptID)
 	if err != nil {
 		return contextRecoveryResult{}, &BoundedCompactionError{Reason: BoundedCompactionSourceEncoding, Message: "context recovery could not encode canonical source: " + err.Error(), Cause: err}
+	}
+	var records []string
+	for _, rec := range recordsByItem {
+		if rec != "" {
+			records = append(records, rec)
+		}
 	}
 	if len(records) == 0 {
 		return contextRecoveryOutcome(before, items), nil
@@ -639,19 +645,21 @@ func (r *run) compactToFit(limitErr *provider.ContextLimitExceededError, modelCo
 	if cut.request >= 0 && cut.request < k {
 		request = units[cut.request].start
 	}
-	// Split the range into what folds and the items that stay. Records are
+	// Split the range into what folds and the items that stay. recordsByItem is
 	// index-aligned with items (the prompt id is in neither), so the reducer's
-	// source is exactly the folded items' records.
+	// source is exactly the folded items' records. A superseded fold stays where
+	// it is: the live fold that superseded it, which is in the range too and
+	// which the splice supersedes in turn, carries its summary forward.
 	var kept []int
 	folded := make([]ConversationItem, 0, prefixEnd-prefixStart)
 	prefixRecords := make([]string, 0, prefixEnd-prefixStart)
 	for i := prefixStart; i < prefixEnd; i++ {
-		if i == request || !isConversationalItemType(items[i].Type) {
+		if i == request || !isConversationalItemType(items[i].Type) || items[i].Superseded != "" {
 			kept = append(kept, i)
 			continue
 		}
 		folded = append(folded, items[i])
-		prefixRecords = append(prefixRecords, records[i])
+		prefixRecords = append(prefixRecords, recordsByItem[i])
 	}
 	// A range holding nothing but already-summarized compaction threads would
 	// only re-summarize existing summaries — nothing fresh, no progress
@@ -693,9 +701,9 @@ func (r *run) compactToFit(limitErr *provider.ContextLimitExceededError, modelCo
 
 	// Recovery synthesizes the same folded-thread shape /compact produces rather
 	// than a bespoke flat summary item: the folded prefix is preserved as the
-	// thread's nested items (for undo/inspection and future re-folding) — prior
-	// summarized compaction threads nested whole (condenseForRefold),
-	// everything else verbatim, copied by the splice — a synthesized prompt item
+	// thread's nested items (for undo/inspection and future re-folding) — a stub
+	// for each prior summarized fold, which stays in place superseded
+	// (foldStubLocked), everything else verbatim, copied by the splice — a synthesized prompt item
 	// is referenced by CompactionPromptItemID (and thereby excluded from
 	// canonical history), and the reducer's summary + accounting live on the
 	// thread. It renders to the wire through the same bounded-compaction thread
@@ -1045,9 +1053,11 @@ func trailingResultOversized(items []ConversationItem, units []recoveryUnit, win
 // (rules, plans, system prompts) are pinned in place.
 //
 // A prior summarized compaction thread is ordinary foldable content: a re-fold
-// nests it, transcript and all (condenseForRefold), while the model sees only its
-// goal + result, so the conversation converges to [standing context]
-// [one summary thread][recent tail] exactly as the browser /compact fold does.
+// supersedes it, nesting a stub that carries its goal + result (foldStubLocked),
+// which is all the model ever sees of it, so the conversation converges to
+// [standing context][one live summary thread][recent tail] exactly as the
+// /compact fold does. A superseded fold reaches no wire; it is kept in place
+// by the caller and the splice alike.
 // Pinning prior summaries instead is the stacking failure mode: each pinned
 // summary fragments the next fold's contiguous range, so passes fold ever
 // thinner slivers while summaries accumulate at the top. Only an in-flight

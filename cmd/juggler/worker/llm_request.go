@@ -7,6 +7,7 @@ package worker
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -638,13 +639,13 @@ func buildThreadResultMap(item ConversationItem) map[string]any {
 	// replaced its context: its own instructions for what follows, so it is
 	// framed as that, not as an inert record.
 	if item.HandedOff {
-		return map[string]any{"type": "user", "content": handoffNoteWireHeader + result + foldedDroppedFilesNote(item.Items)}
+		return map[string]any{"type": "user", "content": handoffNoteWireHeader + result + foldDroppedFilesNote(item)}
 	}
 	// A bounded-compaction thread (browser /compact fold or engine recovery fold)
 	// is inert compressed history, not completed sub-thread work: frame it as an
 	// inert record so the model does not treat the summary as instructions.
 	if item.BoundedCompaction {
-		return map[string]any{"type": "user", "content": compactionSummaryWireHeader + result + foldedDroppedFilesNote(item.Items)}
+		return map[string]any{"type": "user", "content": compactionSummaryWireHeader + result + foldDroppedFilesNote(item)}
 	}
 	return map[string]any{
 		"type": "assistant",
@@ -653,44 +654,30 @@ func buildThreadResultMap(item ConversationItem) map[string]any {
 	}
 }
 
-// foldedDroppedFilesNote lists the dropped files a compaction fold swallowed,
+// foldDroppedFilesNote lists the dropped files a compaction fold swallowed,
 // for appending to its summary. An inline drop has no path on disk, so once
 // folded the summary is the only place left that can tell the model it exists
 // and how to get it back; a drop stored in the project is named with the path
 // it was saved at, which is all it takes to read it again. Derived from the
 // fold's own items, so it is the same on every turn and the summary message
 // stays cache-stable. Empty when the fold holds none.
-func foldedDroppedFilesNote(raw json.RawMessage) string {
+//
+// For a stub it is the list the stub carries for the superseded fold it stands
+// for.
+func foldDroppedFilesNote(item ConversationItem) string {
+	return droppedFilesNote(append(slices.Clone(item.FoldedDroppedFiles), foldedDroppedFiles(item.Items)...))
+}
+
+// droppedFilesNote renders files as foldedDroppedFilesNote's note.
+func droppedFilesNote(files []FoldedDroppedFile) string {
 	var lines, stored []string
-	var walk func(json.RawMessage)
-	walk = func(raw json.RawMessage) {
-		if len(raw) == 0 {
-			return
-		}
-		var items []ConversationItem
-		if json.Unmarshal(raw, &items) != nil {
-			return
-		}
-		for _, it := range items {
-			switch it.Type {
-			case ItemTypeDroppedFile:
-				var data struct {
-					Filename string `json:"filename"`
-					Content  string `json:"content"`
-					AbsPath  string `json:"absPath"`
-				}
-				_ = json.Unmarshal(it.Data, &data)
-				if data.AbsPath != "" && data.Content == "" {
-					stored = append(stored, fmt.Sprintf("- %s: %s, saved at %s", it.ItemID, data.Filename, data.AbsPath))
-				} else {
-					lines = append(lines, fmt.Sprintf("- %s: %s", it.ItemID, data.Filename))
-				}
-			case ItemTypeThread:
-				walk(it.Items)
-			}
+	for _, f := range files {
+		if f.SavedAt != "" {
+			stored = append(stored, fmt.Sprintf("- %s: %s, saved at %s", f.ItemID, f.Filename, f.SavedAt))
+		} else {
+			lines = append(lines, fmt.Sprintf("- %s: %s", f.ItemID, f.Filename))
 		}
 	}
-	walk(raw)
 	var note string
 	if len(lines) > 0 {
 		note += "\n\n[Files the user dropped into the conversation before this summary. They are not on disk; call restore_dropped_file with an itemId to see one again.]\n" +
@@ -701,6 +688,47 @@ func foldedDroppedFilesNote(raw json.RawMessage) string {
 			strings.Join(stored, "\n")
 	}
 	return note
+}
+
+// foldedDroppedFiles is the dropped files in raw, a fold's items, at any depth
+// and in transcript order: each dropped-file item, and the list a stub nested
+// there carries for the superseded fold it stands for (FoldedDroppedFiles).
+func foldedDroppedFiles(raw json.RawMessage) []FoldedDroppedFile {
+	if len(raw) == 0 {
+		return nil
+	}
+	var items []ConversationItem
+	if json.Unmarshal(raw, &items) != nil {
+		return nil
+	}
+	var files []FoldedDroppedFile
+	for _, it := range items {
+		switch it.Type {
+		case ItemTypeDroppedFile:
+			files = append(files, droppedFileEntry(it))
+		case ItemTypeThread:
+			files = append(files, it.FoldedDroppedFiles...)
+			files = append(files, foldedDroppedFiles(it.Items)...)
+		}
+	}
+	return files
+}
+
+// droppedFileEntry is how foldedDroppedFilesNote names a dropped-file item: a
+// drop stored in the project (a path and no content) by the path it was saved
+// at, any other by its filename alone.
+func droppedFileEntry(it ConversationItem) FoldedDroppedFile {
+	var data struct {
+		Filename string `json:"filename"`
+		Content  string `json:"content"`
+		AbsPath  string `json:"absPath"`
+	}
+	_ = json.Unmarshal(it.Data, &data)
+	f := FoldedDroppedFile{ItemID: it.ItemID, Filename: data.Filename}
+	if data.AbsPath != "" && data.Content == "" {
+		f.SavedAt = data.AbsPath
+	}
+	return f
 }
 
 // buildThreadToolResultMap returns the user-side tool_result for an LLM-spawned
@@ -808,6 +836,11 @@ func resolvedRunGoal(call ConversationItem, fallback string) string {
 // null input is silently dropped by the provider, so the summary is the safer
 // wire shape when input wasn't recorded.
 func appendThreadMessages(messages []map[string]any, item ConversationItem, siblings []ConversationItem) []map[string]any {
+	// A superseded fold's summary reaches the wire through the stub nested in
+	// the fold that superseded it, carried forward in that fold's summary.
+	if item.Superseded != "" {
+		return messages
+	}
 	if isReceiptItem(item) {
 		return append(messages, buildReceiptMessage(item, siblings))
 	}
@@ -974,7 +1007,9 @@ func threadRunRecords(item ConversationItem) []threadRun {
 	}
 	for _, it := range threadNestedItems(item) {
 		if it.Type == ItemTypeThread {
-			if it.BoundedCompaction {
+			// A superseded fold's records are carried by the fold that
+			// superseded it, which stands after it.
+			if it.BoundedCompaction && it.Superseded == "" {
 				for _, folded := range it.FoldedRuns {
 					runs = appendRun(folded.ToolUseID, folded.ToolName, folded.ToolInput, folded.Goal, folded.Status, folded.Result)
 				}

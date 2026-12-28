@@ -1194,7 +1194,14 @@ func (t *OperationTracker) ClearHistory() {
 		return
 	}
 	t.pruned += int64(len(t.undoManager.UndoStack))
-	t.undoManager.Clear()
+	// Nothing cleared can be restored again, so what its entries kept is
+	// released and collected now rather than at the next reload.
+	um := t.undoManager
+	cleared := make([]*ycrdt.StackItem, 0, len(um.UndoStack)+len(um.RedoStack))
+	cleared = append(cleared, um.UndoStack...)
+	cleared = append(cleared, um.RedoStack...)
+	t.releaseStackItemsLocked(um, cleared, nil)
+	um.Clear()
 	t.foldGroups = nil
 	t.threadGroups = nil
 	t.clientGroups = nil

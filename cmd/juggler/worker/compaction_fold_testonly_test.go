@@ -174,7 +174,7 @@ func TestHandleCompactUnderLandedPauseLiftsAndSummarizes(t *testing.T) {
 
 // TestHandleCompactConvergesToSingleSummary drives two full /compact cycles
 // with fresh history between them and verifies convergence end-to-end: the
-// second compaction swallows the first summary, leaving one thread whose
+// second compaction supersedes the first summary, leaving one live fold whose
 // summary was produced from a source containing the first summary's text.
 func TestHandleCompactConvergesToSingleSummary(t *testing.T) {
 	w := NewConversationWorker("test-conv", "user:test")
@@ -211,10 +211,12 @@ func TestHandleCompactConvergesToSingleSummary(t *testing.T) {
 	waitAck()
 
 	items := w.doc.GetItems()
-	if len(items) != 1 || items[0].Type != ItemTypeThread {
-		t.Fatalf("root = %d items (%+v), want exactly one summary thread", len(items), items)
+	live := liveFolds(items)
+	if len(items) != 2 || len(live) != 1 || items[1].ItemID != live[0].ItemID {
+		t.Fatalf("root = %s, want the superseded first fold then exactly one live fold", itemIDs(items))
 	}
-	thread := w.doc.GetThreadYMap(items[0].ItemID)
+	requireSupersededBy(t, items, items[0].ItemID, live[0], "first task")
+	thread := w.doc.GetThreadYMap(live[0].ItemID)
 	w.doc.ycrdtMu.Lock()
 	got, _ := thread.Get("result").(string)
 	w.doc.ycrdtMu.Unlock()
@@ -222,7 +224,7 @@ func TestHandleCompactConvergesToSingleSummary(t *testing.T) {
 		t.Fatalf("final thread result = %q, want the second summary", got)
 	}
 	// The second summarization's source must carry the first summary's text
-	// forward (the swallowed thread's condensed result).
+	// forward (the superseded fold's result, read through its stub).
 	if len(sources) != 2 || !strings.Contains(sources[1], "first summary") {
 		t.Fatalf("second summarization source did not contain the first summary (calls=%d)", len(sources))
 	}

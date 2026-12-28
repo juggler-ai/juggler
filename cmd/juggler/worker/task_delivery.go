@@ -206,6 +206,13 @@ func (r *run) handleInjectThreadMessage(payload json.RawMessage) {
 	if input.isEmpty() {
 		return
 	}
+	// Output for a thread that is compacted history is dropped: nothing may run
+	// there again (threadInFold), and a task streams too often for an error item
+	// per chunk to tell anyone anything.
+	if r.doc.threadInFold(msg.ThreadItemID) {
+		r.log.Debug("[task] dropped output for thread %q: it is compacted history", msg.ThreadItemID)
+		return
+	}
 	// Stamp the chunk with its originating task so the UI can join it back to the
 	// live deliverTaskOutput binding and offer the same Stop control the monitor's
 	// tool-action shows. Generic: a producer that passes no taskId yields a plain

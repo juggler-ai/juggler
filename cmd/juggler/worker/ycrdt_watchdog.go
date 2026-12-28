@@ -33,6 +33,7 @@ package worker
 
 import (
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -156,10 +157,37 @@ func watchYcrdtStalls(watched func() []watchedLock, ticks <-chan time.Time, thre
 }
 
 // reportYcrdtStall is the production reporter: one error line naming the
-// symptom, followed by every goroutine's stack.
+// symptom and the frame most likely holding the lock, followed by every
+// goroutine's stack.
+//
+// A long hold is not necessarily a deadlock. One operation over a very large
+// document — a garbage collection after an undo group is pruned, a load, a
+// fold — can hold the lock for this long and then finish, so the line says
+// which of the two the dump should be read for rather than asserting either.
 func reportYcrdtStall(label string, age time.Duration) {
-	jlog.Error("[ycrdt watchdog] conversation %s's y-crdt lock has been held for %s by a single acquisition — the conversation is blocked on it and nothing of it is persisting. This is a deadlock, most likely a path that took ycrdtMu and then called a helper that takes it again instead of the ...Locked variant. Full goroutine dump follows; the holder is the goroutine NOT parked in watchedMutex.Lock.\n%s",
-		label, age.Round(time.Second), goroutineDump())
+	dump := goroutineDump()
+	jlog.Error("[ycrdt watchdog] conversation %s's y-crdt lock has been held for %s by a single acquisition, so the conversation is blocked and nothing of it is persisting. Either one long operation is still running (likely holder: %s) or this is a deadlock: a path that took ycrdtMu and then called a helper that takes it again instead of the ...Locked variant. Full goroutine dump follows; the holder is the goroutine NOT parked in watchedMutex.Lock.\n%s",
+		label, age.Round(time.Second), likelyYcrdtHolder(dump), dump)
+}
+
+// likelyYcrdtHolder names the top frame of the first goroutine in dump that is
+// running inside y-crdt and not waiting on a watched lock: in practice the one
+// holding a document's lock. "unknown" when none is.
+func likelyYcrdtHolder(dump string) string {
+	for g := range strings.SplitSeq(dump, "\n\n") {
+		if !strings.Contains(g, "github.com/skyterra/y-crdt") || strings.Contains(g, "watchedMutex).Lock") {
+			continue
+		}
+		lines := strings.Split(g, "\n")
+		if len(lines) > 1 {
+			frame := strings.TrimSpace(lines[1])
+			if i := strings.LastIndexByte(frame, '('); i > 0 {
+				frame = frame[:i]
+			}
+			return frame
+		}
+	}
+	return "unknown"
 }
 
 // goroutineDump returns the stacks of all goroutines, growing the buffer until

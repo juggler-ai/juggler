@@ -27,7 +27,7 @@ import {
 } from '../../sdk/lib/message.js';
 import { stripThinkingTags } from './content-utils.js';
 import { getThreadDisplayContent } from './thread-display.js';
-import { itemGoal } from '../model/thread-alias.js';
+import { itemGoal, isSupersededFold } from '../model/thread-alias.js';
 import { displayConversationName } from '../model/conversation-naming.js';
 import { itemContentText } from './item-text.js';
 
@@ -127,6 +127,8 @@ export function itemsToMarkdown(items, { title = '', siblingArray } = {}) {
   };
 
   for (const item of Array.isArray(items) ? items : []) {
+    // A superseded fold is exported through the stub its superseder nests.
+    if (isSupersededFold(item)) continue;
     if (isUserMessage(item)) {
       const text = textOf(item);
       if (!text) continue;

@@ -239,6 +239,9 @@ export const ACTION_STATES = Object.freeze({
  * @property {string} forceTool - A tool the model must call on every turn
  * @property {boolean} handoffPromote - Tags a /handoff fold
  * @property {unknown} foldedRuns - Run records a bounded-compaction fold swallowed
+ * @property {string} superseded - The later fold that superseded this summarized fold
+ * @property {string} foldRef - On a fold's stub: the superseded fold it stands for
+ * @property {unknown} foldedDroppedFiles - On a fold's stub: the dropped files its fold holds
  * @property {boolean} llmCreated - A model's create_thread call made the thread
  * @property {boolean} strategyCreated - A dispatched thread or /thread made it
  * @property {boolean} canSpawnThreads - The thread's model may call create_thread

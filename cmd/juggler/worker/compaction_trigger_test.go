@@ -813,10 +813,10 @@ func boundedSummaryItem(t *testing.T, id, summary string) ConversationItem {
 }
 
 // TestContextRecoveryRefoldSwallowsPriorSummary pins the anti-stacking
-// contract, matching the browser /compact fold's convergence invariant: a
-// recovery fold SWALLOWS a prior summarized compaction thread — nested in its
-// condensed form (condenseForRefold), its folded transcript kept nested inside
-// it — so consecutive incidents leave exactly ONE summary thread
+// contract, matching the /compact fold's convergence invariant: a recovery
+// fold SUPERSEDES a prior summarized compaction thread — left in place with its
+// transcript, a stub for it nested in the new fold (foldStubLocked) — so
+// consecutive incidents leave exactly ONE live summary thread
 // instead of a growing stack. The stack was the runaway mode this replaces:
 // each pinned prior summary fragmented the next fold's contiguous range into
 // slivers ("records 5–6 only" summaries), while summaries accumulated at the
@@ -845,12 +845,7 @@ func TestContextRecoveryRefoldSwallowsPriorSummary(t *testing.T) {
 	}
 
 	got := w.doc.GetItems()
-	var summaries []ConversationItem
-	for _, it := range got {
-		if it.Type == ItemTypeThread && it.BoundedCompaction {
-			summaries = append(summaries, it)
-		}
-	}
+	summaries := liveFolds(got)
 	if len(summaries) != 1 {
 		t.Fatalf("summary threads after re-fold = %d (%s), want exactly one — summaries must never stack", len(summaries), itemIDs(got))
 	}
@@ -858,29 +853,10 @@ func TestContextRecoveryRefoldSwallowsPriorSummary(t *testing.T) {
 	if fresh.ItemID == "prior-summary" {
 		t.Fatal("the fold kept the prior summary as the boundary instead of creating a new one")
 	}
-	if got[0].ItemID != fresh.ItemID {
-		t.Fatalf("items[0] = %q, want the single summary thread leading: %s", got[0].ItemID, itemIDs(got))
+	if got[0].ItemID != "prior-summary" || got[1].ItemID != fresh.ItemID {
+		t.Fatalf("root = %s, want the superseded prior fold, then the live summary leading the rest", itemIDs(got))
 	}
-
-	var nested []ConversationItem
-	if err := json.Unmarshal(fresh.Items, &nested); err != nil {
-		t.Fatalf("new summary nested items do not decode: %v", err)
-	}
-	var condensed *ConversationItem
-	for i := range nested {
-		if nested[i].ItemID == "prior-summary" {
-			condensed = &nested[i]
-		}
-	}
-	if condensed == nil {
-		t.Fatalf("the prior summary was dropped instead of nested condensed: %s", itemIDs(nested))
-	}
-	if threadResultString(*condensed) != "prior summary" {
-		t.Fatalf("condensed prior summary result = %q, want its summary text carried forward", threadResultString(*condensed))
-	}
-	if !strings.Contains(string(condensed.Items), "ancient history") {
-		t.Fatalf("condensed prior summary lost its folded transcript: %s", condensed.Items)
-	}
+	requireSupersededBy(t, got, "prior-summary", fresh, "ancient history")
 }
 
 // TestContextRecoveryReportsNoProgressWhenOnlyPriorSummaryFoldable pins the

@@ -299,10 +299,12 @@ func TestHandoffRunRecordsKeepCallOrder(t *testing.T) {
 		t.Fatalf("second handoff refused: %s", got)
 	}
 	items := w.doc.GetItemsFromArray(arr)
-	if len(items) != 2 || !items[0].HandedOff || items[1].ItemID != "invoc-3" {
-		t.Fatalf("after the second handoff: %s, want the fold then invoc-3", itemIDs(items))
+	live := liveFolds(items)
+	if len(items) != 3 || items[0].Superseded == "" || len(live) != 1 || items[1].ItemID != live[0].ItemID || !live[0].HandedOff || items[2].ItemID != "invoc-3" {
+		t.Fatalf("after the second handoff: %s, want the superseded first fold, the live fold, then invoc-3", itemIDs(items))
 	}
-	carried := items[0].FoldedRuns
+	requireSupersededBy(t, items, items[0].ItemID, live[0], "run one work")
+	carried := live[0].FoldedRuns
 	if len(carried) != 2 || carried[0].ToolUseID != "tu-1" || carried[1].ToolUseID != "tu-2" {
 		t.Fatalf("second fold carries %+v, want tu-1 then tu-2", carried)
 	}
@@ -384,15 +386,21 @@ func TestHandoffFoldKeepsAContinueStarter(t *testing.T) {
 	}
 }
 
-// TestHandoffFoldIsSwallowedWithItsFlag: a later fold nests a handoff fold in
-// its condensed form, which must still say it was a handoff.
+// TestHandoffFoldIsSwallowedWithItsFlag: a later fold nests a stub for a
+// handoff fold it supersedes, which must still say it was a handoff.
 func TestHandoffFoldIsSwallowedWithItsFlag(t *testing.T) {
-	prior := ConversationItem{
+	w := NewConversationWorker("conv-handoff-stub", "user:test")
+	t.Cleanup(w.doc.Destroy)
+	w.doc.InsertMessage(0, ConversationItem{
 		Type: ItemTypeThread, ItemID: "h-fold", Goal: handoffFoldGoal,
 		BoundedCompaction: true, HandedOff: true, FoldedBy: freshContextToolName, Result: json.RawMessage(`"the note"`),
-	}
-	if c := condenseForRefold(prior); !c.HandedOff || c.FoldedBy != freshContextToolName {
-		t.Fatalf("condenseForRefold dropped the handoff flags (handedOff=%v foldedBy=%q): the nested tile would read as a summary", c.HandedOff, c.FoldedBy)
+	})
+	w.doc.ycrdtMu.Lock()
+	m, _ := w.doc.ensureItems().Get(0).(*ycrdt.YMap)
+	c := foldStubLocked(m)
+	w.doc.ycrdtMu.Unlock()
+	if !c.HandedOff || c.FoldedBy != freshContextToolName || c.FoldRef != "h-fold" {
+		t.Fatalf("the stub dropped the handoff flags (handedOff=%v foldedBy=%q foldRef=%q): the nested tile would read as a summary", c.HandedOff, c.FoldedBy, c.FoldRef)
 	}
 }
 
@@ -414,9 +422,9 @@ func TestHandoffPlanStepsAroundPins(t *testing.T) {
 	}
 }
 
-// TestSecondHandoffNestsTheFirst: a second handoff swallows the first fold,
-// which must still read as the model's note inside it, and undoing the second
-// brings the first back whole.
+// TestSecondHandoffNestsTheFirst: a second handoff supersedes the first fold,
+// whose stub must still read as the model's note inside it, and undoing the
+// second brings the first back live and whole.
 func TestSecondHandoffNestsTheFirst(t *testing.T) {
 	w := newHandoffWorker(t)
 	w.tracker.EnsureInitialized()
@@ -445,24 +453,20 @@ func TestSecondHandoffNestsTheFirst(t *testing.T) {
 	}
 
 	items := w.doc.GetItems()
-	if len(items) != 1 || threadResultString(items[0]) != "second note" {
-		t.Fatalf("after the second handoff: %s, want one fold carrying the second note", itemIDs(items))
+	live := liveFolds(items)
+	if len(live) != 1 || threadResultString(live[0]) != "second note" {
+		t.Fatalf("after the second handoff: %s, want one live fold carrying the second note", itemIDs(items))
 	}
-	var inner *ConversationItem
-	for _, nested := range foldNested(t, items[0]) {
-		if nested.ItemID == first.ItemID {
-			inner = &nested
-		}
-	}
-	if inner == nil || !inner.HandedOff || threadResultString(*inner) != "first note" {
-		t.Fatalf("the first fold nested as %+v, want it still a handoff carrying the first note", inner)
+	inner := requireSupersededBy(t, items, first.ItemID, live[0], "")
+	if !inner.HandedOff || inner.FoldedBy != freshContextToolName {
+		t.Fatalf("the first fold's stub is %+v, want it still a handoff carrying the first note", inner)
 	}
 
 	if !w.tracker.Undo() {
 		t.Fatal("the second handoff left nothing to undo")
 	}
 	restored := handoffFolds(w.doc.GetItems())
-	if len(restored) != 1 || restored[0].ItemID != first.ItemID || threadResultString(restored[0]) != "first note" {
+	if len(restored) != 1 || restored[0].ItemID != first.ItemID || threadResultString(restored[0]) != "first note" || restored[0].Superseded != "" {
 		t.Fatalf("after undo: %s, want the first fold back with its note", itemIDs(w.doc.GetItems()))
 	}
 	if len(foldNested(t, restored[0])) != 4 {

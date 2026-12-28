@@ -42,6 +42,7 @@ import {
 } from '../../sdk/lib/message.js';
 import { FINAL_ITEM_ATTR } from './base-message.js';
 import { isGroupEntry } from '../utils/item-grouping.js';
+import { isSupersededFold } from '../model/thread-alias.js';
 import { wrapWithIcon } from '../utils/icon-message-renderer.js';
 import { normalizeAttachments } from '../utils/attachments.js';
 import { readItemData } from '../utils/item-data.js';
@@ -908,6 +909,8 @@ function createBubblesForEvent(area, message, itemIndex) {
   // Durable provider continuation state is conversation history, not a
   // user-facing message or a standing context item.
   if (isProviderStateMessage(message)) return [];
+  // A superseded fold is reached through the stub its superseder nests.
+  if (isSupersededFold(message)) return [];
 
   /** @type {HTMLElement[]} */
   const elements = [];

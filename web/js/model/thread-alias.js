@@ -170,6 +170,44 @@ export function canonicalThread(itemYMap, siblingArray) {
 }
 
 /**
+ * Whether an item is a compaction fold a later fold has superseded: left in
+ * place, transcript and all, and reached only through the stub the later fold
+ * nests for it (`foldRef`). It reaches no wire and draws no row. Mirrors
+ * ConversationItem.Superseded in worker/messages.go.
+ * @param {unknown} itemYMap - The item.
+ * @returns {boolean} True for a superseded fold.
+ */
+export function isSupersededFold(itemYMap) {
+  return isItemView(itemYMap) && itemYMap.get('type') === 'thread' && itemYMap.get('boundedCompaction') === true
+    && !!itemYMap.get('superseded');
+}
+
+/**
+ * The superseded fold a stub stands for, when the item is one: a thread item
+ * carrying `foldRef`, nested in the fold that superseded the one it names.
+ * That fold stands in the array its superseder does, which is one of the arrays
+ * the reader has come down through — the root, or a sub-thread above — so
+ * `arrays` are searched as they stand, without descending. Null for an item
+ * that is not a stub, or whose fold is gone.
+ * @param {unknown} itemYMap - The item.
+ * @param {ReadonlyArray<unknown>} arrays - The arrays to look in, each an array or Y.Array of items.
+ * @returns {import('yjs').Map<unknown>|null} The fold the stub names.
+ */
+export function foldStubTarget(itemYMap, arrays) {
+  if (!isItemView(itemYMap)) return null;
+  const ref = itemYMap.get('foldRef');
+  if (typeof ref !== 'string' || !ref) return null;
+  for (const arr of arrays) {
+    for (const it of arrayItems(arr)) {
+      if (isItemView(it) && it.get('itemId') === ref && it.get('type') === 'thread') {
+        return /** @type {import('yjs').Map<unknown>} */ (it);
+      }
+    }
+  }
+  return null;
+}
+
+/**
  * The fields a thread item owns as ITSELF rather than as the thread: its
  * identity, and the run selector naming the one call it was made by. Promotion
  * moves everything else off the canonical and leaves these alone, so a promoted
@@ -278,7 +316,9 @@ export function threadRunRecords(threadYMap) {
   for (const item of arrayItems(threadYMap.get('items'))) {
     if (!isItemView(item)) continue;
     if (item.get('type') === 'thread') {
-      if (item.get('boundedCompaction') === true) {
+      // A superseded fold's records are carried by the fold that superseded
+      // it, which stands after it.
+      if (item.get('boundedCompaction') === true && !item.get('superseded')) {
         for (const folded of arrayItems(item.get('foldedRuns'))) {
           add(key => itemField(folded, key));
         }

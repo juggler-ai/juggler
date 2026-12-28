@@ -543,6 +543,15 @@ func yMapToConversationItem(m *ycrdt.YMap) ConversationItem {
 		}
 	}
 
+	item.Superseded = yMapString(m, keySuperseded)
+	item.FoldRef = yMapString(m, keyFoldRef)
+	if raw := yMapRawJSON(m, keyFoldedDroppedFiles); raw != nil {
+		var files []FoldedDroppedFile
+		if json.Unmarshal(raw, &files) == nil {
+			item.FoldedDroppedFiles = files
+		}
+	}
+
 	if raw := yMapRawJSON(m, keyTaskSource); raw != nil {
 		var ts TaskSourceRef
 		if json.Unmarshal(raw, &ts) == nil && ts.TaskID != "" {

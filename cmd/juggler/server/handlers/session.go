@@ -891,6 +891,53 @@ func (api *SessionAPI) HandleGetConversation(w http.ResponseWriter, r *http.Requ
 	}
 }
 
+// HandleGetConversationState serves a conversation's saved document, doc.yjs,
+// exactly as the worker wrote it — the encoding of its whole Yjs state — with
+// Range, If-Range and HEAD support, so a viewer making its first sync of a large
+// conversation can fetch it in pieces and pick up after a dropped link from the
+// byte it reached. The ETag (size and modification time) changes whenever a save
+// replaces the file, so a piece asked for If-Range on an older ETag comes back
+// as the whole new file rather than a splice of two versions.
+//
+// The file is the document as of the last save; the live document can only be
+// ahead of it, and the viewer's init then carries the file's state vector and
+// is answered with the difference. The file is opened per request and read
+// only for the range asked, so a save's rename waits on no long transfer.
+func (api *SessionAPI) HandleGetConversationState(w http.ResponseWriter, r *http.Request) {
+	convID, ok := ConvIDFromVars(w, r)
+	if !ok {
+		return
+	}
+	dir, ok := api.manager().ConvDir(convID)
+	if !ok {
+		WriteErr(w, r, http.StatusNotFound, fmt.Errorf("%w: %s", core.ErrConversationNotFound, convID))
+		return
+	}
+	f, err := os.Open(core.ConvDocPath(dir))
+	if err != nil {
+		if os.IsNotExist(err) {
+			WriteErr(w, r, http.StatusNotFound, fmt.Errorf("%w: %s", core.ErrConversationNotFound, convID))
+			return
+		}
+		WriteErr(w, r, http.StatusInternalServerError, err)
+		return
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		WriteErr(w, r, http.StatusInternalServerError, err)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "application/octet-stream")
+	// Each piece is pinned to its version by If-Range, so nothing is gained by a
+	// cache keeping one, and a cached piece of a replaced file could be served
+	// against the wrong ETag.
+	h.Set("Cache-Control", "no-store")
+	h.Set("ETag", fmt.Sprintf(`"%x-%x"`, info.Size(), info.ModTime().UnixNano()))
+	http.ServeContent(w, r, "", info.ModTime(), f)
+}
+
 // assetSHARe matches a lowercase hex SHA-256 (exactly 64 hex chars). The asset
 // id IS the file's content hash, so this is the path-traversal guard: the {sha}
 // path segment is never used to build a filesystem path unless it matches.

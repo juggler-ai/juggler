@@ -43,6 +43,18 @@ func (w *ConversationWorker) resolveThread(threadItemID string) (threadContext, 
 	return threadContext{itemID: threadItemID}, true
 }
 
+// refuseFoldedThread reports whether threadItemID names compacted history — a
+// compaction fold, or a thread beneath one (threadInFold) — and when it does,
+// says so with an error item. Every intake that would run a thread it is told
+// the id of asks this first: folded history is never live (walkLiveItems).
+func (r *run) refuseFoldedThread(threadItemID string) bool {
+	if !r.doc.threadInFold(threadItemID) {
+		return false
+	}
+	r.sendError(foldedThreadError())
+	return true
+}
+
 // itemsIn returns the items of dest: a thread's nested array, or the root's;
 // none for a thread that has gone.
 func (w *ConversationWorker) itemsIn(dest threadContext) []ConversationItem {

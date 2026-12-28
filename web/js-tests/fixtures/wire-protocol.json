@@ -91,7 +91,7 @@
         "type", "itemId", "content", "source", "summary", "timestamp", "toolUseId", "toolName", "toolInput",
         "state", "category", "approvalOptions", "displayData", "isError", "data", "cancelled", "result", "hooks",
         "instructions", "goal", "items", "boundedCompaction", "compactionPromptItemId", "handedOff", "foldedBy", "contextSeeded", "sessionName", "modelChoice", "aliasOf",
-        "needsStrategyRun", "noAutoSelect", "noContextSeed", "forceTool", "handoffPromote", "foldedRuns", "tailTxnIds",
+        "needsStrategyRun", "noAutoSelect", "noContextSeed", "forceTool", "handoffPromote", "foldedRuns", "tailTxnIds", "superseded", "foldRef", "foldedDroppedFiles",
         "preventUserDeletion", "isNew", "error", "runToolUseId", "runToolName", "runToolInput", "runGoal",
         "runStatus", "runResult", "continuation", "runItemId", "recoversError", "runResultFed", "transactionId",
         "providerData", "attachments", "heldAssets", "taskSource", "slashCommand", "llmCreated", "strategyCreated",
@@ -107,7 +107,7 @@
       },
       "modelConfig": ["model", "provider", "serviceTier", "thinking"],
       "metadata": [
-        "activatedStrategyId", "completedTurns", "created", "currentStrategyId", "defaultModelConfig", "forkParked",
+        "activatedStrategyId", "completedTurns", "created", "currentStrategyId", "defaultModelConfig", "docSizeMB", "forkParked",
         "hasAutoNamed", "importedFrom", "isProvisionalName", "lastTurnMs", "modelConfig", "nextSteps", "noFinishHooks", "pendingItems", "pendingRequests",
         "processingState", "spendCostNanoUSD", "spendNewInputTokens", "spendOutputTokens", "spendUnpricedCalls", "unattended", "undoState", "workspaceId"
       ],

@@ -250,7 +250,7 @@ export function createNudgeEngine({
     kind: entry.kind,
     ...(entry.title ? { title: entry.title } : {}),
     body: entry.body,
-    ...(entry.bodyParams ? { params: entry.bodyParams(ctx) } : {}),
+    ...(entry.bodyParams ? { params: entry.bodyParams(ctx, facts) } : {}),
     actions: actionsOf(entry, compact),
     compact,
   });

@@ -14,7 +14,7 @@
  * @module unit-tests/shortcut-store-test
  */
 
-import { assert, nextTask } from '../utilities/test-helpers.js';
+import { assert } from '../utilities/test-helpers.js';
 import keyShortcutManager, { isMac } from '../../js/services/key-shortcut-manager.js';
 import {
   startShortcutStore, setShortcut, resetAllShortcuts, shortcutsEditable,
@@ -93,7 +93,7 @@ export async function runTests(_ctx) {
   await run('a browser keeps its shortcuts as a machine preference', async () => {
     const { transport, calls } = standIn(false);
     __setShortcutTransportForTests(transport);
-    startShortcutStore();
+    await startShortcutStore();
     await setShortcut('undo', [{ mod: true, shift: false, key: 'y' }]);
     const stored = cachedMachinePref(SHORTCUTS_PREF, null);
     assert(stored?.[family]?.undo?.[0]?.key === 'y', `the machine preference holds the key: ${JSON.stringify(stored)}`);
@@ -104,7 +104,7 @@ export async function runTests(_ctx) {
 
   await run('a browser adopts a machine preference another window changed', async () => {
     __setShortcutTransportForTests(standIn(false).transport);
-    startShortcutStore();
+    await startShortcutStore();
     await setMachinePref(SHORTCUTS_PREF, { [family]: { redo: [{ mod: true, key: 'u' }] }, [otherFamily]: {} });
     window.dispatchEvent(new CustomEvent('juggler:shortcuts-pref-changed'));
     assert(keyShortcutManager.getBinding('redo')?.key === 'u', 'the changed set is in force');
@@ -115,8 +115,7 @@ export async function runTests(_ctx) {
       shortcuts: { overrides: { [family]: { undo: [{ mod: true, key: 'y' }] }, [otherFamily]: {} } },
     });
     __setShortcutTransportForTests(transport);
-    startShortcutStore();
-    await nextTask();
+    await startShortcutStore();
     assert(keyShortcutManager.getBinding('undo')?.key === 'y', 'the app\u2019s set is in force once it answers');
     assert(getDevicePref(SHORTCUTS_PREF, null)?.[family]?.undo?.[0]?.key === 'y',
       'and cached, so the next load starts with it');
@@ -129,8 +128,9 @@ export async function runTests(_ctx) {
   await run('a desktop window starts from its cache before the app answers', async () => {
     setDevicePref(SHORTCUTS_PREF, { [family]: { undo: [{ mod: true, key: 'y' }] }, [otherFamily]: {} });
     __setShortcutTransportForTests(standIn(true).transport);
-    startShortcutStore();
+    const started = startShortcutStore();
     assert(keyShortcutManager.getBinding('undo')?.key === 'y', 'the cached set is in force at once');
+    await started;
   });
 
   await run('a desktop window saves through the app', async () => {
@@ -146,8 +146,7 @@ export async function runTests(_ctx) {
   await run('a desktop window hands the app its own keys on load and on every save', async () => {
     const { transport, calls } = standIn(true, { shortcuts: { overrides: null } });
     __setShortcutTransportForTests(transport);
-    startShortcutStore();
-    await nextTask();
+    await startShortcutStore();
     const onLoad = calls.filter((c) => c.action === 'native-shortcuts');
     assert(onLoad.length === 1 && onLoad[0]?.body?.table?.['switch-window-1']?.[0]?.key === '1',
       `the shipped table is reported once the app has answered: ${JSON.stringify(onLoad)}`);

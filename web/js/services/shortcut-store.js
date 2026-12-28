@@ -87,27 +87,29 @@ let stopStore = null;
  * Begin following this computer's shortcuts: adopt what is known now, then what
  * the store says, and keep adopting whatever changes. Each page calls it once,
  * at boot; later calls do nothing.
- * @returns {void}
+ * @returns {Promise<void>} Resolves once the store's answer has been read and
+ *   adopted. A page need not wait for it; a test does, so no read is still in
+ *   flight — and writing the cache cell the Machine realm mirrors into — when
+ *   the next case starts.
  */
 export function startShortcutStore() {
-  if (stopStore || typeof window === 'undefined') return;
+  if (stopStore || typeof window === 'undefined') return Promise.resolve();
   if (transport.keptByApp()) {
     keyShortcutManager.replaceOverrides(getDevicePref(SHORTCUTS_PREF, null));
     /** @param {Event} e */
     const onPush = (e) => { adopt(/** @type {CustomEvent} */ (e).detail?.overrides); };
     window.addEventListener(APP_SHORTCUTS_EVENT, onPush);
     stopStore = () => window.removeEventListener(APP_SHORTCUTS_EVENT, onPush);
-    void transport.post('shortcuts').then((reply) => {
+    return transport.post('shortcuts').then((reply) => {
       if (reply && 'overrides' in reply) adopt(reply.overrides);
       return reportNative();
     }).catch(() => {});
-    return;
   }
   keyShortcutManager.replaceOverrides(cachedMachinePref(SHORTCUTS_PREF, null));
   const onPref = () => adopt(cachedMachinePref(SHORTCUTS_PREF, null));
   window.addEventListener(PREF_EVENT, onPref);
   stopStore = () => window.removeEventListener(PREF_EVENT, onPref);
-  void reconcilePref('machine', SHORTCUTS_PREF, PREF_EVENT);
+  return reconcilePref('machine', SHORTCUTS_PREF, PREF_EVENT).then(() => {}, () => {});
 }
 
 /**

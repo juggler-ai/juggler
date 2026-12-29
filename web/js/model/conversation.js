@@ -13,6 +13,7 @@ import { shellShortcutCommand } from '../services/shell-shortcut.js';
 import { extractErrorMessage } from '../../sdk/lib/error-utils.js';
 import { isConversationalItemType, itemField, MESSAGE_TYPES } from '../../sdk/lib/message.js';
 import MessageThread from './message-thread.js';
+import { sameModelConfig } from './model-config.js';
 import { plainToYMap, plain, plainRecord, arrayItems, isItemView } from './item-accessor.js';
 import { foldStubTarget, isSupersededFold } from './thread-alias.js';
 import { settleRunCancelled } from './run-records.js';
@@ -2770,10 +2771,7 @@ class Conversation {
    */
   setModelConfig(config) {
     const root = this._rootMessageThread;
-    const changed = root.modelConfig?.provider !== config?.provider ||
-                        root.modelConfig?.model !== config?.model;
-
-    if (changed) {
+    if (!sameModelConfig(root.modelConfig, config)) {
       // Setter writes to Yjs metadata; the metadata observer
       // handles _fetchContextWindow and contextWindow clearing.
       root.modelConfig = config;

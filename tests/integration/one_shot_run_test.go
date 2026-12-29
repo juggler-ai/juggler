@@ -232,6 +232,23 @@ func TestOneShotRunTakesTheModelAndEffortItIsGiven(t *testing.T) {
 	if !wrote {
 		t.Errorf("no agent step records the write call at effort high with its result:\n%s", data)
 	}
+
+	t.Run("same model different effort", func(t *testing.T) {
+		defaultModel := fmt.Sprintf(`{"provider":"custom-router","model":%q}`, oneShotModelID)
+		if err := os.WriteFile(filepath.Join(cfgDir, "default-model.json"), []byte(defaultModel), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		stdout, stderr, code := runOneShot(t, binary, proj, cfgDir, 3*time.Minute,
+			"Create "+oneShotFileName+" in the project containing the word potato.",
+			"--model", "custom-router/"+oneShotModelID, "--thinking", "low")
+		outcome := decodeOnlyJSONObject(t, stdout, stderr)
+		if code != 0 || outcome.Status != "completed" {
+			t.Fatalf("exited %d, status %q (error %q), want 0 and completed\n%s", code, outcome.Status, outcome.ErrorText, tailLog(stderr))
+		}
+		if _, ok := efforts.Load(oneShotModelID + "|low"); !ok {
+			t.Errorf("no turn reached the gateway as %s at reasoning_effort low", oneShotModelID)
+		}
+	})
 }
 
 // TestOneShotRunTakesASecondLook switches the second-look hook on in the project

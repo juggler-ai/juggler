@@ -67,12 +67,21 @@ func modelsCachePath() string {
 
 // modelsKey identifies an agent's command line: what decides which models it
 // offers. JSON encoding sorts map keys, so the same env always hashes the same.
+// Empty args or env hash as absent ones: the settings form sends them empty
+// and acp.json leaves them out, and both are the same command line.
 func modelsKey(ac AgentConfig) string {
+	args, env := ac.Args, ac.Env
+	if len(args) == 0 {
+		args = nil
+	}
+	if len(env) == 0 {
+		env = nil
+	}
 	data, _ := json.Marshal(struct {
 		Command string            `json:"command"`
 		Args    []string          `json:"args"`
 		Env     map[string]string `json:"env"`
-	}{strings.TrimSpace(ac.Command), ac.Args, ac.Env})
+	}{strings.TrimSpace(ac.Command), args, env})
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }

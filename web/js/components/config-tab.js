@@ -63,6 +63,21 @@ export function isRemoteTransport(transport) {
 }
 
 /**
+ * Mark a field as taking literal text — a command, an argument, an id, a key —
+ * so the platform's keyboard neither corrects, capitalises nor spell-checks
+ * what is typed into it.
+ * @template {HTMLInputElement|HTMLTextAreaElement} T
+ * @param {T} input
+ * @returns {T} The same field.
+ */
+export function literalInput(input) {
+  input.setAttribute('autocorrect', 'off');
+  input.setAttribute('autocapitalize', 'off');
+  input.spellcheck = false;
+  return input;
+}
+
+/**
  * Convert the add/edit form's working state into a clean config entry. For a
  * remote (http/sse) transport the entry carries `transport`/`url` plus any
  * non-blank `headers`; otherwise it is an stdio entry with `command`/`args`/`env`
@@ -838,6 +853,7 @@ export class ConfigTabController {
     nameInput.className = `mcp-input field-input field-input-sm ${spec.id}-name-input`;
     nameInput.placeholder = t(spec.namePlaceholder);
     nameInput.value = f.name;
+    literalInput(nameInput);
     if (f.mode === 'edit') nameInput.readOnly = true;
     wrap.appendChild(this._formField(t('Name'), nameInput, t(f.mode === 'edit' ? spec.nameHintEdit : spec.nameHintAdd)));
 
@@ -964,6 +980,7 @@ export class ConfigTabController {
     cmdInput.className = `mcp-input field-input field-input-sm ${spec.id}-command-input`;
     cmdInput.placeholder = t(spec.commandPlaceholder);
     cmdInput.value = f.command;
+    literalInput(cmdInput);
     wrap.appendChild(this._formField(t('Command'), cmdInput, t(spec.commandHint)));
 
     // Arguments
@@ -1028,6 +1045,7 @@ export class ConfigTabController {
     urlInput.className = `mcp-input field-input field-input-sm ${spec.id}-url-input`;
     urlInput.placeholder = spec.urlPlaceholder || 'https://example.com/mcp'; // i18n-ignore: an example address
     urlInput.value = f.url || '';
+    literalInput(urlInput);
     wrap.appendChild(this._formField(t('URL'), urlInput, spec.urlHint ? t(spec.urlHint) : t('The remote MCP endpoint URL.')));
 
     // Headers
@@ -1095,6 +1113,7 @@ export class ConfigTabController {
       input.className = `mcp-input field-input field-input-sm ${spec.id}-arg-input`;
       input.placeholder = t(i === 0 ? spec.argFirstPlaceholder : spec.argRestPlaceholder);
       input.value = arg;
+      literalInput(input);
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.className = 'btn btn-icon btn-icon-lg btn-secondary btn-danger-quiet mcp-remove-row';
@@ -1129,12 +1148,14 @@ export class ConfigTabController {
       key.className = `mcp-input field-input field-input-sm ${spec.id}-env-key`;
       key.placeholder = spec.envKeyPlaceholder;
       key.value = pair.key;
+      literalInput(key);
       const value = document.createElement('input');
       value.type = 'password';
       value.className = `mcp-input field-input field-input-sm ${spec.id}-env-value`;
       value.placeholder = t('value');
       value.value = pair.value;
       value.autocomplete = 'off';
+      literalInput(value);
       const reveal = document.createElement('button');
       reveal.type = 'button';
       reveal.className = 'btn btn-icon btn-icon-lg btn-secondary mcp-reveal-btn';
@@ -1180,12 +1201,14 @@ export class ConfigTabController {
       key.className = `mcp-input field-input field-input-sm ${spec.id}-header-key`;
       key.placeholder = spec.headerKeyPlaceholder || 'Authorization'; // i18n-ignore: an example header name
       key.value = pair.key;
+      literalInput(key);
       const value = document.createElement('input');
       value.type = 'password';
       value.className = `mcp-input field-input field-input-sm ${spec.id}-header-value`;
       value.placeholder = t('value');
       value.value = pair.value;
       value.autocomplete = 'off';
+      literalInput(value);
       const reveal = document.createElement('button');
       reveal.type = 'button';
       reveal.className = 'btn btn-icon btn-icon-lg btn-secondary mcp-reveal-btn';

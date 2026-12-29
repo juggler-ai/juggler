@@ -6,6 +6,7 @@ package acp
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"slices"
 	"sync/atomic"
@@ -65,6 +66,25 @@ func TestListModelsWithInfoListsSavedModels(t *testing.T) {
 	c = &Client{workingDir: other, projectRoot: other}
 	if models, _ = c.ListModelsWithInfo(context.Background()); len(models) != 1 {
 		t.Errorf("an untrusted agent listed %+v, want its name only", models)
+	}
+}
+
+// The settings form's "Load options" sends empty args and env, where the
+// acp.json the form saves leaves them out. Both describe one command line, so
+// the models Load options saves are the ones the saved agent lists.
+func TestModelsKeyIgnoresEmptyArgsAndEnv(t *testing.T) {
+	probed, err := coerceAgentConfig(map[string]any{
+		"command": "agy", "args": []any{}, "env": map[string]any{}, "options": map[string]any{"model": "pro"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved AgentConfig
+	if err := json.Unmarshal([]byte(`{"command":"agy","enabled":true}`), &saved); err != nil {
+		t.Fatal(err)
+	}
+	if modelsKey(probed) != modelsKey(saved) {
+		t.Fatalf("Load options saves under %s; the saved agent lists %s", modelsKey(probed), modelsKey(saved))
 	}
 }
 

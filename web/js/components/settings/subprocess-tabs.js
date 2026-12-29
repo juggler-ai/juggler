@@ -39,7 +39,7 @@ import {
   acpTrustAgent,
   acpLoadOptions,
 } from '../../services/ops-api.js';
-import { ConfigTabController, makeNameValidator } from '../config-tab.js';
+import { ConfigTabController, configFormToConfig, literalInput, makeNameValidator } from '../config-tab.js';
 import { isMcpExtensionDisabled, MCP_DISABLED_NOTICE } from '../../services/mcp-availability.js';
 import { t, markForTranslation, formatList } from '../../../sdk/lib/i18n.js';
 import { errorText } from '../../../sdk/lib/error-utils.js';
@@ -260,6 +260,7 @@ export function renderMcpFormExtra(f, wrap, ctrl) {
   ta.rows = 4;
   ta.placeholder = '{\n  "bank_id": "general"\n}'; // i18n-ignore: example JSON
   ta.value = f.defaultArgsText || '';
+  literalInput(ta);
   ta.addEventListener('input', () => { f.defaultArgsText = ta.value; });
   argsField.appendChild(ta);
   argsField.appendChild(mcpHint(t('A JSON object merged into every call to this server and hidden from the model. The configured value overrides anything the model supplies — use it to fix routing keys.')));
@@ -507,16 +508,17 @@ async function loadOffer(f, ctrl) {
   }
   /** @type {Record<string, string>} */
   const env = {};
-  for (const pair of f.envPairs || []) {
-    if (pair.key.trim()) env[pair.key.trim()] = pair.value;
-  }
+  for (const pair of f.envPairs || []) env[pair.key] = pair.value;
+  // The command line a save would write, so the models the agent lists are
+  // saved for the agent the picker will look up (acp models_cache.go).
+  const { command = '', args = [], env: savedEnv = {} } = configFormToConfig({ command: f.command, args: f.args, env });
   const abort = new AbortController();
   f.acpOfferAbort = abort;
   f.acpOffer = { offered: previous, busy: true };
   drawAcpOptions(f, ctrl);
   let next;
   try {
-    const ans = await load({ command: f.command || '', args: f.args || [], env, options }, abort.signal);
+    const ans = await load({ command, args, env: savedEnv, options }, abort.signal);
     next = { offered: ans?.offered || [], refused: ans?.refused || null };
   } catch (e) {
     next = { offered: previous, error: e instanceof Error ? errorText(e) : t('Loading options failed.') };
@@ -583,12 +585,14 @@ function freeOptionRow(f, ctrl, row) {
   id.className = 'mcp-input field-input field-input-sm';
   id.placeholder = t('option id');
   id.value = row.id;
+  literalInput(id);
   id.addEventListener('input', () => { row.id = id.value; });
   const value = document.createElement('input');
   value.type = 'text';
   value.className = 'mcp-input field-input field-input-sm';
   value.placeholder = t('value');
   value.value = row.value;
+  literalInput(value);
   value.addEventListener('input', () => { row.value = value.value; });
   const remove = document.createElement('button');
   remove.type = 'button';
@@ -865,6 +869,7 @@ async function signInToMcpServer(name, ctrl) {
   const input = document.createElement('input');
   input.type = 'url';
   input.className = 'field-input mcp-signin-paste';
+  literalInput(input);
   input.placeholder = 'http://127.0.0.1:…/callback?code=…'; // i18n-ignore: an example address
   const problem = document.createElement('p');
   problem.setAttribute('role', 'alert');

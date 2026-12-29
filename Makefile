@@ -650,6 +650,11 @@ ifeq ($(UNAME_S),Darwin)
 		'  </dict></array>' \
 		'  <!-- The Juggler servers announce each other under (internal/lanfind). -->' \
 		'  <key>NSBonjourServices</key><array><string>_juggler._tcp</string></array>' \
+		'  <!-- A window shows a remote server over plain http, and ATS exempts only -->' \
+		'  <!-- private LAN addresses: a Tailscale 100.x one would load blank. Web -->' \
+		'  <!-- content only; the app'"'"'s own requests are Go, outside ATS. -->' \
+		'  <key>NSAppTransportSecurity</key>' \
+		'  <dict><key>NSAllowsArbitraryLoadsInWebContent</key><true/></dict>' \
 		'</dict></plist>' \
 		> $(MAC_APP_PLIST)
 	@# The server's own bundle (see MAC_SERVER_APP): its own identifier, so

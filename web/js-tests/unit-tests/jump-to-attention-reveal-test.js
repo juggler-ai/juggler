@@ -93,7 +93,8 @@ export async function runTests() {
         initialItems: [createAssistantMessage('Found it.')],
         extra: { result: 'Done.' }
       }).threadId;
-      // The finished read before the approval makes a foldable run of two.
+      // The finished read before the approval would make a foldable run of two,
+      // were the approval not parked on the user.
       parked = root.createSubThread({
         goal: 'The one waiting on you',
         initialItems: [createAssistantMessage('Writing.'), finishedRead, approval]
@@ -138,21 +139,20 @@ export async function runTests() {
       'with the approval already selected, jump-to-attention must still scroll its ' +
       'column into view — it may be off screen');
 
-    // --- The approval is folded into a tool group: land inside the group ---
+    // --- Grouped: the approval never folds, so the jump lands on it in its thread ---
     setTranscriptMode('grouped');
     tab.openThread(reading);
     scrolledTo.length = 0;
 
     tab.revealAttention(true);
 
-    const groupCol = /** @type {any} */ (Array.from(tab.querySelectorAll('conversation-area'))
-      .find((/** @type {any} */ c) => c.isGroupColumn));
-    assert(!!groupCol,
-      'with the approval folded into a tool group, jump-to-attention must open the group');
-    assert(groupCol.getSelectedItemId() === approvalId,
-      `the approval must be selected inside its group, got ${groupCol.getSelectedItemId()}`);
-    assert(scrolledTo.includes(groupCol),
-      'the group column holding the approval must be scrolled into view');
+    assert(!Array.from(tab.querySelectorAll('conversation-area')).some((/** @type {any} */ c) => c.isGroupColumn),
+      'an approval stands out of its tool run, so no group column opens to reach it');
+    const groupedCol = parkedColumn();
+    assert(!!groupedCol && groupedCol.getSelectedItemId() === approvalId,
+      `the approval must be selected in its own thread column, got ${groupedCol?.getSelectedItemId()}`);
+    assert(scrolledTo.includes(groupedCol),
+      'the column holding the approval must be scrolled into view');
 
     passed = 1;
   } catch (e) {

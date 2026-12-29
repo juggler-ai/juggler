@@ -39,6 +39,7 @@ The project follows semantic versioning.
 - Fixed closed pinboard windows reopening at launch in windows on a paired server
 - Fixed a project's window sometimes stuck on "Opening…", mostly on remote servers
 - Alerts now sound for conversations whose tabs haven't been opened yet
+- Grouped transcripts keep approvals and questions in sight instead of inside tool groups
 
 ## [0.9.0] - 2026-12-21
 

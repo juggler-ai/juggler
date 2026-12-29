@@ -779,7 +779,7 @@ class ConversationArea extends JugglerElement {
     }
 
     // Group tiles read the aggregate state of the rows they hide (a member
-    // going pending must turn the tile orange), so they're refreshed from the
+    // starting to run must pulse the tile), so they're refreshed from the
     // re-derived groups rather than from itemMap.
     // A group tile stands for rows that are not in the DOM, so it can't be
     // matched by message-id like the streamables above; skip the transform

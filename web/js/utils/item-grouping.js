@@ -12,7 +12,9 @@
  * unfolded, because the model never changed. The other two
  * (utils/tool-grouping-pref.js):
  *
- *   - `grouped` folds each run of adjacent tool-use rows into a group tile.
+ *   - `grouped` folds each run of adjacent tool-use rows into a group tile,
+ *     keeping out of it anything parked on the user and rows whose type
+ *     declines to fold, each of which breaks the run around it.
  *   - `quiet` folds a whole turn — everything between one user message and
  *     the next — into one turn tile, keeping out of it only the turn's answer
  *     (its trailing assistant text), anything parked on the user, an error or
@@ -385,18 +387,6 @@ function pluginFor(item) {
 }
 
 /**
- * Whether an item is a tool row eligible to fold into a tool group. A row
- * whose owning plugin declares `static isGroupable('grouped')` false is never
- * folded; a tool with no registered plugin folds, as every ordinary tool does.
- * @param {unknown} item - Conversation item Y.Map.
- * @returns {boolean} True if the item is a visible, foldable tool-action row.
- */
-function isGroupable(item) {
-  if (field(item, 'type') !== 'tool-action' || rendersNothing(item)) return false;
-  return pluginFor(item)?.isGroupable?.('grouped') !== false;
-}
-
-/**
  * The plugin class behind a standing context item's card: its `type` is the
  * plugin's id. Null for the app's own item types and for an unregistered type.
  * @param {unknown} item - Conversation item Y.Map.
@@ -428,17 +418,32 @@ function needsUser(item) {
 }
 
 /**
- * Whether a row stays out of a quiet turn tile on its own account, whatever
- * its place in the turn: it needs the user, or its type declines to fold in
- * quiet mode (`static isGroupable('quiet')` false, asked of a tool row's
- * plugin and of a standing card's alike).
+ * Whether a row stays out of every fold of `mode` on its own account, whatever
+ * its place: it needs the user — an approval or question must be answered in
+ * sight, never from inside a tile — or its type declines to fold in that mode
+ * (`static isGroupable(mode)` false, asked of a tool row's plugin and of a
+ * standing card's alike). Both folds ask this one question, so what a mode
+ * keeps in sight is decided here and nowhere else.
  * @param {unknown} item - Conversation item Y.Map (one that paints a row).
+ * @param {'grouped'|'quiet'} mode - The fold asking.
  * @returns {boolean} True when the row keeps a place of its own.
  */
-function staysOutOfTurn(item) {
+function keepsOwnRow(item, mode) {
   if (needsUser(item)) return true;
   const plugin = field(item, 'type') === 'tool-action' ? pluginFor(item) : cardPluginFor(item);
-  return plugin?.isGroupable?.('quiet') === false;
+  return plugin?.isGroupable?.(mode) === false;
+}
+
+/**
+ * Whether an item is a tool row eligible to fold into a tool group: a visible
+ * tool row that does not keep a row of its own ({@link keepsOwnRow}). A tool
+ * with no registered plugin folds, as every ordinary tool does.
+ * @param {unknown} item - Conversation item Y.Map.
+ * @returns {boolean} True if the item is a visible, foldable tool-action row.
+ */
+function isGroupable(item) {
+  if (field(item, 'type') !== 'tool-action' || rendersNothing(item)) return false;
+  return !keepsOwnRow(item, 'grouped');
 }
 
 /**
@@ -472,7 +477,7 @@ function isFold(item) {
  *     tile as soon as the next call arrives;
  *   - an error or notice the turn ended on (its Retry and its explanation
  *     belong in sight);
- *   - anything {@link staysOutOfTurn} says keeps a place of its own.
+ *   - anything {@link keepsOwnRow} says keeps a place of its own.
  * Everything else that paints a row is a member, and the tile stands where
  * the first of them did. Rows that paint nothing ride along where they were.
  *
@@ -497,7 +502,7 @@ function foldTurn(opener, turn, lastTurn, entries, memberToGroup) {
   const members = [];
   for (const item of shown) {
     if (endsOnOwnRow && item === last) continue;
-    if (staysOutOfTurn(item)) continue;
+    if (keepsOwnRow(item, 'quiet')) continue;
     members.push(item);
   }
   if (members.length === 0 || members.every((m) => cardPluginFor(m))) {
@@ -530,7 +535,7 @@ function foldTurn(opener, turn, lastTurn, entries, memberToGroup) {
  * Fold a quiet column's preamble — the standing context it is seeded with
  * before its first message (system prompt, agents files, memory, skills…) —
  * into one tile. Every row it paints is a member unless it stays out on its own
- * account ({@link staysOutOfTurn}); the tile stands where the first member did,
+ * account ({@link keepsOwnRow}); the tile stands where the first member did,
  * and rows that paint nothing ride along where they were.
  * @template T
  * @param {T[]} preamble - The items before the column's first message.
@@ -538,7 +543,7 @@ function foldTurn(opener, turn, lastTurn, entries, memberToGroup) {
  * @param {Map<string, string>} memberToGroup - Member → group lookup, added to.
  */
 function foldPreamble(preamble, entries, memberToGroup) {
-  const members = preamble.filter((item) => !paintsNoRow(item) && !staysOutOfTurn(item));
+  const members = preamble.filter((item) => !paintsNoRow(item) && !keepsOwnRow(item, 'quiet'));
   if (members.length === 0) {
     entries.push(...preamble);
     return;
@@ -795,12 +800,12 @@ function summarizeLabels(labels, opts = {}) {
  * Classify a group for tile display, in the same {@link
  * import('./thread-display.js').ThreadStatus} shape a sub-thread tile uses — so
  * the group tile paints through the shared thread-display painters and inherits
- * their styling (notably the orange pulse of `data-kind="paused"`).
+ * their styling.
  *
  * A group is a run of tool rows, so its state is the aggregate of theirs, using
  * the same tree predicates the thread tiles and the conversation tab already
- * agree on. Awaiting approval wins outright: whatever else is going on, the
- * user has something to act on inside this tile.
+ * agree on. It is never `paused`: a row awaiting the user keeps a row of its
+ * own ({@link keepsOwnRow}), so a group never holds one.
  *
  * The classification is deliberately conservative about claiming to be busy: a
  * tile is a summary of rows the user can't see, so busy-ness it shows is
@@ -821,15 +826,6 @@ export function getGroupStatus(members, live) {
   // as live work, leaving the tile claiming to be running forever.
   const present = presentRows(members);
   const goal = summarizeGroup(present);
-
-  if (hasPendingApprovalInTree(present)) {
-    const waiting = present.filter((m) => {
-      const state = field(m, 'state');
-      return state === TOOL_STATES.PENDING || state === 'awaiting_approval';
-    }).length;
-    const message = waiting > 1 ? `${waiting} waiting for approval` : 'Waiting for approval';
-    return { kind: 'paused', goal, message, spinner: false };
-  }
 
   // "Live" is a positive test, never "not finished". A row counts as live when
   // it has actually been claimed for execution (approved/running), or — while

@@ -161,6 +161,27 @@ export async function runTests() {
     passed++;
   } catch (e) { failed++; errors.push(`stable id: ${msg(e)}`); }
 
+  // --- 2b: a row parked on the user stands out of a run, as in a quiet turn ---
+  try {
+    for (const state of ['pending', 'awaiting_approval']) {
+      const parked = tool('bash', { state });
+      const { items } = build([tool('read'), tool('read'), parked, tool('read'), tool('read')]);
+      const { entries, memberToGroup } = buildDisplayItems(items, { mode: 'grouped' });
+      assert(entries.length === 3 && isGroupEntry(entries[0]) && isGroupEntry(entries[2]),
+        `a ${state} call splits the run (got ${entries.length} entries)`);
+      assert(entries[1] === parked && !memberToGroup.has(parked.get('itemId')),
+        `the ${state} call is a row of its own, in sight`);
+    }
+    // Once answered it folds back into the run.
+    const answered = tool('bash', { state: 'pending' });
+    const { items } = build([tool('read'), answered, tool('read')]);
+    answered.set('state', 'completed');
+    const entries = fold(items);
+    assert(entries.length === 1 && isGroupEntry(entries[0]) && entries[0].members.length === 3,
+      `an answered call rejoins the run, got ${entries.length} entries`);
+    passed++;
+  } catch (e) { failed++; errors.push(`parked call stands out: ${msg(e)}`); }
+
   // --- 3: what breaks a run, and what doesn't ---
   try {
     // Messages, sub-threads and errors are real rows: they split the run.
@@ -332,12 +353,8 @@ export async function runTests() {
     passed++;
   } catch (e) { failed++; errors.push(`badge composition: ${msg(e)}`); }
 
-  // --- 5: aggregate status — approval wins, then live work, then settled ---
+  // --- 5: aggregate status — live work, then failed, then settled ---
   try {
-    const paused = build([tool('read'), tool('bash', { state: 'pending' })]).items;
-    assert(getGroupStatus(paused).kind === 'paused',
-      'a row awaiting approval parks the whole group');
-
     const running = build([tool('read'), tool('bash', { state: 'running' })]).items;
     assert(getGroupStatus(running).kind === 'running', 'an unsettled row keeps the group live');
     // The live wording belongs to the conversation, and the footer under the
@@ -393,7 +410,7 @@ export async function runTests() {
 
   // --- 6: the tile paints the shared status block (so it inherits its styling) ---
   try {
-    const { items } = build([tool('read'), tool('bash', { state: 'pending' })]);
+    const { items } = build([tool('read', { result: { isError: true } }), tool('bash')]);
     const group = fold(items)[0];
     const tile = /** @type {any} */ (document.createElement('tool-group-message'));
     tile.updateFromItem(group, null);
@@ -401,8 +418,8 @@ export async function runTests() {
     try {
       const block = tile.querySelector('.thread-summary.thread-status');
       assert(!!block, 'the tile paints the shared thread-status block');
-      assert(block.dataset.kind === 'paused',
-        'a group holding an approval is marked paused, so it gets the same highlight as a thread');
+      assert(block.dataset.kind === 'errored',
+        'a group holding a failure is marked errored, so it gets the same highlight as a thread');
       assert(tile.querySelector('.context-item-type-badge')?.textContent === '2 tools',
         'the lozenge counts what is inside');
       const iconBackground = /** @type {HTMLElement} */ (tile.querySelector('.message-icon-box')).style.background;
@@ -432,7 +449,6 @@ export async function runTests() {
   try {
     const settled = fold(build([tool('read'), tool('bash')]).items)[0];
     const failedRun = fold(build([tool('read', { result: { isError: true } }), tool('bash')]).items)[0];
-    const waiting = fold(build([tool('read'), tool('bash', { state: 'pending' })]).items)[0];
     const running = fold(build([tool('read'), tool('bash', { state: 'running' })]).items)[0];
 
     const tile = /** @type {any} */ (document.createElement('tool-group-message'));
@@ -453,11 +469,9 @@ export async function runTests() {
       assert(!busy(), 'a run holding a failed row is still finished — it must not pulse');
 
       // The mirror regression: the mark must appear on a state change that
-      // doesn't add a spinner (idle → awaiting approval), and clear again.
-      tile.updateFromItem(waiting, null);
-      assert(busy(), 'a run parked on an approval is live work');
+      // doesn't add a spinner (failed → running), and clear again.
       assert(!!tile.querySelector('.thread-status-message > span')?.textContent,
-        'the status line comes back when there is something to say');
+        'a failed run says so on its status line');
       tile.updateFromItem(running, null);
       assert(busy(), 'a run with a running row is live work');
       assert(!tile.querySelector('.thread-status-message'),

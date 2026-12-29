@@ -113,9 +113,8 @@ export function groupBadgeBackground(members) {
  *     painted into the standard `.message-text` slot — the same slot, band and
  *     typography as every other item's title, which is what lines it up with
  *     the icon and lozenge beside it;
- *   - the status line below it is the sub-thread status block, so a group
- *     holding a pending approval turns the same orange as a sub-thread would
- *     and the route from the tab to the action stays unbroken when folded.
+ *   - the status line below it is the sub-thread status block, so a group's
+ *     running, failed and settled states read as a sub-thread's do.
  */
 class ToolGroupMessage extends JugglerElement {
   constructor() {
@@ -241,14 +240,13 @@ class ToolGroupMessage extends JugglerElement {
     const badge = badgeText(group);
     const badgeBackground = groupBadgeBackground(members);
 
-    // Only LIVE work pulses the icon: a member is running, or one is parked on
-    // an approval. 'errored' and 'idle' are both terminal — the run is over,
+    // Only LIVE work pulses the icon: a member is running. 'errored' and 'idle' are both terminal — the run is over,
     // however it ended — so a finished run sits still. (A run that merely
     // contains a failed tool is finished, and must not read as busy.) A member
     // whose background task still runs pulses the tile too, as it does its row;
     // the group's status stays what the calls say, so the task alone never
     // reads as a running turn.
-    const processing = (!!status && (status.kind === 'running' || status.kind === 'paused'))
+    const processing = (!!status && status.kind === 'running')
       || members.some(isBackgroundTaskRunning);
 
     // Structural key: which elements the status block is made of — just the
@@ -305,7 +303,7 @@ class ToolGroupMessage extends JugglerElement {
 
   /**
    * Paint the status line beneath the title, through the shared thread-status
-   * painter so a paused group inherits the sub-thread tile's approval highlight.
+   * painter so a group's status reads as a sub-thread tile's does.
    * The painter never renders the goal, which the title row above already
    * carries, so this block is only ever the one status line.
    *

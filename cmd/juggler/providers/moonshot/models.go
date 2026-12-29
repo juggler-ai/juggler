@@ -20,8 +20,9 @@ import (
 // ModelContextWindows overrides DefaultContextWindow for models whose window is
 // not the default. "All K3 series models support a 1,048,576-token context
 // window" (Kimi's pricing docs) — K3.1 Pro, the flagship, its high-speed
-// variant, and K3; the K2.x line is 256K.
+// variant, K3.2 Flash and K3; the K2.x line is 256K.
 var ModelContextWindows = map[string]int{
+	"kimi-k3.2-flash":          1048576,
 	"kimi-k3.1-pro":            1048576,
 	"kimi-k3.1-pro-highspeed":  1048576,
 	"kimi-k3":                  1048576,
@@ -44,6 +45,7 @@ const DefaultContextWindow = 128000
 // above the default; an 8K cap would throttle the reasoning itself and yield
 // empty `finish=length` turns.
 var ModelMaxOutputTokens = map[string]int{
+	"kimi-k3.2-flash":         131072,
 	"kimi-k3.1-pro":           131072,
 	"kimi-k3.1-pro-highspeed": 131072,
 	"kimi-k3":                 131072,

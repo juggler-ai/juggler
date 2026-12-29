@@ -83,13 +83,15 @@ func TestSupportsImageInput(t *testing.T) {
 		// A generation past this code's knowledge must not be reported
 		// text-only: withholding images is the expensive direction of error.
 		"gemini-4-flash", "gemini-5.2-pro",
+		// Gemma from 3 on reads images, all but the 1B.
+		"gemma-4-31b-it", "models/gemma-4-26b-a4b-it", "gemma-3-27b-it", "gemma-5-9b-it",
 	}
 	for _, model := range multimodal {
 		if !SupportsImageInput(model) {
 			t.Errorf("SupportsImageInput(%q) = false, want true", model)
 		}
 	}
-	textOnly := []string{"gemini-1.0-pro", "gemini-1.0-pro-latest", "gpt-4o", ""}
+	textOnly := []string{"gemini-1.0-pro", "gemini-1.0-pro-latest", "gemma-3-1b-it", "gemma-2-9b-it", "gpt-4o", ""}
 	for _, model := range textOnly {
 		if SupportsImageInput(model) {
 			t.Errorf("SupportsImageInput(%q) = true, want false", model)

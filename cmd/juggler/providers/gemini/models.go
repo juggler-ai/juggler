@@ -39,6 +39,10 @@ var ModelContextWindows = map[string]int{
 	// that have used a 2.5 model before.
 	"gemini-2.5-flash-lite": 1048576,
 
+	// Gemma 4, open weights Google also serves, at a quarter of the default.
+	"gemma-4-31b-it":     262144,
+	"gemma-4-26b-a4b-it": 262144,
+
 	// Retired ids Google still accepts and routes to a current model (its
 	// deprecations page), so a conversation saved on one keeps its limits. Each
 	// is sized as the model it lands on: gemini-4-argon → gemini-4-carbon (from
@@ -80,6 +84,8 @@ var ModelMaxOutputTokens = map[string]int{
 	"gemini-2.5-pro":         65536,
 	"gemini-2.5-flash":       65536,
 	"gemini-2.5-flash-lite":  65536,
+	"gemma-4-31b-it":         32768,
+	"gemma-4-26b-a4b-it":     32768,
 }
 
 // DefaultContextWindow is the fallback context window if model is not found.
@@ -138,23 +144,31 @@ func baseModelID(model string) string {
 // Everything from 1.5 on is natively multimodal. Gemini 1.0 Pro, text-only, is
 // the one below the line — long gone from the API, and kept here because
 // answering "yes" for it would be a claim, not a caution.
+//
+// Gemma, the open-weights line served beside it, reads images from Gemma 3 on,
+// except the text-only 1B.
 func SupportsImageInput(model string) bool {
 	id := baseModelID(model)
+	if strings.HasPrefix(id, "gemma-") {
+		major, _, ok := modelVersion(id, "gemma-")
+		return !ok || (major >= 3 && !strings.Contains(id, "-1b"))
+	}
 	if !strings.HasPrefix(id, "gemini-") {
 		return false
 	}
-	major, minor, ok := geminiVersion(id)
+	major, minor, ok := modelVersion(id, "gemini-")
 	if !ok {
 		return true
 	}
 	return major > 1 || (major == 1 && minor >= 5)
 }
 
-// geminiVersion extracts the numeric major.minor version from a Gemini model id
-// ("gemini-3.8-flash" → 3, 8; "gemini-3-flash-preview" → 3, 0). ok is false for
-// an id with no leading numeric version after the prefix.
-func geminiVersion(id string) (major, minor int, ok bool) {
-	rest, found := strings.CutPrefix(id, "gemini-")
+// modelVersion extracts the numeric major.minor version that follows prefix in
+// a model id ("gemini-3.8-flash" → 3, 8; "gemini-3-flash-preview" → 3, 0;
+// "gemma-4-31b-it" → 4, 0). ok is false for an id with no leading numeric
+// version after the prefix.
+func modelVersion(id, prefix string) (major, minor int, ok bool) {
+	rest, found := strings.CutPrefix(id, prefix)
 	if !found {
 		return 0, 0, false
 	}

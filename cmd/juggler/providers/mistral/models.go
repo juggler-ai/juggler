@@ -26,6 +26,8 @@ import (
 // of the two readings the smaller is the one that cannot overrun.
 // Source: https://docs.mistral.ai/models
 var ModelContextWindows = map[string]int{
+	"mistral-5-flash":       1000000,
+	"mistral-5-nano":        1000000,
 	"mistral-medium-3-5":    256000,
 	"mistral-medium-2604":   256000,
 	"mistral-medium-latest": 256000,
@@ -49,11 +51,15 @@ var ModelContextWindows = map[string]int{
 	// own figure whenever it is reachable.
 	"codestral-2508":   128000,
 	"codestral-latest": 128000,
+	// Voxtral, the audio-input line, far below the default.
+	"voxtral-small-2507":   32000,
+	"voxtral-small-latest": 32000,
 	// Third-party models Mistral hosts, the only ones on the platform with a
 	// published output ceiling.
 	"zai-glm-5-2":              1000000,
 	"zai-glm-5-3":              1000000,
 	"zai-glm-5-3-flash":        1000000,
+	"zai-glm-5-4":              1000000,
 	"deepseek-v4-1-flash-1017": 1000000,
 }
 
@@ -71,6 +77,7 @@ var ModelMaxOutputTokens = map[string]int{
 	"zai-glm-5-2":              128000,
 	"zai-glm-5-3":              128000,
 	"zai-glm-5-3-flash":        128000,
+	"zai-glm-5-4":              128000,
 	"deepseek-v4-1-flash-1017": 128000,
 }
 

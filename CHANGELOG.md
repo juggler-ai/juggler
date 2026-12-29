@@ -29,6 +29,8 @@ The project follows semantic versioning.
 - Fixed Claude Sonnet 5.6 failing every request when thinking is set to off
 - Fixed grep and symbol search being several times slower than needed on Windows
 - Fixed images never reaching GLM-5.4, GLM-5.3 Flash and GPT Daybreak models
+- Fixed images never reaching Gemma models on Gemini
+- OpenCode Zen's newest Claude, GPT-6, Gemini 4 and Kimi models use their full context windows
 - Fixed GitHub pin's Refresh leaving an open run's jobs out of date
 - New conversations warn when project memory is large, and say how to trim it
 - Attaching an image for a model that can't see images now says so

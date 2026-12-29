@@ -12,8 +12,8 @@
  * loses it fades out; with no way to agree on an owner, no window plays,
  * rather than every window playing at once.
  *
- * **Alerts.** In Soundtrack mode an alert (utils/attention-manager.js) calls in
- * the room, on its conversation's desk, through {@link callInSoundtrack}; the
+ * **Alerts.** In Soundscape mode an alert (utils/attention-manager.js) calls in
+ * the room, on its conversation's desk, through {@link callInSoundscape}; the
  * chime stands in whenever the room cannot be heard.
  *
  * **Nothing is replayed.** A picture of the room (a late join, a reconnect, a
@@ -38,7 +38,7 @@
  * in the prefs fades the old room out and builds the new one the same way; a
  * new volume is applied in place. A soundscape that keeps throwing is switched off by
  * the room, and this service carries on around it.
- * @module services/sonic/soundtrack
+ * @module services/sonic/soundscape-player
  */
 
 import { createActivityModel } from './activity-model.js';
@@ -60,16 +60,16 @@ const HIDDEN_LOOKAHEAD = 1.2;
 /** Seconds between hearing an event and the audio clock playing it. */
 const LATENCY = 0.15;
 const FADE = 0.8;
-const CONTEXT_NAME = 'soundtrack';
+const CONTEXT_NAME = 'soundscape';
 
 /**
- * @typedef {object} SoundtrackDeps
+ * @typedef {object} SoundscapePlayerDeps
  * @property {() => { enabled: boolean, soundscape: string, volume: number }} getPrefs - The current prefs.
  * @property {(fn: () => void) => () => void} onPrefs - Hears the prefs change.
  * @property {(stored: string) => import('./soundscapes.js').SoundscapeChoice|null} resolveSoundscape - The soundscape to play for the stored key.
  * @property {(options: import('./activity-feed.js').ActivityFeedOptions) => { stop: () => void }} createFeed - Starts listening to the project's activity.
  * @property {Pick<import('./sound-owner.js').SoundOwner, 'isOwner'|'onChange'>} owner - Whether this window is the one heard.
- * @property {Pick<import('./live-mute.js').LiveMute, 'muted'|'onChange'>} mute - Whether the Soundscape Lab has muted live Soundtrack.
+ * @property {Pick<import('./live-mute.js').LiveMute, 'muted'|'onChange'>} mute - Whether the Soundscape Lab has muted the live soundscape.
  * @property {(fn: (ac: AudioContext) => void, name: string) => void} whenAudioRuns - Runs `fn` on the shared context once it runs, however late that is.
  * @property {(fn: () => void) => () => void} onContextRebuilt - Hears the shared context being replaced.
  * @property {(ac: AudioContext) => AudioNode} audioSink - Where the room's mix goes.
@@ -85,7 +85,7 @@ const CONTEXT_NAME = 'soundtrack';
  */
 
 /**
- * @typedef {object} Soundtrack
+ * @typedef {object} SoundscapePlayer
  * @property {() => void} stop - Fade out and stop listening.
  * @property {() => void} refresh - Read the prefs and the installed soundscapes again.
  * @property {(convId: string, detail: string) => boolean} call - Call the user to a conversation in the room; false when the room cannot be heard.
@@ -100,16 +100,16 @@ const onWindow = (type) => (fn) => {
   return () => window.removeEventListener(type, fn);
 };
 
-/** @returns {{ enabled: boolean, soundscape: string, volume: number }} Soundtrack's prefs, as the service reads them. */
-function soundtrackPrefs() {
-  const { soundMode, soundtrack } = getAttentionPrefs();
-  return { enabled: soundMode === 'soundtrack', ...soundtrack };
+/** @returns {{ enabled: boolean, soundscape: string, volume: number }} The soundscape prefs, as the service reads them. */
+function soundscapePrefs() {
+  const { soundMode, soundscape } = getAttentionPrefs();
+  return { enabled: soundMode === 'soundscape', soundscape: soundscape.key, volume: soundscape.volume };
 }
 
-/** @returns {Omit<SoundtrackDeps, 'owner'|'mute'>} The browser's own, but for the owner and the mute, which are made only when wanted. */
+/** @returns {Omit<SoundscapePlayerDeps, 'owner'|'mute'>} The browser's own, but for the owner and the mute, which are made only when wanted. */
 function browserDeps() {
   return {
-    getPrefs: soundtrackPrefs,
+    getPrefs: soundscapePrefs,
     onPrefs: onWindow(ATTENTION_PREFS_EVENT),
     resolveSoundscape: (stored) => resolveSoundscape(stored, availableSoundscapes()),
     // The window's one feed, which its alerts listen to as well.
@@ -144,11 +144,11 @@ function browserDeps() {
 /**
  * Play the project's activity while the prefs say on and this window owns the
  * project's sound.
- * @param {Partial<SoundtrackDeps>} [deps] - Overrides of the browser's own, for tests.
- * @returns {Soundtrack} The service.
+ * @param {Partial<SoundscapePlayerDeps>} [deps] - Overrides of the browser's own, for tests.
+ * @returns {SoundscapePlayer} The service.
  */
-export function createSoundtrack(deps = {}) {
-  /** @type {SoundtrackDeps} */
+export function createSoundscapePlayer(deps = {}) {
+  /** @type {SoundscapePlayerDeps} */
   const d = { ...browserDeps(), owner: deps.owner ?? soundOwner(), mute: deps.mute ?? liveMute(), ...deps };
   let prefs = d.getPrefs();
   let stopped = false;
@@ -240,7 +240,7 @@ export function createSoundtrack(deps = {}) {
       return;
     }
     const room = d.createRoom({
-      ctx: ac, soundscape, soundscapeId: choice.key, output: d.audioSink(ac), seed: 'soundtrack', volume: heard(), samples,
+      ctx: ac, soundscape, soundscapeId: choice.key, output: d.audioSink(ac), seed: 'soundscape', volume: heard(), samples,
     });
     const now = d.now();
     live = { ac, room, t0: ac.currentTime + LATENCY - now, key: choice.key, SoundscapeClass: choice.SoundscapeClass };
@@ -358,7 +358,7 @@ export function createSoundtrack(deps = {}) {
         begin();
       } catch (err) {
         // Then this window stops trying, rather than begin and fail forever.
-        d.report('soundtrack', err);
+        d.report('soundscape', err);
         broken = true;
         end();
       }
@@ -405,7 +405,7 @@ export function createSoundtrack(deps = {}) {
   };
 }
 
-/** @type {Soundtrack|null} */
+/** @type {SoundscapePlayer|null} */
 let running = null;
 
 /**
@@ -415,10 +415,10 @@ let running = null;
  * @param {() => string[]} order - Its conversation ids as the sidebar draws them.
  * @returns {void}
  */
-export function startSoundtrack(session, order) {
+export function startSoundscapePlayer(session, order) {
   void followAttentionPrefs();
   running?.stop();
-  running = createSoundtrack({
+  running = createSoundscapePlayer({
     order,
     onReorder: (fn) => session.subscribe('conversation:reordered', fn),
   });
@@ -428,7 +428,7 @@ export function startSoundtrack(session, order) {
  * Read the prefs and the installed soundscapes again: for when the soundscapes load.
  * @returns {void}
  */
-export function refreshSoundtrack() {
+export function refreshSoundscapePlayer() {
   running?.refresh();
 }
 
@@ -442,6 +442,6 @@ export function refreshSoundtrack() {
  * @param {string} detail - `question` | `approval` for a wait, how the turn ended for a rest.
  * @returns {boolean} Whether the room took the call.
  */
-export function callInSoundtrack(convId, detail) {
+export function callInSoundscape(convId, detail) {
   return running?.call(convId, detail) ?? false;
 }

@@ -5,7 +5,7 @@
 /**
  * Which window of a project is heard. Every window of a project hears the same
  * activity feed, so every one would chime for the same alert, and every one
- * would play the same Soundtrack room; one window, the sound owner, does both.
+ * would play the same soundscape room; one window, the sound owner, does both.
  *
  * Every window that wants sound (the sound mode is not off) asks for the Web
  * Lock {@link SOUND_OWNER_LOCK}; the lock's scope is the origin, which is one
@@ -17,7 +17,7 @@
  *
  * With neither there is no way to agree on an owner. Then every window chimes,
  * since a missed alert is worse than a doubled one, and no window plays
- * Soundtrack, since a room played by every window at once is noise: see
+ * a soundscape, since a room played by every window at once is noise: see
  * {@link SoundOwner.chimes}.
  *
  * What is seen is not owned: every window flags its tabs, badges its title and

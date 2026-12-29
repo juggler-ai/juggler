@@ -480,7 +480,7 @@ export async function runTests(_ctx) {
     });
 
     await run('a sound mode chosen in another window reaches this one', async () => {
-      // Soundtrack plays only once a window hears the mode say so; chosen in
+      // A soundscape plays only once a window hears the mode say so; chosen in
       // another window, or read late at boot, it hears that only if it follows them.
       reset();
       const { followAttentionPrefs, getAttentionPrefs, ATTENTION_PREFS_EVENT } = await import('../../js/utils/attention-prefs.js');
@@ -490,9 +490,9 @@ export async function runTests(_ctx) {
       try {
         await followAttentionPrefs();
         announced = 0;
-        adoptGlobalSettings({ ui: { 'juggler-attention': { soundMode: 'soundtrack' } } });
+        adoptGlobalSettings({ ui: { 'juggler-attention': { soundMode: 'soundscape' } } });
         eq(announced, 1, 'announcements of the change');
-        eq(getAttentionPrefs().soundMode, 'soundtrack', 'the mode as this window reads it');
+        eq(getAttentionPrefs().soundMode, 'soundscape', 'the mode as this window reads it');
       } finally {
         window.removeEventListener(ATTENTION_PREFS_EVENT, onAnnounced);
         adoptGlobalSettings({ ui: {} });
@@ -510,14 +510,14 @@ export async function runTests(_ctx) {
         eq(getAttentionPrefs().soundMode, 'off', 'the chime switched off');
         adoptGlobalSettings({ ui: { 'juggler-attention': { sound: true } } });
         eq(getAttentionPrefs().soundMode, 'chimes', 'the chime switched on');
-        adoptGlobalSettings({ ui: { 'juggler-attention': { sound: false, soundMode: 'soundtrack' } } });
-        eq(getAttentionPrefs().soundMode, 'soundtrack', 'a mode, over the switch it replaced');
+        adoptGlobalSettings({ ui: { 'juggler-attention': { sound: false, soundMode: 'soundscape' } } });
+        eq(getAttentionPrefs().soundMode, 'soundscape', 'a mode, over the switch it replaced');
         adoptGlobalSettings({ ui: { 'juggler-attention': { soundMode: 'loud' } } });
         eq(getAttentionPrefs().soundMode, 'chimes', 'a mode this build does not know');
         setSoundMode('off');
         eq(prefs.cachedMachinePref('juggler-attention', null)?.sound, false, 'the switch written for off');
-        setSoundMode('soundtrack');
-        eq(prefs.cachedMachinePref('juggler-attention', null)?.sound, true, 'the switch written for Soundtrack');
+        setSoundMode('soundscape');
+        eq(prefs.cachedMachinePref('juggler-attention', null)?.sound, true, 'the switch written for Soundscape');
       } finally {
         adoptGlobalSettings({ ui: {} });
       }

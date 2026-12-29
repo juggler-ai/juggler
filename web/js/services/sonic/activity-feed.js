@@ -260,7 +260,7 @@ export function createActivityFeed(options) {
       took(snap);
     }, (err) => {
       if (stopped || mine !== gen) return;
-      console.warn('[Soundtrack] Could not read the activity picture:', err);
+      console.warn('[Soundscapes] Could not read the activity picture:', err);
       schedule(() => { if (!stopped && mine === gen) resync(); }, RETRY_MS);
     });
   };

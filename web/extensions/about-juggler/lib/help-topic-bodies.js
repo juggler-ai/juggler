@@ -600,7 +600,7 @@ const WHATS_NEW = `Things worth knowing about, some new and some easy to miss.
 
 - **Quiet transcripts.** Fold each turn's work into one item and read just your messages and the answers; open the item when you want the steps (see [Transcript detail](juggler:help/transcript)).
 - **Your own shortcuts.** Change the keys of a shortcut, and open Git, Project files or a terminal from the keyboard (see [Keyboard shortcuts](juggler:help/shortcuts)).
-- **Hear your agents work.** Choose Soundtrack on the header's bell to hear your agents working as quiet ambient sound, with a call when one needs you. Pick a soundscape in [Settings › Notifications](juggler:settings/notifications).
+- **Hear your agents work.** Choose Soundscape on the header's bell to hear your agents working as quiet ambient sound, with a call when one needs you. Pick a soundscape in [Settings › Notifications](juggler:settings/notifications).
 - **See where the tokens go.** Click the [context meter](juggler:show/context-meter) to see what each turn reads: tools, MCP servers, instructions, the conversation itself (see [Watch the context meter](juggler:help/context)).
 - **Cheaper models for side work.** Sub-threads, conversations the agent opens and your own commands can run on a cheap, standard or advanced model (see [Cheaper models for side work](juggler:help/model-tiers)).
 

@@ -1554,7 +1554,7 @@ with nothing extra installed (the reasons are in `web/sdk/soundscape.js`).
 **Preparing the context.** A soundscape that runs its own DSP (an
 AudioWorklet, WASM compiled from Faust, Rust or C++) loads it in
 `static async prepare(ctx)`, which every host awaits with the recordings,
-once per context, before `createEnsemble`: Soundtrack, the settings preview,
+once per context, before `createEnsemble`: the live soundscape, the settings preview,
 the Soundscape Lab and `checkSoundscape`, on live and offline contexts alike.
 
 ```javascript

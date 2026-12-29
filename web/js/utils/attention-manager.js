@@ -62,7 +62,7 @@
  *
  * Its preferences — what is heard, the chime's voice, which surfaces show — are
  * utils/attention-prefs.js. What is heard is one choice for the machine (the
- * header bell's menu): nothing, the chime, or Soundtrack. Every window of a
+ * header bell's menu): nothing, the chime, or a soundscape. Every window of a
  * project hears the same feed and reaches the same alert, so only one of them,
  * the project's sound owner (services/sonic/sound-owner.js), plays it; every
  * window shows the visual surfaces for itself.
@@ -86,7 +86,7 @@ import { isDesktopWindow, postWindowControl } from '../../sdk/lib/window-control
 import { followAttentionPrefs, getAttentionPrefs, getSoundMode, saveAttentionPrefs } from './attention-prefs.js';
 import { listenToActivity } from '../services/sonic/activity-feed.js';
 import { soundOwner } from '../services/sonic/sound-owner.js';
-import { callInSoundtrack } from '../services/sonic/soundtrack.js';
+import { callInSoundscape } from '../services/sonic/soundscape-player.js';
 
 /**
  * Toggle the out-of-app attention signal (dock-icon bounce / browser-tab title
@@ -273,8 +273,8 @@ let stopListening = null;
 let owner = null;
 /** Plays the chime. */
 let chime = playChime;
-/** @type {(convId: string, detail: string) => boolean} Calls in the Soundtrack room; false when it cannot be heard. */
-let callRoom = callInSoundtrack;
+/** @type {(convId: string, detail: string) => boolean} Calls in the soundscape room; false when it cannot be heard. */
+let callRoom = callInSoundscape;
 
 /**
  * @typedef {object} ConversationActivity
@@ -351,10 +351,10 @@ function isLookingAt(convId) {
 function raiseAttention(convId, detail) {
   const prefs = getAttentionPrefs();
   // One window of the project is heard (services/sonic/sound-owner.js); every
-  // window shows the rest. In Soundtrack mode the alert is a call in the room,
+  // window shows the rest. In Soundscape mode the alert is a call in the room,
   // and the chime stands in when the room cannot be heard.
   if (prefs.soundMode !== 'off' && owner?.chimes) {
-    if (prefs.soundMode !== 'soundtrack' || !callRoom(convId, detail)) chime(prefs.chime);
+    if (prefs.soundMode !== 'soundscape' || !callRoom(convId, detail)) chime(prefs.chime);
   }
   // Flag the conversation; whether its tab shows the flash is the `tabHighlight`
   // pref, applied inside.
@@ -585,7 +585,7 @@ function armAudioOnFirstGesture() {
  * @property {(listener: import('../services/sonic/activity-feed.js').ActivityListener) => () => void} [listen] - Listens to the project's activity; the window's one feed unless a test fakes it.
  * @property {{ readonly chimes: boolean }} [owner] - Whether this window's alerts are heard; the window's sound owner unless a test fakes it.
  * @property {(params?: Partial<import('./chime-synth.js').ChimeParams>) => void} [chime] - Plays the chime; the real one unless a test fakes it.
- * @property {(convId: string, detail: string) => boolean} [call] - Calls the user to a conversation in the Soundtrack room; false when there is no room to hear it. The window's Soundtrack unless a test fakes it.
+ * @property {(convId: string, detail: string) => boolean} [call] - Calls the user to a conversation in the soundscape room; false when there is no room to hear it. The window's soundscape player unless a test fakes it.
  */
 
 /**
@@ -619,7 +619,7 @@ export function initAttention(sess, options = {}) {
   // Every window of the project hears the same alert; one of them chimes.
   owner = options.owner ?? soundOwner();
   chime = options.chime ?? playChime;
-  callRoom = options.call ?? callInSoundtrack;
+  callRoom = options.call ?? callInSoundscape;
   const listen = options.listen ?? listenToActivity;
   stopListening = listen({ onBatch: onActivityBatch });
 

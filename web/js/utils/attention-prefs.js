@@ -6,12 +6,12 @@
  * The attention preferences: what this machine plays and shows when a
  * conversation needs the user, and the ambient sound it plays while agents work.
  *
- * One choice says what is heard, {@link SoundMode}: nothing, the chime, or
- * Soundtrack (ambient activity sounds, services/sonic/soundtrack.js, which carry
- * the alerts as cues of their own). The header bell's menu and the settings
- * both set it. Each sound keeps its own voice settings whichever mode is in
- * force: the chime's, because Soundtrack falls back to it, and Soundtrack's set
- * and volume.
+ * One choice says what is heard, {@link SoundMode}: nothing, the chime, or a
+ * soundscape (ambient activity sounds, services/sonic/soundscape-player.js,
+ * which carry the alerts as cues of their own). The header bell's menu and the
+ * settings both set it. Each sound keeps its own voice settings whichever mode
+ * is in force: the chime's, because a soundscape falls back to it, and the
+ * chosen soundscape and its volume.
  *
  * These preferences belong to the machine (the `machine` realm,
  * services/prefs.js): every desktop window on this computer shares them, so they
@@ -37,18 +37,18 @@ export const ATTENTION_PREFS_EVENT = 'juggler:attention-prefs-changed';
 
 /**
  * What this machine hears: `off`, `chimes` (the chime on an alert) or
- * `soundtrack` (ambient activity sounds, with alerts as their cues).
- * @typedef {'off'|'chimes'|'soundtrack'} SoundMode
+ * `soundscape` (ambient activity sounds, with alerts as their cues).
+ * @typedef {'off'|'chimes'|'soundscape'} SoundMode
  */
 
 /** The sound modes, in the order the bell and the settings offer them. */
-export const SOUND_MODES = /** @type {readonly SoundMode[]} */ (Object.freeze(['off', 'chimes', 'soundtrack']));
+export const SOUND_MODES = /** @type {readonly SoundMode[]} */ (Object.freeze(['off', 'chimes', 'soundscape']));
 
 /** @typedef {import('./chime-synth.js').ChimeParams} ChimeParams */
 
 /**
- * @typedef {object} SoundtrackPrefs
- * @property {string} soundscape - The chosen soundscape, as `<extension id>/<soundscape id>`.
+ * @typedef {object} SoundscapePrefs
+ * @property {string} key - The chosen soundscape, as `<extension id>/<soundscape id>`.
  * @property {number} volume - Room volume, 0..1.
  */
 
@@ -68,11 +68,11 @@ export const SOUND_MODES = /** @type {readonly SoundMode[]} */ (Object.freeze(['
  *   to it (read by `Session.bumpConversation`). Off pins the order to whatever
  *   the user last dragged it to.
  * @property {ChimeParams} chime - Abstract chime voice parameters.
- * @property {SoundtrackPrefs} soundtrack - Soundtrack's soundscape and volume.
+ * @property {SoundscapePrefs} soundscape - The chosen soundscape and its volume.
  */
 
 /**
- * Defaults: the chime and every visual surface on, Soundtrack's soundscape Orrery. A
+ * Defaults: the chime and every visual surface on, the soundscape Orrery. A
  * conversation that needs the user is the one thing this app has to be able to
  * tell them, and a chime nobody hears until they go looking for the setting is
  * the same as no chime at all — so the audible alert is opt-out, not opt-in.
@@ -89,7 +89,7 @@ export const DEFAULT_ATTENTION_PREFS = Object.freeze({
   tabHighlight: true,
   tabReorder: true,
   chime: { ...CHIME_DEFAULTS },
-  soundtrack: { soundscape: DEFAULT_SOUNDSCAPE, volume: 0.6 },
+  soundscape: { key: DEFAULT_SOUNDSCAPE, volume: 0.6 },
 });
 
 /**
@@ -126,12 +126,12 @@ export function getAttentionPrefs() {
     sound: typeof storedChime.sound === 'string' && validSounds.has(storedChime.sound) ? storedChime.sound : DEFAULT_ATTENTION_PREFS.chime.sound,
     volume: typeof vol === 'number' ? Math.max(0, Math.min(1, vol)) : DEFAULT_ATTENTION_PREFS.chime.volume,
   });
-  const rawSoundtrack = stored.soundtrack;
-  const storedSoundtrack = rawSoundtrack && typeof rawSoundtrack === 'object' ? /** @type {Record<string, unknown>} */ (rawSoundtrack) : {};
-  const { soundscape, volume } = storedSoundtrack;
-  const soundtrack = {
-    soundscape: typeof soundscape === 'string' && soundscape ? soundscape : DEFAULT_ATTENTION_PREFS.soundtrack.soundscape,
-    volume: typeof volume === 'number' && Number.isFinite(volume) ? Math.max(0, Math.min(1, volume)) : DEFAULT_ATTENTION_PREFS.soundtrack.volume,
+  const rawSoundscape = stored.soundscape;
+  const storedSoundscape = rawSoundscape && typeof rawSoundscape === 'object' ? /** @type {Record<string, unknown>} */ (rawSoundscape) : {};
+  const { key, volume } = storedSoundscape;
+  const soundscape = {
+    key: typeof key === 'string' && key ? key : DEFAULT_ATTENTION_PREFS.soundscape.key,
+    volume: typeof volume === 'number' && Number.isFinite(volume) ? Math.max(0, Math.min(1, volume)) : DEFAULT_ATTENTION_PREFS.soundscape.volume,
   };
   const flag = (/** @type {keyof AttentionPrefs} */ key) => (typeof stored[key] === 'boolean' ? /** @type {boolean} */ (stored[key]) : /** @type {boolean} */ (DEFAULT_ATTENTION_PREFS[key]));
   return {
@@ -140,7 +140,7 @@ export function getAttentionPrefs() {
     tabHighlight: flag('tabHighlight'),
     tabReorder: flag('tabReorder'),
     chime,
-    soundtrack,
+    soundscape,
   };
 }
 
@@ -148,7 +148,7 @@ export function getAttentionPrefs() {
  * Persist a partial update and tell listeners. The stored blob also carries
  * `sound`, the chime's on/off that a build without sound modes reads, so a
  * window not yet reloaded or a downgrade hears the choice as nearly as it can.
- * @param {Partial<AttentionPrefs>} patch - The fields to change; `chime` and `soundtrack` merge.
+ * @param {Partial<AttentionPrefs>} patch - The fields to change; `chime` and `soundscape` merge.
  * @returns {AttentionPrefs} The merged, saved prefs.
  */
 export function saveAttentionPrefs(patch) {
@@ -157,7 +157,7 @@ export function saveAttentionPrefs(patch) {
     ...prev,
     ...patch,
     chime: { ...prev.chime, ...patch.chime },
-    soundtrack: { ...prev.soundtrack, ...patch.soundtrack },
+    soundscape: { ...prev.soundscape, ...patch.soundscape },
   };
   void setMachinePref(PREFS_KEY, { ...next, sound: next.soundMode !== 'off' });
   window.dispatchEvent(new CustomEvent(ATTENTION_PREFS_EVENT, { detail: next }));
@@ -193,7 +193,7 @@ export function setSoundMode(mode) {
 }
 
 /**
- * Choose Soundtrack with this soundscape, as one choice (the bell's soundscape
+ * Choose to hear this soundscape, as one choice (the bell's soundscape
  * rows): one save, so listeners never see the mode without the soundscape.
  * Made with a click, so it unlocks audio, as {@link setSoundMode} does.
  * @param {string} soundscape - The soundscape's key, `<extension id>/<soundscape id>`.
@@ -201,7 +201,7 @@ export function setSoundMode(mode) {
  */
 export function chooseSoundscape(soundscape) {
   unlockAudio();
-  saveAttentionPrefs({ soundMode: 'soundtrack', soundtrack: { ...getAttentionPrefs().soundtrack, soundscape } });
+  saveAttentionPrefs({ soundMode: 'soundscape', soundscape: { ...getAttentionPrefs().soundscape, key: soundscape } });
 }
 
 /** @returns {boolean} Whether this window may float tabs up the list. */
@@ -252,10 +252,10 @@ export function randomizeChimeParams() {
 }
 
 /**
- * Change Soundtrack's soundscape or volume.
- * @param {Partial<SoundtrackPrefs>} patch - The fields to change.
+ * Change which soundscape is chosen, or its volume.
+ * @param {Partial<SoundscapePrefs>} patch - The fields to change.
  * @returns {void}
  */
-export function setSoundtrackPrefs(patch) {
-  saveAttentionPrefs({ soundtrack: { ...getAttentionPrefs().soundtrack, ...patch } });
+export function setSoundscapePrefs(patch) {
+  saveAttentionPrefs({ soundscape: { ...getAttentionPrefs().soundscape, ...patch } });
 }

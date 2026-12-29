@@ -55,7 +55,7 @@ import { COMMANDS_SETTINGS_TAB } from './services/command-manager-entry.js';
 import { startSetupWizard, ONBOARDING_DISMISSED_PREF } from './components/onboarding/setup-wizard.js';
 import { getUserPref, setUserPref, notifyPrefChanged } from './services/prefs.js';
 import { provideSoundscapes, soundscapeKey } from './services/sonic/soundscapes.js';
-import { startSoundtrack, refreshSoundtrack } from './services/sonic/soundtrack.js';
+import { startSoundscapePlayer, refreshSoundscapePlayer } from './services/sonic/soundscape-player.js';
 import { hearOnce } from './services/sonic/lab.js';
 import { registerLabPort } from './services/sonic/lab-port.js';
 import { drawnConversationOrder } from './services/workspace-provisioning.js';
@@ -663,7 +663,7 @@ class JugglerApp {
       // Ambient activity sounds, while switched on: one window of the project
       // plays them, with the conversations placed left to right as the
       // sidebar draws them.
-      startSoundtrack(session, () => drawnConversationOrder(session));
+      startSoundscapePlayer(session, () => drawnConversationOrder(session));
 
       // Attach the conversation-level keyboard command handlers (new/bin/jump/
       // toggle-file-editing) and install the global shortcut dispatcher.
@@ -1347,8 +1347,8 @@ provideSoundscapes(() => soundscapeRegistry.getAll().map(({ id, class: Soundscap
 // The soundscapes load with the registries; a window switched on before then
 // starts playing now. A reload may bring a new class under the same key (an
 // author's edit), which replaces the room.
-void whenRegistriesReady().then(refreshSoundtrack);
-document.addEventListener(REGISTRIES_RELOADED, refreshSoundtrack);
+void whenRegistriesReady().then(refreshSoundscapePlayer);
+document.addEventListener(REGISTRIES_RELOADED, refreshSoundscapePlayer);
 // Settings' Sounds to know and its way to the Soundscape Lab.
 registerLabPort({
   hearOnce,

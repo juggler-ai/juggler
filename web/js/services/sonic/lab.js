@@ -39,7 +39,7 @@
  * which is silent. A reload stamps {@link LabStatus.reloadedAt}.
  *
  * **Who is heard.** From the first sound until {@link Lab.stop}, the lab mutes
- * live Soundtrack in every window (`live-mute.js`), unless told not to
+ * the live soundscape in every window (`live-mute.js`), unless told not to
  * ({@link Lab.setMuting}). Stopping, or {@link Lab.dispose}, lets it go, and
  * the user choosing a sound mode or soundscape anywhere stops the lab
  * (`requestRelease` in `live-mute.js`): their choice is to hear live sound.
@@ -140,7 +140,7 @@ const TAPS = Object.freeze(['texture', 'gesture', 'signal', 'bed', 'mix']);
  * @property {boolean} disabled - Whether the room switched the soundscape off after faults.
  * @property {LabFault[]} faults - Faults since the soundscape was last chosen, reloaded or restarted.
  * @property {number|null} reloadedAt - Wall-clock ms of the last reload that replaced the class.
- * @property {boolean} muting - Whether the lab mutes live Soundtrack while it plays.
+ * @property {boolean} muting - Whether the lab mutes the live soundscape while it plays.
  */
 
 /**
@@ -179,7 +179,7 @@ const TAPS = Object.freeze(['texture', 'gesture', 'signal', 'bed', 'mix']);
  * @property {(fn: () => void, ms: number) => () => void} every - Repeats `fn`; returns its stop.
  * @property {(fn: () => void, ms: number) => () => void} later - Runs `fn` once, later; returns its cancel.
  * @property {(source: string, error: unknown, detail?: object) => void} report - Reports a fault as usual.
- * @property {Pick<import('./live-mute.js').LiveMute, 'hold'|'release'> & Partial<Pick<import('./live-mute.js').LiveMute, 'onReleaseRequested'>>} mute - Mutes live Soundtrack, and says when the user's sound choice wants it back.
+ * @property {Pick<import('./live-mute.js').LiveMute, 'hold'|'release'> & Partial<Pick<import('./live-mute.js').LiveMute, 'onReleaseRequested'>>} mute - Mutes the live soundscape, and says when the user's sound choice wants it back.
  * @property {() => number} wallNow - Wall-clock ms.
  * @property {() => number} random - A number in [0, 1), for new seeds.
  */
@@ -202,8 +202,8 @@ const TAPS = Object.freeze(['texture', 'gesture', 'signal', 'bed', 'mix']);
  * @property {(desk: string, snapshot: {state: string, detail?: string, busyness: number, strain: number}) => void} restore - Take up a state silently.
  * @property {(purpose: import('juggler/soundscape').SoundPurpose, options: AuditionOptions) => void} audition - Play a purpose's sound, alone or in context.
  * @property {(volume: number) => void} setVolume - 0..1.
- * @property {(on: boolean) => void} setMuting - Whether the lab mutes live Soundtrack while it plays.
- * @property {() => void} stop - Fade out, put every desk to rest and let live Soundtrack be heard again.
+ * @property {(on: boolean) => void} setMuting - Whether the lab mutes the live soundscape while it plays.
+ * @property {() => void} stop - Fade out, put every desk to rest and let the live soundscape be heard again.
  * @property {() => void} restart - Build a fresh room after the soundscape was switched off.
  * @property {(scenario: import('./scenarios.js').Scenario) => void} playScenario - Play a scenario on its own desks, ending one already playing.
  * @property {() => void} stopScenario - End the scenario playing, letting its desks go.
@@ -244,7 +244,7 @@ export const declaresGesture = declares;
 /**
  * The lab's Check: the kit's `checkSoundscape`, the rules the host holds every
  * soundscape to, run with the host's own seeded streams, so it hears what the
- * conformance suites and live Soundtrack hear.
+ * conformance suites and the live soundscape hear.
  * @param {typeof import('juggler/soundscape').default} SoundscapeClass - The soundscape.
  * @param {{ onProgress?: (done: number, total: number) => void }} [options] - Hears each rule finish.
  * @returns {Promise<import('../../../sdk/soundscape-kit.js').SoundscapeCheck>} What it found.
@@ -1206,7 +1206,7 @@ export function soundscapeLab() {
 
 /**
  * Say that a pin shows the lab. When the last one goes the lab stops, and so
- * does its mute on live Soundtrack. The board remounts a pin in the same task
+ * does its mute on the live soundscape. The board remounts a pin in the same task
  * it tore it down (an extension reload), so the lab is stopped only if no pin
  * has come back by the next microtask.
  * @returns {() => void} Says the pin has gone.
@@ -1229,7 +1229,7 @@ export function attachLab() {
 /**
  * Play one purpose's sound alone on a soundscape, from outside the lab (the
  * Sounds to know in Settings). Unless a pin shows the lab by then, the lab
- * stops a few seconds later, so live Soundtrack is muted no longer than the
+ * stops a few seconds later, so the live soundscape is muted no longer than the
  * sound lasts.
  * @param {import('./soundscapes.js').SoundscapeChoice} choice - The soundscape.
  * @param {import('juggler/soundscape').SoundPurpose} purpose - What to play.

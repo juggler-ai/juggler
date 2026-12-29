@@ -129,7 +129,7 @@ function fakeSession(ids) {
  * server's, and speaks of conversations this window never loaded as of any.
  * The feed starts from an empty picture, as a project at rest does.
  * The chime is a fake too, heard as a count, and whether this window owns the
- * project's sound is `owns`. The Soundtrack room is a fake that records the
+ * project's sound is `owns`. The soundscape room is a fake that records the
  * calls it is asked to play, and takes them if `roomLive`.
  * @param {string} convId - The conversation the helpers speak of.
  * @param {{ owns?: boolean, roomLive?: boolean }} [options]
@@ -505,11 +505,11 @@ export async function runTests() {
       }
     });
 
-    // In Soundtrack mode an alert is a cue in the room, in the voice of the set
+    // In Soundscape mode an alert is a cue in the room, in the voice of the set
     // playing, and the chime stands in when there is no room to hear it: one
     // still loading, one switched off after faults, a connection down.
-    await run('in Soundtrack mode an alert calls in the room, and chimes when the room cannot', () => {
-      saveAttentionPrefs({ soundMode: 'soundtrack' });
+    await run('in Soundscape mode an alert calls in the room, and chimes when the room cannot', () => {
+      saveAttentionPrefs({ soundMode: 'soundscape' });
       try {
         const called = 'conv_room_call';
         const fallen = 'conv_room_down';

@@ -141,7 +141,7 @@
       ]
     },
     "web/extensions/juggler-core/pins/soundscape-lab-pin.js": {
-      "why": "the lab is a host feature: it plays through the host's room and audio engine (the lab service) the host's situations, lists the soundscapes the host offers, and reads and sets the user's sound mode and Soundtrack prefs",
+      "why": "the lab is a host feature: it plays through the host's room and audio engine (the lab service) the host's situations, lists the soundscapes the host offers, and reads and sets the user's sound mode and soundscape prefs",
       "imports": ["web/js/services/sonic/lab.js", "web/js/services/sonic/scenarios.js", "web/js/services/sonic/soundscapes.js", "web/js/utils/attention-prefs.js", "web/js/utils/audio-engine.js"]
     },
     "web/extensions/juggler-core/strategies/auto-approve-strategy-type.js": {

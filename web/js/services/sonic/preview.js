@@ -153,7 +153,7 @@ export function startPreview({ SoundscapeClass, soundscapeId, volume, onEnd }) {
     // The old context is gone with everything on it; rebuild on the next one.
     live?.room.dispose();
     live = null;
-    runOnContext(build, 'soundtrack preview');
+    runOnContext(build, 'soundscape preview');
   });
 
   /**
@@ -185,7 +185,7 @@ export function startPreview({ SoundscapeClass, soundscapeId, volume, onEnd }) {
     stop,
   };
   current = playing;
-  runOnContext(build, 'soundtrack preview');
+  runOnContext(build, 'soundscape preview');
 }
 
 /**

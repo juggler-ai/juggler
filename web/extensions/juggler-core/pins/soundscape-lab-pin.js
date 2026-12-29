@@ -11,7 +11,7 @@ import { BUSES, LEVELS, PEAK_LIMITS } from 'juggler/soundscape-kit';
 import { soundscapeLab, attachLab, checkLabSoundscape, declaresGesture, labTab, renderScenario, setLabTab, silentPurposes, wavFile } from '../../../js/services/sonic/lab.js';
 import { availableSoundscapes, resolveSoundscape } from '../../../js/services/sonic/soundscapes.js';
 import { SCENARIOS, findScenario } from '../../../js/services/sonic/scenarios.js';
-import { ATTENTION_PREFS_EVENT, getAttentionPrefs, getSoundMode, setSoundtrackPrefs } from '../../../js/utils/attention-prefs.js';
+import { ATTENTION_PREFS_EVENT, getAttentionPrefs, getSoundMode, setSoundscapePrefs } from '../../../js/utils/attention-prefs.js';
 import { unlockAudio } from '../../../js/utils/audio-engine.js';
 import labDescriptor from './soundscape-lab-pin.meta.js';
 
@@ -935,13 +935,13 @@ function mountLab(root, pinContext) {
   // The soundscape: the one asked for, else the one already in the lab, else the user's.
   const choices = availableSoundscapes();
   const start = choices.find((c) => c.key === asked) ?? lab.status().soundscape
-    ?? resolveSoundscape(getAttentionPrefs().soundtrack.soundscape, choices);
+    ?? resolveSoundscape(getAttentionPrefs().soundscape.key, choices);
   // The same soundscape may come back as a new class: the board remounts this
   // pin on an extension reload, which the lab stamps as a reload.
   if (start && start.key === lab.status().soundscape?.key) lab.refresh(choices);
   else if (start) lab.setSoundscape(choices.find((c) => c.key === start.key) ?? start);
   view.a = lab.status().soundscape?.key ?? '';
-  lab.setVolume(getAttentionPrefs().soundtrack.volume);
+  lab.setVolume(getAttentionPrefs().soundscape.volume);
 
   root.replaceChildren();
   const el = createElement('div', 'soundscape-lab');
@@ -1053,7 +1053,7 @@ function mountLab(root, pinContext) {
 
   const volume = createRotary({
     label: t('Volume'),
-    value: getAttentionPrefs().soundtrack.volume,
+    value: getAttentionPrefs().soundscape.volume,
     size: 'sm',
     format: (v) => formatNumber(v, { style: 'percent' }),
     onInput: (v) => lab.setVolume(v),
@@ -1880,14 +1880,14 @@ function mountLab(root, pinContext) {
     about.replaceChildren();
     const description = choice?.SoundscapeClass.MANIFEST?.description;
     if (description) about.append(createElement('p', 'soundscape-lab__note', ownText(choice, description)));
-    const yours = resolveSoundscape(getAttentionPrefs().soundtrack.soundscape, availableSoundscapes());
+    const yours = resolveSoundscape(getAttentionPrefs().soundscape.key, availableSoundscapes());
     if (choice && yours?.key !== choice.key) {
       const use = createElement('button', 'btn btn-xs btn-primary', t('Use this soundscape'));
-      use.title = t('Play {soundscape} as your Soundtrack', { soundscape: choice.name });
-      use.addEventListener('click', () => setSoundtrackPrefs({ soundscape: choice.key }));
+      use.title = t('Make {soundscape} the soundscape you hear', { soundscape: choice.name });
+      use.addEventListener('click', () => setSoundscapePrefs({ key: choice.key }));
       about.append(use);
     } else if (choice) {
-      about.append(createElement('span', 'soundscape-lab__pill soundscape-lab__pill--ok', t('Your Soundtrack plays this soundscape.')));
+      about.append(createElement('span', 'soundscape-lab__pill soundscape-lab__pill--ok', t('This is the soundscape you hear.')));
     }
 
     const declared = choice?.SoundscapeClass.MANIFEST?.gestures;
@@ -1983,12 +1983,12 @@ function mountLab(root, pinContext) {
     // never move the head. What it says changes only with the sound mode.
     live.classList.toggle('is-idle', !status.playing);
     stopBtn.disabled = !status.playing;
-    const muted = getSoundMode() === 'soundtrack' && status.muting;
-    setText(live, muted ? t('Playing, Soundtrack muted') : t('Playing'));
-    live.title = getSoundMode() !== 'soundtrack' ? ''
+    const muted = getSoundMode() === 'soundscape' && status.muting;
+    setText(live, muted ? t('Playing, your soundscape muted') : t('Playing'));
+    live.title = getSoundMode() !== 'soundscape' ? ''
       : muted
-        ? t('Soundtrack is muted while the lab plays, in every window.')
-        : t('Soundtrack is playing alongside the lab.');
+        ? t('Your soundscape is muted while the lab plays, in every window.')
+        : t('Your soundscape is playing alongside the lab.');
   }
 
   /** @type {ReturnType<typeof setInterval>|null} */
@@ -2368,7 +2368,7 @@ function mountLab(root, pinContext) {
  * plays as silence says so and can't be played; an example sequence logs each sound
  * it sends, by name.
  * The engine is the app's (`services/sonic/lab.js`); this is its face. While
- * it plays, live Soundtrack is muted in every window. It stops once what it
+ * it plays, the live soundscape is muted in every window. It stops once what it
  * was asked to play has finished, or when the pin goes out of sight.
  * @class
  * @augments PinboardItemType
@@ -2382,7 +2382,7 @@ class SoundscapeLabPin extends PinboardItemType {
     description: 'Hear every sound a soundscape makes, and what each one means',
     instances: 'single',
     order: 80,
-    icon: 'icon-soundtrack',
+    icon: 'icon-soundscape',
     // Kept mounted behind other tabs, so a sound playing keeps playing.
     retain: true,
   };

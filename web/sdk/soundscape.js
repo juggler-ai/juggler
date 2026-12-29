@@ -647,7 +647,7 @@ class Soundscape {
    * AudioWorklet module (`await ctx.audioWorklet.addModule(new URL('./x-worklet.js',
    * import.meta.url))`), compile WASM DSP. Optional. Awaited with the
    * recordings ({@link loadSamples}), once per context and class, on live and
-   * offline contexts alike: Soundtrack, the settings preview, the Soundscape
+   * offline contexts alike: the live soundscape, the settings preview, the Soundscape
    * Lab and `checkSoundscape` all wait for it. A reloaded class prepares the
    * same context again, where its worklet processor is already registered, so
    * catch that `addModule` rejection rather than fail on it.

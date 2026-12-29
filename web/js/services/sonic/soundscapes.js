@@ -3,7 +3,7 @@
 //   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   AGPL-3.0-or-later - see LICENSE
 
 /**
- * The soundscapes Soundtrack can play, and which of them a stored choice means.
+ * The soundscapes there are to play, and which of them a stored choice means.
  *
  * A soundscape is named by `<extension id>/<soundscape id>` ({@link soundscapeKey}), so two
  * extensions may ship soundscapes with the same id. A stored soundscape that is no longer

@@ -16,7 +16,7 @@ import {
   setChimeParam,
   resetChimeParams,
   randomizeChimeParams,
-  setSoundtrackPrefs,
+  setSoundscapePrefs,
   SOUND_MODES,
   ATTENTION_PREFS_EVENT,
 } from '../../utils/attention-prefs.js';
@@ -41,7 +41,7 @@ const SOUNDS_TO_KNOW = Object.freeze(['call-question', 'call-approval', 'done', 
  */
 function soundModeLabel(mode) {
   if (mode === 'chimes') return t('Chimes');
-  if (mode === 'soundtrack') return t('Soundtrack');
+  if (mode === 'soundscape') return t('Soundscape');
   return t('No sound');
 }
 
@@ -98,10 +98,10 @@ export function buildToggleRow(name, description, checked, onChange) {
 
 /**
  * Notifications tab: this machine's attention prefs. First the Sounds menu —
- * no sound, chimes, or Soundtrack, the same choice as the header bell's menu —
- * then the chime's voice (also what plays in Soundtrack mode when the room can't be
- * heard), Soundtrack's soundscape, volume and Preview
- * (services/sonic/soundtrack.js), the Sounds to know with the way to the
+ * no sound, chimes, or a soundscape, the same choice as the header bell's menu —
+ * then the chime's voice (also what plays in Soundscape mode when the room can't be
+ * heard), the chosen soundscape, its volume and Preview
+ * (services/sonic/soundscape-player.js), the Sounds to know with the way to the
  * Soundscape Lab, and the out-of-app signal switch. What a
  * conversation's tab may do to get noticed is on the Conversations tab
  * (conversations-tab.js). All values are read synchronously from the prefs
@@ -187,8 +187,8 @@ export class NotificationsTab {
     const chimeRow = this._buildChimeControlsRow(prefs.chime);
     container.appendChild(chimeRow.row);
 
-    // ── Soundtrack: the soundscape, its volume, a preview ───────────────
-    const soundtrack = this._buildSoundtrackRow(container);
+    // ── Soundscapes: the soundscape, its volume, a preview ──────────────
+    const soundscape = this._buildSoundscapeRow(container);
     const toKnow = this._buildSoundsToKnowRow(container);
 
     // The conversation's tab in the bar ALWAYS flashes when it needs you — that's
@@ -217,24 +217,24 @@ export class NotificationsTab {
       chimeRow.controls.pattern.setValue(p.chime.pattern);
       chimeRow.controls.sound.setValue(p.chime.sound);
       chimeRow.controls.volume.setValue(p.chime.volume);
-      soundtrack.sync(p);
+      soundscape.sync(p);
       toKnow.sync();
     };
     this.connect();
   }
 
   /**
-   * Build Soundtrack's row: a soundscape menu, a volume rotary, and a Preview
+   * Build the Soundscapes row: a soundscape menu, a volume rotary, and a Preview
    * button that plays a scripted turn (and stops it). The Preview plays in any
-   * sound mode, so a soundscape can be heard before Soundtrack is chosen.
+   * sound mode, so a soundscape can be heard before Soundscape is chosen.
    * @param {Element} container - Where to append it.
    * @returns {{sync: (p: import('../../utils/attention-prefs.js').AttentionPrefs) => void}} Re-syncs the controls.
    * @private
    */
-  _buildSoundtrackRow(container) {
-    const prefs = getAttentionPrefs().soundtrack;
+  _buildSoundscapeRow(container) {
+    const prefs = getAttentionPrefs().soundscape;
     const soundscapes = availableSoundscapes();
-    const chosen = resolveSoundscape(prefs.soundscape, soundscapes);
+    const chosen = resolveSoundscape(prefs.key, soundscapes);
 
     const row = document.createElement('div');
     row.className = 'settings-group provider-field chime-controls-field';
@@ -242,7 +242,7 @@ export class NotificationsTab {
     info.className = 'provider-info';
     const name = document.createElement('div');
     name.className = 'provider-name';
-    name.textContent = t('Soundtrack');
+    name.textContent = t('Soundscapes');
     const desc = document.createElement('div');
     desc.className = 'provider-description';
     desc.textContent = t('Quiet music that follows what your agents are doing, with a call when one needs you. Preview plays a short made-up turn.');
@@ -255,7 +255,7 @@ export class NotificationsTab {
     menus.className = 'chime-menus';
     const soundscapeMenu = this._buildChimeSelect(t('Soundscape'), soundscapes.map((s) => ({ id: s.key, name: s.name })), chosen?.key ?? '', (v) => {
       liveMute().requestRelease();
-      setSoundtrackPrefs({ soundscape: v });
+      setSoundscapePrefs({ key: v });
       if (isPreviewing()) play();
     });
     soundscapeMenu.select.disabled = soundscapes.length === 0;
@@ -265,7 +265,7 @@ export class NotificationsTab {
     const actions = document.createElement('div');
     actions.className = 'chime-actions';
     const volume = createRotary({ label: t('Volume'), value: prefs.volume, onInput: (v) => {
-      setSoundtrackPrefs({ volume: v });
+      setSoundscapePrefs({ volume: v });
       setPreviewVolume(v);
     } });
     actions.appendChild(volume.element);
@@ -277,8 +277,8 @@ export class NotificationsTab {
     const label = () => { previewBtn.textContent = isPreviewing() ? t('Stop') : t('Preview'); };
     // Play the chosen soundscape from the start.
     const play = () => {
-      const p = getAttentionPrefs().soundtrack;
-      const chosenNow = resolveSoundscape(p.soundscape, availableSoundscapes());
+      const p = getAttentionPrefs().soundscape;
+      const chosenNow = resolveSoundscape(p.key, availableSoundscapes());
       if (!chosenNow) return;
       startPreview({ SoundscapeClass: chosenNow.SoundscapeClass, soundscapeId: chosenNow.key, volume: p.volume, onEnd: label });
       label();
@@ -301,7 +301,7 @@ export class NotificationsTab {
       labBtn.textContent = t('Soundscape Lab');
       labBtn.title = t('Hear every sound the soundscape makes and what each means, or tune one');
       labBtn.addEventListener('click', () => {
-        const choice = resolveSoundscape(getAttentionPrefs().soundtrack.soundscape, availableSoundscapes());
+        const choice = resolveSoundscape(getAttentionPrefs().soundscape.key, availableSoundscapes());
         lab.open(choice ? { soundscape: choice.key } : {});
         /** @type {{close?: () => void}} */ (/** @type {unknown} */ (this.host)).close?.();
       });
@@ -315,8 +315,8 @@ export class NotificationsTab {
 
     return {
       sync: (p) => {
-        soundscapeMenu.setValue(resolveSoundscape(p.soundtrack.soundscape, availableSoundscapes())?.key ?? '');
-        volume.setValue(p.soundtrack.volume);
+        soundscapeMenu.setValue(resolveSoundscape(p.soundscape.key, availableSoundscapes())?.key ?? '');
+        volume.setValue(p.soundscape.volume);
       },
     };
   }
@@ -333,7 +333,7 @@ export class NotificationsTab {
   _buildSoundsToKnowRow(container) {
     const lab = labPort();
     if (!lab || availableSoundscapes().length === 0) return { sync: () => {} };
-    const chosen = () => resolveSoundscape(getAttentionPrefs().soundtrack.soundscape, availableSoundscapes());
+    const chosen = () => resolveSoundscape(getAttentionPrefs().soundscape.key, availableSoundscapes());
 
     const row = document.createElement('div');
     row.className = 'settings-group provider-field chime-controls-field';
@@ -418,7 +418,7 @@ export class NotificationsTab {
     name.textContent = t('Chime');
     const desc = document.createElement('div');
     desc.className = 'provider-description';
-    desc.textContent = t('Plays when a conversation needs you, and in Soundtrack mode when its call can’t be heard. Pick a pattern and sound, set the volume, and preview it.');
+    desc.textContent = t('Plays when a conversation needs you, and in Soundscape mode when its call can’t be heard. Pick a pattern and sound, set the volume, and preview it.');
     info.appendChild(name);
     info.appendChild(desc);
 

@@ -43,7 +43,7 @@ function configOf(parameters) {
  */
 export default {
   id: 'soundscape-lab',
-  description: 'The Soundscape Lab: a button for every sound a soundscape (the voice of Soundtrack, the ambient activity sounds) makes, '
+  description: 'The Soundscape Lab: a button for every sound a soundscape (one voice of Soundscapes, the ambient activity sounds) makes, '
     + 'with what each one means, and example sequences of everyday work to play through it. Explore is for listening and learning what the sounds mean; '
     + 'Build is for tuning or writing a soundscape: each sound as an agent or a sub-thread at chosen levels and voices, level meters and a rules check. '
     + 'Open it when the user is tuning or writing a soundscape, or wants to hear what one sounds like.',

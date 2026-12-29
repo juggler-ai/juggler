@@ -246,7 +246,7 @@ export function createRoom({
   let faults = 0;
   let disabled = false;
   /** @type {(() => void)|null} */
-  let release = acquire('soundtrack');
+  let release = acquire('soundscape');
   /** @type {import('juggler/soundscape').SoundEnsemble|null} */
   let ensemble = null;
 

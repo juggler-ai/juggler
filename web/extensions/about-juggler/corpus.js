@@ -100,7 +100,7 @@ work is left alone.
 ## Sounds
 
 The header's bell (Sounds) chooses what this computer plays: **No sound** (alerts show on
-screen only), **Chimes** (a chime when an agent needs you or finishes) or **Soundtrack**
+screen only), **Chimes** (a chime when an agent needs you or finishes) or **Soundscape**
 (hear your agents working as ambient sound, with a call when one needs you), listing each
 soundscape to pick. Built in: Engine room, Machine room, Orrery, Quiet and Zen
 garden. Settings → Notifications sets the same choice, the soundscape, volume and chime,

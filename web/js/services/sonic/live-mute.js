@@ -3,7 +3,7 @@
 //   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   AGPL-3.0-or-later - see LICENSE
 
 /**
- * Muting live Soundtrack in every window of a project while the Soundscape
+ * Muting the live soundscape in every window of a project while the Soundscape
  * Lab plays, so what you audition is not heard over your real agents.
  *
  * The window that mutes holds the Web Lock {@link MUTE_LOCK} for as long as
@@ -28,8 +28,8 @@
 import { createChannelLocks } from './channel-locks.js';
 import { reportFault } from '../../utils/fault-report.js';
 
-/** The lock a window holds while it mutes live Soundtrack everywhere. */
-const MUTE_LOCK = 'juggler-soundtrack-mute';
+/** The lock a window holds while it mutes the live soundscape everywhere. */
+const MUTE_LOCK = 'juggler-soundscape-mute';
 
 /**
  * @typedef {object} MuteChannel
@@ -46,9 +46,9 @@ const MUTE_LOCK = 'juggler-soundtrack-mute';
 
 /**
  * @typedef {object} LiveMute
- * @property {boolean} muted - Whether live Soundtrack is muted here: this window or another holds the mute.
+ * @property {boolean} muted - Whether the live soundscape is muted here: this window or another holds the mute.
  * @property {boolean} holding - Whether this window holds it.
- * @property {() => void} hold - Mute live Soundtrack in every window, until {@link LiveMute.release}.
+ * @property {() => void} hold - Mute the live soundscape in every window, until {@link LiveMute.release}.
  * @property {() => void} release - Let this window's mute go.
  * @property {() => void} requestRelease - Ask whoever holds the mute, here or in another window, to let it go: a sound choice the user makes wins over the lab.
  * @property {(fn: () => void) => () => void} onReleaseRequested - Hears a release asked for while this window holds the mute (the lab stops); returns its stop.
@@ -209,8 +209,8 @@ export function createLiveMute(deps = {}) {
 let windowMute = null;
 
 /**
- * This window's view of the mute, made the first time anything asks: Soundtrack,
- * the bell and the lab share it.
+ * This window's view of the mute, made the first time anything asks: the live
+ * soundscape, the bell and the lab share it.
  * @returns {LiveMute} The mute.
  */
 export function liveMute() {

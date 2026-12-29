@@ -1,6 +1,6 @@
 # Writing a soundscape
 
-A soundscape is what Juggler's Soundtrack sounds like: the quiet sound of agents
+A soundscape is one way Juggler's Soundscapes can sound: the quiet sound of agents
 at work, and the moments that need you (a question, a failure, a finished turn)
 standing out from it. Each conversation is a **desk** in one room. The room
 decides what happens and when; your soundscape decides only how it sounds.
@@ -80,7 +80,7 @@ Lab on Rain". It has two tabs.
   - **Rules** and **Check.** See [step 4](#4-check-it).
 
 Save `sounds/rain-soundscape.js` and the lab reloads it at once, silently. While
-the lab plays, live Soundtrack is muted in every window, so you can tune with
+the lab plays, your live soundscape is muted in every window, so you can tune with
 agents running. The lab stops by itself once what you played has finished, or
 when you look away from it; **Stop all** stops it at once.
 
@@ -137,7 +137,7 @@ every Juggler web view decodes with nothing extra installed.
 **Your own DSP.** A soundscape that runs an AudioWorklet, or WASM compiled from
 Faust, Rust or C++, loads it in `static async prepare(ctx)`. Every host awaits
 it before building the soundscape, on live and offline contexts alike, so the
-lab, Check and Save as WAV hear exactly what Soundtrack plays.
+lab, Check and Save as WAV hear exactly what plays live.
 
 ## 6. Share it
 

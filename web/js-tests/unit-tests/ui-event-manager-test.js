@@ -215,15 +215,15 @@ export async function runTests() {
       if (!list) throw new Error('the bell opened no menu');
       assert(bell.getAttribute('aria-expanded') === 'true', 'the bell should say its menu is open');
       const rows = /** @type {HTMLElement[]} */ (Array.from(list.querySelectorAll('[role="menuitemradio"]')));
-      assert(rows.map((r) => r.dataset.mode).join() === 'off,chimes,soundtrack',
+      assert(rows.map((r) => r.dataset.mode).join() === 'off,chimes,soundscape',
         `expected a row per mode, got ${rows.map((r) => r.dataset.mode).join()}`);
       assert(rows.map((r) => r.getAttribute('aria-checked')).join() === 'true,false,false',
         'the mode in force should be the checked row');
-      const soundtrack = rows[2];
-      if (!soundtrack) throw new Error('no Soundtrack row');
-      soundtrack.click();
-      assert(getSoundMode() === 'soundtrack', `choosing Soundtrack should set the mode, got ${getSoundMode()}`);
-      assert(bell.dataset.mode === 'soundtrack', 'the bell should show Soundtrack');
+      const soundscape = rows[2];
+      if (!soundscape) throw new Error('no Soundscape row');
+      soundscape.click();
+      assert(getSoundMode() === 'soundscape', `choosing Soundscape should set the mode, got ${getSoundMode()}`);
+      assert(bell.dataset.mode === 'soundscape', 'the bell should show Soundscape');
       assert(!menu(), 'choosing a mode should close the menu');
 
       bell.click();

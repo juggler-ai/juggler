@@ -47,7 +47,7 @@ function transcriptModeText(mode) {
  * @returns {string} The tooltip, in the UI language.
  */
 function soundModeTitle(mode) {
-  return t('Sounds: {mode, select, chimes {Chimes} soundtrack {Soundtrack} other {No sound}}', { mode });
+  return t('Sounds: {mode, select, chimes {Chimes} soundscape {Soundscape} other {No sound}}', { mode });
 }
 
 /**
@@ -59,8 +59,8 @@ function soundModeText(mode) {
   if (mode === 'chimes') {
     return { name: t('Chimes'), description: t('A chime when an agent needs you or finishes') };
   }
-  if (mode === 'soundtrack') {
-    return { name: t('Soundtrack'), description: t('Hear your agents working, with a call when one needs you') };
+  if (mode === 'soundscape') {
+    return { name: t('Soundscape'), description: t('Hear your agents working, with a call when one needs you') };
   }
   return { name: t('No sound'), description: t('Alerts show on screen only') };
 }
@@ -404,12 +404,12 @@ class UIEventManager {
 
   /**
    * Setup the bell button — the header's choice of what this machine hears:
-   * no sound, chimes on alerts, or Soundtrack (the agents' ambient sounds, with
-   * alerts as calls in it). The button shows the mode in force as its glyph
-   * and opens a menu: No sound, Chimes, then Soundtrack as a row per installed
-   * soundscape (the one playing checked; choosing one sets Soundtrack and the
-   * soundscape at once), ending in a row that opens the Notifications
-   * settings. While the lab mutes live Soundtrack, the menu says so first,
+   * no sound, chimes on alerts, or a soundscape (the agents' ambient sounds,
+   * with alerts as calls in it). The button shows the mode in force as its
+   * glyph and opens a menu: No sound, Chimes, then Soundscapes, a row per
+   * installed soundscape (the one playing checked; choosing one sets the mode
+   * and the soundscape at once), ending in a row that opens the Notifications
+   * settings. While the lab mutes the live soundscape, the menu says so first,
    * with Unmute. Any choice there releases the lab's mute, in
    * whichever window holds it (`requestRelease`). Backed by the per-machine
    * attention pref and re-reflected from its changed event, so Settings and the
@@ -448,13 +448,13 @@ class UIEventManager {
     const fillMenu = (first) => {
       if (!menuSurface) return;
       const mode = getSoundMode();
-      // With soundscapes to offer, Soundtrack is a row per soundscape: choosing
-      // one is Soundtrack with that soundscape, in one choice.
+      // With soundscapes to offer, the Soundscape mode is a row per soundscape:
+      // choosing one is the mode with that soundscape, in one choice.
       const soundscapes = availableSoundscapes();
-      const playing = mode === 'soundtrack' ? resolveSoundscape(getAttentionPrefs().soundtrack.soundscape, soundscapes) : null;
+      const playing = mode === 'soundscape' ? resolveSoundscape(getAttentionPrefs().soundscape.key, soundscapes) : null;
       const list = modeMenuList({
         title: t('Sounds'),
-        modes: soundscapes.length > 0 ? SOUND_MODES.filter((m) => m !== 'soundtrack') : SOUND_MODES,
+        modes: soundscapes.length > 0 ? SOUND_MODES.filter((m) => m !== 'soundscape') : SOUND_MODES,
         current: mode,
         text: soundModeText,
         glyph: glyphOf,
@@ -466,7 +466,7 @@ class UIEventManager {
         },
       });
       if (soundscapes.length > 0) {
-        list.append(menuCaption(t('Soundtrack')));
+        list.append(menuCaption(t('Soundscapes')));
         for (const choice of soundscapes) {
           const namespace = choice.extensionId ?? '@juggler/core';
           const description = choice.SoundscapeClass.MANIFEST?.description;
@@ -474,25 +474,25 @@ class UIEventManager {
             name: t(choice.name, undefined, { namespace }),
             description: description ? t(description, undefined, { namespace }) : t('Hear your agents working, with a call when one needs you'),
             checked: choice === playing,
-            glyph: glyphOf('soundtrack'),
+            glyph: glyphOf('soundscape'),
             choose: () => {
               liveMute().requestRelease();
               chooseSoundscape(choice.key);
               closeMenu();
             },
           });
-          row.dataset.mode = 'soundtrack';
+          row.dataset.mode = 'soundscape';
           row.dataset.soundscape = choice.key;
           list.append(row);
         }
       }
-      // Live Soundtrack muted by the lab, here or in another window: say why,
+      // The live soundscape muted by the lab, here or in another window: say why,
       // and offer the way back.
-      if (mode === 'soundtrack' && liveMute().muted) {
+      if (mode === 'soundscape' && liveMute().muted) {
         const unmute = modeMenuRow({
           name: t('Unmute'),
           description: t('Muted while the Soundscape Lab plays'),
-          glyph: glyphOf('soundtrack'),
+          glyph: glyphOf('soundscape'),
           choose: () => {
             liveMute().requestRelease();
             closeMenu();
@@ -550,10 +550,10 @@ class UIEventManager {
       // `data-mode` picks which of the button's glyphs is shown (see
       // .bell-button in app-shell.css).
       bellButton.dataset.mode = mode;
-      // The Soundscape Lab, in this window or another, mutes live Soundtrack.
-      const labMuted = mode === 'soundtrack' && liveMute().muted;
+      // The Soundscape Lab, in this window or another, mutes the live soundscape.
+      const labMuted = mode === 'soundscape' && liveMute().muted;
       bellButton.toggleAttribute('data-lab-muted', labMuted);
-      bellButton.setAttribute('title', labMuted ? t('Soundtrack is muted while the Soundscape Lab plays') : soundModeTitle(mode));
+      bellButton.setAttribute('title', labMuted ? t('Your soundscape is muted while the Soundscape Lab plays') : soundModeTitle(mode));
       fillMenu(false);
     };
 

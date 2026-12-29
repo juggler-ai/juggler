@@ -11,12 +11,12 @@
  * context and the room are fakes, except in the last case, where a real room
  * switches a faulting soundscape off. That the chime still plays past such a soundscape is
  * `unit:sonic-room`'s to prove; it never goes through the room.
- * @module unit-tests/soundtrack-test
+ * @module unit-tests/soundscape-player-test
  */
 
 import { assert } from '../utilities/test-helpers.js';
 import Soundscape from '../../sdk/soundscape.js';
-import { createSoundtrack } from '../../js/services/sonic/soundtrack.js';
+import { createSoundscapePlayer } from '../../js/services/sonic/soundscape-player.js';
 import { createRoom } from '../../js/services/sonic/room.js';
 import { createChannelLocks } from '../../js/services/sonic/channel-locks.js';
 import { createSoundOwner } from '../../js/services/sonic/sound-owner.js';
@@ -201,11 +201,11 @@ const callsTo = (room, fn) => (room?.calls ?? []).filter((c) => c.fn === fn);
 /**
  * One window of a project, with fakes for everything outside the service.
  * @param {import('../../js/services/sonic/sound-owner.js').LockManagerLike|null} locks - Shared between the windows of one project.
- * @param {{ focused?: boolean, mode?: 'off'|'chimes'|'soundtrack', createRoom?: (opts: import('../../js/services/sonic/room.js').RoomOptions) => import('../../js/services/sonic/room.js').Room,
+ * @param {{ focused?: boolean, mode?: 'off'|'chimes'|'soundscape', createRoom?: (opts: import('../../js/services/sonic/room.js').RoomOptions) => import('../../js/services/sonic/room.js').Room,
  *   ac?: object, soundscapeClass?: typeof Soundscape, report?: (source: string, error: unknown) => void }} [options]
  * @returns {any} The rig.
  */
-function windowRig(locks, { focused = false, mode = 'soundtrack', createRoom: makeRoom, ac = { currentTime: 50 }, soundscapeClass = QuietSoundscape, report = () => {} } = {}) {
+function windowRig(locks, { focused = false, mode = 'soundscape', createRoom: makeRoom, ac = { currentTime: 50 }, soundscapeClass = QuietSoundscape, report = () => {} } = {}) {
   const prefs = { mode, soundscape: 'fake/a', volume: 0.5 };
   /** @type {Set<() => void>} */
   const prefsFns = new Set();
@@ -227,7 +227,7 @@ function windowRig(locks, { focused = false, mode = 'soundtrack', createRoom: ma
     /** @type {(() => void)|null} */ focusFn: null,
     /** @type {(() => void)|null} */ reorderFn: null,
     /** @type {import('../../js/services/sonic/sound-owner.js').SoundOwner|null} */ owner: null,
-    /** @type {import('../../js/services/sonic/soundtrack.js').Soundtrack|null} */ soundtrack: null,
+    /** @type {import('../../js/services/sonic/soundscape-player.js').SoundscapePlayer|null} */ player: null,
     get room() { return rooms.at(-1); },
     get feed() { return feeds.at(-1); },
     /** @param {FeedBatch} b */
@@ -235,7 +235,7 @@ function windowRig(locks, { focused = false, mode = 'soundtrack', createRoom: ma
     rebuild() { for (const fn of [...rebuilt]) fn(); },
     runLaters() { for (const fn of laters.splice(0)) fn(); },
     /** The window closes. */
-    close() { rig.soundtrack?.stop(); rig.owner?.stop(); },
+    close() { rig.player?.stop(); rig.owner?.stop(); },
   };
   rig.owner = createSoundOwner({
     wanted: () => prefs.mode !== 'off',
@@ -245,8 +245,8 @@ function windowRig(locks, { focused = false, mode = 'soundtrack', createRoom: ma
     onFocus: (fn) => { rig.focusFn = fn; return () => { rig.focusFn = null; }; },
     report,
   });
-  rig.soundtrack = createSoundtrack({
-    getPrefs: () => ({ enabled: prefs.mode === 'soundtrack', soundscape: prefs.soundscape, volume: prefs.volume }),
+  rig.player = createSoundscapePlayer({
+    getPrefs: () => ({ enabled: prefs.mode === 'soundscape', soundscape: prefs.soundscape, volume: prefs.volume }),
     onPrefs,
     resolveSoundscape: (stored) => ({ key: stored, name: stored, SoundscapeClass: rig.soundscapeClass }),
     createFeed: (opts) => {
@@ -306,7 +306,7 @@ export async function runTests() {
     const w = windowRig(locks, { focused: true, mode: 'off' });
     await settle();
     assert(w.feeds.length === 0 && w.rooms.length === 0 && !locks.held, 'it played while off');
-    w.prefs.mode = 'soundtrack';
+    w.prefs.mode = 'soundscape';
     w.prefsFn?.();
     await settle();
     assert(w.owner.isOwner && locks.held, 'switched on, it did not take the room');
@@ -351,7 +351,7 @@ export async function runTests() {
     assert(!locks.held, 'the lock outlived both windows');
   });
 
-  await run('from Soundtrack to chimes the room fades and the window keeps the sound; back again, it returns', async () => {
+  await run('from a soundscape to chimes the room fades and the window keeps the sound; back again, it returns', async () => {
     const locks = fakeLocks();
     const w = windowRig(locks, { focused: true });
     await settle();
@@ -361,7 +361,7 @@ export async function runTests() {
     await settle();
     assert(w.feed.stopped && callsTo(w.room, 'fadeOut').length === 1, 'the room played on under chimes');
     assert(w.owner.isOwner && locks.held, 'switching to chimes let the sound go');
-    w.prefs.mode = 'soundtrack';
+    w.prefs.mode = 'soundscape';
     w.prefsFn();
     await settle();
     assert(w.feeds.length === 2 && w.rooms.length === 2 && !w.feed.stopped, 'the room did not come back');
@@ -450,13 +450,13 @@ export async function runTests() {
     const old = w.room;
     class ReloadedSoundscape extends QuietSoundscape {}
     w.soundscapeClass = ReloadedSoundscape;
-    w.soundtrack.refresh();
+    w.player.refresh();
     assert(w.rooms.length === 2, `the reloaded class did not get a room (${w.rooms.length} rooms)`);
     assert(w.room.opts.soundscape instanceof ReloadedSoundscape && w.room.opts.soundscapeId === 'fake/a', 'the new room does not play the reloaded class');
     assert(callsTo(old, 'fadeOut').length === 1, 'the old class was not faded out');
     assert((callsTo(w.room, 'restore').at(-1)?.args[0] ?? []).some((/** @type {{desk: string, state: string}} */ s) => s.desk === 'c1' && s.state === 'thinking'), 'the reloaded class did not take up the picture');
     assert(callsTo(w.room, 'apply').length === 0, 'the reload played cues');
-    w.soundtrack.refresh();
+    w.player.refresh();
     assert(w.rooms.length === 2, 'a refresh with nothing reloaded rebuilt the room');
     w.close();
   });
@@ -526,16 +526,16 @@ export async function runTests() {
     const w = windowRig(fakeLocks(), { focused: true });
     await settle();
     w.batch(batch([{ t: 99, desk: 'c1', e: 'desk.start', conv: 'c1', parent: null }], { reset: true }));
-    assert(w.soundtrack.call('c1', 'approval') === true, 'a live room refused the call');
+    assert(w.player.call('c1', 'approval') === true, 'a live room refused the call');
     const cue = callsTo(w.room, 'apply').at(-1)?.args[0];
     assert(cue?.type === 'signal' && cue.kind === 'call' && cue.detail === 'approval' && cue.desk === 'c1', `the room played ${JSON.stringify(cue)}`);
-    assert(w.soundtrack.call('c9', 'done') === false, 'a call for a conversation the room has no desk for was taken');
+    assert(w.player.call('c9', 'done') === false, 'a call for a conversation the room has no desk for was taken');
     w.feed.opts.onLost?.();
-    assert(w.soundtrack.call('c1', 'done') === false, 'a call was taken while the connection was down');
+    assert(w.player.call('c1', 'done') === false, 'a call was taken while the connection was down');
     w.close();
     const chimes = windowRig(fakeLocks(), { focused: true, mode: 'chimes' });
     await settle();
-    assert(chimes.soundtrack.call('c1', 'done') === false, 'a call was taken with no room');
+    assert(chimes.player.call('c1', 'done') === false, 'a call was taken with no room');
     chimes.close();
   });
 

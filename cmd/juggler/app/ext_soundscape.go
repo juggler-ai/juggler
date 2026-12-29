@@ -99,7 +99,7 @@ func scaffoldSoundscapeExtension(base string) (map[string]string, error) {
 		"\"open the Soundscape Lab on %[1]s\". Explore plays each sound with what it\n"+
 		"means; Build is where you tune it: desks, every sound on a button, Levels,\n"+
 		"Check, and Save as WAV. Saving `sounds/%[2]s-soundscape.js` reloads it in the\n"+
-		"lab at once. To have Soundtrack play it, choose it from the bell menu.\n\n"+
+		"lab at once. To hear it while agents work, choose it from the bell menu.\n\n"+
 		"## Load it\n\n"+
 		"With the `juggler` command:\n\n"+
 		"```bash\njuggler ext link ./%[1]s\n```\n\n"+

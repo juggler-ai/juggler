@@ -4,7 +4,7 @@
 
 /**
  * Settings → Notifications: the Sounds menu (kept in step with the header
- * bell), the chime controls, Soundtrack's controls and the Dock/tab switch.
+ * bell), the chime controls, the soundscape controls and the Dock/tab switch.
  *
  * Under the en-XA pseudo-locale every word the tab shows — row names and
  * descriptions, the chime menus and their entries, the rotary, the buttons, and
@@ -117,7 +117,7 @@ export async function runTests(_ctx) {
       for (const windowMode of ['1', '']) {
         if (windowMode) root.dataset.windowMode = windowMode;
         else delete root.dataset.windowMode;
-        saveAttentionPrefs({ soundMode: windowMode ? 'chimes' : 'soundtrack' });
+        saveAttentionPrefs({ soundMode: windowMode ? 'chimes' : 'soundscape' });
         const { host, tab } = mount();
         try {
           const shown = shownStrings(host);
@@ -126,7 +126,7 @@ export async function runTests(_ctx) {
           assert(raw.length === 0, `plain English under en-XA (windowMode ${JSON.stringify(windowMode)}): ${JSON.stringify(raw)}`);
           const mode = /** @type {HTMLSelectElement|null} */ (host.querySelector('#notifications-sound-mode'));
           assert(mode !== null, 'the tab has no Sounds menu');
-          assert(mode?.value === (windowMode ? 'chimes' : 'soundtrack'), `the Sounds menu shows ${mode?.value}`);
+          assert(mode?.value === (windowMode ? 'chimes' : 'soundscape'), `the Sounds menu shows ${mode?.value}`);
         } finally {
           tab.dispose();
           host.remove();
@@ -148,12 +148,12 @@ export async function runTests(_ctx) {
     try {
       const mode = /** @type {HTMLSelectElement|null} */ (host.querySelector('#notifications-sound-mode'));
       if (!mode) throw new Error('the tab has no Sounds menu');
-      assert(Array.from(mode.options).map((o) => o.value).join() === 'off,chimes,soundtrack',
+      assert(Array.from(mode.options).map((o) => o.value).join() === 'off,chimes,soundscape',
         `expected the three modes, got ${Array.from(mode.options).map((o) => o.value).join()}`);
       assert(mode.value === 'chimes', `the menu should show the mode in force, got ${mode.value}`);
-      mode.value = 'soundtrack';
+      mode.value = 'soundscape';
       mode.dispatchEvent(new Event('change'));
-      assert(getAttentionPrefs().soundMode === 'soundtrack', `choosing Soundtrack should set it, got ${getAttentionPrefs().soundMode}`);
+      assert(getAttentionPrefs().soundMode === 'soundscape', `choosing Soundscape should set it, got ${getAttentionPrefs().soundMode}`);
       // The bell, or another window, changes the mode.
       saveAttentionPrefs({ soundMode: 'off' });
       assert(mode.value === 'off', `the menu should follow a change made elsewhere, got ${mode.value}`);

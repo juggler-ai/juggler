@@ -315,7 +315,7 @@ export async function runTests() {
     r.stop();
   });
 
-  // The window's one feed, shared by the alerts and Soundtrack: a listener that
+  // The window's one feed, shared by the alerts and the live soundscape: a listener that
   // joins late must still start from a picture, one that throws must not keep
   // a batch from the others, and the feed must close with its last listener.
   await run('the shared feed: one feed for every listener, a picture for a late one, closed by the last', async () => {

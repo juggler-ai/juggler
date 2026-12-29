@@ -6,7 +6,7 @@
  * Soundscape Lab engine tests. What goes wrong here is silent: a button that
  * plays a different purpose from the one it names, a reload that keeps playing
  * the old code (or plays every desk's entry again), a sound the room held back
- * with nothing saying why, and a mute on live Soundtrack that outlives the lab.
+ * with nothing saying why, and a mute on the live soundscape that outlives the lab.
  * The room is real, on an `OfflineAudioContext`; the soundscape records its
  * calls.
  * @module unit-tests/soundscape-lab-test
@@ -221,7 +221,7 @@ export async function runTests() {
     assert(g?.args[0] === 'end:run' && g.args[2]?.ok === false && g.args[2]?.long === false, `gesture: ${JSON.stringify(g?.args)}`);
     const s = callsTo(calls, 'signal')[0];
     assert(s?.args[0] === 'call' && s.args[2] === 'question', `signal: ${JSON.stringify(s?.args)}`);
-    assert(mute.holds === 1, `live Soundtrack was muted ${mute.holds} times`);
+    assert(mute.holds === 1, `the live soundscape was muted ${mute.holds} times`);
     lab.dispose();
   });
 
@@ -445,7 +445,7 @@ export async function runTests() {
     lab.dispose();
   });
 
-  await run('stopping lets live Soundtrack be heard again, and so does a soundscape that cannot be built', () => {
+  await run('stopping lets the live soundscape be heard again, and so does a soundscape that cannot be built', () => {
     /** @type {Call[]} */
     const calls = [];
     const { lab, mute } = labRig(recordingSoundscape(calls));
@@ -490,7 +490,7 @@ export async function runTests() {
     assert(!b.muted && !c.muted, 'the mute outlived the window that held it');
   });
 
-  await run('a sound choice in another window stops the lab that holds the mute, and live Soundtrack is heard everywhere', async () => {
+  await run('a sound choice in another window stops the lab that holds the mute, and the live soundscape is heard everywhere', async () => {
     const locks = fakeLocks();
     const bus = fakeChannels();
     const a = createLiveMute({ locks: locks.manager('a'), channel: bus.open('a'), report: () => {} });

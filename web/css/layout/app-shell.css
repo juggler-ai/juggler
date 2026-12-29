@@ -225,15 +225,15 @@ app-container {
 
 /* Sounds (bell) Button — opens the menu of sound modes. The button carries a
    glyph per mode and shows the one in force (`data-mode`): a dimmed, crossed
-   bell for no sound, the bell for chimes, a note sending out waves for
-   Soundtrack. Each paints like any other header icon. */
+   bell for no sound, the bell for chimes, a note sending out waves for a
+   soundscape. Each paints like any other header icon. */
 :where(.bell-button:not([data-mode="off"])) .bell-glyph:where([data-mode="off"]),
 :where(.bell-button:not([data-mode="chimes"])) .bell-glyph:where([data-mode="chimes"]),
-:where(.bell-button:not([data-mode="soundtrack"])) .bell-glyph:where([data-mode="soundtrack"]) {
+:where(.bell-button:not([data-mode="soundscape"])) .bell-glyph:where([data-mode="soundscape"]) {
     display: none;
 }
 
-/* While the Soundscape Lab plays, in any window, live Soundtrack is muted: the
+/* While the Soundscape Lab plays, in any window, the live soundscape is muted: the
    note dims and is crossed, as the bell is for no sound — on the button, and on
    the copy the sound menu's Unmute row shows. Every other copy of the note (the
    menu's soundscape rows) is uncrossed. */

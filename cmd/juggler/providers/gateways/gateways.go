@@ -42,7 +42,8 @@ type Gateway struct {
 	BaseURL string `json:"baseURL"`
 	// APIKeyURL is the page where a user creates a key.
 	APIKeyURL string `json:"apiKeyURL"`
-	// EnvVar is the environment variable the key may be given in.
+	// EnvVar is the environment variable the key may be given in: the one the
+	// gateway's own tools read (HF_TOKEN), else NAME_API_KEY.
 	EnvVar string `json:"envVar"`
 	// ConfigKey is the credential slot; empty means "<name>_api_key".
 	ConfigKey string `json:"configKey,omitempty"`
@@ -57,7 +58,7 @@ type Gateway struct {
 
 var (
 	namePattern   = regexp.MustCompile(`^[a-z][a-z0-9]*$`)
-	envVarPattern = regexp.MustCompile(`^[A-Z][A-Z0-9_]*_API_KEY$`)
+	envVarPattern = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
 )
 
 // Parse reads and validates a gateways file. Unknown fields are refused, so a
@@ -99,7 +100,7 @@ func (g Gateway) validate() error {
 		return fmt.Errorf("baseURL %q ends in a slash", g.BaseURL)
 	}
 	if !envVarPattern.MatchString(g.EnvVar) {
-		return fmt.Errorf("envVar %q is not of the form NAME_API_KEY", g.EnvVar)
+		return fmt.Errorf("envVar %q is not an upper-case environment variable name", g.EnvVar)
 	}
 	for name := range g.Headers {
 		if strings.TrimSpace(name) == "" {

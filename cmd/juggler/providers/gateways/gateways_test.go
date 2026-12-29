@@ -36,7 +36,7 @@ func TestParseRefusesBadEntries(t *testing.T) {
 		"bad name":         `[{"name":"Example-GW","displayName":"E","baseURL":"https://a/v1","apiKeyURL":"https://a","envVar":"E_API_KEY"}]`,
 		"http base":        `[{"name":"e","displayName":"E","baseURL":"http://a/v1","apiKeyURL":"https://a","envVar":"E_API_KEY"}]`,
 		"trailing slash":   `[{"name":"e","displayName":"E","baseURL":"https://a/v1/","apiKeyURL":"https://a","envVar":"E_API_KEY"}]`,
-		"bad env var":      `[{"name":"e","displayName":"E","baseURL":"https://a/v1","apiKeyURL":"https://a","envVar":"E_TOKEN"}]`,
+		"bad env var":      `[{"name":"e","displayName":"E","baseURL":"https://a/v1","apiKeyURL":"https://a","envVar":"e_api_key"}]`,
 		"no display name":  `[{"name":"e","displayName":" ","baseURL":"https://a/v1","apiKeyURL":"https://a","envVar":"E_API_KEY"}]`,
 		"relative path":    `[` + validEntry + `,"extraModelPaths":["models/x"]}]`,
 		"usage, no amount": `[` + validEntry + `,"usage":{"url":"https://a/usage"}}]`,

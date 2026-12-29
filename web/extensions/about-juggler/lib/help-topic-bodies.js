@@ -449,7 +449,7 @@ const PROVIDERS = `Juggler uses models from the providers you already have: an A
 [Settings › Providers](juggler:settings/providers) › **Add account** offers four kinds:
 
 - **Subscriptions**: Anthropic (Claude Code CLI), OpenAI Codex (ChatGPT plan), GitHub Copilot.
-- **API keys**: Anthropic (API), OpenAI ChatGPT, Google Gemini, Mistral AI, Moonshot Kimi, DeepSeek, Z.AI GLM, OpenRouter, OpenCode Zen, Requesty, Straitly, and Jev (TypeSafe), which answers yes-or-no and choice questions for Auto-approve and cannot chat.
+- **API keys**: Anthropic (API), OpenAI ChatGPT, Google Gemini, Mistral AI, Moonshot Kimi, DeepSeek, Z.AI GLM, OpenRouter, OpenCode Zen, Requesty, Straitly, Hugging Face, and Jev (TypeSafe), which answers yes-or-no and choice questions for Auto-approve and cannot chat.
 - **Local servers**: Ollama, LM Studio, llama.cpp, LocalAI.
 - **Custom**: an OpenAI-compatible endpoint, such as a company gateway, with its Base URL, an API key if it needs one, and request headers.
 

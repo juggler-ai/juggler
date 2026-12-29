@@ -395,7 +395,8 @@ only the shipped bindings, not one user's changes. Shipped bindings for this pla
 **Anthropic (API)**, **Anthropic (Claude Code CLI)**, **OpenAI ChatGPT**, **OpenAI Codex
 (ChatGPT plan)**, **Google Gemini**, **GitHub Copilot**, **Mistral AI**, **Moonshot Kimi**,
 **DeepSeek**, **Z.AI GLM**, **OpenRouter**, **OpenCode Zen**, **Requesty** (with its monthly
-spend and limit), **Straitly**, **ACP Agents** (external
+spend and limit), **Straitly**, **Hugging Face** (its Inference Providers router; the key
+can come from HF_TOKEN), **ACP Agents** (external
 Agent Client Protocol agents; Settings → ACP agents; an agent's permission requests are put to
 you in the conversation, and declined when nobody can be asked; each agent can have session options, such as its model, which "Load
 options" reads from the agent; the picker lists each agent, then the models it was last seen to

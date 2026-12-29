@@ -19,5 +19,12 @@
     "baseURL": "https://api.straitly.ai/v1",
     "apiKeyURL": "https://straitly.ai/app/keys",
     "envVar": "STRAITLY_API_KEY"
+  },
+  {
+    "name": "huggingface",
+    "displayName": "Hugging Face",
+    "baseURL": "https://router.huggingface.co/v1",
+    "apiKeyURL": "https://huggingface.co/settings/tokens",
+    "envVar": "HF_TOKEN"
   }
 ]

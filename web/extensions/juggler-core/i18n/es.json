@@ -48,7 +48,7 @@
   "Agent Skills are specialized instruction sets the LLM can load on demand as extra guidance for a particular kind of task, but kept out of the way until needed.": "Las Agent Skills son conjuntos de instrucciones especializadas que el LLM puede cargar cuando las necesita, como guía adicional para un tipo concreto de tarea, y que no estorban hasta entonces.",
   "All conversations": "Todas las conversaciones",
   "All refs": "Todas las refs",
-  "Almost silent: a faint pulse while agents work, and a clear cue for every moment that matters.": "Casi en silencio: un pulso tenue mientras los agentes trabajan y un aviso claro para cada momento importante.",
+  "Sparse: only a faint pulse while agents work, with alerts at full strength.": "Escaso: solo un pulso tenue mientras los agentes trabajan, con avisos a plena intensidad.",
   "Also {upstream}": "También {upstream}",
   "Already at {sha}": "Ya está en {sha}",
   "Already loaded into this conversation": "Ya está cargada en esta conversación",
@@ -591,7 +591,7 @@
   "Lockfile": "Archivo de bloqueo",
   "Looking…": "Buscando…",
   "Loudest on each bus, in dBFS: {peaks}": "Lo más alto en cada bus, en dBFS: {peaks}",
-  "Machine room": "Sala de ordenadores",
+  "Mainframe": "Mainframe",
   "Make \"{name}\" the default for new conversations": "Hacer que «{name}» sea el predeterminado para las conversaciones nuevas",
   "Make it the upstream of {branch}": "Convertirlo en el upstream de {branch}",
   "Make the commits from the marked one to this one a single commit, their messages joined": "Convertir los commits desde el marcado hasta este en uno solo, con sus mensajes unidos",
@@ -1744,5 +1744,7 @@
   "makes no sound in {soundscape}": "no suena en {soundscape}",
   "not played: the soundscape doesn’t list it": "no reproducido: el paisaje sonoro no lo incluye",
   "waits {seconds} s for the sound before it to finish": "espera {seconds} s a que termine el sonido anterior",
-  "{depth, select, 1 {Sub-thread} other {Its sub-thread}}": "{depth, select, 1 {Subhilo} other {Su subhilo}}"
+  "{depth, select, 1 {Sub-thread} other {Its sub-thread}}": "{depth, select, 1 {Subhilo} other {Su subhilo}}",
+  "{slot}: recording": "{slot}: grabación",
+  "{slot}: synthesised stand-in": "{slot}: sustituto sintetizado"
 }

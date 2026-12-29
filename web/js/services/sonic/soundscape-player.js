@@ -67,7 +67,7 @@ const CONTEXT_NAME = 'soundscape';
  * @property {() => { enabled: boolean, soundscape: string, volume: number }} getPrefs - The current prefs.
  * @property {(fn: () => void) => () => void} onPrefs - Hears the prefs change.
  * @property {(stored: string) => import('./soundscapes.js').SoundscapeChoice|null} resolveSoundscape - The soundscape to play for the stored key.
- * @property {(options: import('./activity-feed.js').ActivityFeedOptions) => { stop: () => void }} createFeed - Starts listening to the project's activity.
+ * @property {(listener: import('./activity-feed.js').ActivityListener) => { stop: () => void }} createFeed - Starts listening to the project's activity.
  * @property {Pick<import('./sound-owner.js').SoundOwner, 'isOwner'|'onChange'>} owner - Whether this window is the one heard.
  * @property {Pick<import('./live-mute.js').LiveMute, 'muted'|'onChange'>} mute - Whether the Soundscape Lab has muted the live soundscape.
  * @property {(fn: (ac: AudioContext) => void, name: string) => void} whenAudioRuns - Runs `fn` on the shared context once it runs, however late that is.
@@ -88,7 +88,9 @@ const CONTEXT_NAME = 'soundscape';
  * @typedef {object} SoundscapePlayer
  * @property {() => void} stop - Fade out and stop listening.
  * @property {() => void} refresh - Read the prefs and the installed soundscapes again.
- * @property {(convId: string, detail: string) => boolean} call - Call the user to a conversation in the room; false when the room cannot be heard.
+ * @property {(convId: string, detail: string, desk?: string) => boolean} call - Call the user to a conversation in the
+ *   room, on `desk` (the sub-thread a wait came from) while it is open, else on the conversation's own; false when the
+ *   room cannot be heard.
  */
 
 /**
@@ -320,7 +322,9 @@ export function createSoundscapePlayer(deps = {}) {
     lost = false;
     model = createActivityModel();
     desks.clear();
-    feed = d.createFeed({ onBatch, onLost });
+    // The room hears each batch first, so a desk the batch opens is there for
+    // the alert it brings to call on.
+    feed = d.createFeed({ onBatch, onLost, first: true });
     offRebuilt = d.onContextRebuilt(() => {
       // The old context is gone with everything on it; rebuild on the next one.
       live?.room.dispose();
@@ -395,11 +399,12 @@ export function createSoundscapePlayer(deps = {}) {
       end();
     },
     refresh: sync,
-    call(convId, detail) {
+    call(convId, detail, desk) {
       if (!live || lost || d.mute.muted || live.room.disabled || !desks.has(convId)) return false;
+      const at = desk && desks.has(desk) ? desk : convId;
       const when = audioAt(d.now());
       live.room.advance(when);
-      live.room.apply({ type: 'signal', desk: convId, t: d.now(), kind: 'call', detail }, when);
+      live.room.apply({ type: 'signal', desk: at, t: d.now(), kind: 'call', detail }, when);
       return true;
     },
   };
@@ -438,10 +443,11 @@ export function refreshSoundscapePlayer() {
  * window's, is still being built, was switched off after faults, the
  * connection is down, or the Soundscape Lab has muted it; then the caller
  * chimes instead.
- * @param {string} convId - The conversation; its desk is called.
+ * @param {string} convId - The conversation.
  * @param {string} detail - `question` | `approval` for a wait, how the turn ended for a rest.
+ * @param {string} [desk] - The desk to call on: the sub-thread a wait came from; the conversation's own when omitted or closed.
  * @returns {boolean} Whether the room took the call.
  */
-export function callInSoundscape(convId, detail) {
-  return running?.call(convId, detail) ?? false;
+export function callInSoundscape(convId, detail, desk) {
+  return running?.call(convId, detail, desk) ?? false;
 }

@@ -48,7 +48,7 @@
   "Agent Skills are specialized instruction sets the LLM can load on demand as extra guidance for a particular kind of task, but kept out of the way until needed.": "智能体技能是专门化的指令集，LLM 可按需加载，作为某类任务的额外指导，但在需要之前不会占用位置。",
   "All conversations": "所有对话",
   "All refs": "所有引用",
-  "Almost silent: a faint pulse while agents work, and a clear cue for every moment that matters.": "几乎无声：智能体工作时只有微弱的脉动，每个重要时刻都有清晰的提示音。",
+  "Sparse: only a faint pulse while agents work, with alerts at full strength.": "稀疏：智能体工作时只有微弱的脉动，提醒音依然清晰响亮。",
   "Also {upstream}": "{upstream} 也在此",
   "Already at {sha}": "已在 {sha}",
   "Already loaded into this conversation": "已加载到此对话中",
@@ -591,7 +591,7 @@
   "Lockfile": "锁定文件",
   "Looking…": "正在查找……",
   "Loudest on each bus, in dBFS: {peaks}": "各总线的最大电平（dBFS）：{peaks}",
-  "Machine room": "机房",
+  "Mainframe": "大型机",
   "Make \"{name}\" the default for new conversations": "把“{name}”设为新对话的默认值",
   "Make it the upstream of {branch}": "将其设为 {branch} 的上游",
   "Make the commits from the marked one to this one a single commit, their messages joined": "将从标记的提交到此提交合并为一个提交，并合并它们的信息",
@@ -1744,5 +1744,7 @@
   "makes no sound in {soundscape}": "在 {soundscape} 中无声",
   "not played: the soundscape doesn’t list it": "未播放：声景未声明它",
   "waits {seconds} s for the sound before it to finish": "等待 {seconds} 秒，直到前一个声音结束",
-  "{depth, select, 1 {Sub-thread} other {Its sub-thread}}": "{depth, select, 1 {子线程} other {它的子线程}}"
+  "{depth, select, 1 {Sub-thread} other {Its sub-thread}}": "{depth, select, 1 {子线程} other {它的子线程}}",
+  "{slot}: recording": "{slot}：录音",
+  "{slot}: synthesised stand-in": "{slot}：合成替代音"
 }

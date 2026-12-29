@@ -144,9 +144,18 @@ func TestExtInitSoundscapeProducesDiscoverableSoundscape(t *testing.T) {
 	if strings.Contains(code, "SAMPLES") || strings.Contains(code, " * ") {
 		t.Errorf("starter kept the recording or the comment's margin:\n%s", code)
 	}
+	// A host older than the SDK that brought soundscapes would load the
+	// extension and then have nothing to play it with: the floor must say so.
+	manifest, err := os.ReadFile(filepath.Join(extDir, extManifestFile))
+	if err != nil {
+		t.Fatalf("manifest not written: %v", err)
+	}
+	if !strings.Contains(string(manifest), `"engineApi": "^1.9.0"`) {
+		t.Errorf("the scaffold's engineApi is below the SDK that brought soundscapes (1.9.0):\n%s", manifest)
+	}
 
 	builtinFS := fstest.MapFS{
-		"sdk/version.js": {Data: []byte("export const ENGINE_API_VERSION = '1.0.0';")},
+		"sdk/version.js": {Data: []byte("export const ENGINE_API_VERSION = '1.9.0';")},
 	}
 	api := handlers.NewExtensionsAPI(builtinFS, "", container)
 	rec := httptest.NewRecorder()

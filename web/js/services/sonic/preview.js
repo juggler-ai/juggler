@@ -14,12 +14,24 @@
  * lookahead past the audio clock. If the shared context is discarded mid-play
  * the room is rebuilt on the new one from the model's snapshot, silently, and
  * the script carries on.
+ *
+ * **Who is heard.** While it plays the Preview is this window's audition
+ * (`audition.js`): starting it stops the Soundscape Lab, and the lab starting
+ * stops it. It mutes the live soundscape everywhere (`live-mute.js`), as the
+ * lab does, so a made-up turn is never heard over real ones; and the user
+ * choosing a sound mode or soundscape stops it, as it stops the lab.
+ *
+ * **It always ends.** Audio that cannot be started, a room that fails to
+ * build, or a stop while the recordings load all end it, with `onEnd`, and let
+ * the live soundscape go; nothing that was loading when it stopped is heard.
  * @module services/sonic/preview
  */
 
 import { createActivityModel } from './activity-model.js';
 import { createRoom } from './room.js';
 import { singleTurnScenario } from './scenarios.js';
+import { liveMute } from './live-mute.js';
+import { beginAudition } from './audition.js';
 import { audioSink, onContextRebuilt, runOnContext } from '../../utils/audio-engine.js';
 import { reportFault } from '../../utils/fault-report.js';
 import { loadSamples, needsLoading, NO_SAMPLES } from '../../../sdk/soundscape.js';
@@ -56,6 +68,48 @@ export function previewEvents() {
  * @property {() => void} stop - Fade out and stop.
  */
 
+/**
+ * @typedef {object} PreviewDeps
+ * @property {(fn: (ac: AudioContext) => void, label: string, options: { onGiveUp: () => void }) => void} runOnContext - Runs `fn` on the shared context, or gives up.
+ * @property {(fn: () => void) => () => void} onContextRebuilt - Hears the shared context being replaced.
+ * @property {(ac: AudioContext) => AudioNode} audioSink - Where the room's mix goes.
+ * @property {typeof createRoom} createRoom - Builds a room.
+ * @property {typeof loadSamples} loadSamples - Loads a soundscape's recordings.
+ * @property {() => Pick<import('./live-mute.js').LiveMute, 'hold'|'release'|'onReleaseRequested'>} mute - The live mute.
+ * @property {(fn: () => void, ms: number) => () => void} every - Repeats `fn`; returns its stop.
+ * @property {(fn: () => void, ms: number) => void} later - Runs `fn` once, later.
+ * @property {(source: string, error: unknown) => void} report - Reports a fault.
+ */
+
+/** @type {PreviewDeps} */
+const BROWSER_DEPS = Object.freeze({
+  runOnContext,
+  onContextRebuilt,
+  audioSink: (/** @type {AudioContext} */ ac) => audioSink(ac),
+  createRoom,
+  loadSamples,
+  mute: liveMute,
+  every: (/** @type {() => void} */ fn, /** @type {number} */ ms) => {
+    const id = setInterval(fn, ms);
+    return () => clearInterval(id);
+  },
+  later: (/** @type {() => void} */ fn, /** @type {number} */ ms) => { setTimeout(fn, ms); },
+  report: (/** @type {string} */ source, /** @type {unknown} */ error) => reportFault(source, error),
+});
+
+/** @type {PreviewDeps} */
+let deps = BROWSER_DEPS;
+
+/**
+ * Test seam: stand in for the audio engine, the room and the mute.
+ * @param {Partial<PreviewDeps>} overrides - What to stand in for.
+ * @returns {() => void} Puts the browser's own back.
+ */
+export function setPreviewDepsForTests(overrides) {
+  deps = { ...BROWSER_DEPS, ...overrides };
+  return () => { deps = BROWSER_DEPS; };
+}
+
 /** @type {Playing|null} */
 let current = null;
 
@@ -67,6 +121,7 @@ let current = null;
  */
 export function startPreview({ SoundscapeClass, soundscapeId, volume, onEnd }) {
   stopPreview();
+  const d = deps;
   const events = previewEvents();
   const lastAt = events.at(-1)?.t ?? 0;
   const model = createActivityModel();
@@ -75,8 +130,8 @@ export function startPreview({ SoundscapeClass, soundscapeId, volume, onEnd }) {
   let reached = 0;
   let vol = volume;
   let stopped = false;
-  /** @type {ReturnType<typeof setInterval>|null} */
-  let timer = null;
+  /** @type {(() => void)|null} */
+  let stopTimer = null;
   /** @type {{ ac: AudioContext, room: ReturnType<typeof createRoom>, t0: number }|null} */
   let live = null;
 
@@ -97,24 +152,37 @@ export function startPreview({ SoundscapeClass, soundscapeId, volume, onEnd }) {
       start(ac, NO_SAMPLES);
       return;
     }
-    void loadSamples(SoundscapeClass, ac, { log: ({ error }) => reportFault(`soundscape:${soundscapeId}`, error) }).then((samples) => {
+    d.loadSamples(SoundscapeClass, ac, { log: ({ error }) => d.report(`soundscape:${soundscapeId}`, error) }).then((samples) => {
       if (gen === building && !stopped && !live && ac.state !== 'closed') start(ac, samples);
+    }, (err) => {
+      if (gen !== building || stopped) return;
+      d.report(`soundscape:${soundscapeId}`, err);
+      stop();
     });
   };
 
   /**
-   * Build the room itself, its recordings loaded.
+   * Build the room itself, its recordings loaded. A soundscape that throws
+   * building it ends the preview.
    * @param {AudioContext} ac
    * @param {import('juggler/soundscape').SampleBank} samples
    * @returns {void}
    */
   const start = (ac, samples) => {
-    const room = createRoom({ ctx: ac, soundscape: new SoundscapeClass(), soundscapeId, output: audioSink(ac), seed: 'preview', volume: vol, samples });
+    /** @type {ReturnType<typeof createRoom>} */
+    let room;
+    try {
+      room = d.createRoom({ ctx: ac, soundscape: new SoundscapeClass(), soundscapeId, output: d.audioSink(ac), seed: 'preview', volume: vol, samples });
+    } catch (err) {
+      d.report(`soundscape:${soundscapeId}`, err);
+      stop();
+      return;
+    }
     const t0 = ac.currentTime + 0.15 - reached;
     room.addDesk(PREVIEW_DESK);
     if (reached > 0) room.restore(model.snapshot(), t0 + reached);
     live = { ac, room, t0 };
-    if (!timer) timer = setInterval(pump, PUMP_MS);
+    stopTimer ??= d.every(pump, PUMP_MS);
     pump();
   };
 
@@ -149,27 +217,34 @@ export function startPreview({ SoundscapeClass, soundscapeId, volume, onEnd }) {
     if (reached >= lastAt + TAIL) stop();
   };
 
-  const offRebuilt = onContextRebuilt(() => {
+  /** @returns {void} Audio could not be started: the preview ends rather than show Stop forever. */
+  const giveUp = () => { stop(); };
+
+  const offRebuilt = d.onContextRebuilt(() => {
     // The old context is gone with everything on it; rebuild on the next one.
     live?.room.dispose();
     live = null;
-    runOnContext(build, 'soundscape preview');
+    d.runOnContext(build, 'soundscape preview', { onGiveUp: giveUp });
   });
 
   /**
-   * Fade out, then let everything go. Idempotent.
+   * Fade out, then let everything go, the live soundscape included. Idempotent.
    * @returns {void}
    */
   const stop = () => {
     if (stopped) return;
     stopped = true;
-    if (timer) clearInterval(timer);
-    timer = null;
+    building++;
+    stopTimer?.();
+    stopTimer = null;
     offRebuilt();
+    offReleaseRequested();
+    endAudition();
+    mute.release();
     if (live) {
       const { ac, room } = live;
       room.fadeOut(ac.currentTime, FADE);
-      setTimeout(() => room.dispose(), (FADE + 0.2) * 1000);
+      d.later(() => room.dispose(), (FADE + 0.2) * 1000);
     }
     live = null;
     if (current === playing) current = null;
@@ -185,7 +260,13 @@ export function startPreview({ SoundscapeClass, soundscapeId, volume, onEnd }) {
     stop,
   };
   current = playing;
-  runOnContext(build, 'soundscape preview');
+  // This window's one audition: the lab stops, and stops this when it starts.
+  const endAudition = beginAudition('preview', stop);
+  // A made-up turn is not heard over real ones; a sound choice stops it.
+  const mute = d.mute();
+  mute.hold();
+  const offReleaseRequested = mute.onReleaseRequested(stop);
+  d.runOnContext(build, 'soundscape preview', { onGiveUp: giveUp });
 }
 
 /**

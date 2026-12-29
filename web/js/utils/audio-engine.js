@@ -485,14 +485,21 @@ export function recoverThenSchedule(ac, schedule, rebuild, { retries = RECOVER_R
  * context. No-op (reported) when Web Audio is unavailable.
  * @param {(ac: AudioContext) => void} schedule - Builds and starts the sound on a running context.
  * @param {string} [label] - Prefix for app-log lines (e.g. "playChime").
+ * @param {{ onGiveUp?: () => void }} [options] - `onGiveUp` hears that `schedule` will never run: no Web Audio,
+ *   or a context that could not be got running. Something that shows it is playing (the settings Preview, the
+ *   Soundscape Lab) stops on it rather than wait for a sound that is not coming.
  * @returns {void}
  */
-export function runOnContext(schedule, label = 'audio') {
+export function runOnContext(schedule, label = 'audio', { onGiveUp } = {}) {
   idleParkedCtx = null;
   const ac = getAudioContext();
-  if (!ac) { reportAudio('error', `${label}: Web Audio unavailable — sound dropped`); return; }
+  if (!ac) {
+    reportAudio('error', `${label}: Web Audio unavailable — sound dropped`);
+    onGiveUp?.();
+    return;
+  }
   if (ac.state === 'running') { schedule(ac); return; }
-  recoverThenSchedule(ac, schedule, () => { recreateContext(); return getAudioContext(); }, { label });
+  recoverThenSchedule(ac, schedule, () => { recreateContext(); return getAudioContext(); }, { label, ...(onGiveUp ? { onGiveUp } : {}) });
 }
 
 /** @type {Set<(ac: AudioContext) => void>} Given up on, waiting for the shared context to run. */

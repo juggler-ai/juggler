@@ -48,7 +48,7 @@
   "Agent Skills are specialized instruction sets the LLM can load on demand as extra guidance for a particular kind of task, but kept out of the way until needed.": "エージェントスキルは、特定の種類のタスクのための追加ガイダンスとして LLM が必要に応じて読み込める専用の指示セットです。必要になるまでは読み込まれません。",
   "All conversations": "すべての会話",
   "All refs": "すべての ref",
-  "Almost silent: a faint pulse while agents work, and a clear cue for every moment that matters.": "ほぼ無音。エージェントが作業中はかすかな拍、大事な瞬間にははっきりした合図が鳴ります。",
+  "Sparse: only a faint pulse while agents work, with alerts at full strength.": "まばら。エージェントの作業中はかすかな拍だけで、通知はほかと同じ強さで鳴ります。",
   "Also {upstream}": "{upstream} も同じ",
   "Already at {sha}": "すでに {sha} です",
   "Already loaded into this conversation": "この会話にはすでに読み込まれています",
@@ -591,7 +591,7 @@
   "Lockfile": "ロックファイル",
   "Looking…": "検索中…",
   "Loudest on each bus, in dBFS: {peaks}": "各バスの最大レベル（dBFS）: {peaks}",
-  "Machine room": "マシンルーム",
+  "Mainframe": "メインフレーム",
   "Make \"{name}\" the default for new conversations": "「{name}」を新しい会話のデフォルトにする",
   "Make it the upstream of {branch}": "{branch} のアップストリームにする",
   "Make the commits from the marked one to this one a single commit, their messages joined": "マークしたコミットからこのコミットまでを、メッセージをつなげて 1 つのコミットにする",
@@ -1744,5 +1744,7 @@
   "makes no sound in {soundscape}": "{soundscape} では無音",
   "not played: the soundscape doesn’t list it": "未再生: サウンドスケープが宣言していない",
   "waits {seconds} s for the sound before it to finish": "前の音が終わるまで {seconds} 秒待つ",
-  "{depth, select, 1 {Sub-thread} other {Its sub-thread}}": "{depth, select, 1 {サブスレッド} other {その下のサブスレッド}}"
+  "{depth, select, 1 {Sub-thread} other {Its sub-thread}}": "{depth, select, 1 {サブスレッド} other {その下のサブスレッド}}",
+  "{slot}: recording": "{slot}: 録音",
+  "{slot}: synthesised stand-in": "{slot}: 合成の代替音"
 }

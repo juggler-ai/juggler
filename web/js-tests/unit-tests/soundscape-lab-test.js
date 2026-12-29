@@ -137,14 +137,19 @@ function labRig(SoundscapeClass, liveMute, deps = {}) {
   const mute = liveMute ?? counting;
   /** @type {string[]} */
   const reports = [];
+  /**
+   * @param {() => void} fn
+   * @returns {() => void} Its cancel.
+   */
+  const later = (fn) => { laters.push(fn); return () => { const i = laters.indexOf(fn); if (i >= 0) laters.splice(i, 1); }; };
   const lab = createLab({
     runOnContext: (fn) => fn(/** @type {AudioContext} */ (/** @type {unknown} */ (ac))),
     onContextRebuilt: () => () => {},
     audioSink: (c) => c.destination,
-    createRoom: (opts) => createRoom({ ...opts, acquire: () => () => {} }),
+    createRoom: (opts) => createRoom({ ...opts, acquire: () => () => {}, later }),
     loadSamples: async () => ({ get: () => null, has: () => false }),
     every: () => () => {},
-    later: (fn) => { laters.push(fn); return () => { const i = laters.indexOf(fn); if (i >= 0) laters.splice(i, 1); }; },
+    later,
     report: (source) => { reports.push(source); },
     mute,
     wallNow: () => 1234,
@@ -320,7 +325,7 @@ export async function runTests() {
   await run('a scenario plays through the activity model in order on its own desks, calls its wait, and lets its desks go at the end', () => {
     /** @type {Call[]} */
     const calls = [];
-    const { lab } = labRig(recordingSoundscape(calls));
+    const { lab, runLaters } = labRig(recordingSoundscape(calls));
     /** @type {import('../../js/services/sonic/scenarios.js').Scenario} */
     const scenario = {
       id: 'test', name: 'Test', listenFor: '', desks: [{ id: 's1' }], length: 10,
@@ -345,6 +350,9 @@ export async function runTests() {
     const signals = on('signal').map((c) => `${c.args[0]}${typeof c.args[2] === 'string' ? `:${c.args[2]}` : ''}`);
     assert(signals.join(' ') === 'waiting:question call:question answered done', `signals: ${signals.join(' ')}`);
     assert(on('gesture').map((c) => c.args[0]).join(',') === 'start:read', `gestures: ${on('gesture').map((c) => c.args[0])}`);
+    // Its done is let ring out before its desk goes.
+    assert(on('dispose').length === 0, 'the scenario\u2019s desk went before its done had rung');
+    runLaters();
     assert(on('dispose').length === 1, 'the scenario kept its desk after it ended');
     const mine = calls.filter((c) => c.desk === 1 && ['setState', 'gesture', 'signal'].includes(c.fn));
     assert(mine.length === 0 && lab.desks().length === 1 && lab.desks()[0]?.state === 'idle', `the lab's own desk was played: ${mine.map((c) => c.fn)}`);
@@ -569,6 +577,98 @@ export async function runTests() {
     assert(progress.at(-1) === 1, `progress ended at ${progress.at(-1)}`);
     const broken = await checkLabSoundscape(recordingSoundscape([], { throwOn: 'signal' }));
     assert(broken.failures.some((f) => f.startsWith('Threw while checking that every signal sounds: signal broke')), `a throw was not named:\n${broken.failures.join('\n')}`);
+  });
+
+  // The lab must always come to rest: a lab that shows Playing with no room
+  // holds the live soundscape's mute for as long as the window stays open.
+  /** @returns {import('../../js/services/sonic/live-mute.js').LiveMute} A real mute with no other windows. */
+  const loneMute = () => createLiveMute({ locks: null, channel: null, report: () => {} });
+
+  await run('audio that cannot be started stops the lab and gives live sound back', () => {
+    const mute = loneMute();
+    const { lab } = labRig(recordingSoundscape([]), mute, { runOnContext: (_fn, _label, options) => options?.onGiveUp() });
+    lab.state('lab-1', 'edit');
+    assert(!lab.status().playing, 'the lab shows as playing with no audio');
+    assert(!mute.muted, 'the live soundscape stayed muted');
+    lab.dispose();
+  });
+
+  await run('recordings that fail, or a room that throws, stop the lab and give live sound back', async () => {
+    const mute = loneMute();
+    const Recorded = class extends recordingSoundscape([]) {
+      static SAMPLES = { take: 'https://example.invalid/take.webm' };
+    };
+    const failing = labRig(Recorded, mute, { loadSamples: () => Promise.reject(new Error('the disk is gone')) });
+    failing.lab.state('lab-1', 'edit');
+    await settle();
+    assert(!failing.lab.status().playing && !mute.muted, `after a failed load: playing=${failing.lab.status().playing}, muted=${mute.muted}`);
+    failing.lab.dispose();
+    const throwing = labRig(recordingSoundscape([]), mute, { createRoom: () => { throw new Error('no analyser'); } });
+    throwing.lab.state('lab-1', 'edit');
+    assert(!throwing.lab.status().playing && !mute.muted, `after a room threw: playing=${throwing.lab.status().playing}, muted=${mute.muted}`);
+    assert(throwing.lab.status().faults.some((/** @type {LabFault} */ f) => f.call === 'createRoom'), 'the failed build was not shown');
+    throwing.lab.dispose();
+  });
+
+  await run('a soundscape chosen while another loads is the one built', async () => {
+    /** @type {Call[]} */
+    const first = [];
+    /** @type {Call[]} */
+    const second = [];
+    const First = class extends recordingSoundscape(first) {
+      static SAMPLES = { take: 'https://example.invalid/first.webm' };
+    };
+    const Second = class extends recordingSoundscape(second) {
+      static SAMPLES = { take: 'https://example.invalid/second.webm' };
+    };
+    /** @type {{ cls: unknown, resolve: (bank: import('juggler/soundscape').SampleBank) => void }[]} */
+    const loads = [];
+    const { lab } = labRig(First, undefined, {
+      loadSamples: (cls) => new Promise((resolve) => { loads.push({ cls, resolve }); }),
+    });
+    lab.state('lab-1', 'edit');
+    assert(loads.length === 1 && loads[0]?.cls === First, 'the first soundscape did not start loading');
+    lab.setSoundscape({ key: 'test/second', name: 'Second', SoundscapeClass: Second });
+    assert(loads.some((l) => l.cls === Second), 'switching while one loaded never loaded the new choice');
+    for (const l of loads.splice(0)) l.resolve({ get: () => null, has: () => false });
+    await settle();
+    assert(callsTo(first, 'restore').length === 0 && callsTo(first, 'setState').length === 0, 'the soundscape switched away from was built');
+    assert(callsTo(second, 'restore').length > 0 || callsTo(second, 'setState').length > 0, 'the new choice was never built');
+    assert(lab.status().playing, 'the lab stopped');
+    lab.dispose();
+  });
+
+  await run('the lab says which recordings play and which fall back to their stand-in, and why', async () => {
+    const Recorded = class extends recordingSoundscape([]) {
+      static SAMPLES = { stream: 'https://example.invalid/stream.webm', knock: 'https://example.invalid/knock.webm' };
+    };
+    const { lab } = labRig(Recorded, undefined, {
+      loadSamples: async (_cls, _ac, options) => {
+        options?.log?.({ slot: 'knock', url: 'https://example.invalid/knock.webm', error: new Error('HTTP 404') });
+        return { get: () => null, has: (/** @type {string} */ slot) => slot === 'stream' };
+      },
+    });
+    lab.state('lab-1', 'edit');
+    await settle();
+    const heard = lab.status().recordings.map((/** @type {{slot: string, loaded: boolean}} */ r) => `${r.slot}=${r.loaded ? 'recording' : 'stand-in'}`).join(' ');
+    assert(heard === 'stream=recording knock=stand-in', `recordings: ${heard || '(none shown)'}`);
+    assert(lab.status().faults.some((/** @type {LabFault} */ f) => f.call?.includes('knock') && f.message === 'HTTP 404'), 'the failed file was not shown as a fault');
+    lab.dispose();
+  });
+
+  await run('a soundscape whose extension goes away stops playing, and the lab forgets it', () => {
+    /** @type {Call[]} */
+    const calls = [];
+    const mute = loneMute();
+    const { lab, runLaters } = labRig(recordingSoundscape(calls), mute);
+    lab.state('lab-1', 'edit');
+    assert(lab.status().playing && mute.muted, 'precondition: playing');
+    lab.refresh([]);
+    assert(!lab.status().playing && lab.status().soundscape === null, `after the extension went: playing=${lab.status().playing}, soundscape=${lab.status().soundscape?.key}`);
+    assert(!mute.muted, 'the live soundscape stayed muted');
+    runLaters();
+    assert(callsTo(calls, 'disposeEnsemble').length === 1, 'the gone soundscape was never let go');
+    lab.dispose();
   });
 
   return { passed, failed, errors };

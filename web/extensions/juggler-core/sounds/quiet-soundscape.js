@@ -360,7 +360,8 @@ export default class QuietSoundscape extends Soundscape {
     id: 'quiet',
     name: 'Quiet',
     version: '1.0.0',
-    description: 'Almost silent: a faint pulse while agents work, and a clear cue for every moment that matters.',
+    // Its work sound is sparse; its alerts are not quieter than any other's.
+    description: 'Sparse: only a faint pulse while agents work, with alerts at full strength.',
     author: 'Juggler Team',
     gestures: ['start:*', 'end:run'],
   };

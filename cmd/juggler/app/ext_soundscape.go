@@ -72,6 +72,11 @@ func starterSoundscape(sdk fs.FS, id, name string) (string, error) {
 	return strings.Replace(code, kitExampleManifest, "id: "+jsString(id)+", name: "+jsString(name), 1), nil
 }
 
+// soundscapeEngineAPI is the SDK floor a soundscape extension asks for: the
+// version that brought `provides.soundscapes`. A lower one loads on a host that
+// has nothing to play it with.
+const soundscapeEngineAPI = "^1.9.0"
+
 // scaffoldSoundscapeExtension returns the relative-path → content map for a
 // new extension named base that provides one soundscape, and nothing else.
 func scaffoldSoundscapeExtension(base string) (map[string]string, error) {
@@ -85,13 +90,13 @@ func scaffoldSoundscapeExtension(base string) (map[string]string, error) {
   "name": %q,
   "version": "0.1.0",
   "author": "you",
-  "engineApi": "^1.0.0",
+  "engineApi": %q,
   "permissions": [],
   "provides": {
     "soundscapes": ["sounds/*-soundscape.js"]
   }
 }
-`, "@local/"+base, base)
+`, "@local/"+base, base, soundscapeEngineAPI)
 
 	readme := fmt.Sprintf("# %[1]s\n\nA Juggler soundscape: what agents sound like while they work.\n\n"+
 		"## Hear it\n\n"+
@@ -104,9 +109,10 @@ func scaffoldSoundscapeExtension(base string) (map[string]string, error) {
 		"With the `juggler` command:\n\n"+
 		"```bash\njuggler ext link ./%[1]s\n```\n\n"+
 		"Without it (the macOS app does not put `juggler` on your PATH), move or copy\n"+
-		"this folder into `~/.juggler/extensions/` (on Windows,\n"+
-		"`%%USERPROFILE%%\\.juggler\\extensions\\`). A running Juggler picks it up at\n"+
-		"once, and reloads it whenever a file in it changes.\n\n"+
+		"this folder into your extensions folder: `~/.juggler/extensions/` on macOS,\n"+
+		"`%%USERPROFILE%%\\.juggler\\extensions\\` on Windows, `~/.config/juggler/extensions/`\n"+
+		"on Linux. A running Juggler picks it up at once, and reloads it whenever one\n"+
+		"of its code files changes.\n\n"+
 		"## Make it yours\n\n"+
 		"`sounds/%[2]s-soundscape.js` is the kit's starter: a soft tick while an agent\n"+
 		"works, a bell when one needs you. Its `MANIFEST` names it; `createEnsemble`\n"+
@@ -114,7 +120,10 @@ func scaffoldSoundscapeExtension(base string) (map[string]string, error) {
 		"whose levels, key and manners keep it as loud as, and in tune with, every\n"+
 		"other soundscape. To use a recording, put the file beside the module and\n"+
 		"name it in `static SAMPLES`; `sampleOr` plays it, or the synthesised\n"+
-		"stand-in until it loads.\n\n"+
+		"stand-in until it loads, or if it never does; the lab's status line says\n"+
+		"which slots play a recording and which their stand-in. Replacing an audio\n"+
+		"file reloads nothing by itself: press **Reload extensions** in the extension\n"+
+		"catalog (or save the module) and the lab plays the new take.\n\n"+
 		"**Check** in the lab's Build tab runs the rules every soundscape keeps (never\n"+
 		"silent while an agent works, quiet while it waits, a call that stops, every bus\n"+
 		"within its limit) and lists what breaks them in plain words, as the host's own\n"+

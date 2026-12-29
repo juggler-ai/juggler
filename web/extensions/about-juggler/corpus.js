@@ -102,8 +102,8 @@ work is left alone.
 The header's bell (Sounds) chooses what this computer plays: **No sound** (alerts show on
 screen only), **Chimes** (a chime when an agent needs you or finishes) or **Soundscape**
 (hear your agents working as ambient sound, with a call when one needs you), listing each
-soundscape to pick. Built in: Engine room, Machine room, Orrery, Quiet and Zen
-garden. Settings → Notifications sets the same choice, the soundscape, volume and chime,
+soundscape to pick. Built in: Engine room, Mainframe, Orrery, Quiet (a sparse work
+sound, its alerts as clear as any) and Zen garden. Settings → Notifications sets the same choice, the soundscape, volume and chime,
 plays the Sounds to know, and opens the Soundscape Lab. One window plays at a time.
 Soundscapes are extensions (see Writing an extension).
 

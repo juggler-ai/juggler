@@ -22,7 +22,20 @@
  * their spacing. Time never runs backwards, as the model needs.
  *
  * A desk is a conversation (its root thread) or a sub-thread while its run is
- * live; its id is {@link deskId}.
+ * live; its id is {@link deskId}. The server opens no desk for a root: the root
+ * is the conversation, and its picture leaves out a root at rest. So the feed
+ * opens a conversation's root desk the first time it hears anything of the
+ * conversation, before that event, and closes it only with `conv.end`; every
+ * listener sees the root's `desk.start`, and a sub-thread's desk always opens
+ * under a root already open.
+ *
+ * **Joining.** The window has one feed (`listenToActivity`). A listener that
+ * joins a feed already running is given a picture of its own: the feed reads
+ * it while the others go on hearing live frames, then hands the newcomer that
+ * picture as a silent reset, any desk the others have open besides, and the
+ * frames heard since that the picture does not cover. The listeners already in
+ * step hear no reset, so nothing they were about to hear is folded into a
+ * picture and lost, and nothing they heard is heard again.
  * @module services/sonic/activity-feed
  */
 
@@ -46,6 +59,7 @@ import { reportFault } from '../../utils/fault-report.js';
  * @property {boolean} reset - A whole new picture: forget every desk, then take these up.
  * @property {boolean} silent - Take these up without playing them (a reset or a seed).
  * @property {FeedEvent[]} events - In time order.
+ * @property {number} [rev] - A live batch's place in the server's sequence, which a newcomer's picture may already cover.
  */
 
 /**
@@ -119,9 +133,27 @@ function translate(d, t) {
 }
 
 /**
+ * @typedef {object} ActivityFeed
+ * @property {() => void} stop - Stop listening.
+ * @property {() => void} resync - Read the picture again: every listener is handed a reset.
+ * @property {(deliver: (batches: FeedBatch[], rev: number) => void) => void} join - Read a picture for one
+ *   newcomer without disturbing the live stream: `deliver` is handed, in one call, a silent reset and the
+ *   batches heard since that it does not cover, and the rev the picture was taken at. From then on the
+ *   newcomer hears `onBatch`, but for live batches that rev already covers (frames still on their way when
+ *   the picture was read). Dropped, and never delivered, when the feed resyncs, is cut off or stops first:
+ *   the reset after that reaches every listener.
+ */
+
+/**
+ * @typedef {object} Join
+ * @property {(batches: FeedBatch[], rev: number) => void} deliver - Where its catch-up goes.
+ * @property {{ rev: number, batch: FeedBatch }[]} heard - Live batches handed on while its picture was read.
+ */
+
+/**
  * Listen to the project's activity until `stop` is called.
  * @param {ActivityFeedOptions} options - Where batches go, and the fakes a test passes.
- * @returns {{ stop: () => void, resync: () => void }} The feed, which `resync` has read the picture again.
+ * @returns {ActivityFeed} The feed.
  */
 export function createActivityFeed(options) {
   const {
@@ -143,8 +175,11 @@ export function createActivityFeed(options) {
   let lastT = -Infinity;
   /** @type {ActivityFrame[]} */
   let kept = [];
-  /** @type {Map<string, Set<string>>} Open desks by conversation, in opening order. */
+  /** @typedef {Map<string, Map<string, string|null>>} OpenDesks Open desks by conversation, in opening order, to the desk each opened under. */
+  /** @type {OpenDesks} */
   const desks = new Map();
+  /** @type {Set<Join>} Newcomers whose picture is being read. */
+  const joins = new Set();
 
   /**
    * @param {number} t - A local time.
@@ -159,32 +194,39 @@ export function createActivityFeed(options) {
    * Turn deltas into events at the given local times, tracking desks.
    * @param {ActivityDelta[]} deltas - The deltas.
    * @param {(d: ActivityDelta) => number} timeOf - Each one's local time.
+   * @param {OpenDesks} [tracked] - The desks to track: the feed's own, unless a newcomer's picture.
    * @returns {FeedEvent[]} The events.
    */
-  const eventsOf = (deltas, timeOf) => {
+  const eventsOf = (deltas, timeOf, tracked = desks) => {
     /** @type {FeedEvent[]} */
     const out = [];
     for (const d of deltas) {
       const t = timeOf(d);
       if (d.e === 'conv.end') {
-        const open = desks.get(d.conv);
-        desks.delete(d.conv);
-        for (const desk of [...(open ?? [])].reverse()) out.push({ t, desk, e: 'desk.end', conv: d.conv });
+        const open = tracked.get(d.conv);
+        tracked.delete(d.conv);
+        for (const desk of [...(open?.keys() ?? [])].reverse()) out.push({ t, desk, e: 'desk.end', conv: d.conv });
         continue;
       }
       const found = translate(d, t);
       if (!found) continue;
+      let open = tracked.get(d.conv);
+      if (!open) tracked.set(d.conv, (open = new Map()));
+      // The root is the conversation and gets no thread.start: anything heard
+      // of the conversation opens it, first, for conv.end to close.
+      if (!open.has(d.conv)) {
+        open.set(d.conv, null);
+        out.push({ t, desk: d.conv, e: 'desk.start', conv: d.conv, parent: null });
+      }
       /** @type {FeedEvent} */
       const ev = { ...found, conv: d.conv };
-      let open = desks.get(d.conv);
-      if (!open) desks.set(d.conv, (open = new Set()));
-      // The root is the conversation: it gets no thread.start, so anything
-      // heard of the conversation opens it, for conv.end to close.
-      if (!d.thread) open.add(d.conv);
       if (ev.e === 'desk.start') {
-        open.add(ev.desk);
+        if (ev.desk === d.conv) continue;
+        open.set(ev.desk, ev.parent);
       } else if (ev.e === 'desk.end') {
-        desks.get(d.conv)?.delete(ev.desk);
+        // The root closes only with its conversation.
+        if (ev.desk === d.conv) continue;
+        open.delete(ev.desk);
       }
       out.push(ev);
     }
@@ -200,7 +242,10 @@ export function createActivityFeed(options) {
     const anchor = Math.max(...frame.events.map((d) => d.t));
     const events = eventsOf(frame.events, (d) => forward(local - (anchor - d.t) / 1000));
     rev = frame.rev;
-    onBatch({ reset: false, silent: !!frame.seed, events });
+    /** @type {FeedBatch} */
+    const batch = { reset: false, silent: !!frame.seed, events, rev: frame.rev };
+    for (const j of joins) j.heard.push({ rev: frame.rev, batch });
+    onBatch(batch);
   };
 
   /**
@@ -222,17 +267,30 @@ export function createActivityFeed(options) {
   };
 
   /**
+   * A picture as the events of a silent reset: desks first, then the facts
+   * about them oldest first, at local times no later than `local`.
+   * @param {ActivityFrame} snap - The picture.
+   * @param {number} local - The local time it is taken as of.
+   * @param {OpenDesks} tracked - The desks it opens.
+   * @returns {{ opened: FeedEvent[], facts: FeedEvent[] }} Its events.
+   */
+  const pictureOf = (snap, local, tracked) => {
+    const serverNow = snap.now ?? Math.max(0, ...snap.events.map((d) => d.t));
+    const events = eventsOf(snap.events, (d) => Math.min(local, local - (serverNow - d.t) / 1000), tracked);
+    return {
+      opened: events.filter((ev) => ev.e === 'desk.start'),
+      facts: events.filter((ev) => ev.e !== 'desk.start').sort((a, b) => a.t - b.t),
+    };
+  };
+
+  /**
    * Take up a read picture, then the frames kept past it.
    * @param {ActivityFrame} snap - The picture.
    */
   const took = (snap) => {
     const local = now();
-    const serverNow = snap.now ?? Math.max(0, ...snap.events.map((d) => d.t));
     desks.clear();
-    const events = eventsOf(snap.events, (d) => Math.min(local, local - (serverNow - d.t) / 1000));
-    // Desks first, then the facts about them oldest first.
-    const opened = events.filter((ev) => ev.e === 'desk.start');
-    const facts = events.filter((ev) => ev.e !== 'desk.start').sort((a, b) => a.t - b.t);
+    const { opened, facts } = pictureOf(snap, local, desks);
     for (const ev of facts) forward(ev.t);
     forward(local);
     epoch = snap.epoch;
@@ -247,6 +305,35 @@ export function createActivityFeed(options) {
     }
   };
 
+  /**
+   * Hand a newcomer its picture and the batches heard since that it does not
+   * cover. A desk the feed has open that the picture leaves out (a root at
+   * rest) is opened for it too, so it knows every desk the others do. The
+   * picture's times run up to the first of those batches, so time never runs
+   * backwards for it.
+   * @param {Join} j - The newcomer.
+   * @param {ActivityFrame} snap - Its picture.
+   */
+  const joined = (j, snap) => {
+    const since = j.heard.filter((h) => h.rev > snap.rev).map((h) => h.batch);
+    const first = since.find((b) => b.events.length)?.events[0]?.t;
+    const local = first ?? (Number.isFinite(lastT) ? lastT : now());
+    /** @type {OpenDesks} */
+    const tracked = new Map();
+    const { opened, facts } = pictureOf(snap, local, tracked);
+    /** @type {FeedEvent[]} */
+    const also = [];
+    for (const [conv, open] of desks) {
+      for (const [desk, parent] of open) {
+        if (!tracked.get(conv)?.has(desk)) also.push({ t: local, desk, e: 'desk.start', conv, parent });
+      }
+    }
+    j.deliver([{ reset: true, silent: true, events: [...opened, ...also, ...facts] }, ...since], snap.rev);
+  };
+
+  /** @returns {Promise<ActivityFrame>} The project's standing activity, read from the server. */
+  const read = () => (options.fetchSnapshot ?? (() => /** @type {Promise<ActivityFrame>} */ (api.getActivity())))();
+
   /** Read the picture again, keeping frames meanwhile. */
   const resync = () => {
     if (stopped) return;
@@ -254,7 +341,8 @@ export function createActivityFeed(options) {
     syncing = true;
     cutOff = false;
     kept = [];
-    const read = options.fetchSnapshot ?? (() => /** @type {Promise<ActivityFrame>} */ (api.getActivity()));
+    // The reset this ends in reaches every listener, newcomers included.
+    joins.clear();
     read().then((snap) => {
       if (stopped || mine !== gen) return;
       took(snap);
@@ -262,6 +350,33 @@ export function createActivityFeed(options) {
       if (stopped || mine !== gen) return;
       console.warn('[Soundscapes] Could not read the activity picture:', err);
       schedule(() => { if (!stopped && mine === gen) resync(); }, RETRY_MS);
+    });
+  };
+
+  /**
+   * Read a picture for one newcomer while the stream goes on. While the
+   * feed is itself reading one, or cut off, there is nothing to do: the reset
+   * that ends that reaches every listener.
+   * @param {(batches: FeedBatch[], rev: number) => void} deliver - Where its catch-up goes.
+   */
+  const join = (deliver) => {
+    if (stopped || syncing || cutOff) return;
+    /** @type {Join} */
+    const j = { deliver, heard: [] };
+    joins.add(j);
+    read().then((snap) => {
+      if (stopped || !joins.delete(j)) return;
+      if (snap.epoch !== epoch) {
+        // A picture from a restarted server: everyone reads it again.
+        resync();
+        return;
+      }
+      joined(j, snap);
+    }, (err) => {
+      if (stopped || !joins.delete(j)) return;
+      console.warn('[Soundscapes] Could not read the activity picture:', err);
+      // Read again for everyone rather than leave one listener out.
+      schedule(() => { if (!stopped) resync(); }, RETRY_MS);
     });
   };
 
@@ -273,6 +388,7 @@ export function createActivityFeed(options) {
     cutOff = true;
     gen++;
     kept = [];
+    joins.clear();
     onLost?.();
   });
   resync();
@@ -281,10 +397,12 @@ export function createActivityFeed(options) {
     stop() {
       if (stopped) return;
       stopped = true;
+      joins.clear();
       unsubscribe();
       offClose();
     },
     resync,
+    join,
   };
 }
 
@@ -292,12 +410,21 @@ export function createActivityFeed(options) {
  * @typedef {object} ActivityListener
  * @property {(batch: FeedBatch) => void} onBatch - Handed each batch.
  * @property {() => void} [onLost] - Told the connection went.
+ * @property {boolean} [first] - Hears each batch before the listeners without it: the live soundscape,
+ *   whose desks the alerts call on in the same batch.
+ */
+
+/**
+ * @typedef {object} Member
+ * @property {ActivityListener} listener - The listener.
+ * @property {boolean} ready - Whether it has had its picture and hears live batches.
+ * @property {number} from - The rev its picture covers: a live batch at or before it is not news to it.
  */
 
 /**
  * @typedef {object} SharedFeed
- * @property {{ stop: () => void, resync: () => void }} feed - The one feed.
- * @property {Set<ActivityListener>} listeners - Who hears it.
+ * @property {Pick<ActivityFeed, 'stop'|'resync'> & Partial<Pick<ActivityFeed, 'join'>>} feed - The one feed.
+ * @property {Member[]} members - Who hears it, in the order they hear each batch.
  */
 
 /** @type {SharedFeed|null} The window's one feed, while anyone listens. */
@@ -306,40 +433,69 @@ let shared = null;
 /**
  * Listen to the project's activity on the window's one feed, which opens with
  * the first listener and closes with the last. A listener arriving at a feed
- * already open has the picture read again, so it starts from a reset like the
- * first one did; the others take that reset up as they take up any.
+ * already open is read a picture of its own (`join`), so it starts from a reset
+ * like the first one did, while the others hear the stream go on undisturbed.
+ * Until then it hears nothing but a reset everyone is handed.
  * @param {ActivityListener} listener - Where batches go.
- * @param {(options: ActivityFeedOptions) => { stop: () => void, resync: () => void }} [create] - Opens the feed; {@link createActivityFeed} unless a test fakes it.
+ * @param {(options: ActivityFeedOptions) => SharedFeed['feed']} [create] - Opens the feed; {@link createActivityFeed} unless a test fakes it.
  * @returns {() => void} Stops listening.
  */
 export function listenToActivity(listener, create = createActivityFeed) {
+  /** @type {Member} */
+  const member = { listener, ready: false, from: -1 };
+  /**
+   * Hand one listener something, its fault its own: one that throws must not
+   * keep a batch from the others.
+   * @param {() => void} fn
+   */
+  const safely = (fn) => {
+    try {
+      fn();
+    } catch (err) {
+      reportFault('activity-listener', err);
+    }
+  };
   if (shared) {
-    shared.listeners.add(listener);
-    shared.feed.resync();
+    const { feed, members } = shared;
+    if (listener.first) members.unshift(member);
+    else members.push(member);
+    if (feed.join) {
+      feed.join((batches, rev) => {
+        if (!members.includes(member) || member.ready) return;
+        member.ready = true;
+        member.from = rev;
+        for (const batch of batches) safely(() => listener.onBatch(batch));
+      });
+    } else {
+      feed.resync();
+    }
   } else {
-    /** @type {Set<ActivityListener>} */
-    const listeners = new Set([listener]);
-    // Each listener's fault is its own: one that throws must not keep a batch
-    // from the others.
-    /** @param {(l: ActivityListener) => void} fn */
-    const each = (fn) => {
-      for (const l of [...listeners]) {
-        try {
-          fn(l);
-        } catch (err) {
-          reportFault('activity-listener', err);
-        }
-      }
-    };
+    /** @type {Member[]} */
+    const members = [member];
     const feed = create({
-      onBatch: (batch) => each((l) => l.onBatch(batch)),
-      onLost: () => each((l) => l.onLost?.()),
+      onBatch: (batch) => {
+        for (const m of [...members]) {
+          if (batch.reset) {
+            m.ready = true;
+            m.from = -1;
+          } else if (!m.ready || (batch.rev !== undefined && batch.rev <= m.from)) {
+            continue;
+          }
+          safely(() => m.listener.onBatch(batch));
+        }
+      },
+      onLost: () => {
+        for (const m of [...members]) safely(() => m.listener.onLost?.());
+      },
     });
-    shared = { feed, listeners };
+    shared = { feed, members };
   }
   const mine = shared;
   return () => {
-    if (!mine.listeners.delete(listener) || mine.listeners.size > 0) return;
+    const at = mine.members.indexOf(member);
+    if (at < 0) return;
+    mine.members.splice(at, 1);
+    if (mine.members.length > 0) return;
     mine.feed.stop();
     if (shared === mine) shared = null;
   };

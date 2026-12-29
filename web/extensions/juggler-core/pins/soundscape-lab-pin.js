@@ -198,6 +198,10 @@ injectStylesOnce('soundscape-lab-pin-styles', `
   color: var(--accent-green-strong);
 }
 
+.soundscape-lab__pill--warn {
+  color: var(--warning);
+}
+
 .soundscape-lab__banner {
   display: flex;
   flex-wrap: wrap;
@@ -1948,6 +1952,12 @@ function mountLab(root, pinContext) {
     if (status.reloadedAt !== null) {
       const time = new Date(status.reloadedAt).toLocaleTimeString();
       statusLine.append(createElement('span', 'soundscape-lab__pill soundscape-lab__pill--ok', t('Reloaded {time} ✓', { time })));
+    }
+    // Which take is heard: each recording the soundscape names, or its stand-in.
+    for (const r of status.recordings) {
+      statusLine.append(r.loaded
+        ? createElement('span', 'soundscape-lab__pill soundscape-lab__pill--ok', t('{slot}: recording', { slot: r.slot }))
+        : createElement('span', 'soundscape-lab__pill soundscape-lab__pill--warn', t('{slot}: synthesised stand-in', { slot: r.slot })));
     }
     if (status.faults.length > 0) {
       const show = createElement('button', 'btn btn-xs btn-danger-quiet',

@@ -7,7 +7,8 @@ import Soundscape from 'juggler/soundscape';
 import { createMachineRoomEnsemble } from './machine-room/ensemble.js';
 
 /**
- * Machine room: a 1960s–70s computer room. Its air conditioning and fans,
+ * Mainframe (id `machine-room`, which a stored choice keeps using): a
+ * 1960s–70s computer room. Its air conditioning and fans,
  * and the machines' hum, are the bed (`machine-room/ensemble.js`), thinning to
  * the fans alone while anyone waits; each conversation is a computer with
  * its own front panel, tape drive, relays and teleprinter, whose work is its
@@ -23,7 +24,7 @@ import { createMachineRoomEnsemble } from './machine-room/ensemble.js';
 export default class MachineRoomSoundscape extends Soundscape {
   static MANIFEST = {
     id: 'machine-room',
-    name: 'Machine room',
+    name: 'Mainframe',
     version: '1.0.0',
     description: 'A computer room of tape drives, disk seeks and teleprinters; a terminal bell calls you.',
     author: 'Juggler Team',

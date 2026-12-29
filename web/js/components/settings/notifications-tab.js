@@ -22,7 +22,7 @@ import {
 } from '../../utils/attention-prefs.js';
 import { chimePatterns, chimeSounds } from '../../utils/chime-synth.js';
 import { unlockAudio } from '../../utils/audio-engine.js';
-import { availableSoundscapes, resolveSoundscape } from '../../services/sonic/soundscapes.js';
+import { availableSoundscapes, onSoundscapesChanged, resolveSoundscape } from '../../services/sonic/soundscapes.js';
 import { startPreview, stopPreview, setPreviewVolume, isPreviewing } from '../../services/sonic/preview.js';
 import { labPort } from '../../services/sonic/lab-port.js';
 import { liveMute } from '../../services/sonic/live-mute.js';
@@ -107,6 +107,12 @@ export function buildToggleRow(name, description, checked, onChange) {
  * (conversations-tab.js). All values are read synchronously from the prefs
  * cache, so it renders eagerly with no server fetch, and keeps its controls in
  * sync with the header bell via ATTENTION_PREFS_EVENT.
+ *
+ * The ambient Preview plays only while you are here to hear it: leaving the
+ * tab, closing Settings, choosing No sound (here, from the bell or in another
+ * window) or opening the Soundscape Lab stops it. An extension reload redraws
+ * the tab, so the soundscape menu lists what is installed now, and stops a
+ * Preview that may be playing a class that has just been replaced.
  */
 export class NotificationsTab {
   /**
@@ -119,6 +125,8 @@ export class NotificationsTab {
     this._onAttentionPrefs = null;
     /** @type {(() => void)|null} @private - Detaches `_onAttentionPrefs`; null while it is not listening. */
     this._attentionPrefsOff = null;
+    /** @type {(() => void)|null} @private - Detaches the extension-reload listener; null while it is not listening. */
+    this._reloadOff = null;
   }
 
   /** Eager render into the tab's section (called from the shell's render()). */
@@ -126,20 +134,37 @@ export class NotificationsTab {
     this.renderNotificationsForm();
   }
 
-  /** Listen for prefs changed elsewhere, once a render has drawn the controls. Idempotent. */
+  /** Listen for prefs changed elsewhere, once a render has drawn the controls, and for extension reloads. Idempotent. */
   connect() {
     const handler = this._onAttentionPrefs;
-    if (!handler || this._attentionPrefsOff) return;
-    window.addEventListener(ATTENTION_PREFS_EVENT, handler);
-    this._attentionPrefsOff = () => window.removeEventListener(ATTENTION_PREFS_EVENT, handler);
+    if (handler && !this._attentionPrefsOff) {
+      window.addEventListener(ATTENTION_PREFS_EVENT, handler);
+      this._attentionPrefsOff = () => window.removeEventListener(ATTENTION_PREFS_EVENT, handler);
+    }
+    this._reloadOff ??= onSoundscapesChanged(() => {
+      stopPreview();
+      this.renderNotificationsForm();
+    });
+  }
+
+  /** The tab was left: its Preview stops. */
+  hide() {
+    stopPreview();
+  }
+
+  /** Settings closed: its Preview stops. */
+  close() {
+    stopPreview();
   }
 
   /**
-   * Element disconnected: drop the prefs listeners and stop a playing ambient
+   * Element disconnected: drop the listeners and stop a playing ambient
    * preview. connect() takes the listeners again.
    */
   dispose() {
     this._unlisten();
+    this._reloadOff?.();
+    this._reloadOff = null;
     stopPreview();
   }
 
@@ -177,8 +202,10 @@ export class NotificationsTab {
       value: prefs.soundMode,
     });
     modeRow.select.addEventListener('change', () => {
-      // Choosing what to hear wins over the Soundscape Lab's mute, in any window.
+      // Choosing what to hear wins over an audition (the Preview, the
+      // Soundscape Lab) and its mute, in any window.
       liveMute().requestRelease();
+      stopPreview();
       setSoundMode(/** @type {import('../../utils/attention-prefs.js').SoundMode} */ (modeRow.select.value));
     });
     container.appendChild(modeRow.row);
@@ -212,6 +239,8 @@ export class NotificationsTab {
     this._unlisten();
     this._onAttentionPrefs = () => {
       const p = getAttentionPrefs();
+      // No sound, chosen anywhere, silences the Preview too.
+      if (p.soundMode === 'off') stopPreview();
       modeRow.select.value = p.soundMode;
       notifyRow.input.checked = p.notify;
       chimeRow.controls.pattern.setValue(p.chime.pattern);
@@ -246,17 +275,31 @@ export class NotificationsTab {
     const desc = document.createElement('div');
     desc.className = 'provider-description';
     desc.textContent = t('Quiet music that follows what your agents are doing, with a call when one needs you. Preview plays a short made-up turn.');
+    // The chosen soundscape in its own words: what its work sounds like, and
+    // that a sparse one (Quiet) keeps its alerts at full strength.
+    const about = document.createElement('div');
+    about.className = 'provider-description soundscape-about';
+    /** @param {import('../../services/sonic/soundscapes.js').SoundscapeChoice|null} choice */
+    const describe = (choice) => {
+      const description = choice?.SoundscapeClass.MANIFEST?.description;
+      about.textContent = description ? translator(choice.extensionId ?? '@juggler/core')(description) : '';
+      about.hidden = !description;
+    };
+    describe(chosen);
     info.appendChild(name);
     info.appendChild(desc);
+    info.appendChild(about);
 
     const ctrl = document.createElement('div');
     ctrl.className = 'provider-control chime-controls';
     const menus = document.createElement('div');
     menus.className = 'chime-menus';
     const soundscapeMenu = this._buildChimeSelect(t('Soundscape'), soundscapes.map((s) => ({ id: s.key, name: s.name })), chosen?.key ?? '', (v) => {
+      // Asked before the release below, which stops a Preview along with the lab.
+      const previewing = isPreviewing();
       liveMute().requestRelease();
       setSoundscapePrefs({ key: v });
-      if (isPreviewing()) play();
+      if (previewing) play();
     });
     soundscapeMenu.select.disabled = soundscapes.length === 0;
     menus.appendChild(soundscapeMenu.el);
@@ -272,7 +315,7 @@ export class NotificationsTab {
 
     const previewBtn = document.createElement('button');
     previewBtn.type = 'button';
-    previewBtn.className = 'btn btn-sm btn-primary chime-preview-btn';
+    previewBtn.className = 'btn btn-sm btn-primary chime-preview-btn soundscape-preview-btn';
     previewBtn.disabled = soundscapes.length === 0;
     const label = () => { previewBtn.textContent = isPreviewing() ? t('Stop') : t('Preview'); };
     // Play the chosen soundscape from the start.
@@ -315,7 +358,9 @@ export class NotificationsTab {
 
     return {
       sync: (p) => {
-        soundscapeMenu.setValue(resolveSoundscape(p.soundscape.key, availableSoundscapes())?.key ?? '');
+        const now = resolveSoundscape(p.soundscape.key, availableSoundscapes());
+        soundscapeMenu.setValue(now?.key ?? '');
+        describe(now);
         volume.setValue(p.soundscape.volume);
       },
     };

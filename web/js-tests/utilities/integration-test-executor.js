@@ -406,6 +406,7 @@ import { runTests as runSonicRoomTests } from '../unit-tests/sonic-room-test.js'
 import { runTests as runSonicPreviewTests } from '../unit-tests/sonic-preview-test.js';
 import { runTests as runSonicActivityFeedTests } from '../unit-tests/sonic-activity-feed-test.js';
 import { runTests as runSoundscapePlayerTests } from '../unit-tests/soundscape-player-test.js';
+import { runTests as runSonicLiveCuesTests } from '../unit-tests/sonic-live-cues-test.js';
 import { runTests as runSonicSamplesTests } from '../unit-tests/sonic-samples-test.js';
 import { runTests as runSoundscapeKitTests } from '../unit-tests/soundscape-kit-test.js';
 import { runTests as runSoundscapeConformanceTests } from '../unit-tests/soundscape-conformance-test.js';
@@ -1111,6 +1112,7 @@ const UNIT_TEST_SUITES = [
   { name: 'unit:sonic-preview', run: runSonicPreviewTests },
   { name: 'unit:sonic-activity-feed', run: runSonicActivityFeedTests },
   { name: 'unit:soundscape-player', run: runSoundscapePlayerTests },
+  { name: 'unit:sonic-live-cues', run: runSonicLiveCuesTests },
   { name: 'unit:sonic-samples', run: runSonicSamplesTests },
   { name: 'unit:soundscape-kit', run: runSoundscapeKitTests },
   { name: 'unit:soundscape-conformance', run: runSoundscapeConformanceTests },

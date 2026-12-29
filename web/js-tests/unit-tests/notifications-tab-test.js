@@ -14,12 +14,21 @@
  * Each toggle's checkbox is tied to its switch by an id that does not depend on
  * the label's language: two rows must never share one, however their names
  * translate.
+ *
+ * The ambient Preview plays only while Settings is there to hear it: in the
+ * real panel, leaving the tab or closing Settings stops it, and so does No
+ * sound chosen anywhere. A Preview left playing after Settings closed is a
+ * made-up turn heard over real work with no button to stop it.
  * @module unit-tests/notifications-tab-test
  */
 
 import { assert } from '../utilities/test-helpers.js';
+import Soundscape from '../../sdk/soundscape.js';
 import { NotificationsTab, buildToggleRow } from '../../js/components/settings/notifications-tab.js';
 import { getAttentionPrefs, saveAttentionPrefs } from '../../js/utils/attention-prefs.js';
+import { provideSoundscapes, soundscapesChanged } from '../../js/services/sonic/soundscapes.js';
+import { isPreviewing, setPreviewDepsForTests, stopPreview } from '../../js/services/sonic/preview.js';
+import '../../js/components/settings-panel.js';
 import { fetchJson } from '../../js/services/http.js';
 import { apiUrl } from '../../js/utils/api-url.js';
 import {
@@ -162,6 +171,70 @@ export async function runTests(_ctx) {
     } finally {
       tab.dispose();
       host.remove();
+      saveAttentionPrefs({ soundMode: savedMode });
+    }
+  });
+
+  await run('in the real panel, leaving the tab, closing Settings or choosing No sound stops the Preview', async () => {
+    class Silent extends Soundscape {
+      static MANIFEST = { id: 'silent', name: 'Silent', version: '1.0.0', description: 'Plays nothing' };
+
+      /** @returns {import('juggler/soundscape').SoundEnsemble} Nothing. */
+      createEnsemble() {
+        const nothing = () => {};
+        return {
+          createPerformer: () => ({ setState: nothing, gesture: nothing, signal: nothing, setLevels: nothing, restore: nothing, dispose: nothing }),
+          advance: nothing, roomChanged: nothing, dispose: nothing,
+        };
+      }
+    }
+    const savedMode = getAttentionPrefs().soundMode;
+    saveAttentionPrefs({ soundMode: 'chimes' });
+    const wasSource = provideSoundscapes(() => [{ key: 'test/silent', name: 'Silent', SoundscapeClass: Silent }]);
+    // The audio never starts, so the Preview stays on Stop with nothing heard.
+    const mute = { hold() {}, release() {}, onReleaseRequested: () => () => {} };
+    const restoreDeps = setPreviewDepsForTests({ runOnContext: () => {}, mute: () => mute });
+    const panel = /** @type {any} */ (document.createElement('settings-panel'));
+    document.body.appendChild(panel);
+    try {
+      panel.switchTab('notifications');
+      const button = () => /** @type {HTMLButtonElement|null} */ (panel.querySelector('.soundscape-preview-btn'));
+      const play = () => {
+        const b = button();
+        if (!b) throw new Error('the tab has no soundscape Preview button');
+        b.click();
+        assert(isPreviewing() && b.textContent === 'Stop', `Preview did not start (${b.textContent})`);
+      };
+
+      play();
+      panel.switchTab('appearance');
+      assert(!isPreviewing(), 'leaving the Notifications tab left the Preview playing');
+      assert(button()?.textContent === 'Preview', `the button still says ${button()?.textContent}`);
+
+      panel.switchTab('notifications');
+      play();
+      panel.close();
+      assert(!isPreviewing(), 'closing Settings left the Preview playing');
+
+      panel.switchTab('notifications');
+      play();
+      saveAttentionPrefs({ soundMode: 'off' });
+      assert(!isPreviewing(), 'No sound, chosen elsewhere, left the Preview playing');
+
+      // An extension disabled: its soundscape leaves the menu, and a Preview of it stops.
+      provideSoundscapes(() => [{ key: 'test/other', name: 'Other', SoundscapeClass: Silent }]);
+      play();
+      // What app.js does on REGISTRIES_RELOADED.
+      soundscapesChanged();
+      assert(!isPreviewing(), 'an extension reload left a Preview of a replaced class playing');
+      const menu = /** @type {HTMLSelectElement|null} */ (panel.querySelector('#notifications-form select.chime-select[aria-label="Soundscape"]'));
+      const keys = Array.from(menu?.options ?? []).map((o) => o.value).join(',');
+      assert(keys === 'test/other', `after the reload the soundscape menu lists ${keys || '(nothing)'}`);
+    } finally {
+      stopPreview();
+      panel.remove();
+      restoreDeps();
+      provideSoundscapes(wasSource);
       saveAttentionPrefs({ soundMode: savedMode });
     }
   });

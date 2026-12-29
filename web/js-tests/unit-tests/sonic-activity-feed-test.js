@@ -177,8 +177,11 @@ export async function runTests() {
       { e: 'some.future.event' },
     ]));
     const evs = /** @type {Record<string, unknown>[]} */ (r.batches[1]?.events ?? []);
-    assert(evs.length === 12, `${evs.length} events: ${describe(r.batches[1])}`);
-    const [start, phase, s1, e1, , e2, , e3, wait, retry, turn, end] = evs;
+    assert(evs.length === 13, `${evs.length} events: ${describe(r.batches[1])}`);
+    const [root, start, phase, s1, e1, , e2, , e3, wait, retry, turn, end] = evs;
+    // The worker sends no thread.start for a root: the feed opens it on the
+    // conversation's first event, ahead of the sub-thread opened under it.
+    assert(root?.e === 'desk.start' && root.desk === 'c1' && root.parent === null && root.conv === 'c1', `root desk: ${JSON.stringify(root)}`);
     assert(start?.e === 'desk.start' && start.desk === 'c1/t2' && start.parent === 'c1' && start.conv === 'c1', `child desk: ${JSON.stringify(start)}`);
     assert(phase?.v === 'preparing', `phase tools became ${phase?.v}`);
     assert(s1?.cat === 'search' && s1.sig === 's' && s1.id === 'a', `tool.start: ${JSON.stringify(s1)}`);
@@ -189,9 +192,11 @@ export async function runTests() {
     assert(retry?.backoff === 5, `retry: ${JSON.stringify(retry)}`);
     assert(turn?.result === 'done', `turn: ${JSON.stringify(turn)}`);
     assert(end?.e === 'desk.end' && end.desk === 'c1/t2', `thread.end: ${JSON.stringify(end)}`);
-    const root = r.batches[1]?.events.find((ev) => ev.e === 'desk.start' && ev.desk === 'c1');
-    assert(!root, 'a root desk was started without its thread.start');
+    const roots = (r.batches[1]?.events ?? []).filter((ev) => ev.e === 'desk.start' && ev.desk === 'c1');
+    assert(roots.length === 1, `the root desk was opened ${roots.length} times`);
     assert(evs.every((ev) => ev.conv === 'c1'), 'every event must name its conversation');
+    r.push(frame('e1', 2, [{ e: 'thread.end' }, { e: 'phase', v: 'idle' }]));
+    assert(!(r.batches[2]?.events ?? []).some((ev) => ev.e === 'desk.end'), 'the root desk closed before its conversation did');
     r.stop();
   });
 
@@ -246,7 +251,8 @@ export async function runTests() {
     r.fetches[2]?.resolve(frame('e2', 1, [], { now: SERVER_NOW }));
     await settle();
     r.push(frame('e2', 2, [{ e: 'phase', v: 'streaming' }]));
-    assert(describe(r.batches.at(-1)) === 'c1:phase=streaming', `after the epoch: ${describe(r.batches.at(-1))}`);
+    // The new picture was empty, so the conversation's next word opens its root again.
+    assert(describe(r.batches.at(-1)) === 'c1:desk.start c1:phase=streaming', `after the epoch: ${describe(r.batches.at(-1))}`);
     r.resync();
     assert(r.fetches.length === 4, 'a reconnect did not refetch');
     r.stop();

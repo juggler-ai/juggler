@@ -54,7 +54,7 @@ import { openSettings } from './services/settings-launcher.js';
 import { COMMANDS_SETTINGS_TAB } from './services/command-manager-entry.js';
 import { startSetupWizard, ONBOARDING_DISMISSED_PREF } from './components/onboarding/setup-wizard.js';
 import { getUserPref, setUserPref, notifyPrefChanged } from './services/prefs.js';
-import { provideSoundscapes, soundscapeKey } from './services/sonic/soundscapes.js';
+import { provideSoundscapes, soundscapeKey, soundscapesChanged } from './services/sonic/soundscapes.js';
 import { startSoundscapePlayer, refreshSoundscapePlayer } from './services/sonic/soundscape-player.js';
 import { hearOnce } from './services/sonic/lab.js';
 import { registerLabPort } from './services/sonic/lab-port.js';
@@ -1349,6 +1349,8 @@ provideSoundscapes(() => soundscapeRegistry.getAll().map(({ id, class: Soundscap
 // author's edit), which replaces the room.
 void whenRegistriesReady().then(refreshSoundscapePlayer);
 document.addEventListener(REGISTRIES_RELOADED, refreshSoundscapePlayer);
+// Settings' soundscape menu lists what is installed now.
+document.addEventListener(REGISTRIES_RELOADED, soundscapesChanged);
 // Settings' Sounds to know and its way to the Soundscape Lab.
 registerLabPort({
   hearOnce,

@@ -273,7 +273,7 @@ let stopListening = null;
 let owner = null;
 /** Plays the chime. */
 let chime = playChime;
-/** @type {(convId: string, detail: string) => boolean} Calls in the soundscape room; false when it cannot be heard. */
+/** @type {(convId: string, detail: string, desk?: string) => boolean} Calls in the soundscape room; false when it cannot be heard. */
 let callRoom = callInSoundscape;
 
 /**
@@ -346,15 +346,17 @@ function isLookingAt(convId) {
  * attention while unwatched.
  * @param {string} convId
  * @param {string} detail - What it needs: `question` | `approval` for a wait, how the turn ended for a rest.
+ * @param {string} desk - Where in it: the desk the wait came from, or the conversation's own.
  * @private
  */
-function raiseAttention(convId, detail) {
+function raiseAttention(convId, detail, desk) {
   const prefs = getAttentionPrefs();
   // One window of the project is heard (services/sonic/sound-owner.js); every
   // window shows the rest. In Soundscape mode the alert is a call in the room,
-  // and the chime stands in when the room cannot be heard.
+  // on the desk that needs the user, and the chime stands in when the room
+  // cannot be heard.
   if (prefs.soundMode !== 'off' && owner?.chimes) {
-    if (prefs.soundMode !== 'soundscape' || !callRoom(convId, detail)) chime(prefs.chime);
+    if (prefs.soundMode !== 'soundscape' || !callRoom(convId, detail, desk)) chime(prefs.chime);
   }
   // Flag the conversation; whether its tab shows the flash is the `tabHighlight`
   // pref, applied inside.
@@ -401,7 +403,7 @@ function noteBusy(convId, busy) {
  * @param {Edge} edge - Which edges it reached.
  * @private
  */
-function onEdge(convId, { awaiting, turn, detail }) {
+function onEdge(convId, { awaiting, turn, detail, desk }) {
   edgesByConversation.set(convId, (edgesByConversation.get(convId) || 0) + 1);
   // The turn that sent the user elsewhere has come to rest: that edge is excused
   // (an approval edge is not), and the excuse is spent by it.
@@ -423,7 +425,7 @@ function onEdge(convId, { awaiting, turn, detail }) {
     clearFlash(convId);
     return;
   }
-  if (!excused) raiseAttention(convId, detail);
+  if (!excused) raiseAttention(convId, detail, desk);
 }
 
 /**
@@ -431,6 +433,7 @@ function onEdge(convId, { awaiting, turn, detail }) {
  * @property {boolean} awaiting - A call began waiting on the user.
  * @property {boolean} turn - The root turn came to rest.
  * @property {string} detail - What the user is wanted for: the waiting call's kind, else how the turn ended.
+ * @property {string} desk - The desk the waiting call is on, else the conversation's own.
  */
 
 /**
@@ -445,7 +448,7 @@ function onActivityBatch(batch) {
   const edges = new Map();
   const edgeOf = (/** @type {string} */ convId) => {
     let edge = edges.get(convId);
-    if (!edge) edges.set(convId, (edge = { awaiting: false, turn: false, detail: '' }));
+    if (!edge) edges.set(convId, (edge = { awaiting: false, turn: false, detail: '', desk: convId }));
     return edge;
   };
   for (const ev of batch.events) {
@@ -455,7 +458,7 @@ function onActivityBatch(batch) {
     switch (ev.e) {
       case 'waiting': {
         const { waits } = activityOf(convId);
-        if (waits.size === 0 && !batch.silent) Object.assign(edgeOf(convId), { awaiting: true, detail: ev.kind });
+        if (waits.size === 0 && !batch.silent) Object.assign(edgeOf(convId), { awaiting: true, detail: ev.kind, desk: ev.desk });
         waits.add(ev.id);
         break;
       }
@@ -585,7 +588,7 @@ function armAudioOnFirstGesture() {
  * @property {(listener: import('../services/sonic/activity-feed.js').ActivityListener) => () => void} [listen] - Listens to the project's activity; the window's one feed unless a test fakes it.
  * @property {{ readonly chimes: boolean }} [owner] - Whether this window's alerts are heard; the window's sound owner unless a test fakes it.
  * @property {(params?: Partial<import('./chime-synth.js').ChimeParams>) => void} [chime] - Plays the chime; the real one unless a test fakes it.
- * @property {(convId: string, detail: string) => boolean} [call] - Calls the user to a conversation in the soundscape room; false when there is no room to hear it. The window's soundscape player unless a test fakes it.
+ * @property {(convId: string, detail: string, desk?: string) => boolean} [call] - Calls the user to a conversation in the soundscape room, on the desk that needs them; false when there is no room to hear it. The window's soundscape player unless a test fakes it.
  */
 
 /**

@@ -43,6 +43,14 @@
  * ({@link Lab.setMuting}). Stopping, or {@link Lab.dispose}, lets it go, and
  * the user choosing a sound mode or soundscape anywhere stops the lab
  * (`requestRelease` in `live-mute.js`): their choice is to hear live sound.
+ * It is this window's one audition while it plays (`audition.js`), so the
+ * settings Preview stops when it starts, and it stops when the Preview does.
+ *
+ * **It always comes to rest.** Audio that cannot be started, recordings that
+ * fail, or a room that throws as it is built stop the lab (and let the live
+ * soundscape go) rather than leave it playing nothing. A soundscape chosen
+ * while another is loading is built when that load is dropped; one whose
+ * extension is disabled or removed stops the lab, and the choice goes with it.
  *
  * **Faults** a soundscape throws are kept for the lab to show, as well as
  * reported as usual; after the room's fault limit the room switches the
@@ -54,6 +62,7 @@ import { createActivityModel } from './activity-model.js';
 import { createRoom, declares } from './room.js';
 import { nextScenarioEvent } from './scenarios.js';
 import { liveMute } from './live-mute.js';
+import { beginAudition, endAudition } from './audition.js';
 import { availableSoundscapes, sameSoundscape } from './soundscapes.js';
 import { REGISTRIES_RELOADED } from '../../registries/reload-registries.js';
 import { audioSink, onContextRebuilt, runOnContext } from '../../utils/audio-engine.js';
@@ -141,6 +150,8 @@ const TAPS = Object.freeze(['texture', 'gesture', 'signal', 'bed', 'mix']);
  * @property {LabFault[]} faults - Faults since the soundscape was last chosen, reloaded or restarted.
  * @property {number|null} reloadedAt - Wall-clock ms of the last reload that replaced the class.
  * @property {boolean} muting - Whether the lab mutes the live soundscape while it plays.
+ * @property {{ slot: string, loaded: boolean }[]} recordings - Each recording the soundscape names (`SAMPLES`) and whether
+ *   the room playing has it, or plays its synthesised stand-in; empty before a room is built, or with none named.
  */
 
 /**
@@ -171,7 +182,8 @@ const TAPS = Object.freeze(['texture', 'gesture', 'signal', 'bed', 'mix']);
 
 /**
  * @typedef {object} LabDeps
- * @property {(fn: (ac: AudioContext) => void, label: string) => void} runOnContext - Runs `fn` on the shared context, waking it.
+ * @property {(fn: (ac: AudioContext) => void, label: string, options: { onGiveUp: () => void }) => void} runOnContext - Runs `fn` on the shared
+ *   context, waking it, or says it gave up.
  * @property {(fn: () => void) => () => void} onContextRebuilt - Hears the shared context being replaced.
  * @property {(ac: AudioContext) => AudioNode} audioSink - Where the room's mix goes.
  * @property {(options: import('./room.js').RoomOptions) => import('./room.js').Room} createRoom - Builds a room.
@@ -456,6 +468,8 @@ export function createLab(deps = {}) {
   let muting = true;
   /** @type {LabFault[]} */
   let faults = [];
+  /** @type {LabStatus['recordings']} */
+  let recordings = [];
   /** @type {number|null} */
   let reloadedAt = null;
   /** @type {LabTraceEntry[]} */
@@ -470,6 +484,8 @@ export function createLab(deps = {}) {
   const changeFns = new Set();
   /** @type {(() => void)|null} */
   let stopPump = null;
+  /** @type {(() => void)|null} Says the lab's audition has ended. */
+  let endMine = null;
   let disposed = false;
 
   const changed = () => {
@@ -524,10 +540,24 @@ export function createLab(deps = {}) {
     waiting.push(fn);
     if (playing) return;
     playing = true;
+    // The window's one audition: the settings Preview stops before the mute is taken.
+    endMine = beginAudition('lab', () => lab.stop());
     if (muting) d.mute.hold();
     stopPump = d.every(pump, PUMP_MS);
-    d.runOnContext(build, 'soundscape lab');
+    wake();
     changed();
+  };
+
+  /** Build on the shared context once it runs; stop if it never will. */
+  const wake = () => {
+    const gen = building;
+    d.runOnContext(build, 'soundscape lab', {
+      onGiveUp: () => {
+        if (!playing || live || gen !== building) return;
+        trace({ cls: 'fault', kind: 'audio', detail: 'audio could not be started', from: 'lab' });
+        lab.stop();
+      },
+    });
   };
 
   /**
@@ -542,10 +572,20 @@ export function createLab(deps = {}) {
       start(ac, wanted, NO_SAMPLES);
       return;
     }
-    void d.loadSamples(wanted.SoundscapeClass, ac, {
-      log: ({ error }) => d.report(`soundscape:${wanted.key}`, error),
+    d.loadSamples(wanted.SoundscapeClass, ac, {
+      // A file that did not load is shown, so an author knows which take they hear.
+      log: ({ slot, url, error }) => {
+        if (gen !== building) return;
+        noteFault(`soundscape:${wanted.key}`, error, { call: slot === 'prepare' ? 'prepare' : `recording "${slot}" (${url})` });
+        d.report(`soundscape:${wanted.key}`, error);
+      },
     }).then((samples) => {
       if (gen === building && playing && !live && ac.state !== 'closed' && choice && sameSoundscape(choice, wanted)) start(ac, wanted, samples);
+    }, (err) => {
+      if (gen !== building || !playing) return;
+      noteFault(`soundscape:${wanted.key}`, err, { call: 'loadSamples' });
+      d.report(`soundscape:${wanted.key}`, err);
+      lab.stop();
     });
   };
 
@@ -574,20 +614,33 @@ export function createLab(deps = {}) {
       a.fftSize = METER_WINDOW;
       return [tap, a];
     })));
-    const room = d.createRoom({
-      ctx: ac, soundscape, soundscapeId: wanted.key, output: d.audioSink(ac), seed: 'lab', volume, samples, taps: meters,
-      onLog: (entry) => {
-        const e = /** @type {Record<string, unknown>} */ (entry);
-        const from = e.from === 'soundscape' ? 'soundscape' : 'room';
-        trace(/** @type {any} */ ({ ...e, cls: typeof e.cls === 'string' ? e.cls : 'log', from }));
-      },
-      report: (source, error, detail) => {
-        noteFault(source, error, detail);
-        d.report(source, error, detail);
-      },
-    });
+    /** @type {import('./room.js').Room} */
+    let room;
+    try {
+      room = d.createRoom({
+        ctx: ac, soundscape, soundscapeId: wanted.key, output: d.audioSink(ac), seed: 'lab', volume, samples, taps: meters,
+        onLog: (entry) => {
+          const e = /** @type {Record<string, unknown>} */ (entry);
+          const from = e.from === 'soundscape' ? 'soundscape' : 'room';
+          trace(/** @type {any} */ ({ ...e, cls: typeof e.cls === 'string' ? e.cls : 'log', from }));
+        },
+        report: (source, error, detail) => {
+          noteFault(source, error, detail);
+          d.report(source, error, detail);
+        },
+      });
+    } catch (err) {
+      noteFault(`soundscape:${wanted.key}`, err, { call: 'createRoom' });
+      d.report(`soundscape:${wanted.key}`, err);
+      lab.stop();
+      return;
+    }
     const l = { ac, room, key: wanted.key, SoundscapeClass: wanted.SoundscapeClass, meters };
     live = l;
+    recordings = Object.keys(wanted.SoundscapeClass.SAMPLES ?? {}).map((slot) => ({ slot, loaded: samples.has(slot) }));
+    for (const r of recordings) {
+      trace({ t: ac.currentTime, cls: 'recording', kind: r.slot, detail: r.loaded ? 'recording' : 'synthesised stand-in', from: 'lab' });
+    }
     for (const desk of desks.values()) room.addDesk(desk.id, deskOptions(desk));
     room.arrange([]);
     const when = nextWhen(l);
@@ -706,15 +759,24 @@ export function createLab(deps = {}) {
     d.later(() => l.room.dispose(), (seconds + 0.2) * 1000);
   };
 
-  /** Replace the room with one on the current soundscape, keeping every desk's state. */
+  /**
+   * Replace the room with one on the current soundscape, keeping every desk's
+   * state. With a room still being built for the soundscape before, that build
+   * is dropped and one for this soundscape starts.
+   */
   const rebuild = () => {
     const was = live;
-    if (!was) return;
+    if (!was) {
+      if (!playing) return;
+      building++;
+      wake();
+      return;
+    }
     live = null;
     building++;
     fade(was, 0.15);
     const ac = was.ac;
-    if (ac.state === 'closed') d.runOnContext(build, 'soundscape lab');
+    if (ac.state === 'closed') wake();
     else build(ac);
   };
 
@@ -845,7 +907,7 @@ export function createLab(deps = {}) {
   /** @type {Lab} */
   const lab = {
     status() {
-      return { soundscape: choice, playing, disabled: !!live?.room.disabled, faults, reloadedAt, muting };
+      return { soundscape: choice, playing, disabled: !!live?.room.disabled, faults, reloadedAt, muting, recordings };
     },
 
     desks() {
@@ -865,6 +927,7 @@ export function createLab(deps = {}) {
       if (choice && sameSoundscape(next, choice)) return;
       choice = next;
       faults = [];
+      recordings = [];
       reloadedAt = null;
       rebuild();
       changed();
@@ -874,9 +937,20 @@ export function createLab(deps = {}) {
       if (!choice) return;
       const key = choice.key;
       const next = available.find((c) => c.key === key);
-      if (!next || sameSoundscape(next, choice)) return;
+      if (!next) {
+        // Its extension was disabled or removed: nothing of it may go on playing.
+        lab.stop();
+        choice = null;
+        faults = [];
+        recordings = [];
+        reloadedAt = null;
+        changed();
+        return;
+      }
+      if (sameSoundscape(next, choice)) return;
       choice = next;
       faults = [];
+      recordings = [];
       reloadedAt = d.wallNow();
       rebuild();
       changed();
@@ -1041,6 +1115,8 @@ export function createLab(deps = {}) {
       }
       if (playing) {
         playing = false;
+        endMine?.();
+        endMine = null;
         d.mute.release();
       }
       changed();
@@ -1155,7 +1231,7 @@ export function createLab(deps = {}) {
     was.room.dispose();
     lastWhen = 0;
     t0 = null;
-    d.runOnContext(build, 'soundscape lab');
+    wake();
   });
 
   const offReleaseRequested = d.mute.onReleaseRequested?.(() => lab.stop());
@@ -1205,8 +1281,8 @@ export function soundscapeLab() {
 }
 
 /**
- * Say that a pin shows the lab. When the last one goes the lab stops, and so
- * does its mute on the live soundscape. The board remounts a pin in the same task
+ * Say that a pin shows the lab, which stops a settings Preview still playing.
+ * When the last one goes the lab stops, and so does its mute on the live soundscape. The board remounts a pin in the same task
  * it tore it down (an extension reload), so the lab is stopped only if no pin
  * has come back by the next microtask.
  * @returns {() => void} Says the pin has gone.
@@ -1215,6 +1291,8 @@ export function attachLab() {
   attached++;
   if (onceTimer) clearTimeout(onceTimer);
   onceTimer = null;
+  // The lab in view is what is auditioned: a settings Preview still going stops.
+  endAudition('preview');
   let gone = false;
   return () => {
     if (gone) return;

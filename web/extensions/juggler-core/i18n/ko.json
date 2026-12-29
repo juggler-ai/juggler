@@ -48,7 +48,7 @@
   "Agent Skills are specialized instruction sets the LLM can load on demand as extra guidance for a particular kind of task, but kept out of the way until needed.": "에이전트 스킬은 특정 종류의 작업에 대한 추가 지침으로 LLM이 필요할 때 불러올 수 있는 전문 지침 모음이며, 필요할 때까지는 방해되지 않게 보관됩니다.",
   "All conversations": "모든 대화",
   "All refs": "모든 ref",
-  "Almost silent: a faint pulse while agents work, and a clear cue for every moment that matters.": "거의 무음입니다. 에이전트가 작업하는 동안 희미한 박동이, 중요한 순간마다 분명한 신호가 울립니다.",
+  "Sparse: only a faint pulse while agents work, with alerts at full strength.": "드문드문합니다. 에이전트가 작업하는 동안 희미한 박동만 들리고, 알림은 그대로 또렷하게 울립니다.",
   "Also {upstream}": "{upstream}도 같음",
   "Already at {sha}": "이미 {sha}에 있음",
   "Already loaded into this conversation": "이미 이 대화에 로드됨",
@@ -591,7 +591,7 @@
   "Lockfile": "잠금 파일",
   "Looking…": "찾는 중…",
   "Loudest on each bus, in dBFS: {peaks}": "버스별 최대 레벨(dBFS): {peaks}",
-  "Machine room": "머신 룸",
+  "Mainframe": "메인프레임",
   "Make \"{name}\" the default for new conversations": "\"{name}\"을(를) 새 대화의 기본값으로 설정",
   "Make it the upstream of {branch}": "{branch}의 업스트림으로 설정",
   "Make the commits from the marked one to this one a single commit, their messages joined": "표시한 커밋부터 이 커밋까지를 메시지를 합쳐 하나의 커밋으로 만들기",
@@ -1744,5 +1744,7 @@
   "makes no sound in {soundscape}": "{soundscape}에서는 소리 없음",
   "not played: the soundscape doesn’t list it": "재생 안 됨: 사운드스케이프에 선언되지 않음",
   "waits {seconds} s for the sound before it to finish": "앞 소리가 끝날 때까지 {seconds}초 대기",
-  "{depth, select, 1 {Sub-thread} other {Its sub-thread}}": "{depth, select, 1 {하위 스레드} other {그 하위 스레드}}"
+  "{depth, select, 1 {Sub-thread} other {Its sub-thread}}": "{depth, select, 1 {하위 스레드} other {그 하위 스레드}}",
+  "{slot}: recording": "{slot}: 녹음",
+  "{slot}: synthesised stand-in": "{slot}: 합성 대체음"
 }

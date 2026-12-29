@@ -9,6 +9,9 @@ This page is the way to write one: start from the kit's starter, and tune it in
 the **Soundscape Lab**, where every sound is a button. The reference for every
 call is in the [extension guide](extension_guide.md#soundscape--the-voices-of-ambient-activity-sounds).
 
+Not a programmer? You can still make sounds for Juggler: see
+[Send sounds without writing code](#send-sounds-without-writing-code).
+
 ## 1. Start from the starter
 
 With the `juggler` command:
@@ -23,8 +26,15 @@ That makes `rain/` with a manifest that provides one soundscape,
 works, a bell when one needs you) and a README, and links it into Juggler.
 
 **Without the command** (the macOS app does not put `juggler` on your PATH),
-make the folder yourself and put it in `~/.juggler/extensions/` (on Windows,
-`%USERPROFILE%\.juggler\extensions\`). It needs two files:
+make the folder yourself and put it in your extensions folder:
+
+| Platform | Extensions folder |
+|---|---|
+| macOS | `~/.juggler/extensions/` |
+| Windows | `%USERPROFILE%\.juggler\extensions\` |
+| Linux | `~/.config/juggler/extensions/` (`$XDG_CONFIG_HOME/juggler/extensions/` when that is set) |
+
+It needs two files:
 
 - `juggler.extension.json`:
 
@@ -44,9 +54,14 @@ make the folder yourself and put it in `~/.juggler/extensions/` (on Windows,
   `web/sdk/soundscape-kit.js` (it is also in Juggler's source on GitHub), and
   change its `id` and `name`.
 
-A running Juggler picks the folder up at once, and reloads it whenever a file
-in it changes. If it ever misses a change, **Reload extensions** in the
-extension catalog reads every extension from disk again.
+`engineApi` `^1.9.0` is the first SDK with soundscapes; ask for no less, or an
+older Juggler loads the extension with nothing to play it.
+
+A running Juggler picks the folder up at once, and reloads it whenever one of
+its code files (`.js`), its manifest or its translations change. Audio files
+are not watched: see [Recordings](#5-build-it-from-the-kit). If it ever misses
+a change, **Reload extensions** in the extension catalog reads every extension
+from disk again.
 
 ## 2. Open the Soundscape Lab
 
@@ -76,7 +91,10 @@ Lab on Rain". It has two tabs.
     question left waiting) played through the room as they would happen. A
     log under the one playing names each sound it sends, and says when the
     room held one back. **Save as WAV** renders one offline, as the lab plays
-    it, to a file you can share or compare outside the app.
+    it, to a file you can share or compare outside the app. That file is a
+    **reference mix**, at full volume: a recording of what the soundscape did,
+    not the soundscape. Nobody can install it; to share the soundscape itself,
+    share its folder ([step 6](#6-share-it)).
   - **Rules** and **Check.** See [step 4](#4-check-it).
 
 Save `sounds/rain-soundscape.js` and the lab reloads it at once, silently. While
@@ -132,7 +150,18 @@ its mapping from activity to sound:
 **Recordings.** Put the file beside the module, name it in `static SAMPLES`,
 and play it with `sampleOr`, which plays a synthesised stand-in until it loads
 (or if it never does). Use Opus in WebM at 48 kHz: the one compressed format
-every Juggler web view decodes with nothing extra installed.
+every Juggler web view decodes with nothing extra installed (WAV works
+everywhere too, at several times the size: fine for a short loop).
+
+- **Which take you hear.** While the lab plays, its status line names each slot
+  in `SAMPLES` as **recording** or **synthesised stand-in**, and a file that
+  failed to load is listed under its faults with the reason.
+- **Replacing a file.** Saving a new take over an old one reloads nothing by
+  itself: press **Reload extensions** in the extension catalog (or save the
+  module), and the lab plays the new take. Reloading the window is not enough,
+  since the old file may still be cached.
+- **Loops.** Set `loopStart`/`loopEnd` inside the audio rather than at its very
+  ends: no web view promises to trim Opus's start-up padding exactly.
 
 **Your own DSP.** A soundscape that runs an AudioWorklet, or WASM compiled from
 Faust, Rust or C++, loads it in `static async prepare(ctx)`. Every host awaits
@@ -143,6 +172,55 @@ lab, Check and Save as WAV hear exactly what plays live.
 
 A soundscape is an extension: push its folder to a git repository, and anyone
 can install it with `juggler ext add github.com/you/rain`, or drop the folder
-into `~/.juggler/extensions/`. They choose it from the bell menu or
-**Settings → Notifications**. Their choice is stored as
+into their extensions folder ([step 1](#1-start-from-the-starter)). They choose
+it from the bell menu or **Settings → Notifications**. Their choice is stored as
 `<extension id>/<soundscape id>`, so keep both once it is out.
+
+## Send sounds without writing code
+
+The built-in soundscapes synthesise most of what they play, and each names
+**recording slots** a real take can fill: Zen garden's `stream`, `drop`,
+`bamboo-knock` and `rin`, for example (listed in each soundscape's module).
+If you make sounds, you can send takes and a maintainer wires them into the Lab
+and the soundscape; you never touch code.
+
+Send, for each take:
+
+- **The audio:** WAV (any sample rate; 24-bit is welcome), one file per take,
+  named for what it is (`zen-stream-loop.wav`, `question-call-2.wav`).
+- **A note** saying:
+  - which sound it is for: the soundscape and the cue (the names in the Lab's
+    Explore tab, such as *Asking you a question*), or the slot;
+  - for a loop, its loop points in samples, if it is not meant to loop from
+    end to end;
+  - where it came from: recorded by you, synthesised by you, or from a library
+    (name it and its licence);
+  - how you would like to be credited;
+  - that you can let it be redistributed under Apache-2.0, the licence of
+    Juggler's bundled soundscapes, including in Juggler's official builds.
+    Sounds from libraries that forbid redistributing the raw files (most
+    "royalty-free" packs) can't be used.
+
+Zip the files and the note together, and attach the zip to a
+[GitHub issue](https://github.com/juggler-ai/juggler/issues/new) titled
+"Sounds: …" (GitHub does not take `.wav` attachments directly), or post it in
+the [Discord](https://discord.gg/HyqZwKvSMd).
+
+Sending sounds this way is not a code contribution. If you would rather open a
+pull request that adds the files or changes a soundscape yourself, that is
+contributing to the repository, and it follows
+[CONTRIBUTING.md](../CONTRIBUTING.md#licensing-and-contributor-agreements)
+(a one-time contributor licence agreement and a sign-off on each commit).
+
+Two places to start:
+
+1. **A question and an approval that cut through a busy room without
+   startling.** Two short calls (under two seconds each), clearly different
+   from each other: a question that sounds open and unresolved, an approval
+   that sounds like a knock. They must be heard over six agents working, at a
+   level that would not make you jump in a quiet room. Listen to the Lab's
+   *Call in a busy room* first.
+2. **Water and bamboo for Zen garden.** A seamless stream loop (ten to thirty
+   seconds, no audible seam or obvious repeat, gentle enough to sit under work
+   for an hour), and three or four bamboo knocks (a shishi-odoshi's hollow
+   *tock*), each a little different, for a finished turn.

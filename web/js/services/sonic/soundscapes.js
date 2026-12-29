@@ -67,10 +67,12 @@ let soundscapeSource = () => [];
  * opens on the sessions page, which has no import map for the registry's
  * `juggler/*` imports; there no soundscape is offered.
  * @param {() => SoundscapeChoice[]} source - Lists the soundscapes that can play.
- * @returns {void}
+ * @returns {() => SoundscapeChoice[]} The source it replaces, for a test to put back.
  */
 export function provideSoundscapes(source) {
+  const was = soundscapeSource;
   soundscapeSource = source;
+  return was;
 }
 
 /**
@@ -79,4 +81,28 @@ export function provideSoundscapes(source) {
  */
 export function availableSoundscapes() {
   return soundscapeSource();
+}
+
+/** @type {Set<() => void>} */
+const changeListeners = new Set();
+
+/**
+ * Hear that the soundscapes may have changed: an extension enabled, disabled or
+ * reloaded. Settings redraws its soundscape menu on it.
+ * @param {() => void} fn - Called on each change.
+ * @returns {() => void} Stops listening.
+ */
+export function onSoundscapesChanged(fn) {
+  changeListeners.add(fn);
+  return () => { changeListeners.delete(fn); };
+}
+
+/**
+ * Say the soundscapes may have changed. The app calls it when the registries
+ * reload; this module does not listen for that itself, for the reason
+ * {@link provideSoundscapes} gives.
+ * @returns {void}
+ */
+export function soundscapesChanged() {
+  for (const fn of [...changeListeners]) fn();
 }

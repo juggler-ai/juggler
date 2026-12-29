@@ -26,6 +26,11 @@ import { hashSeed, makeRng } from './rng.js';
  *   while anyone works (waiting and stalled are not work).
  * - **Mix.** Per desk a mute, a 4.5 kHz top cap and a pan within ±0.7; then a
  *   limiter and a capped master volume on the sum.
+ * - **Leaving.** A desk that leaves with a signal still to ring (a sub-thread's
+ *   `done`, and its `thread.end` in the same batch) retires rather than going at
+ *   once: it stops counting as a desk, its texture falls silent and it is put to
+ *   rest (so nothing recalls), and its performer is disposed once the signal
+ *   has rung out. Otherwise it goes at once.
  *
  * **Isolation.** Every call into the soundscape is caught. A throw is reported as
  * `soundscape:<id>`; after `faultLimit` of them the room disconnects, reports
@@ -68,6 +73,9 @@ const SIGNAL_SPAN = Object.freeze({ call: 2.2, stalled: 1.2, frustrated: 2, done
 const SIGNAL_DUCK = Object.freeze({
   call: [2.5, 6], stalled: [1.5, 6], frustrated: [2.2, 6], done: [2.5, 6], failed: [3.8, 10],
 });
+
+/** Seconds a signal is let ring past its span (or past its start, for one with none) before a leaving desk goes. */
+const SIGNAL_TAIL = 2.5;
 
 /** States in which a desk is not working. */
 const IDLE_STATES = new Set(['idle', 'waiting', 'stalled']);
@@ -120,6 +128,7 @@ export function placeDesks(ids, order) {
  * @property {(source: string, error: unknown, detail?: object) => void} [report] - Fault reporter.
  * @property {(name: string) => () => void} [acquire] - Takes an audio-engine lease; returns its release.
  * @property {(entry: object) => void} [onLog] - Trace of the room's decisions and the soundscape's log.
+ * @property {(fn: () => void, ms: number) => () => void} [later] - Runs `fn` once, later; returns its cancel. For a leaving desk's tail.
  * @property {import('juggler/soundscape').SampleBank} [samples] - The soundscape's decoded recordings, from `loadSamples` (default: none).
  * @property {Partial<Record<RoomTap, AudioNode>>} [taps] - Where each bus is also sent, unchanged, to be
  *   metered (the Soundscape Lab): every desk's texture, gesture and signal bus and the bed where they
@@ -155,6 +164,8 @@ export function placeDesks(ids, order) {
  * @property {StereoPannerNode} pan - Desk placement.
  * @property {AudioNode[]} nodes - Everything to disconnect when it leaves.
  * @property {number} lastQuietAt - When its last read or search gesture was offered.
+ * @property {number} ringsUntil - Audio time its last signal has rung out by.
+ * @property {(() => void)|null} cancel - Cancels a retiring desk's going.
  */
 
 /** A soundscape's recordings when none were loaded. */
@@ -197,6 +208,10 @@ export function declares(patterns, kind) {
 export function createRoom({
   ctx, soundscape, soundscapeId, output = ctx.destination, seed = 'room', volume = 1, tunables = {},
   report = reportFault, acquire = acquireAudio, onLog, samples = NO_RECORDINGS, taps = {},
+  later = (fn, ms) => {
+    const id = setTimeout(fn, ms);
+    return () => clearTimeout(id);
+  },
 }) {
   const tun = { ...ROOM_DEFAULTS, ...tunables };
   const manifest = /** @type {typeof import('juggler/soundscape').default} */ (soundscape.constructor).MANIFEST;
@@ -239,6 +254,8 @@ export function createRoom({
 
   /** @type {Map<string, Desk>} */
   const desks = new Map();
+  /** @type {Set<Desk>} Desks that left with a signal still ringing. */
+  const retiring = new Set();
   let working = 0;
   let waiting = 0;
   let lastGestureAt = -Infinity;
@@ -297,7 +314,11 @@ export function createRoom({
   /** Silence the room, disconnect every desk and dispose the ensemble. */
   function teardown() {
     master.disconnect();
-    for (const desk of desks.values()) for (const n of desk.nodes) n.disconnect();
+    for (const desk of [...desks.values(), ...retiring]) {
+      desk.cancel?.();
+      for (const n of desk.nodes) n.disconnect();
+    }
+    retiring.clear();
     try {
       ensemble?.dispose();
     } catch (err) {
@@ -361,7 +382,7 @@ export function createRoom({
     /** @type {Desk} */
     const desk = {
       id, state: 'idle', perf: null, share, duck, mute, pan,
-      nodes: [texture, share, duck, gesture, signal, mute, pan], lastQuietAt: -Infinity,
+      nodes: [texture, share, duck, gesture, signal, mute, pan], lastQuietAt: -Infinity, ringsUntil: -Infinity, cancel: null,
     };
     desks.set(id, desk);
     const deskSeed = seedOf(id);
@@ -491,8 +512,29 @@ export function createRoom({
       if (!desk) return;
       desks.delete(id);
       const perf = desk.perf;
-      guard('dispose', () => perf?.dispose());
-      for (const n of desk.nodes) n.disconnect();
+      /** Dispose its performer and disconnect it. */
+      const go = () => {
+        guard('dispose', () => perf?.dispose());
+        for (const n of desk.nodes) n.disconnect();
+      };
+      if (desk.ringsUntil > when && !disabled) {
+        // Its last signal is still to ring: its work falls silent now, and it
+        // goes once that has rung out.
+        holdParam(desk.share.gain, when);
+        desk.share.gain.setTargetAtTime(0, when, 0.1);
+        if (desk.state !== 'idle') {
+          const prev = desk.state;
+          desk.state = 'idle';
+          guard('setState', () => perf?.setState('idle', when, { prev }));
+        }
+        retiring.add(desk);
+        desk.cancel = later(() => {
+          if (retiring.delete(desk)) go();
+        }, Math.max(0, (desk.ringsUntil - ctx.currentTime) * 1000));
+        log({ t: when, desk: id, cls: 'leave', why: `rings until ${desk.ringsUntil.toFixed(1)}` });
+      } else {
+        go();
+      }
       layout();
       recount(when);
     },
@@ -521,6 +563,7 @@ export function createRoom({
           });
           const duck = SIGNAL_DUCK[out.kind];
           if (duck) duckAll(at, duck[0], duck[1]);
+          desk.ringsUntil = Math.max(desk.ringsUntil, at + (span ?? 0) + SIGNAL_TAIL);
           guard('signal', () => perf?.signal(out.kind, at, out.detail));
           return;
         }
@@ -570,7 +613,7 @@ export function createRoom({
     dispose() {
       if (disabled) return;
       disabled = true;
-      for (const desk of desks.values()) {
+      for (const desk of [...desks.values(), ...retiring]) {
         const perf = desk.perf;
         try {
           perf?.dispose();

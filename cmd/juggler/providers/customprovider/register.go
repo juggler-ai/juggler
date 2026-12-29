@@ -175,6 +175,15 @@ func descriptorFor(accountID string, inst Instance) openaibase.Descriptor {
 	// arbitrary endpoint is unknown.
 	d.APIKeyOptional = true
 	d.AutoDetect = func() bool { return liveBaseURL(accountID) != "" }
+	// Declared reasoning levels decide alone, as a built-in provider's do; left
+	// undeclared, ThinkingSpecFn stays nil so the model list's levels apply.
+	if levels := slices.Clone(inst.ReasoningLevels); len(levels) > 0 {
+		d.ThinkingSpecFn = func(string) openaibase.ThinkingSpec { return openaibase.EffortSpec("", levels...) }
+	}
+	if r := inst.ReasoningReplay; r != nil {
+		replay := openaibase.ReasoningReplay{Field: r.Field, Required: r.Required, Placeholder: r.Placeholder}
+		d.ReasoningReplayFn = func(string) openaibase.ReasoningReplay { return replay }
+	}
 	return d
 }
 

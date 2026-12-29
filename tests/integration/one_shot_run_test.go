@@ -129,6 +129,111 @@ func TestOneShotRunWritesAFileUnattended(t *testing.T) {
 	t.Logf("transaction blob: system prompt %d chars, %d tools", prompt, tools)
 }
 
+// TestOneShotRunTakesTheModelAndEffortItIsGiven: a harness names the model and
+// reasoning effort on the command line, as it does for every other agent, and
+// reads what the run cost from the outcome. The model is a custom endpoint that
+// declares its reasoning levels, which is how a metering proxy or a router is
+// set up; the default model points elsewhere, so a run that ignored --model
+// would send no reasoning_effort and record the wrong provider.
+func TestOneShotRunTakesTheModelAndEffortItIsGiven(t *testing.T) {
+	binary := oneShotBinary(t)
+
+	proj := t.TempDir()
+	var efforts sync.Map
+	gateway := startFakeGateway(t, filepath.Join(proj, oneShotFileName), func(body []byte) {
+		var payload struct {
+			Model           string            `json:"model"`
+			ReasoningEffort string            `json:"reasoning_effort"`
+			Tools           []json.RawMessage `json:"tools"`
+		}
+		if json.Unmarshal(body, &payload) == nil && len(payload.Tools) > 0 {
+			efforts.Store(payload.Model+"|"+payload.ReasoningEffort, true)
+		}
+	})
+	cfgDir := writeOneShotConfig(t, gateway.URL+"/v1")
+	accounts, err := json.Marshal(map[string]any{
+		"version": 1,
+		"accounts": map[string]any{
+			"custom-router": map[string]any{
+				"type": "openai-compatible",
+				"settings": map[string]any{
+					"baseURL":         gateway.URL + "/v1",
+					"reasoningLevels": []string{"low", "high"},
+				},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfgDir, "accounts.json"), accounts, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	atifPath := filepath.Join(t.TempDir(), "trajectory.json")
+	stdout, stderr, code := runOneShot(t, binary, proj, cfgDir, 3*time.Minute,
+		"Create "+oneShotFileName+" in the project containing the word potato.",
+		"--model", "custom-router/"+oneShotModelID, "--thinking", "high", "--atif", atifPath)
+	outcome := decodeOnlyJSONObject(t, stdout, stderr)
+	if code != 0 || outcome.Status != "completed" {
+		t.Fatalf("exited %d, status %q (error %q), want 0 and completed\n%s", code, outcome.Status, outcome.ErrorText, tailLog(stderr))
+	}
+
+	if _, ok := efforts.Load(oneShotModelID + "|high"); !ok {
+		var seen []string
+		efforts.Range(func(k, _ any) bool { seen = append(seen, k.(string)); return true })
+		t.Errorf("no turn reached the gateway as %s at reasoning_effort high; turns seen as model|effort: %v", oneShotModelID, seen)
+	}
+
+	// The gateway reports 1200 prompt and 40 completion tokens per call, and the
+	// run makes at least two: the tool call and the answer after it.
+	u := outcome.Usage
+	if u.LLMCalls < 2 || u.InputTokens < 2400 || u.OutputTokens < 80 {
+		t.Errorf("usage = %+v, want at least 2 calls, 2400 input and 80 output tokens", u)
+	}
+
+	// The trajectory a benchmark harness reads: the write call, at the effort it
+	// was given, with its result observed on the same step.
+	data, err := os.ReadFile(atifPath)
+	if err != nil {
+		t.Fatalf("--atif wrote no trajectory: %v", err)
+	}
+	var traj struct {
+		SchemaVersion string `json:"schema_version"`
+		Agent         struct {
+			Name      string `json:"name"`
+			ModelName string `json:"model_name"`
+		} `json:"agent"`
+		Steps []struct {
+			Source          string `json:"source"`
+			ReasoningEffort string `json:"reasoning_effort"`
+			ToolCalls       []struct {
+				FunctionName string `json:"function_name"`
+			} `json:"tool_calls"`
+			Observation *struct {
+				Results []json.RawMessage `json:"results"`
+			} `json:"observation"`
+		} `json:"steps"`
+	}
+	if err := json.Unmarshal(data, &traj); err != nil {
+		t.Fatalf("--atif wrote something unreadable: %v", err)
+	}
+	if traj.Agent.Name != "juggler" || traj.Agent.ModelName != "custom-router/"+oneShotModelID || !strings.HasPrefix(traj.SchemaVersion, "ATIF-") {
+		t.Errorf("trajectory header = %q, %+v", traj.SchemaVersion, traj.Agent)
+	}
+	wrote := false
+	for _, s := range traj.Steps {
+		for _, c := range s.ToolCalls {
+			if c.FunctionName == "write" && s.ReasoningEffort == "high" && s.Observation != nil && len(s.Observation.Results) == 1 {
+				wrote = true
+			}
+		}
+	}
+	if !wrote {
+		t.Errorf("no agent step records the write call at effort high with its result:\n%s", data)
+	}
+}
+
 // TestOneShotRunTakesASecondLook switches the second-look hook on in the project
 // and checks that a run which wrote a file is held for one more turn, and that
 // the answer it gives then is the run's. It is the one test of the whole path:
@@ -294,6 +399,12 @@ type oneShotOutcome struct {
 	FinalText       string `json:"finalText"`
 	ParkedTool      string `json:"parkedTool"`
 	ErrorText       string `json:"errorText"`
+	Usage           struct {
+		InputTokens  int `json:"inputTokens"`
+		OutputTokens int `json:"outputTokens"`
+		CachedTokens int `json:"cachedTokens"`
+		LLMCalls     int `json:"llmCalls"`
+	} `json:"usage"`
 }
 
 // decodeOnlyJSONObject parses stdout as one JSON object and nothing else. The
@@ -384,7 +495,7 @@ func writeOneShotConfig(t *testing.T, baseURL string) string {
 // its stdout, stderr and exit code. The context deadline sits above the run's
 // own so a wedged binary fails this test rather than the whole suite, and the
 // process group is killed either way — the run owns a node child.
-func runOneShot(t *testing.T, binary, proj, cfgDir string, timeout time.Duration, prompt string) (stdout, stderr string, code int) {
+func runOneShot(t *testing.T, binary, proj, cfgDir string, timeout time.Duration, prompt string, flags ...string) (stdout, stderr string, code int) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
@@ -396,8 +507,8 @@ func runOneShot(t *testing.T, binary, proj, cfgDir string, timeout time.Duration
 	// stops there is reading the one stream guaranteed to be uninformative. Hold
 	// the directory so the reporters below can quote the log that matters.
 	logDir := t.TempDir()
-	cmd := exec.CommandContext(ctx, binary, "run",
-		"--project", proj, "--json", "--timeout", timeout.String(), prompt)
+	args := append([]string{"run", "--project", proj, "--json", "--timeout", timeout.String()}, flags...)
+	cmd := exec.CommandContext(ctx, binary, append(args, prompt)...)
 	cmd.Env = append(environWithoutJuggler(),
 		"JUGGLER_CONFIG_DIR="+cfgDir,
 		"JUGGLER_LOG_DIR="+logDir,
@@ -501,8 +612,9 @@ func environWithoutJuggler() []string {
 // conversation, for one) that would otherwise consume a scripted step and leave
 // the run answered out of order. Anything the script does not recognise gets a
 // harmless one-word completion — a stand-in that returns 4xx teaches the retry
-// loop something this test is not about.
-func startFakeGateway(t *testing.T, wantPath string) *httptest.Server {
+// loop something this test is not about. Each observer is handed every
+// completion request's body.
+func startFakeGateway(t *testing.T, wantPath string, observers ...func(body []byte)) *httptest.Server {
 	t.Helper()
 	var toolCalls, finals, others atomic.Int64
 
@@ -522,6 +634,9 @@ func startFakeGateway(t *testing.T, wantPath string) *httptest.Server {
 		if err != nil {
 			t.Errorf("read completions body: %v", err)
 			return
+		}
+		for _, observe := range observers {
+			observe(body)
 		}
 		var payload struct {
 			Messages []struct {

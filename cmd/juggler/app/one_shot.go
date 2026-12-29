@@ -23,6 +23,7 @@ import (
 	"juggler/cmd/juggler/core"
 	"juggler/cmd/juggler/machineserver"
 	"juggler/cmd/juggler/server"
+	"juggler/cmd/juggler/trajectory"
 	"juggler/internal/apipaths"
 	"juggler/internal/projectpaths"
 )
@@ -80,6 +81,10 @@ type oneShotOptions struct {
 	strategy string
 	timeout  time.Duration
 	asJSON   bool
+	// model replaces the default model for this run alone; nil keeps it.
+	model *core.ModelRef
+	// atif is where the run's ATIF trajectory is written; empty writes none.
+	atif string
 	// name is the conversation's name, and therefore how its directory is found
 	// again — including when the run times out and the engine never says which
 	// conversation it made. It is stamped with the start time so consecutive
@@ -96,6 +101,9 @@ func parseOneShotFlags(args []string) (*oneShotOptions, int) {
 	strategy := fs.String("strategy", "yolo", "Strategy to run under")
 	timeout := fs.Duration("timeout", defaultRunTimeout, "Give up if the run takes longer than this")
 	asJSON := fs.Bool("json", false, "Print the whole outcome as JSON instead of just the answer")
+	model := fs.String("model", "", "Model to run, as <provider>/<model> (defaults to the default model)")
+	thinking := fs.String("thinking", "", "Reasoning level to run the model at, one the model offers (needs --model)")
+	atif := fs.String("atif", "", "Write the run's trajectory to this file, in ATIF (the Agent Trajectory Interchange Format)")
 	fs.Usage = func() {
 		out := fs.Output()
 		fmt.Fprintf(out, "Juggler — run one prompt to completion and exit.\n\nUsage: %s run [options] <prompt>\n\n"+
@@ -111,6 +119,21 @@ func parseOneShotFlags(args []string) (*oneShotOptions, int) {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil, exitRunCompleted
 		}
+		return nil, exitRunUsage
+	}
+
+	var modelRef *core.ModelRef
+	if *model != "" {
+		// The provider id never holds a slash and a model id may (a router's
+		// "org/model"), so the first one divides them.
+		providerID, modelID, ok := strings.Cut(*model, "/")
+		if !ok || providerID == "" || modelID == "" {
+			fmt.Fprintf(os.Stderr, "--model %q is not <provider>/<model>.\n", *model)
+			return nil, exitRunUsage
+		}
+		modelRef = &core.ModelRef{Provider: providerID, Model: modelID, Thinking: *thinking}
+	} else if *thinking != "" {
+		fmt.Fprintln(os.Stderr, "--thinking needs --model, naming the model it is a level of.")
 		return nil, exitRunUsage
 	}
 
@@ -147,6 +170,8 @@ func parseOneShotFlags(args []string) (*oneShotOptions, int) {
 		strategy: *strategy,
 		timeout:  *timeout,
 		asJSON:   *asJSON,
+		model:    modelRef,
+		atif:     *atif,
 		name:     "Run " + time.Now().Format("2006-01-02 15-04-05"),
 	}, exitRunCompleted
 }
@@ -244,6 +269,7 @@ func runAgainstChild(ctx context.Context, addr, token string, opts *oneShotOptio
 		StrategyID: opts.strategy,
 		Name:       opts.name,
 		TimeoutMs:  opts.timeout.Milliseconds(),
+		Model:      opts.model,
 	})
 	if err != nil {
 		return failed("%v", err)
@@ -316,8 +342,23 @@ func spawnFailure(project string, err error) string {
 func reportOneShot(stdout, stderr io.Writer, opts *oneShotOptions, code int, result server.OneShotResult) {
 	dir := conversationDir(opts.project, opts.name, result.ConversationID)
 
+	// What actually went to the model, which the usage and the trajectory are
+	// both read from. An unreadable blob is said on stderr and reported as
+	// nothing, rather than failing a report that is the only account of the run.
+	var blobs []trajectory.Blob
+	if dir != "" {
+		var err error
+		if blobs, err = trajectory.LoadBlobs(dir); err != nil {
+			fmt.Fprintf(stderr, "Couldn't read what the run sent to the model: %v\n", err)
+		}
+	}
+	if opts.atif != "" {
+		writeATIF(stderr, opts.atif, blobs, result)
+	}
+
 	if opts.asJSON {
 		payload := map[string]any{
+			"usage":           trajectory.Total(blobs),
 			"status":          result.Status,
 			"exitCode":        code,
 			"conversationId":  result.ConversationID,
@@ -354,6 +395,30 @@ func reportOneShot(stdout, stderr io.Writer, opts *oneShotOptions, code int, res
 	}
 	if dir != "" && code != exitRunCompleted {
 		fmt.Fprintf(stderr, "The conversation is in %s\n", dir)
+	}
+}
+
+// writeATIF writes the run's trajectory to path. A run that never reached the
+// model has no trajectory to write, which is said rather than written as an
+// empty one: a trajectory with no steps is invalid, and a harness should see
+// the missing file.
+func writeATIF(stderr io.Writer, path string, blobs []trajectory.Blob, result server.OneShotResult) {
+	traj := trajectory.ATIF(blobs, trajectory.ATIFOptions{
+		AgentName:    "juggler",
+		AgentVersion: core.Version,
+		SessionID:    result.ConversationID,
+		Extra:        map[string]any{"juggler_status": result.Status, "juggler_commit": core.Commit},
+	})
+	if traj == nil {
+		fmt.Fprintln(stderr, "No trajectory to write: the run sent nothing to the model.")
+		return
+	}
+	data, err := json.MarshalIndent(traj, "", "  ")
+	if err == nil {
+		err = os.WriteFile(path, append(data, '\n'), 0o644)
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "Couldn't write the trajectory to %s: %v\n", path, err)
 	}
 }
 

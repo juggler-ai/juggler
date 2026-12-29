@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"juggler/cmd/juggler/core"
 	"juggler/cmd/juggler/msg"
 	"juggler/cmd/juggler/server/handlers"
 	"juggler/internal/jlog"
@@ -74,6 +75,9 @@ type OneShotRequest struct {
 	// the one that reports, since it is the only side that can still report at
 	// all when the engine's realm is the thing that has gone wrong.
 	TimeoutMs int64 `json:"timeoutMs"`
+	// Model replaces the conversation's model, thinking level included, for
+	// this run. Nil runs the default model.
+	Model *core.ModelRef `json:"modelConfig,omitempty"`
 }
 
 // OneShotResult is what the engine reports back.
@@ -192,6 +196,7 @@ func (s *Server) startOneShot(req OneShotRequest) (<-chan OneShotResult, error) 
 		StrategyID: req.StrategyID,
 		Name:       req.Name,
 		TimeoutMs:  req.TimeoutMs,
+		Model:      req.Model,
 	}) {
 		s.oneShot.disarm()
 		return nil, fmt.Errorf("the engine's connection closed before the run could be sent")

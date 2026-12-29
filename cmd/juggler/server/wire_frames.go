@@ -149,12 +149,13 @@ type settingsChangedFrame struct {
 }
 
 type runOneShotFrame struct {
-	Type       frameType `json:"type"`
-	RequestID  string    `json:"requestId"`
-	Prompt     string    `json:"prompt"`
-	StrategyID string    `json:"strategyId"`
-	Name       string    `json:"name"`
-	TimeoutMs  int64     `json:"timeoutMs"`
+	Type       frameType      `json:"type"`
+	RequestID  string         `json:"requestId"`
+	Prompt     string         `json:"prompt"`
+	StrategyID string         `json:"strategyId"`
+	Name       string         `json:"name"`
+	TimeoutMs  int64          `json:"timeoutMs"`
+	Model      *core.ModelRef `json:"modelConfig,omitempty"`
 }
 
 // shellOutputFrame is one chunk of a streaming shell command, or its refusal.

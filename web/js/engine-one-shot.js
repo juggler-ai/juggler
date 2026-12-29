@@ -56,7 +56,7 @@ const DEFAULT_TIMEOUT_MS = 30 * 60 * 1000;
  * and a realm that never becomes ready arrives here as a rejection carrying the
  * reason, which is a better answer than the one the spawn would have given.
  * @param {import('./model/session.js').default|null} session - The engine's live Session
- * @param {{requestId?: string, prompt?: string, strategyId?: string, name?: string, timeoutMs?: number}} request - The server's run-one-shot message
+ * @param {{requestId?: string, prompt?: string, strategyId?: string, name?: string, timeoutMs?: number, modelConfig?: {provider?: string, model?: string, thinking?: string}}} request - The server's run-one-shot message
  * @param {Promise<void>} [ready] - Settles when the realm can spawn workers
  * @returns {Promise<void>} Resolves once the single result has been sent
  */
@@ -66,6 +66,7 @@ export async function runOneShot(session, request, ready) {
   const strategyId = String(request?.strategyId || 'yolo');
   const name = String(request?.name || markUntranslated('Run'));
   const timeoutMs = Number(request?.timeoutMs) || DEFAULT_TIMEOUT_MS;
+  const modelConfig = modelConfigFrom(request?.modelConfig);
 
   /** @type {{status: string, conversationId: string, turns: number, finalText: string, parkedTool: string, errorText: string}} */
   const result = {
@@ -94,6 +95,7 @@ export async function runOneShot(session, request, ready) {
     const outcome = await runUnattended(conversation, {
       prompt,
       strategyId,
+      modelConfig,
       timeoutMs: timeoutMs + ENGINE_PATIENCE_MARGIN_MS,
       label: markUntranslated('one-shot run')
     });
@@ -110,6 +112,17 @@ export async function runOneShot(session, request, ready) {
   }
 
   wsService.sendOneShotResult({ requestId, ...result });
+}
+
+/**
+ * The model a run request names, in the shape a conversation takes it, or null
+ * when it names none (the conversation keeps its default).
+ * @param {{provider?: string, model?: string, thinking?: string}|null|undefined} model - The request's modelConfig
+ * @returns {{provider: string, model: string, thinking?: string}|null} The model config to set
+ */
+function modelConfigFrom(model) {
+  if (!model?.provider || !model?.model) return null;
+  return { provider: model.provider, model: model.model, ...(model.thinking ? { thinking: model.thinking } : {}) };
 }
 
 /**
@@ -205,10 +218,7 @@ export async function runAgentRun(session, request, ready) {
   const workspaceId = String(request?.workspaceId || '');
   const maxTurns = Math.max(0, Number(request?.maxTurns) || 0);
   const timeoutMs = Number(request?.timeoutMs) || DEFAULT_TIMEOUT_MS;
-  const model = request?.modelConfig;
-  const modelConfig = model?.provider && model?.model
-    ? { provider: model.provider, model: model.model, ...(model.thinking ? { thinking: model.thinking } : {}) }
-    : null;
+  const modelConfig = modelConfigFrom(request?.modelConfig);
 
   const result = {
     runId,

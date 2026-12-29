@@ -194,6 +194,7 @@
  * @property {string} strategyId
  * @property {string} name
  * @property {number} timeoutMs
+ * @property {ModelRef} [modelConfig]
  */
 
 /**
@@ -644,6 +645,16 @@
  */
 
 /**
+ * ModelRef points to a concrete (provider, model) pair.
+ * An empty Provider or Model means no model is resolvable.
+ * @typedef {object} ModelRef
+ * @property {string} provider
+ * @property {string} model
+ * @property {string} [thinking] - Thinking is the optional thinking/reasoning-effort level, named in the provider's own vocabulary; empty ⇒ the model's default level. Old persisted files without the field load as empty — no migration.
+ * @property {string} [serviceTier] - ServiceTier is the optional serving class, named by the id the model advertised (e.g. "priority"); empty ⇒ standard serving. Loads as empty from files written before it existed — no migration.
+ */
+
+/**
  * agentRunModelConfig is the resolved model the engine sets on the run's
  * conversation.
  * @typedef {object} AgentRunModelConfig
@@ -807,16 +818,6 @@
  * @property {string} kind
  * @property {string} message
  * @property {ServerText} [text]
- */
-
-/**
- * ModelRef points to a concrete (provider, model) pair.
- * An empty Provider or Model means no model is resolvable.
- * @typedef {object} ModelRef
- * @property {string} provider
- * @property {string} model
- * @property {string} [thinking] - Thinking is the optional thinking/reasoning-effort level, named in the provider's own vocabulary; empty ⇒ the model's default level. Old persisted files without the field load as empty — no migration.
- * @property {string} [serviceTier] - ServiceTier is the optional serving class, named by the id the model advertised (e.g. "priority"); empty ⇒ standard serving. Loads as empty from files written before it existed — no migration.
  */
 
 /**

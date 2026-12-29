@@ -12,6 +12,8 @@ The project follows semantic versioning.
 - Keyboard shortcuts are editable in Settings; new keys open Git, Project files, Terminal
 - Experimental feature: Soundscapes: hear your agents working as ambient sound (enable it from the bell button)
 - Gemini Helium supported, with its five thinking levels from minimal to xhigh
+- `juggler run` takes `--model` and `--thinking`, reports token usage, and writes ATIF trajectories
+- Custom endpoints can declare their reasoning levels and send reasoning back to the model
 - Connectivity shows ways in, new devices and who can connect at a glance
 - Devices can pair with a password, or skip pairing on LAN after a warning
 - Paired phones follow this computer's .local name, surviving IP changes

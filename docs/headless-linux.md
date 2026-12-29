@@ -141,10 +141,19 @@ juggler run "Fix the failing test in cmd/parser and explain what was wrong"
 ```
 
 The answer goes to stdout and nothing else does, so it pipes. Options come
-before the prompt: `--project <dir>` (defaults to the current directory),
-`--timeout <duration>` (default 30m), `--strategy <id>` (default `yolo`), and
-`--json` for the whole outcome — conversation id and folder, turns, the answer —
-as one object. A prompt of `-` is read from stdin.
+before the prompt:
+
+| Option | |
+|---|---|
+| `--project <dir>` | The folder to work in (default: the current directory). |
+| `--timeout <duration>` | Give up after this long (default 30m). |
+| `--strategy <id>` | The strategy to run under (default `yolo`). |
+| `--model <provider>/<model>` | The model, for this run only (default: the default model). The provider is the id in Settings → Providers, e.g. `anthropic/claude-sonnet-5` or `custom-router/org/model`. |
+| `--thinking <level>` | The reasoning level, one the model offers (needs `--model`). |
+| `--json` | Print the whole outcome as one object: status, conversation id and folder, turns, the answer, and `usage` (input tokens including cached ones, output, cached, cache writes, calls). |
+| `--atif <file>` | Write the run's trajectory to the file in [ATIF](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md), the format benchmark harnesses read. Sub-agents' work is embedded as subagent trajectories. |
+
+A prompt of `-` is read from stdin.
 
 Exit codes, and the `status` `--json` reports with each:
 
@@ -160,13 +169,78 @@ The run approves its own tools, so it can edit files and execute commands
 without asking. Give it a project you are willing to have changed — a checkout,
 a container, a copy — rather than anything you cannot restore. Where a run went
 wrong is in its conversation folder under `.juggler/`, named on every non-zero
-exit; the model used is whichever one is configured as the default.
+exit.
 
 Each run starts a session of its own for the project and stops it before
 exiting, so nothing it started is left running. A project already open in
 Juggler elsewhere can't be used by a run until that session ends (exit 1). The
 run's conversation stays in the project, so the next session that opens it
 shows it.
+
+### Running against an OpenAI-compatible endpoint
+
+A benchmark harness, a metering proxy or a model router is an
+OpenAI-compatible endpoint, set up in the config directory (`JUGGLER_CONFIG_DIR`
+moves it) without the app. `accounts.json` declares the endpoint:
+
+```json
+{
+  "version": 1,
+  "accounts": {
+    "custom-router": {
+      "type": "openai-compatible",
+      "displayName": "Router",
+      "settings": {
+        "baseURL": "http://127.0.0.1:8080/v1",
+        "reasoningLevels": ["low", "medium", "high"],
+        "reasoningReplay": { "field": "reasoning_content", "required": true }
+      }
+    }
+  }
+}
+```
+
+- The id is `custom-` and a name of your own, and it is the provider part of
+  `--model`. Its key, if it needs one, is `CUSTOM_ROUTER_API_KEY` in the
+  environment (the name upper-cased, hyphens as underscores).
+- `reasoningLevels` are the `reasoning_effort` values the endpoint takes, each
+  sent as written. Without them, Juggler sends only the levels the endpoint's
+  model list advertises, and most list none, so `--thinking` would do nothing.
+- `reasoningReplay` sends the model's earlier reasoning back under `field` on
+  each assistant message, as GLM (Preserved Thinking) and DeepSeek and Kimi
+  (thinking mode) expect. `required` puts the field on every assistant
+  message, as DeepSeek and Kimi insist; `placeholder` is what a message with
+  no reasoning carries then (Kimi rejects an empty one; use `" "`).
+
+The model's limits go in `settings.json`, under the exact id passed to
+`--model`. `contextWindow` is required whenever the endpoint's model list
+doesn't publish a window for that id — a router's list often names `org/model`
+while a run asks for `org/model:provider` — because Juggler won't send a turn
+it can't size (see [context-window.md](context-window.md)):
+
+```json
+{
+  "updates": { "mode": "off" },
+  "models": { "limits": { "custom-router": { "org/model": { "contextWindow": 200000, "maxOutputTokens": 32000 } } } }
+}
+```
+
+Then:
+
+```bash
+juggler run --json --model custom-router/org/model --thinking high \
+  --atif trajectory.json - < task.md
+```
+
+A run stopped by SIGTERM (a harness's own timeout) still reports and writes
+its trajectory before exiting; give it a few seconds before a SIGKILL.
+
+To keep the run off the web, switch off its web tools in the project's
+`.juggler/config.json`:
+
+```json
+{ "plugins": { "disabled": ["web-search", "web-fetch", "research-agent"] } }
+```
 
 ## Choosing the engine host
 

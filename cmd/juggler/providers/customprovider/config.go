@@ -73,9 +73,30 @@ type Instance struct {
 	Protocol string            `json:"protocol,omitempty"`
 	BaseURL  string            `json:"baseURL,omitempty"`
 	Headers  map[string]string `json:"headers,omitempty"`
+	// ReasoningLevels are the reasoning_effort values the endpoint's models
+	// take, in display order, each sent verbatim. Empty leaves them to what the
+	// endpoint's model list advertises, if anything: an endpoint's divergences
+	// are unknown, and a value it does not take risks a 400. Declaring them is
+	// for an endpoint whose list says nothing — a proxy, a router — and which
+	// the user knows takes them.
+	ReasoningLevels []string `json:"reasoningLevels,omitempty"`
+	// ReasoningReplay sends the model's earlier reasoning back to it, as the
+	// model it relays requires (GLM's Preserved Thinking, DeepSeek's thinking
+	// mode). Nil sends none.
+	ReasoningReplay *ReasoningReplay `json:"reasoningReplay,omitempty"`
 	// Enabled is custom-providers.json's on/off switch: absent is on. Read only
 	// to migrate the file; an account has no "off".
 	Enabled *bool `json:"enabled,omitempty"`
+}
+
+// ReasoningReplay is openaibase.ReasoningReplay as an endpoint's settings
+// declare it: the assistant-message key the reasoning travels under, whether
+// every assistant message must carry it, and what one with no reasoning of its
+// own carries then.
+type ReasoningReplay struct {
+	Field       string `json:"field"`
+	Required    bool   `json:"required,omitempty"`
+	Placeholder string `json:"placeholder,omitempty"`
 }
 
 // IsEnabled reports whether a custom-providers.json entry was switched on.
@@ -134,6 +155,14 @@ func ValidateInstance(inst Instance) error {
 	if u.Host == "" {
 		return fmt.Errorf("base URL %q has no host", raw)
 	}
+	for _, level := range inst.ReasoningLevels {
+		if strings.TrimSpace(level) == "" {
+			return fmt.Errorf("a reasoning level is blank")
+		}
+	}
+	if r := inst.ReasoningReplay; r != nil && strings.TrimSpace(r.Field) == "" {
+		return fmt.Errorf("reasoning replay needs the field the reasoning travels under")
+	}
 	return nil
 }
 
@@ -172,6 +201,19 @@ func entryFromInstance(inst Instance) core.AccountEntry {
 	if len(inst.Headers) > 0 {
 		settings["headers"] = inst.Headers
 	}
+	if len(inst.ReasoningLevels) > 0 {
+		settings["reasoningLevels"] = inst.ReasoningLevels
+	}
+	if r := inst.ReasoningReplay; r != nil {
+		replay := map[string]any{"field": r.Field}
+		if r.Required {
+			replay["required"] = true
+		}
+		if r.Placeholder != "" {
+			replay["placeholder"] = r.Placeholder
+		}
+		settings["reasoningReplay"] = replay
+	}
 	return core.AccountEntry{Type: TypeName, DisplayName: inst.DisplayName, Settings: settings}
 }
 
@@ -190,6 +232,25 @@ func instanceFromEntry(entry core.AccountEntry) Instance {
 				inst.Headers[name] = s
 			}
 		}
+	}
+	switch levels := entry.Settings["reasoningLevels"].(type) {
+	case []string:
+		inst.ReasoningLevels = levels
+	case []any:
+		for _, level := range levels {
+			s, _ := level.(string)
+			inst.ReasoningLevels = append(inst.ReasoningLevels, s)
+		}
+	}
+	switch replay := entry.Settings["reasoningReplay"].(type) {
+	case *ReasoningReplay:
+		inst.ReasoningReplay = replay
+	case map[string]any:
+		r := &ReasoningReplay{}
+		r.Field, _ = replay["field"].(string)
+		r.Required, _ = replay["required"].(bool)
+		r.Placeholder, _ = replay["placeholder"].(string)
+		inst.ReasoningReplay = r
 	}
 	return inst
 }

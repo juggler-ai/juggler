@@ -155,7 +155,7 @@ A sub-thread does not see the conversation it came from. Its first message has t
 
 const PINBOARD = `The Pinboard keeps things beside the conversation while you work: a file you are checking, the git changes, the commands that are running, the plan.
 
-Open it with the **Toggle Pinboard** button in the header, or its shortcut. Pins sit in a [rail](juggler:show/pinboard-rail) down the board's edge. The rail's **+** lists every kind: a file, Web preview, Project files, Search, Git, Running tasks, Terminal, Plan, Todos, GitHub, Memory, Environment and Help.
+Open it with the **Toggle Pinboard** button in the header, or its shortcut. Pins sit in a [rail](juggler:show/pinboard-rail) down the board's edge. The rail's **+** lists every kind: a file, Web preview, Project files, Search, Git, Running tasks, Terminal, Plan, Todos, GitHub, Memory, Environment, Soundscape Lab and Help.
 
 **Dock to side** puts the board beside the conversation instead of over it; **Float on top** puts it back. **Pop out** opens it in a window of its own.
 
@@ -201,7 +201,7 @@ The toolbar reloads the page, sets its width, opens it in your browser and copie
 
 ### More with Web preview
 
-- From another device, an app served from the root of its port may load only in part. Start it with its base path set to the address the pin names, and the pin says how for Vite and Next.js. The agent does this for you.
+- From another device, an app served from the root of its port loads, but a single-page app can't route by path. Start it with its base path set to the address the pin names, and the pin says how for Vite and Next.js. The agent does this for you.
 - Commands Juggler runs get that base in JUGGLER_PREVIEW_PREFIX: an app on port 5173 uses $JUGGLER_PREVIEW_PREFIX/5173/.
 - A window that reached Juggler over a peer-to-peer link can't show a page. Open Juggler at its network address, or through a tunnel.
 - Listening ports are found on macOS and Linux. On Windows, type the port.`;
@@ -599,10 +599,10 @@ const WHATS_NEW = `Things worth knowing about, some new and some easy to miss.
 ### While you work
 
 - **Quiet transcripts.** Fold each turn's work into one item and read just your messages and the answers; open the item when you want the steps (see [Transcript detail](juggler:help/transcript)).
-- **Math in replies.** LaTeX formulas, between $ or $$ signs, show as formulas.
+- **Your own shortcuts.** Change the keys of a shortcut, and open Git, Project files or a terminal from the keyboard (see [Keyboard shortcuts](juggler:help/shortcuts)).
+- **Hear your agents work.** Choose Soundtrack on the header's bell to hear your agents working as quiet ambient sound, with a call when one needs you. Pick a soundscape in [Settings › Notifications](juggler:settings/notifications).
 - **See where the tokens go.** Click the [context meter](juggler:show/context-meter) to see what each turn reads: tools, MCP servers, instructions, the conversation itself (see [Watch the context meter](juggler:help/context)).
 - **Cheaper models for side work.** Sub-threads, conversations the agent opens and your own commands can run on a cheap, standard or advanced model (see [Cheaper models for side work](juggler:help/model-tiers)).
-- **Send it later.** The clock beside **Send** holds a message until a time you choose, or until the current run ends.
 
 ### On the Pinboard
 
@@ -610,14 +610,11 @@ const WHATS_NEW = `Things worth knowing about, some new and some easy to miss.
 - **Search.** The [Search pin](juggler:pin/search) finds text in the project's files or in past conversations. ⇧⌘F on a Mac, Ctrl+Shift+F elsewhere, opens it.
 - **GitHub.** The [GitHub pin](juggler:pin/github) lists issues, pull requests and Actions runs, and hands one to an agent to investigate, fix or review.
 - **See your app running.** A Web preview pin shows a dev server's page live, from any device (see [Web preview](juggler:help/web-preview)).
-- **A git client.** The [Git pin](juggler:pin/git) has Changes, History, Compare and Refs.
-- **Edit and follow files.** A file pinned on the board can be edited and saved there, and a growing log scrolls as it is written. [Project files](juggler:pin/project-files) browses, renames and trashes.
-- **Machine status.** The [Running tasks](juggler:pin/tasks) pin shows the machine's CPU, memory, disk and network beside the commands it runs.
 
 ### Setting up
 
-- **More providers.** Requesty and Straitly join the API-key providers (see [More providers](juggler:help/providers)).
-- **MCP sign-in.** Remote MCP servers can sign in through your browser (see [MCP servers](juggler:help/mcp)).`;
+- **ACP agents like any model.** An agent that speaks the Agent Client Protocol shows in the model picker with the models it offers, and asks for its approvals in the conversation. One from a project waits until you trust it ([Settings › ACP agents](juggler:settings/acp)).
+- **Other devices.** [Settings › Connectivity](juggler:settings/connectivity) shows the ways in, new devices and who can connect. A device pairs with a password, a one-time code, or by asking. One paired at an IP address moves onto this computer's .local name, so an IP change does not break it.`;
 
 /**
  * Markdown bodies by topic id. English, and not translated messages.

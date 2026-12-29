@@ -32,7 +32,7 @@
  * (lib/help-topic-bodies.js), were last checked against the source by the
  * REGEN-CORPUS.md procedure. Set it on every full check, even one that changes
  * nothing else; an edit to a single section leaves it alone.
- * Checked against source: 2026-12-20 19:18 UTC
+ * Checked against source: 2026-12-29 12:47 UTC
  * @module about-juggler/corpus
  */
 
@@ -44,19 +44,25 @@ does not describe the user's code or project.
 
 ## What Juggler is
 
-A visual workbench for AI coding agents, local or remote: use the desktop app,
-or run the juggler server on a dev box and open the same live session from the
-app or a browser, with several clients attached at once.
+A GUI for local and remote coding agents. The agent runs where the code lives (the
+juggler server, on a laptop or a headless dev box); the desktop app, a browser or a phone
+open the same live session, several at once. Git, a terminal, live previews and files sit
+on the Pinboard beside the conversation.
 
-- **A real desktop GUI** — Miller columns; tool calls, context and properties open into views.
+- **Work keeps running** — a turn under way carries on while you are disconnected, unless
+  it needs your input. Approve from a phone and the desktop shows the result.
 - **The session is a tree** — a persistent Yjs document: nested threads, items moved or
-  copied between branches, structural undo. It survives a quit, pending approvals included.
+  copied between branches, rewind, structural undo. It survives a quit, pending approvals
+  included. Tool calls, context and properties open into views (Miller columns).
 - **You see what the model saw** — any LLM transaction shows its system prompt, messages,
-  tool definitions, output, token and cache use.
-- **Plugins all the way down** — tools, commands, strategies, pins, workspaces and hooks
-  are JavaScript extensions you can inspect, fork or replace.
-- **Vendor-neutral** — hosted APIs, agent CLIs or local models, switchable mid-conversation.
-  No house model, no resold tokens, no account.
+  tool definitions, output, token and cache use, and timing.
+- **You decide what runs** — approve or refuse a command first, and save a rule as narrow
+  as the command itself.
+- **Plugins all the way down** — tools, commands, strategies, pins, workspaces, hooks and
+  soundscapes are JavaScript extensions you can inspect, fork or replace.
+- **Vendor-neutral** — a subscription you already pay for (Claude Code, OpenAI Codex,
+  GitHub Copilot), an API key or a local model; switch provider, model or thinking level
+  mid-conversation. No Juggler account, no resold tokens, no Juggler cloud in the path.
 
 ## Core concepts
 
@@ -90,6 +96,16 @@ model still sees every row. A strategy can fix the mode for its conversations
 out of a fold (static isGroupable(mode)). Delete or Backspace on a folded item deletes
 the rows it stands for, one undo restoring them; a Quiet item whose turn is still at
 work is left alone.
+
+## Sounds
+
+The header's bell (Sounds) chooses what this computer plays: **No sound** (alerts show on
+screen only), **Chimes** (a chime when an agent needs you or finishes) or **Soundtrack**
+(hear your agents working as ambient sound, with a call when one needs you), listing each
+soundscape to pick. Built in: Engine room, Machine room, Orrery, Quiet and Zen
+garden. Settings → Notifications sets the same choice, the soundscape, volume and chime,
+plays the Sounds to know, and opens the Soundscape Lab. One window plays at a time.
+Soundscapes are extensions (see Writing an extension).
 
 ## Pinboard
 
@@ -135,7 +151,8 @@ Pop out moves it into a window of its own. Built-in pins:
   file (a log) is followed as it is written, and one over 10 MB opens at its end. Edit opens
   a text file in place (Save, Done), matching its indentation, with word wrap, a status line
   and a Markdown/HTML preview; unsaved edits are kept, and leaving offers to save them. The
-  conversation footer's log button and Settings → Logs pin a log here to follow live.
+  conversation footer's log button and Settings → Logs pin a log here to follow live. A
+  window on another machine gets Download in place of Open and Reveal.
   **Project files** — the project's files as a tree, with folder sizes, Rename (F2) and Move
   to Trash.
 - **Environment** — the variables commands get, and approval of the project's env.json.
@@ -148,8 +165,9 @@ Pop out moves it into a window of its own. Built-in pins:
   can't show it. A plain click on a localhost link in the conversation, a command's output
   or a terminal opens it (a modifier-click opens the browser); Running tasks shows a button
   for each port a background task listens on (found on macOS and Linux). Every command gets
-  JUGGLER_PREVIEW_PREFIX: an app started with base path $JUGGLER_PREVIEW_PREFIX/<port>/
-  loads in full from another device. The agent opens it with pin_to_pinboard, type
+  JUGGLER_PREVIEW_PREFIX: from another device an app served from its port's root loads but
+  a single-page app can't route by path; one started with base path
+  $JUGGLER_PREVIEW_PREFIX/<port>/ works in full. The agent opens it with pin_to_pinboard, type
   web-preview, parameters {"port": 5173, "path": "/optional/page"}. Removing it leaves the
   server running.
 - **Help** — the guide to Juggler, opened by the header's ? (Mod+/ opens it on Keyboard
@@ -178,6 +196,12 @@ Pop out moves it into a window of its own. Built-in pins:
   type github, parameters {"repository": "<folder>", "kind": "issues"|"prs"|"runs", "number": 12}
   (all optional; no repository is the project's own; a run's number is its id, from its
   page's /actions/runs/<id>).
+- **Soundscape Lab** (from + or Settings → Notifications) — a button for every sound a soundscape
+  makes, with what each means, and example sequences of everyday work to play through it;
+  Explore is for listening, Build for tuning or writing one (level meters, a rules check).
+  The agent opens it with pin_to_pinboard, type soundscape-lab, parameters
+  {"soundscape": "@juggler/core/orrery", "scenario": "single-turn", "mode": "explore"|"build"}
+  (all optional).
 
 An HTML file is shown as its rendered page wherever a file is displayed, in a sandboxed
 frame with a Source button — so the agent can show a report or mock-up by writing an
@@ -465,7 +489,8 @@ Extensions toggles each extension and capability and edits their settings.
 
 No source checkout is needed; the binary has an "ext" subcommand:
 
-- "juggler ext init <name>" — scaffold an extension that loads unedited.
+- "juggler ext init <name>" — scaffold an extension that loads unedited ("--soundscape"
+  for one providing only a soundscape, from the kit's starter).
 - "juggler ext validate <path>" — the app's admission check, plus that every glob matches.
 - "juggler ext link <path>" — symlink into ~/.juggler/extensions/; saves hot-reload.
 - "juggler ext add github.com/owner/repo" — git-clone a published extension.
@@ -482,6 +507,8 @@ named by type suffix, matched by the manifest's globs:
 - workspaces/*-workspace-provider.js — places to work ("juggler/workspace-provider")
 - hooks/*-hook.js — hooks ("juggler/hook-type")
 - search-backends/*-backend.js — WebSearch services ("juggler/search-backend")
+- sounds/*-soundscape.js — the voices of ambient activity sounds ("juggler/soundscape";
+  engineApi ^1.9.0; tune one in the Soundscape Lab)
 
 Each is a default-exported class extending its SDK base, with a static MANIFEST. An
 extension may also add one system-prompt module and declare "settings" (read at runtime
@@ -535,7 +562,8 @@ sdk/context-item.js, sdk/strategy-type.js and sdk/command-type.js open with a qu
 and method reference; extensions/juggler-core/context-items/read-file-context-item.js
 shows validation and status UI, write-file-context-item.js an approval gate; for a
 workspace provider, sdk/workspace-provider.js and
-extensions/juggler-core/workspaces/git-worktree-workspace-provider.js. The running app
+extensions/juggler-core/workspaces/git-worktree-workspace-provider.js; for a soundscape,
+sdk/soundscape.js and extensions/juggler-core/sounds/orrery-soundscape.js. The running app
 also serves them at /sdk/... and /extensions/....
 
 ## Updates and connectivity
@@ -598,7 +626,9 @@ address that never changes. The desktop app's
 Change server also lists Juggler servers on your Tailscale network, under On your
 tailnet, probing peers only while that list is open.
 The desktop app pairs once per server, for all its windows, and sends its credential only
-to a server that proves it is the machine it paired with. LAN access is plain HTTP.
+to a server that proves it is the machine it paired with. LAN access is plain HTTP. When
+macOS blocks Juggler from the local network, Connectivity says so and how to allow it
+(System Settings → Privacy & Security → Local Network).
 SECURITY.md has the full rules.
 
 ## Troubleshooting
@@ -610,6 +640,9 @@ SECURITY.md has the full rules.
   the request by source (tools, MCP servers, instructions, what the provider adds, the
   conversation), and an MCP server's row opens its settings. Before the first request it
   shows an estimated start cost.
+- **A conversation is slow to open or save** — a very large one (many MB) is; the footer
+  says so and offers Hand off, which continues in a fresh conversation (compacting keeps
+  the turns in the document).
 - **A tool seems missing** — check Settings → Extensions and the strategy.
 - **A variable is missing in commands** — open the Environment pin: the project's
   env.json may await approval, or a file may not be valid JSON.
@@ -629,7 +662,8 @@ Open source at https://github.com/juggler-ai/juggler; paths below are repo-relat
   capabilities, settings, trust), examples/extensions/ (Apache-2.0). SDK base classes in
   web/sdk/: context-item.js, strategy-type.js, command-type.js, info-card-type.js,
   pinboard-item-type.js, file-viewer.js, workspace-provider.js, hook-type.js,
-  search-backend.js; built-in extensions in web/extensions/ (both via ReadJugglerSource).
+  search-backend.js, soundscape.js; built-in extensions in web/extensions/ (both via
+  ReadJugglerSource). docs/writing-a-soundscape.md walks through a soundscape.
 - **Configuration** — docs/config-directory.md, docs/project-env.md, docs/network.md.
 - **Features** — docs/custom-commands.md, docs/hooks.md, docs/memory.md,
   docs/context-window.md, docs/mcp.md.

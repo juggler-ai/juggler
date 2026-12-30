@@ -1238,7 +1238,7 @@ composer-box .context-cache-warning-btn .icon-warning {
    the send affordance; nothing else changes, and a narrow phone is met by the
    same compact forms as a narrow column (above), not by a layout of its own.
 
-   Selected on a class, NOT on `@media (hover: none) and (pointer: coarse)`,
+   Selected on a class, NOT on `@media (pointer: coarse) and (any-hover: none)`,
    even though that media query is what decides it. The class is written by
    composer-box._applyTouchLayout from _isTouchComposer(), so the layout and
    the Enter-key behaviour are driven by one predicate and cannot drift apart,

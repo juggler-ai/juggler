@@ -23,9 +23,10 @@
  *      composer is bound as column-builder binds it (conversation, then
  *      thread), so a binding that leaves a control unbound fails here too.
  *
- * The touch decision normally reads `matchMedia('(hover: none) and
- * (pointer: coarse)')`, which the headless harness cannot drive. So the test
- * supplies the answer through the component's `isCoarsePointer` dependency.
+ * The touch decision normally reads `matchMedia(COARSE_POINTER_QUERY)`, which
+ * the headless harness cannot drive. So most cases supply the answer through
+ * the component's `isCoarsePointer` dependency, and one stands in for
+ * matchMedia to test the query itself against device profiles.
  * @module unit-tests/mobile-composer-test
  */
 
@@ -161,6 +162,71 @@ export async function runTests() {
       failed++;
       errors.push('desktop-enter-still-sends: ' + (e instanceof Error ? e.message : String(e)));
     } finally {
+      container.remove();
+    }
+  }
+
+  // ── Test 2b: the composer's own media query, against real device profiles ─
+  // Every other case here hands the box its answer through isCoarsePointer;
+  // this one leaves the real one in place and answers matchMedia from a
+  // device's media features instead, so the query itself is what is tested.
+  // The case that matters is the touchscreen laptop: Windows can make the
+  // touchscreen its primary pointer (coarse, no hover) while a trackpad and a
+  // hardware keyboard sit right there, and that machine must keep the desktop
+  // composer — Enter sending, no touch layout — not turn every Enter into a
+  // newline.
+  {
+    /** The media features each device reports. */
+    const DEVICES = {
+      phone: { hover: 'none', pointer: 'coarse', 'any-hover': 'none', 'any-pointer': 'coarse' },
+      'touchscreen laptop': { hover: 'none', pointer: 'coarse', 'any-hover': 'hover', 'any-pointer': 'fine' },
+      desktop: { hover: 'hover', pointer: 'fine', 'any-hover': 'hover', 'any-pointer': 'fine' },
+    };
+    /** Whether each device should get the touch composer. */
+    const EXPECT_TOUCH = { phone: true, 'touchscreen laptop': false, desktop: false };
+    const realMatchMedia = window.matchMedia;
+    const container = document.createElement('div');
+    container.style.cssText = 'position:absolute;left:-9999px;top:-9999px;width:360px;height:600px;';
+    const box = /** @type {any} */ (document.createElement('composer-box'));
+    container.appendChild(box);
+    document.body.appendChild(container);
+    box.setupListeners();
+    box.setupListeners = () => {};
+    /** @type {Array<any>} */
+    const sent = [];
+    container.addEventListener('send-message', (e) => sent.push(/** @type {CustomEvent} */ (e).detail));
+    try {
+      for (const [device, features] of Object.entries(DEVICES)) {
+        // A query of `(feature: value)` terms joined by `and` matches when
+        // every term matches the device; a feature it doesn't report fails.
+        /** @type {any} */ (window).matchMedia = (/** @type {string} */ query) => ({
+          matches: query.split(/\s+and\s+/).every((term) => {
+            const m = /^\(\s*([a-z-]+)\s*:\s*([a-z]+)\s*\)$/.exec(term.trim());
+            return !!m && /** @type {Record<string, string>} */ (features)[m[1]] === m[2];
+          }),
+          media: query,
+          addEventListener() {},
+          removeEventListener() {},
+        });
+        const touch = box._isTouchComposer();
+        assert(touch === EXPECT_TOUCH[/** @type {keyof typeof EXPECT_TOUCH} */ (device)],
+          `a ${device} must ${touch ? 'not ' : ''}get the touch composer`);
+        if (device === 'touchscreen laptop') {
+          const textarea = /** @type {HTMLTextAreaElement} */ (box.querySelector('textarea'));
+          textarea.value = 'laptop send';
+          textarea.selectionStart = textarea.selectionEnd = textarea.value.length;
+          pressKey(textarea, { key: 'Enter' });
+          await Promise.resolve();
+          assert(sent.length === 1 && sent[0].message === 'laptop send',
+            `plain Enter on a touchscreen laptop must send, got ${sent.length} sends and ${JSON.stringify(textarea.value)}`);
+        }
+      }
+      passed++;
+    } catch (e) {
+      failed++;
+      errors.push('touch-decision-by-device: ' + (e instanceof Error ? e.message : String(e)));
+    } finally {
+      window.matchMedia = realMatchMedia;
       container.remove();
     }
   }

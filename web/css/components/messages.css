@@ -164,8 +164,9 @@ conversation-empty-hint.no-room {
 
 /* A touch composer sends with a button and takes Enter as a newline, and has
    nothing to drag an image from — keyed off the same media query the composer
-   keys that behaviour off, so the hint and the keys never disagree. */
-@media (hover: none) and (pointer: coarse) {
+   keys that behaviour off (COARSE_POINTER_QUERY, utils/popup-surface.js), so
+   the hint and the keys never disagree. */
+@media (pointer: coarse) and (any-hover: none) {
     .empty-hint-pointer {
         display: none;
     }

@@ -42,12 +42,19 @@ import { attachSwipeDismiss } from './swipe-dismiss.js';
 export const SHEET_QUERY = '(width <= 36rem)';
 
 /**
- * Media query for a touch-first device: no hover and a coarse pointer. The JS
- * twin of the touch rules in components/composer.css and the viewport pinning
- * in utils/viewport-fit.js.
+ * Media query for a touch-first device: a coarse primary pointer, and nothing
+ * attached that can hover. The JS twin of the touch rules in
+ * components/composer.css and messages.css and the viewport pinning in
+ * utils/viewport-fit.js.
+ *
+ * `any-hover` rather than `hover`: Windows can make a laptop's touchscreen its
+ * primary pointer (coarse, no hover) while a trackpad, a mouse and a hardware
+ * keyboard sit right there, and that machine is a desktop. A trackpad or mouse
+ * reports `any-hover: hover`, so the query matches only when the screen is all
+ * there is; a convertible switches as its keyboard comes and goes.
  * @type {string}
  */
-export const COARSE_POINTER_QUERY = '(hover: none) and (pointer: coarse)';
+export const COARSE_POINTER_QUERY = '(pointer: coarse) and (any-hover: none)';
 
 /**
  * Event a presented surface dispatches (bubbling) the first time it is placed

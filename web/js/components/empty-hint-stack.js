@@ -71,8 +71,8 @@ function pageKey(id) {
  * Enter setting (services/enter-key.js): ⌘↵ / ↵ when Enter starts a new line.
  * Neither row is true on a touch composer,
  * where Enter inserts a newline and sending is a button — those rows and the
- * drag-and-drop line are hidden by the same `(hover: none) and (pointer:
- * coarse)` media query the composer keys its behaviour off. So are the
+ * drag-and-drop line are hidden by the same `(pointer: coarse) and
+ * (any-hover: none)` media query the composer keys its behaviour off. So are the
  * conversation-switching rows, which a touch screen has no keys for; Ctrl+Tab's
  * row is left out altogether in a browser tab, which keeps that key for itself.
  *

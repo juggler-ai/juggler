@@ -335,7 +335,7 @@ class Composer extends JugglerElement {
     this._lastMentionPromise = null;
 
     /**
-     * Whether the pointer is coarse with no hover — the environment the
+     * Whether the device is touch-first (COARSE_POINTER_QUERY) — the environment the
      * touch-composer decision reads (see _isTouchComposer). A dependency rather
      * than a direct matchMedia call so a host that cannot drive the media query
      * (the headless test page) can supply the answer.
@@ -1080,7 +1080,8 @@ class Composer extends JugglerElement {
    * Whether this composer should behave as a touch composer: Enter inserts a
    * newline (the onscreen keyboard's return key), so Send is the only way to
    * send, and the controls take finger-sized targets. Gated on a coarse pointer
-   * with no hover. This is
+   * with nothing attached that can hover, so a touchscreen laptop with a
+   * trackpad stays a desktop. This is
    * the single source of that decision — _applyTouchLayout turns it into
    * the `touch-composer` class the CSS layout selects on — so the key
    * behaviour and the layout cannot disagree. A narrow DESKTOP window (fine

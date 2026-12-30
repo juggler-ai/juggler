@@ -24,7 +24,7 @@
  * root, which the bottom sheets cap their height by: a sheet lives on <body>,
  * outside the pinned container, and is sized against the viewport.
  *
- * Touch-only: gated on the same `(hover: none) and (pointer: coarse)` query as
+ * Touch-only: gated on the same COARSE_POINTER_QUERY as
  * the touch-composer rules in components/composer.css, so desktop pinch-zoom — which
  * moves the visual viewport — never reshapes the app.
  *

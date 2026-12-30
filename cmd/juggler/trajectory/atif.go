@@ -22,7 +22,9 @@ import (
 // Blobs are grouped into threads by two signals, either of which joins a blob
 // to an earlier thread — it replays a tool call an earlier blob of that thread
 // issued (each thread carries its own calls forward), or its first user
-// message is that thread's. The thread of the first blob is the root; the rest
+// message is that thread's. A blob whose input the worker stripped (all but a
+// conversation's newest records lose it) joins the thread whose later input
+// replays its tool calls or its text. The thread of the first blob is the root; the rest
 // are embedded as subagent trajectories, linked from the call that spawned
 // them when its task text opens the child. This is a reconstruction:
 // compaction rewrites history and can split a thread, whose tail then appears
@@ -185,8 +187,111 @@ type thread struct {
 	signature string
 }
 
-// groupThreads assigns each blob to a thread (see ATIFSchemaVersion).
+// stripped reports whether the blob lost its input to the worker's trim
+// (worker.txnInputKeepNewest): it then carries no signal of its own about
+// which thread it belongs to.
+func (p parsed) stripped() bool {
+	return len(p.Input.Messages) == 0 && p.Input.SystemPrompt == "" && len(p.Input.Tools) == 0
+}
+
+// groupThreads assigns each blob to a thread (see ATIFSchemaVersion), in the
+// order the blobs were sent. A blob whose input was stripped joins the thread
+// of a later blob whose input replays what it said (placeStripped); one that
+// nothing replays becomes a thread of its own.
 func groupThreads(blobs []parsed) []*thread {
+	var withInput []parsed
+	for _, b := range blobs {
+		if !b.stripped() {
+			withInput = append(withInput, b)
+		}
+	}
+	threads := groupByInput(withInput)
+	owner := placeStripped(blobs, threads)
+
+	// Rebuild every thread's blobs in send order, the threads ordered by their
+	// first blob so the root is the thread of the run's first call.
+	for _, t := range threads {
+		t.blobs = nil
+	}
+	var ordered []*thread
+	for _, b := range blobs {
+		t := owner[b.ID]
+		if t == nil {
+			t = &thread{}
+		}
+		if len(t.blobs) == 0 {
+			ordered = append(ordered, t)
+		}
+		t.blobs = append(t.blobs, b)
+	}
+	for i, t := range ordered {
+		t.index = i
+	}
+	return ordered
+}
+
+// placeStripped maps every blob's id to its thread: each blob with input to
+// the one groupByInput gave it, and each stripped blob to the thread of the
+// first later blob whose input replays one of its tool calls, or failing that
+// its text, as an assistant message. Inputs replay the whole history, so the
+// newest records, which keep theirs, vouch for everything before them.
+func placeStripped(blobs []parsed, threads []*thread) map[string]*thread {
+	owner := map[string]*thread{}
+	replays := map[string]*thread{} // tool-use id or assistant text → thread
+	for _, t := range threads {
+		for _, b := range t.blobs {
+			owner[b.ID] = t
+		}
+	}
+	// Newest first, so the earliest replaying blob is the one recorded.
+	for i := len(blobs) - 1; i >= 0; i-- {
+		b := blobs[i]
+		t := owner[b.ID]
+		if t == nil {
+			continue
+		}
+		for _, m := range b.messages {
+			switch {
+			case m.Type == "tool-use" && m.ToolUseID != "":
+				replays["tool:"+m.ToolUseID] = t
+			case m.Type == "assistant":
+				if s := text(m.Content); s != "" {
+					replays["text:"+s] = t
+				}
+			}
+		}
+	}
+	for _, b := range blobs {
+		if !b.stripped() {
+			continue
+		}
+		var texts []string
+		for _, blk := range b.blocks {
+			switch blk.Type {
+			case "tool_use":
+				if t := replays["tool:"+blk.ToolUseID]; t != nil && blk.ToolUseID != "" && owner[b.ID] == nil {
+					owner[b.ID] = t
+				}
+			case "text":
+				if s := text(blk.Content); s != "" {
+					texts = append(texts, s)
+				}
+			}
+		}
+		if owner[b.ID] == nil && len(texts) > 0 {
+			owner[b.ID] = replays["text:"+strings.Join(texts, "\n\n")]
+			for _, s := range texts {
+				if owner[b.ID] == nil {
+					owner[b.ID] = replays["text:"+s]
+				}
+			}
+		}
+	}
+	return owner
+}
+
+// groupByInput groups blobs that carry their input by what it replays.
+func groupByInput(blobs []parsed) []*thread {
 	var threads []*thread
 	issuedBy := map[string]*thread{}
 	bySignature := map[string]*thread{}

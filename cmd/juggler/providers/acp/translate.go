@@ -45,28 +45,30 @@ const (
 
 // StandardToolCall is the Juggler tool call an agent's tool call amounts to,
 // read from ACP's own fields: the kind, the one location an edit or read
-// names, and rawInput.command for a command, which is where agents that report
-// one put it. It reports false for a call it cannot translate.
+// names, and for a command rawInput.command, which is where most agents that
+// report one put it, else rawInput.CommandLine, where Antigravity's `agy acp`
+// puts it. It reports false for a call it cannot translate.
 func StandardToolCall(toolCall []byte) (ToolCall, bool) {
-	return TranslateToolCall(toolCall, "command", "")
+	return TranslateToolCall(toolCall, []string{"command", "CommandLine"}, "")
 }
 
 // TranslateToolCall is StandardToolCall for an agent that names its input's
-// fields its own way: commandField is the rawInput field holding a command,
-// and pathField, when not "", the rawInput field holding the path a call with
-// no location touches.
-func TranslateToolCall(toolCall []byte, commandField, pathField string) (ToolCall, bool) {
+// fields its own way: commandFields are the rawInput fields that may hold a
+// command, the first one that does winning, and pathField, when not "", the
+// rawInput field holding the path a call with no location touches.
+func TranslateToolCall(toolCall []byte, commandFields []string, pathField string) (ToolCall, bool) {
 	var tc acpToolCall
 	if err := json.Unmarshal(toolCall, &tc); err != nil {
 		return ToolCall{}, false
 	}
 	switch strings.ToLower(tc.Kind) {
 	case toolKindExecute:
-		command, _ := tc.RawInput[commandField].(string)
-		if strings.TrimSpace(command) == "" {
-			return ToolCall{}, false
+		for _, field := range commandFields {
+			if command, _ := tc.RawInput[field].(string); strings.TrimSpace(command) != "" {
+				return ToolCall{Tool: "bash", Input: map[string]any{"command": command}}, true
+			}
 		}
-		return ToolCall{Tool: "bash", Input: map[string]any{"command": command}}, true
+		return ToolCall{}, false
 	case toolKindEdit:
 		path, ok := tc.onePath(pathField)
 		if !ok {

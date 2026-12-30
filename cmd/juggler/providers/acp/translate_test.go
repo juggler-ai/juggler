@@ -27,6 +27,13 @@ func TestStandardToolCall(t *testing.T) {
 			wantOK:   true,
 		},
 		{
+			// Antigravity's `agy acp` names the field CommandLine.
+			name:     "command as CommandLine",
+			toolCall: `{"toolCallId":"c4","kind":"execute","title":"touch a","rawInput":{"CommandLine":"touch a"}}`,
+			want:     ToolCall{Tool: "bash", Input: map[string]any{"command": "touch a"}},
+			wantOK:   true,
+		},
+		{
 			name:     "edit",
 			toolCall: `{"toolCallId":"c2","kind":"edit","title":"Write a.go","locations":[{"path":"/p/a.go"}]}`,
 			want:     ToolCall{Tool: "write", Input: map[string]any{"file_path": "/p/a.go", "content": ""}},

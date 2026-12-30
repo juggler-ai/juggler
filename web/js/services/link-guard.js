@@ -19,6 +19,7 @@
 
 import { openExternalURL, externalURLFromHref, localFilePathFromHref } from '../../sdk/lib/window-control.js';
 import { openPath } from './ops-api.js';
+import { basePath } from '../utils/api-url.js';
 
 /**
  * Put a URL on the Pinboard instead of opening it, when something there shows
@@ -61,7 +62,7 @@ function handleLinkActivation(e, pinURL) {
   // emits these, e.g. a report link). Navigating there 404s and tears the app
   // off its page with no way back — open it with the OS default handler
   // instead (the 'os' op resolves it against the project dir, server-side).
-  const filePath = localFilePathFromHref(rawHref, anchor.href);
+  const filePath = localFilePathFromHref(rawHref, anchor.href, undefined, basePath());
   if (filePath) {
     e.preventDefault();
     void openPath({ path: filePath }).catch(() => {});

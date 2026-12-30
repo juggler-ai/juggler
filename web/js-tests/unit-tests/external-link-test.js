@@ -180,6 +180,19 @@ export async function runTests(_ctx) {
     assert(filePath('docs/guide.md') === 'docs/guide.md', `nested relative path preserved: ${filePath('docs/guide.md')}`);
   });
 
+  run('a page served under the machine server\'s /p/<key>/ keeps its prefix out of the path', () => {
+    const base = '/p/juggler-pro-e01dc557';
+    /**
+     * @param {string} raw
+     * @returns {string|null} The project-relative path to open, or null.
+     */
+    const under = (raw) => localFilePathFromHref(raw, new URL(raw, `${ORIGIN}${base}/`).href, ORIGIN, base);
+    const raw = 'scratch/leaderboard-score-diagnosis-2026-12-30.md';
+    assert(under(raw) === raw, `relative link must not carry the session prefix: ${under(raw)}`);
+    assert(under(`${base}/docs/guide.md`) === 'docs/guide.md', `a link written under the prefix: ${under(`${base}/docs/guide.md`)}`);
+    assert(under(`${base}/`) === null, 'the session root is not a file');
+  });
+
   run('in-page hash anchor is not a file', () => {
     assert(filePath('#section') === null, 'hash anchor must not open a file');
   });

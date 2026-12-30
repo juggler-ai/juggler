@@ -19,6 +19,7 @@ import { isAbsolutePath } from './code-selection.js';
 import { openPath, revealPath } from '../services/ops-api.js';
 import { isRemoteViewer } from '../services/prefs.js';
 import { localFilePathFromHref, saveFile } from '../../sdk/lib/window-control.js';
+import { basePath } from './api-url.js';
 import { fetchFileBytes, mimeForPath } from '../../sdk/file-source.js';
 import { basename } from '../../sdk/lib/path-containment.js';
 import pinboardView from '../services/pinboard-view.js';
@@ -482,7 +483,7 @@ export function addDiffViewer(wrapper, toolAction, fallbackPath, conversationId 
 function fileMenuPath(subject) {
   if (subject.tagName === 'A') {
     const anchor = /** @type {HTMLAnchorElement} */ (subject);
-    return localFilePathFromHref(anchor.getAttribute('href') || '', anchor.href) || '';
+    return localFilePathFromHref(anchor.getAttribute('href') || '', anchor.href, undefined, basePath()) || '';
   }
   return subject.getAttribute('data-file-path') || '';
 }

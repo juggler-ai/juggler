@@ -464,13 +464,19 @@ export function externalURLFromHref(rawHref, resolvedHref, currentOrigin) {
  * same-origin http(s) navigation that would leave the app's page; null for
  * external links (handled by {@link externalURLFromHref}), in-page `#hash`
  * anchors, non-web schemes, and links back to the app root itself.
+ *
+ * A page reached through the machine server sits under its project's
+ * `/p/<key>/`, so a relative href resolves below that prefix; the prefix is the
+ * session's address, not part of the file's path, and is dropped.
  * @param {string} rawHref - The anchor's unresolved `getAttribute('href')`.
  * @param {string} resolvedHref - The anchor's resolved `.href` (absolute).
  * @param {string} [currentOrigin] - Origin to treat as "this app" (defaults to
  *   the current document's origin).
+ * @param {string} [base] - The path this app's server is mounted under, no
+ *   trailing slash: the app's `basePath()` ('' when reached directly).
  * @returns {string|null} The project-relative path to open, or null to leave the click alone.
  */
-export function localFilePathFromHref(rawHref, resolvedHref, currentOrigin) {
+export function localFilePathFromHref(rawHref, resolvedHref, currentOrigin, base = '') {
   const origin = currentOrigin
     ?? (typeof window !== 'undefined' ? window.location.origin : '');
   const trimmed = (rawHref || '').trim();
@@ -494,7 +500,10 @@ export function localFilePathFromHref(rawHref, resolvedHref, currentOrigin) {
 
   // A link back to the app root itself (or a pure `?query` on the current page)
   // is not a file to open — only a path below the root is.
-  const rel = decodeURIComponent(url.pathname).replace(/^\/+/, '');
+  const pathname = base && url.pathname.startsWith(`${base}/`)
+    ? url.pathname.slice(base.length)
+    : url.pathname;
+  const rel = decodeURIComponent(pathname).replace(/^\/+/, '');
   return rel === '' ? null : rel;
 }
 

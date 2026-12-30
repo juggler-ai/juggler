@@ -45,6 +45,26 @@ const t = translator('@juggler/github');
  * @typedef {{phase: 'reading'} | {phase: 'read', answer: GitHubItem} | {phase: 'failed', error: string}} Detail
  */
 
+/**
+ * What a mount hands the next one (saveViewState), so switching to another pin
+ * and back finds this one as it was left: the tab, the search, the open item,
+ * and what was read for them, drawn again at once. It holds for the config and
+ * workspace it was read in, and for nothing else.
+ * @typedef {object} KeptState
+ * @property {string} config - The pin's config as it was kept, as JSON
+ * @property {string} workspace - The workspace it was read in
+ * @property {GitHubKind} kind - The tab
+ * @property {string} search - The search the list was read with
+ * @property {number} open - The item opened below its row, 0 for none
+ * @property {boolean} ready - Whether the list below was read in full
+ * @property {GitHubRepo|null} repo - The repository the list came from
+ * @property {GitHubEntry[]} items - The list
+ * @property {number} readAt - When it was read
+ * @property {[number, GitHubItem][]} details - Items read, by number
+ * @property {string[]|null} repos - The repositories the tree holds
+ * @property {number[]} cancelling - Runs asked to stop, not yet read as stopped
+ */
+
 /** The codes the github tool fails with for a state the pin explains (github_ops.go). */
 const PROBLEMS = new Set(['GH_MISSING', 'GH_UNAUTHENTICATED', 'GH_NO_REPOSITORY', 'GH_NO_SUCH_REPOSITORY', 'NO_PROJECT']);
 
@@ -269,6 +289,13 @@ injectStylesOnce('github-pin-styles', `
   flex-shrink: 0;
 }
 
+/* The shared stop glyph takes its size from where it is drawn; this is the
+   trashcan's beside it, so a run's one button is the same size either way. */
+.github-pin__cancel > .icon-stop {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
 .github-pin__meta {
   display: flex;
   flex-wrap: wrap;
@@ -479,6 +506,23 @@ function renderBody(text) {
 }
 
 /**
+ * What an earlier mount kept, when it holds for this one: kept for the same
+ * config and workspace, and in the shape it was kept in.
+ * @param {unknown} viewState - What the board handed back.
+ * @param {string} configKey - The pin's config, as JSON.
+ * @param {string} workspace - The workspace followed now.
+ * @returns {KeptState|null} The kept state, or null.
+ */
+function keptStateFor(viewState, configKey, workspace) {
+  const kept = /** @type {Partial<KeptState>|null} */ (viewState && typeof viewState === 'object' ? viewState : null);
+  if (!kept || kept.config !== configKey || kept.workspace !== workspace) return null;
+  if (kept.kind !== 'issues' && kept.kind !== 'prs' && kept.kind !== 'runs') return null;
+  if (typeof kept.search !== 'string' || typeof kept.open !== 'number' || typeof kept.readAt !== 'number') return null;
+  if (!Array.isArray(kept.items) || !Array.isArray(kept.details) || !Array.isArray(kept.cancelling)) return null;
+  return /** @type {KeptState} */ (kept);
+}
+
+/**
  * GitHubPin — the open issues and pull requests, and the recent GitHub Actions
  * workflow runs, of the repository the visible conversation works in, each a
  * click away from a conversation about it.
@@ -501,15 +545,18 @@ function renderBody(text) {
  * own, for a conversation about that job alone.
  * Choosing one starts the conversation and sends its first message at once:
  * `lib/handoff.js`'s, the item's reference, never its text. Every row also
- * opens its item on GitHub, and a run's row deletes the run, once the user
- * confirms it.
+ * opens its item on GitHub; a run's row cancels the run while it is in
+ * progress and deletes it once it has finished, each once the user confirms it.
  *
  * It draws no host toolbar: its head line names the repository and carries
  * every control, Refresh included.
  *
  * It reads when mounted, when the followed workspace moves, when the kind or
- * the search changes, on Refresh, and on coming back into sight after a
- * minute out of it. Nothing polls. Each read of the list reads the open item
+ * the search changes, on Refresh, after cancelling a run, and on coming back
+ * into sight after a minute out of it. Nothing polls. A mount after switching
+ * to another pin and back starts from what the last one kept (`KeptState`):
+ * the tab, search and open item, drawn at once, and read again only when a
+ * minute old. Each read of the list reads the open item
  * again too, so an open run's jobs are as fresh as the list above them. Each
  * read supersedes the one before it, which is aborted. A list is at most the fifty newest (the tool's limit), so
  * every row is drawn; a search reaches the rest of the issues and pull
@@ -602,11 +649,14 @@ class GitHubPin extends PinboardItemType {
     let context = pinContext;
     const services = context.services;
     const config = this.normalizeConfig(context.pin.config);
+    /** The pin's config as it stands, as JSON: what a kept state must match. */
+    let configKey = JSON.stringify(config);
 
     /** @type {GitHubKind} */
     let kind = config.kind === 'prs' || config.kind === 'runs' ? config.kind : 'issues';
     let search = '';
     let workspace = services.workspaces?.followed?.() ?? '';
+    const kept = keptStateFor(context.viewState, configKey, workspace);
     /** The repository shown: its folder in the tree, '' for the tree's own. */
     let repoPath = typeof config.repo === 'string' ? config.repo : '';
     /** @type {string[]|null} The repositories the tree holds, once read. */
@@ -636,6 +686,27 @@ class GitHubPin extends PinboardItemType {
     let notice = '';
     /** The runs being deleted, by id: their buttons are held off meanwhile. */
     const deleting = /** @type {Set<number>} */ (new Set());
+    /**
+     * The runs asked to stop, by id, until a read shows them stopped: GitHub
+     * accepts at once and stops the jobs afterwards. Their buttons are held
+     * off meanwhile.
+     */
+    const cancelling = /** @type {Set<number>} */ (new Set());
+
+    if (kept) {
+      kind = kept.kind;
+      search = kept.search;
+      open = kept.open;
+      repos = kept.repos;
+      for (const id of kept.cancelling) cancelling.add(id);
+      if (kept.ready) {
+        status = 'ready';
+        repo = kept.repo;
+        items = kept.items;
+        readAt = kept.readAt;
+        for (const [number, answer] of kept.details) details.set(number, { phase: 'read', answer });
+      }
+    }
 
     /** @type {AbortController|null} */
     let listRead = null;
@@ -691,7 +762,9 @@ class GitHubPin extends PinboardItemType {
       startOver();
       // Kept in the pin's config, in place: the pin is already showing it, and
       // the board keeps the config, so the choice outlives a restart.
-      void context.updateConfig(next ? { repo: next } : {}, { inPlace: true });
+      const nextConfig = next ? { repo: next } : {};
+      configKey = JSON.stringify(this.normalizeConfig(nextConfig));
+      void context.updateConfig(nextConfig, { inPlace: true });
       context.descriptionChanged?.();
       void readList();
     });
@@ -767,6 +840,9 @@ class GitHubPin extends PinboardItemType {
         listWorkspace = at;
         status = 'ready';
         readAt = Date.now();
+        for (const id of [...cancelling]) {
+          if (items.find((i) => i.number === id)?.checks !== 'pending') cancelling.delete(id);
+        }
         // What was read of an item is as old as the list it came under: the
         // open one is read again with the list, and the rest are read when
         // next opened.
@@ -1001,6 +1077,42 @@ class GitHubPin extends PinboardItemType {
     };
 
     /**
+     * Cancel a workflow run in progress, once the user has said so, in the
+     * tree its list was read in, then read the list again to see it stop.
+     * The request is not tied to the pin's signal: the user has confirmed it,
+     * and switching to another pin must not abandon it half-sent.
+     * @param {GitHubEntry} item - The run.
+     * @returns {Promise<void>}
+     */
+    const cancelRun = async (item) => {
+      if (cancelling.has(item.number)) return;
+      const confirm = /** @type {{showConfirm?: (message: string, title: string, options: object) => Promise<boolean>}} */ (/** @type {unknown} */ (window)).showConfirm;
+      const shown = typeof item.runNumber === 'number' ? item.runNumber : item.number;
+      const ok = await confirm?.(
+        t('Run #{number} of {workflow}, \u201c{title}\u201d, will be stopped: its jobs still running are cancelled, and those not started won\u2019t run.',
+          { number: shown, workflow: item.workflow ?? '', title: item.title }),
+        t('Cancel this workflow run?'),
+        { confirmText: t('Cancel run'), cancelText: t('Keep running') },
+      );
+      if (ok !== true || context.signal.aborted) return;
+      const at = listWorkspace;
+      const shownKind = kind;
+      cancelling.add(item.number);
+      notice = '';
+      draw();
+      try {
+        await services.ops.client('github', 'cancel', { kind: 'runs', number: item.number, ...(repoPath ? { repo: repoPath } : {}) },
+          { workspace: at });
+        if (!context.signal.aborted && shownKind === kind && at === listWorkspace) void readList();
+      } catch (err) {
+        cancelling.delete(item.number);
+        if (context.signal.aborted) return;
+        notice = t('Couldn\u2019t cancel the run. {error}', { error: failureText(err) });
+        draw();
+      }
+    };
+
+    /**
      * What a problem says, and the control that deals with it.
      * @returns {HTMLElement} The note.
      */
@@ -1166,14 +1278,24 @@ class GitHubPin extends PinboardItemType {
         openIt.addEventListener('click', () => openExternalURL(page));
         line.append(openIt);
       }
-      // Every run row has the button, so the column lines up; GitHub refuses
-      // to delete a run still going, so that one's is held off.
-      if (kind === 'runs') {
-        const running = item.checks === 'pending';
+      // Every run row has one button in the last column, so the column lines
+      // up: a run still going is cancelled, and GitHub refuses to delete one,
+      // so a finished one is deleted.
+      if (kind === 'runs' && item.checks === 'pending') {
+        const asked = cancelling.has(item.number);
+        const stop = /** @type {HTMLButtonElement} */ (createElement('button', 'btn btn-icon btn-sm btn-ghost github-pin__row-action github-pin__cancel'));
+        stop.type = 'button';
+        stop.disabled = asked;
+        stop.title = asked ? t('Cancelling\u2026') : t('Cancel run');
+        stop.setAttribute('aria-label', stop.title);
+        stop.append(createElement('span', 'icon-stop'));
+        stop.addEventListener('click', () => void cancelRun(item));
+        line.append(stop);
+      } else if (kind === 'runs') {
         const remove = /** @type {HTMLButtonElement} */ (createElement('button', 'btn btn-icon btn-sm btn-ghost github-pin__row-action github-pin__delete'));
         remove.type = 'button';
-        remove.disabled = running || deleting.has(item.number);
-        remove.title = running ? t('A run can\u2019t be deleted while it\u2019s in progress.') : t('Delete run');
+        remove.disabled = deleting.has(item.number);
+        remove.title = t('Delete run');
         remove.setAttribute('aria-label', remove.title);
         remove.append(createElement('span', 'icon-trashcan'));
         remove.addEventListener('click', () => void deleteRun(item));
@@ -1288,13 +1410,40 @@ class GitHubPin extends PinboardItemType {
       if (visible && status !== 'reading' && Date.now() - readAt > STALE_MS) void readList();
     }) ?? (() => {});
 
+    searchBox.value = search;
     draw();
     void readRepos();
-    void readList();
+    // What was kept is drawn as it stands, in this task, so the board's scroll
+    // lands where the reader left it; it is read again only once it is as
+    // stale as coming back into sight would find it.
+    if (!kept || status !== 'ready' || Date.now() - readAt > STALE_MS) void readList();
+    else if (open && details.get(open)?.phase !== 'read') void readItem(open);
 
     return {
       update(next) { context = next; },
       focus() { searchBox.focus(); },
+      /** @returns {KeptState} What the next mount draws at once. */
+      saveViewState() {
+        /** @type {[number, GitHubItem][]} */
+        const read = [];
+        for (const [number, detail] of details) {
+          if (detail.phase === 'read') read.push([number, detail.answer]);
+        }
+        return {
+          config: configKey,
+          workspace: listWorkspace,
+          kind,
+          search,
+          open,
+          ready: status === 'ready',
+          repo,
+          items,
+          readAt,
+          details: read,
+          repos,
+          cancelling: [...cancelling],
+        };
+      },
       teardown() {
         closeAsk();
         settleSearch.cancel();

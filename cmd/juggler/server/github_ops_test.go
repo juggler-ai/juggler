@@ -368,6 +368,37 @@ func TestGitHubToolDeleteRun(t *testing.T) {
 	}
 }
 
+// A run is cancelled by its id, with a fixed argv naming the repository; no
+// other kind is cancelled, and gh never runs for one.
+func TestGitHubToolCancelRun(t *testing.T) {
+	fake := &fakeGitHub{replies: map[string]ghResult{
+		"repo view":  acmeRepo("github.com"),
+		"run cancel": {},
+	}}
+	fake.install(t)
+	entry := newTestServerStateWithProject(t).newOpsAPI().HandleClientCall
+	got := decodeAs[githubCancelled](t, askGitHub(t, entry, "cancel", map[string]any{"kind": "runs", "number": 50495514768}))
+	want := [][]string{{"repo", "view", "--json", "nameWithOwner,url"}, {"run", "cancel", "50495514768", "-R", "acme/widgets"}}
+	if got.Cancelled != 50495514768 || !reflect.DeepEqual(fake.calls, want) {
+		t.Errorf("cancelled %d; gh ran\n  %q\nwant\n  %q", got.Cancelled, fake.calls, want)
+	}
+
+	fake.calls = nil
+	for _, params := range []map[string]any{
+		{"kind": "issues", "number": 12},
+		{"kind": "prs", "number": 7},
+		{"kind": "runs", "number": 0},
+		{"kind": "runs"},
+	} {
+		if resp := askGitHub(t, entry, "cancel", params); resp.Success {
+			t.Errorf("cancel %v succeeded", params)
+		}
+	}
+	if len(fake.calls) != 0 {
+		t.Errorf("gh ran for a refused cancel: %q", fake.calls)
+	}
+}
+
 // A run is pending until it completes; a cancelled or skipped one says
 // nothing is wrong with the code, and anything else that is not a success
 // failed.

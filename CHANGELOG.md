@@ -35,6 +35,7 @@ The project follows semantic versioning.
 - Fixed images never reaching Gemma models on Gemini
 - OpenCode Zen's newest Claude, GPT-6, Gemini 4 and Kimi models use their full context windows
 - Fixed GitHub pin's Refresh leaving an open run's jobs out of date
+- GitHub pin cancels Actions runs in progress, and keeps its place across tab switches
 - New conversations warn when project memory is large, and say how to trim it
 - Attaching an image for a model that can't see images now says so
 - Fixed a typed message sometimes vanishing when switching conversations

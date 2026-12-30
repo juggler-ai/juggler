@@ -76,12 +76,13 @@ export async function runTests() {
 
   /**
    * Mount the pin over canned answers.
-   * @param {{config?: Record<string, unknown>, followed?: string, problem?: string, repos?: string[], bodies?: Record<number, string>}} [opts] -
+   * @param {{config?: Record<string, unknown>, followed?: string, problem?: string, repos?: string[], bodies?: Record<number, string>, runs?: any[], viewState?: unknown}} [opts] -
    *   The pin's config, the workspace being followed, a code every list fails
-   *   with, the repositories the tree holds, and items' bodies by number.
+   *   with, the repositories the tree holds, items' bodies by number, the runs
+   *   the tree has, and what an earlier mount's saveViewState() gave.
    * @returns {any} The body, what was asked, started and saved, and the levers a case needs.
    */
-  function mount({ config = {}, followed = 'ws1', problem = '', repos = [''], bodies = {} } = {}) {
+  function mount({ config = {}, followed = 'ws1', problem = '', repos = [''], bodies = {}, runs = RUNS, viewState = undefined } = {}) {
     const body = document.createElement('div');
     document.body.appendChild(body);
     const abort = new AbortController();
@@ -93,13 +94,19 @@ export async function runTests() {
     const saved = [];
     /** @type {Set<() => void>} */
     const workspaceListeners = new Set();
-    const state = { followed, deploy: 'pending' };
+    const state = { followed, deploy: 'pending', cancelled: /** @type {Set<number>} */ (new Set()) };
+    /**
+     * The runs as GitHub has them now: a cancelled one has finished.
+     * @returns {any[]} The runs.
+     */
+    const runsNow = () => runs.map((r) => (state.cancelled.has(r.number) ? { ...r, checks: 'skipped' } : r));
     const pin = new GitHubPin();
     const controller = /** @type {any} */ (pin.mount(body, /** @type {any} */ ({
       pin: { id: 'pin_github', type: 'github', config: pin.normalizeConfig(config) },
       active: { project: { path: '/p', displayName: 'p' }, conversation: { id: 'c1', title: 'C' }, thread: null },
       signal: abort.signal,
       visibility: { isVisible: () => true, onChange: () => () => {} },
+      viewState,
       updateConfig: async (/** @type {any} */ next, /** @type {any} */ options) => { saved.push({ config: next, options }); },
       services: {
         ops: {
@@ -112,10 +119,14 @@ export async function runTests() {
               err.code = problem;
               throw err;
             }
-            if (op === 'list') return { repo: ACME, items: params.kind === 'prs' ? PRS : params.kind === 'runs' ? RUNS : ISSUES };
+            if (op === 'list') return { repo: ACME, items: params.kind === 'prs' ? PRS : params.kind === 'runs' ? runsNow() : ISSUES };
             if (op === 'delete') return { deleted: params.number };
+            if (op === 'cancel') {
+              state.cancelled.add(params.number);
+              return { cancelled: params.number };
+            }
             if (params.kind === 'runs') {
-              const item = RUNS.find((i) => i.number === params.number);
+              const item = runsNow().find((i) => i.number === params.number);
               return { repo: ACME, item, body: '', state: 'completed', checks: [
                 { name: 'unit tests', state: 'fail', url: 'https://github.com/acme/widgets/actions/runs/1/job/61', job: 61 },
                 { name: 'lint', state: 'pass', url: 'https://github.com/acme/widgets/actions/runs/1/job/62', job: 62 },
@@ -437,6 +448,81 @@ export async function runTests() {
     } finally {
       win.showConfirm = realConfirm;
       m.teardown();
+    }
+  });
+
+  await test('a run in progress is cancelled only once the user confirms, and is read again', async () => {
+    const win = /** @type {any} */ (window);
+    const realConfirm = win.showConfirm;
+    let answer = false;
+    let asked = 0;
+    win.showConfirm = async () => { asked++; return answer; };
+    const running = { ...RUNS[0], number: 50495600001, runNumber: 746, checks: 'pending' };
+    const m = mount({ config: { kind: 'runs' }, runs: [running, ...RUNS] });
+    try {
+      const finished = await rowFor(m.body, 50495308561);
+      assert(!finished.querySelector('.github-pin__cancel'), 'a finished run offers to be cancelled');
+      const row = await rowFor(m.body, 50495600001);
+      assert(!row.querySelector('.github-pin__delete'), 'a run in progress offers to be deleted');
+      const stop = /** @type {HTMLButtonElement|null} */ (row.querySelector('.github-pin__cancel'));
+      assert(!!stop && !stop.disabled, 'no cancel button on a run in progress');
+      stop?.click();
+      await waitFor(() => asked === 1, 'the confirmation');
+      await new Promise((r) => setTimeout(r, 0));
+      assert(!m.calls.some((/** @type {any} */ c) => c.op === 'cancel'), 'cancelled without a yes');
+      answer = true;
+      const lists = m.calls.filter((/** @type {any} */ c) => c.op === 'list').length;
+      /** @type {HTMLButtonElement|null} */ ((await rowFor(m.body, 50495600001)).querySelector('.github-pin__cancel'))?.click();
+      await waitFor(() => m.body.querySelector('.github-pin__row[data-number="50495600001"] .github-pin__delete'),
+        () => `the cancelled run to be read again as finished; calls: ${JSON.stringify(m.calls)}`);
+      const cancels = m.calls.filter((/** @type {any} */ c) => c.op === 'cancel');
+      assert(cancels.length === 1 && cancels[0].params.kind === 'runs' && cancels[0].params.number === 50495600001 && cancels[0].workspace === 'ws1',
+        `cancels: ${JSON.stringify(cancels)}`);
+      assert(m.calls.filter((/** @type {any} */ c) => c.op === 'list').length > lists, 'the list was not read again');
+    } finally {
+      win.showConfirm = realConfirm;
+      m.teardown();
+    }
+  });
+
+  await test('switching to another pin and back finds it as it was left, without reading GitHub again', async () => {
+    const m = mount();
+    /** @type {unknown} */
+    let kept;
+    try {
+      await rowFor(m.body, 12);
+      /** @type {HTMLElement|null} */ (m.body.querySelector('.github-pin__tab[data-kind="runs"]'))?.click();
+      /** @type {HTMLButtonElement|null} */ ((await rowFor(m.body, 50495514768)).querySelector('.github-pin__toggle'))?.click();
+      await waitFor(() => m.body.querySelector('.github-pin__detail[data-number="50495514768"] .github-pin__check-list'), 'the run opened on its jobs');
+      const search = /** @type {HTMLInputElement} */ (m.body.querySelector('.github-pin__search'));
+      search.value = 'Added';
+      search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+      await waitFor(() => m.calls.some((/** @type {any} */ c) => c.op === 'list' && c.params.search === 'Added'), 'the search read');
+      await waitFor(() => m.body.querySelector('.github-pin')?.getAttribute('aria-busy') === 'false', 'the search answered');
+      kept = m.controller.saveViewState();
+    } finally {
+      m.teardown();
+    }
+    const back = mount({ viewState: kept });
+    try {
+      // Drawn as it was in the mount itself: the board puts its scroll back
+      // straight after, so a list read later would find it at the top.
+      assert(back.body.querySelector('.github-pin__tab[data-kind="runs"]')?.getAttribute('aria-selected') === 'true', 'the tab was not kept');
+      assert(/** @type {HTMLInputElement} */ (back.body.querySelector('.github-pin__search')).value === 'Added', 'the search was not kept');
+      assert(!!back.body.querySelector('.github-pin__row[data-number="50495514768"]'), 'the runs were not drawn at once');
+      assert(!!back.body.querySelector('.github-pin__detail[data-number="50495514768"] .github-pin__check-list'), 'the open run was not drawn at once');
+      await new Promise((r) => setTimeout(r, 0));
+      assert(!back.calls.some((/** @type {any} */ c) => c.op === 'list' || c.op === 'item'), `GitHub read again: ${JSON.stringify(back.calls)}`);
+    } finally {
+      back.teardown();
+    }
+    // Kept for another repository, it is nothing to this one.
+    const other = mount({ config: { repo: 'juggler' }, repos: ['', 'juggler'], viewState: kept });
+    try {
+      assert(other.body.querySelector('.github-pin__tab[data-kind="issues"]')?.getAttribute('aria-selected') === 'true', 'another repository\u2019s tab was restored');
+      await waitFor(() => other.calls.some((/** @type {any} */ c) => c.op === 'list' && c.params.kind === 'issues' && c.params.repo === 'juggler'), 'the list read');
+    } finally {
+      other.teardown();
     }
   });
 

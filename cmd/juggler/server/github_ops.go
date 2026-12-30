@@ -45,6 +45,9 @@ import (
 //   - delete {kind: "runs", number, repo?}: deletes one workflow run, by its
 //     id (`gh run delete`). Runs are the only kind it deletes; the pin asks
 //     the user first.
+//   - cancel {kind: "runs", number, repo?}: cancels one workflow run in
+//     progress, by its id (`gh run cancel`). Runs are the only kind it
+//     cancels; the pin asks the user first.
 //
 // A read runs gh in the repository repo names — the tree's own when it names
 // none, so a project whose root is one repository and whose subfolders are
@@ -462,7 +465,7 @@ func (g githubTool) Execute(ctx context.Context, operation string, params map[st
 	if operation == "repos" {
 		return g.repos(ctx), nil
 	}
-	if operation != "list" && operation != "item" && operation != "delete" {
+	if operation != "list" && operation != "item" && operation != "delete" && operation != "cancel" {
 		return nil, fmt.Errorf("unknown github operation: %s", operation)
 	}
 	noun, err := p.noun()
@@ -471,6 +474,9 @@ func (g githubTool) Execute(ctx context.Context, operation string, params map[st
 	}
 	if operation == "delete" && noun != "run" {
 		return nil, msg.NewError("Invalid request: {detail}", "detail", "only a workflow run can be deleted")
+	}
+	if operation == "cancel" && noun != "run" {
+		return nil, msg.NewError("Invalid request: {detail}", "detail", "only a workflow run can be cancelled")
 	}
 	if operation != "list" && p.Number <= 0 {
 		return nil, msg.NewError("Invalid request: {detail}", "detail", "number must be a positive whole number")
@@ -482,6 +488,8 @@ func (g githubTool) Execute(ctx context.Context, operation string, params map[st
 	switch {
 	case operation == "delete":
 		return in.deleteRun(ctx, p.Number)
+	case operation == "cancel":
+		return in.cancelRun(ctx, p.Number)
 	case operation == "list" && noun == "run":
 		return in.runs(ctx, p.Search)
 	case operation == "list":
@@ -644,6 +652,26 @@ func (g githubCheckout) deleteRun(ctx context.Context, id int) (githubDeleted, e
 		return githubDeleted{}, err
 	}
 	return githubDeleted{Deleted: id}, nil
+}
+
+// githubCancelled is a cancellation's answer: the run asked to stop, by its id.
+type githubCancelled struct {
+	Cancelled int `json:"cancelled"`
+}
+
+// cancelRun cancels one workflow run of the repository, by its id. GitHub
+// accepts at once and stops the run's jobs afterwards, so the run may read as
+// in progress for a while yet. GitHub refuses a run already finished, and
+// gh's word for that is the failure.
+func (g githubCheckout) cancelRun(ctx context.Context, id int) (githubCancelled, error) {
+	repo, err := g.repo(ctx)
+	if err != nil {
+		return githubCancelled{}, err
+	}
+	if _, err := g.gh(ctx, "run", "cancel", strconv.Itoa(id), "-R", repo.Target); err != nil {
+		return githubCancelled{}, err
+	}
+	return githubCancelled{Cancelled: id}, nil
 }
 
 // repo is the GitHub repository gh says the checkout is.

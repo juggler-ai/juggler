@@ -5,6 +5,7 @@
 package app
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -53,7 +54,9 @@ func starterSoundscape(sdk fs.FS, id, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	m := kitExample.FindSubmatch(src)
+	// A checkout that gave the kit CRLF endings embeds them; the example and
+	// the starter written from it are LF either way.
+	m := kitExample.FindSubmatch(bytes.ReplaceAll(src, []byte("\r\n"), []byte("\n")))
 	if m == nil {
 		return "", errors.New("the soundscape kit's header has no example")
 	}

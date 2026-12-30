@@ -1,4 +1,4 @@
-.PHONY: build test test-build test-go test-full benchmark dev clean fmt lint lint-files lint-go lint-deadcode lint-pruning lint-js lint-js-rules lint-js-app lint-js-tests lint-js-deadcode lint-types lint-css lint-i18n fix fix-files fix-fmt fix-go fix-js fix-css node-deps help models-sync mac-app install-mac app-icon-embed wails-runtime-embed wails-runtime-build test-wails-patches win-icon release-build-mac mac-dmg mac-dmg-pack win-installer win-installer-pack linux-binaries linux-tarball linux-tarball-pack linux-desktop linux-desktop-files mac-codesign linux-compat-server
+.PHONY: build test test-build test-go test-full benchmark dev clean fmt lint lint-files lint-go lint-deadcode lint-pruning lint-js lint-js-rules lint-js-app lint-js-tests lint-js-deadcode lint-eol lint-types lint-css lint-i18n fix fix-files fix-fmt fix-go fix-js fix-css node-deps help models-sync mac-app install-mac app-icon-embed wails-runtime-embed wails-runtime-build test-wails-patches win-icon release-build-mac mac-dmg mac-dmg-pack win-installer win-installer-pack linux-binaries linux-tarball linux-tarball-pack linux-desktop linux-desktop-files mac-codesign linux-compat-server
 
 # Binary name
 BINARY_NAME=juggler
@@ -974,7 +974,7 @@ print-%:
 ## golangci-lint / go vet / gofmt / eslint / stylelint by hand — the configs,
 ## flags, ignore patterns and pinned tool versions live here, and a hand-rolled
 ## invocation silently diverges from what CI enforces.
-lint: lint-fmt lint-go lint-deadcode lint-pruning lint-types lint-js lint-js-deadcode lint-css lint-docs lint-i18n
+lint: lint-fmt lint-eol lint-go lint-deadcode lint-pruning lint-types lint-js lint-js-deadcode lint-css lint-docs lint-i18n
 	@echo "✓ lint passed"
 
 ## lint-pruning: Check the linker still drops the exported methods the release
@@ -1232,6 +1232,17 @@ lint-js-tests: lint-js-rules
 lint-js-deadcode: node-deps
 	@NODE_NO_WARNINGS=1 node tooling/js-deadcode.test.js
 	@NODE_NO_WARNINGS=1 node tooling/js-deadcode.js
+
+## lint-eol: Check every tracked text file checks out with LF on every
+## platform (tooling/lint-eol.js, after its cases in tooling/lint-eol.test.js).
+## It reads what .gitattributes resolves each file to, not the bytes on disk,
+## so it fails on any platform for a file a Windows checkout would give CRLF —
+## the endings that make code splitting or matching on "\n" fail there alone.
+## Only .bat and .cmd files may ask for CRLF; binary and -text files are out of
+## scope. Needs only Node's standard library.
+lint-eol:
+	@NODE_NO_WARNINGS=1 node tooling/lint-eol.test.js
+	@NODE_NO_WARNINGS=1 node tooling/lint-eol.js
 
 ## lint-css: Run the CSS linters — stylelint (rem units, no px, no literal
 ## colour outside web/css/tokens/; no ID selectors, depth and specificity caps,

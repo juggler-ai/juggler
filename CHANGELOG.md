@@ -8,6 +8,7 @@ The project follows semantic versioning.
 
 ## [Unreleased]
 
+- Antigravity shell commands follow your approval rules and YOLO
 - Quiet transcript mode folds each turn's work away, leaving messages and answers
 - Keyboard shortcuts are editable in Settings; new keys open Git, Project files, Terminal
 - Experimental feature: Soundscapes: hear your agents working as ambient sound (enable it from the bell button)

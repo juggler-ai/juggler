@@ -27,6 +27,12 @@ func TestStandardToolCall(t *testing.T) {
 			wantOK:   true,
 		},
 		{
+			name:     "Antigravity command",
+			toolCall: `{"toolCallId":"c4","kind":"execute","title":"touch a","rawInput":{"CommandLine":"touch a","WaitMsBeforeAsync":5000}}`,
+			want:     ToolCall{Tool: "bash", Input: map[string]any{"command": "touch a"}},
+			wantOK:   true,
+		},
+		{
 			name:     "edit",
 			toolCall: `{"toolCallId":"c2","kind":"edit","title":"Write a.go","locations":[{"path":"/p/a.go"}]}`,
 			want:     ToolCall{Tool: "write", Input: map[string]any{"file_path": "/p/a.go", "content": ""}},

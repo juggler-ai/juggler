@@ -48,7 +48,10 @@ const (
 // names, and rawInput.command for a command, which is where agents that report
 // one put it. It reports false for a call it cannot translate.
 func StandardToolCall(toolCall []byte) (ToolCall, bool) {
-	return TranslateToolCall(toolCall, "command", "")
+	if call, ok := TranslateToolCall(toolCall, "command", ""); ok {
+		return call, true
+	}
+	return TranslateToolCall(toolCall, "CommandLine", "")
 }
 
 // TranslateToolCall is StandardToolCall for an agent that names its input's

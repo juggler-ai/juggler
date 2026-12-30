@@ -27,7 +27,7 @@ import Soundscape from '../../sdk/soundscape.js';
 import { NotificationsTab, buildToggleRow } from '../../js/components/settings/notifications-tab.js';
 import { getAttentionPrefs, saveAttentionPrefs } from '../../js/utils/attention-prefs.js';
 import { provideSoundscapes, soundscapesChanged } from '../../js/services/sonic/soundscapes.js';
-import { isPreviewing, setPreviewDepsForTests, stopPreview } from '../../js/services/sonic/preview.js';
+import { isPreviewing, __setPreviewDepsForTests, stopPreview } from '../../js/services/sonic/preview.js';
 import '../../js/components/settings-panel.js';
 import { fetchJson } from '../../js/services/http.js';
 import { apiUrl } from '../../js/utils/api-url.js';
@@ -193,7 +193,7 @@ export async function runTests(_ctx) {
     const wasSource = provideSoundscapes(() => [{ key: 'test/silent', name: 'Silent', SoundscapeClass: Silent }]);
     // The audio never starts, so the Preview stays on Stop with nothing heard.
     const mute = { hold() {}, release() {}, onReleaseRequested: () => () => {} };
-    const restoreDeps = setPreviewDepsForTests({ runOnContext: () => {}, mute: () => mute });
+    const restoreDeps = __setPreviewDepsForTests({ runOnContext: () => {}, mute: () => mute });
     const panel = /** @type {any} */ (document.createElement('settings-panel'));
     document.body.appendChild(panel);
     try {

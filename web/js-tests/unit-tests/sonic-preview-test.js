@@ -22,7 +22,7 @@ import { assert } from '../utilities/test-helpers.js';
 import Soundscape, { loadSamples } from '../../sdk/soundscape.js';
 import { createActivityModel } from '../../js/services/sonic/activity-model.js';
 import {
-  previewEvents, PREVIEW_DESK, startPreview, stopPreview, isPreviewing, setPreviewDepsForTests,
+  previewEvents, PREVIEW_DESK, startPreview, stopPreview, isPreviewing, __setPreviewDepsForTests,
 } from '../../js/services/sonic/preview.js';
 import { resolveSoundscape, soundscapeKey, DEFAULT_SOUNDSCAPE } from '../../js/services/sonic/soundscapes.js';
 import { createRoom } from '../../js/services/sonic/room.js';
@@ -63,7 +63,7 @@ function previewRig(overrides = {}) {
   const mute = createLiveMute({ locks: null, channel: null, report: () => {} });
   /** @type {unknown[]} */
   const rooms = [];
-  const restore = setPreviewDepsForTests({
+  const restore = __setPreviewDepsForTests({
     runOnContext: (fn) => fn(/** @type {AudioContext} */ (/** @type {unknown} */ (ac))),
     onContextRebuilt: () => () => {},
     audioSink: (c) => c.destination,

@@ -105,7 +105,7 @@ let deps = BROWSER_DEPS;
  * @param {Partial<PreviewDeps>} overrides - What to stand in for.
  * @returns {() => void} Puts the browser's own back.
  */
-export function setPreviewDepsForTests(overrides) {
+export function __setPreviewDepsForTests(overrides) {
   deps = { ...BROWSER_DEPS, ...overrides };
   return () => { deps = BROWSER_DEPS; };
 }

@@ -80,8 +80,7 @@
 .connectivity-card > .connectivity-subhead,
 .connectivity-card > .connectivity-devices,
 .connectivity-card > .connectivity-more,
-.connectivity-card > .connectivity-card-foot,
-.connectivity-card > .connectivity-client-list {
+.connectivity-card > .connectivity-card-foot {
     margin-top: -0.0625rem;
     border-top: 1px solid var(--border-color);
 }

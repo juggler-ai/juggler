@@ -15,7 +15,7 @@ import { ProxySettings } from './proxy-settings.js';
 import * as settingsApi from '../../services/settings-api.js';
 import { t } from '../../../sdk/lib/i18n.js';
 import { ExposureView } from '../connectivity/exposure-view.js';
-import { group } from '../connectivity/parts.js';
+import { group, noteLine, row } from '../connectivity/parts.js';
 import { PairRequestsView } from '../connectivity/pair-requests-view.js';
 import { appendNumberField } from './number-field.js';
 import { sessionPathOnMachine } from '../../utils/api-url.js';
@@ -641,17 +641,17 @@ export class ConnectivityTab {
    */
   _showPasswordRow() {
     if (!this._revealPassword) return;
-    const row = /** @type {HTMLElement|null} */ (this.host.querySelector('#connectivity-view .connectivity-row[data-row="password"]'));
-    if (!row) return;
+    const passwordRow = /** @type {HTMLElement|null} */ (this.host.querySelector('#connectivity-view .connectivity-row[data-row="password"]'));
+    if (!passwordRow) return;
     this._revealPassword = false;
-    row.scrollIntoView({ block: 'center' });
-    row.querySelector('button')?.focus();
+    passwordRow.scrollIntoView({ block: 'center' });
+    passwordRow.querySelector('button')?.focus();
   }
 
   /**
-   * (Re)build the clients group in place: one line per OTHER client (this
-   * window is filtered out by id) — where it is, its device, and how long
-   * it's been connected — or a muted "none" line. Safe to call before the
+   * (Re)build the clients group in place: one row per OTHER client (this
+   * window is filtered out by id) — where it is, over its device and how
+   * long it's been connected — or a muted "none" line. Safe to call before the
    * group exists (no-op) and cheap to call on every poll tick (it owns no
    * inputs).
    * @private
@@ -671,40 +671,15 @@ export class ConnectivityTab {
     const place = this._place();
 
     if (others.length === 0) {
-      const empty = document.createElement('div');
-      empty.className = 'connectivity-note connectivity-card-note connectivity-clients-empty';
-      empty.textContent = t('No other clients connected');
-      card.replaceChildren(empty);
+      card.replaceChildren(noteLine(t('No other clients connected'), 'connectivity-note connectivity-card-note connectivity-clients-empty'));
       return;
     }
-    const list = document.createElement('ul');
-    list.className = 'connectivity-client-list';
-    for (const c of others) {
-      const li = document.createElement('li');
-      li.className = 'connectivity-client';
-
-      const dot = document.createElement('span');
-      dot.className = `connectivity-client-dot origin-${c.origin || 'unknown'}`;
-      li.appendChild(dot);
-
-      const originEl = document.createElement('span');
-      originEl.className = 'connectivity-client-origin';
-      originEl.textContent = clientOriginLabel(c, place);
-      li.appendChild(originEl);
-
-      // Device + connected-since, muted. Either may be absent.
+    card.replaceChildren(...others.map((c) => {
+      // Device + connected-since, as the status line. Either may be absent.
       const device = clientDeviceLabel(c.userAgent);
       const since = formatTimeAgo(c.connectedAt);
-      const metaText = device && since ? t('{device} — {since}', { device, since }) : (device || since);
-      if (metaText) {
-        const meta = document.createElement('span');
-        meta.className = 'connectivity-client-meta';
-        meta.textContent = metaText;
-        li.appendChild(meta);
-      }
-
-      list.appendChild(li);
-    }
-    card.replaceChildren(list);
+      const status = device && since ? t('{device} — {since}', { device, since }) : (device || since);
+      return row({ key: 'client', state: 'on', title: clientOriginLabel(c, place), status });
+    }));
   }
 }

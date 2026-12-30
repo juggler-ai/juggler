@@ -914,10 +914,6 @@
 			"builtBy": "web/js/components/config-tab.js"
 		},
 		{
-			"pattern": "origin-*",
-			"builtBy": "web/js/components/settings/connectivity-tab.js"
-		},
-		{
 			"pattern": "approval-source-*",
 			"builtBy": "web/js/services/renderers/item-renderers.js"
 		},

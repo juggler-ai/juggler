@@ -823,7 +823,7 @@ export async function runTests(_ctx) {
       try {
         tab.connectivity = withClients();
         tab._refreshClientsSection();
-        const rows = [...el.querySelectorAll('#connectivity-clients-section .connectivity-client')]
+        const rows = [...el.querySelectorAll('#connectivity-clients-section .connectivity-row[data-row="client"]')]
           .map((r) => r.textContent || '');
         assert(rows.length === 3, `${rows.length} rows, want the 3 other clients: ${JSON.stringify(rows)}`);
         assert(rows[0].includes('LAN · 192.168.1.9') && rows[0].includes('iPhone'), `first row: ${rows[0]}`);
@@ -897,7 +897,7 @@ export async function runTests(_ctx) {
       const line = /** @type {HTMLElement|null} */ (el.querySelector('#connectivity-server-section'));
       return line && !line.hidden ? line.textContent || '' : '';
     })(),
-    rows: [...el.querySelectorAll('#connectivity-clients-section .connectivity-client-origin')].map((r) => r.textContent || ''),
+    rows: [...el.querySelectorAll('#connectivity-clients-section .connectivity-row[data-row="client"] .connectivity-row-title')].map((r) => r.textContent || ''),
   });
 
   await run('clients are placed relative to the server, which a window onto another computer is told it is on', async () => {

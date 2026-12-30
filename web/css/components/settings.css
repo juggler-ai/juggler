@@ -1439,58 +1439,11 @@ settings-panel .txn-age-status:empty {
 
 /* The Connectivity form: the band, where the server is, the devices asking
    to connect, then the view (css/components/connectivity.css), a group's gap
-   apart. The clients are a group of the view; their list is this tab's. */
+   apart. The clients are a group of the view whose rows this tab draws. */
 settings-panel .settings-connectivity-form {
     display: flex;
     flex-direction: column;
     gap: var(--section-gap);
-}
-
-settings-panel .connectivity-client-list {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-8);
-}
-
-settings-panel .connectivity-client {
-    display: flex;
-    align-items: baseline;
-    gap: var(--space-8);
-    font-size: var(--font-size-base);
-    color: var(--text-secondary);
-}
-
-settings-panel .connectivity-client-dot {
-    flex-shrink: 0;
-    width: 0.5rem;
-    height: 0.5rem;
-    border-radius: 50%;
-    align-self: center;
-    background: var(--text-tertiary);
-}
-
-settings-panel .connectivity-client-dot.origin-local {
-    background: var(--accent-green);
-}
-
-settings-panel .connectivity-client-dot.origin-lan {
-    background: var(--accent-blue);
-}
-
-settings-panel .connectivity-client-dot.origin-remote {
-    background: var(--accent-orange);
-}
-
-settings-panel .connectivity-client-origin {
-    color: var(--text-primary);
-    font-weight: var(--font-weight-medium);
-}
-
-settings-panel .connectivity-client-meta {
-    color: var(--text-tertiary);
 }
 
 /* MCP servers tab: server list, status dots, stderr log viewer, and the

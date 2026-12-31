@@ -67,6 +67,12 @@ const (
 // container is not still there tomorrow.
 const defaultRunTimeout = 30 * time.Minute
 
+// defaultShellTimeout is a run's --shell-timeout when it names none. The
+// interactive 30 s suits someone watching who can rerun a command; unattended,
+// a cold build or a test suite cut short at 30 s is a wasted turn, so a run
+// gives a command two minutes, as other command-line agents do.
+const defaultShellTimeout = 2 * time.Minute
+
 // maxShellTimeout is the longest --shell-timeout: the bash tool's own cap on
 // any command's timeout (maxExecTimeoutMs in cmd/juggler/ops/shell_exec.go).
 const maxShellTimeout = 20 * time.Minute
@@ -111,7 +117,7 @@ func parseOneShotFlags(args []string) (*oneShotOptions, int) {
 	model := fs.String("model", "", "Model to run, as <provider>/<model> (defaults to the default model)")
 	thinking := fs.String("thinking", "", "Reasoning level to run the model at, one the model offers (needs --model)")
 	atif := fs.String("atif", "", "Write the run's trajectory to this file, in ATIF (the Agent Trajectory Interchange Format)")
-	shellTimeout := fs.Duration("shell-timeout", 0, "Default timeout for a bash command that names none (defaults to the tool's own)")
+	shellTimeout := fs.Duration("shell-timeout", defaultShellTimeout, "Default timeout for a bash command that names none (0 keeps the interactive app's)")
 	fs.Usage = func() {
 		out := fs.Output()
 		fmt.Fprintf(out, "Juggler — run one prompt to completion and exit.\n\nUsage: %s run [options] <prompt>\n\n"+

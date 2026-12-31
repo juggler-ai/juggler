@@ -185,6 +185,14 @@ func TestRunSendsItsShellTimeout(t *testing.T) {
 			t.Errorf("--shell-timeout %s was accepted", bad)
 		}
 	}
+	// Unattended, nobody is there to rerun a build the interactive 30 s cut
+	// short, so a run's default is two minutes; 0 asks for the tool's own.
+	if o, _ := parseOneShotFlags([]string{"fix it"}); o == nil || o.shellTimeout != 2*time.Minute {
+		t.Errorf("a run without --shell-timeout should default to 2m, got %+v", o)
+	}
+	if o, _ := parseOneShotFlags([]string{"--shell-timeout", "0", "fix it"}); o == nil || o.shellTimeout != 0 {
+		t.Errorf("--shell-timeout 0 should keep the tool's own default, got %+v", o)
+	}
 
 	var got server.OneShotRequest
 	addr := standInChild(t, func(w http.ResponseWriter, r *http.Request) {

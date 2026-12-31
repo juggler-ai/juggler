@@ -150,7 +150,7 @@ before the prompt:
 | `--strategy <id>` | The strategy to run under (default `yolo`). |
 | `--model <provider>/<model>` | The model, for this run only (default: the default model). The provider is the id in Settings → Providers, e.g. `anthropic/claude-sonnet-5` or `custom-router/org/model`. |
 | `--thinking <level>` | The reasoning level, one the model offers (needs `--model`). |
-| `--shell-timeout <duration>` | How long a bash command may run when the agent gives it no timeout of its own (default: the bash tool's 30s; at most 20m). |
+| `--shell-timeout <duration>` | How long a bash command may run when the agent gives it no timeout of its own (default 2m; `0` keeps the interactive app's 30s; at most 20m). |
 | `--json` | Print the whole outcome as one object: status, conversation id and folder, turns, the answer, and `usage` (input tokens including cached ones, output, cached, cache writes, calls). |
 | `--atif <file>` | Write the run's trajectory to the file in [ATIF](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md), the format benchmark harnesses read. Sub-agents' work is embedded as subagent trajectories. |
 

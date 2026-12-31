@@ -1057,6 +1057,7 @@
   "It has Juggler open now, and can come straight in next time.": "It has Juggler open now, and can come straight in next time.",
   "It has this session open now, and can come straight in next time.": "It has this session open now, and can come straight in next time.",
   "It is a cache file, which Juggler rebuilds when it is missing": "It is a cache file, which Juggler rebuilds when it is missing",
+  "It is also given Juggler's tools: {overrides}": "It is also given Juggler's tools: {overrides}",
   "It never runs until it is corrected.": "It never runs until it is corrected.",
   "It was here": "It was here",
   "It won't start until you do. Check what it runs before trusting it.": "It won't start until you do. Check what it runs before trusting it.",

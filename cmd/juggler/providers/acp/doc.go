@@ -101,6 +101,32 @@
 // negotiates fs/* + terminal/* on and routes them through cmd/juggler/ops so
 // agent edits enter juggler's diff/checkpoint/audit trail.
 //
+// # Juggler's tools
+//
+// An agent with toolOverrides in acp.json is served Juggler's tools over MCP.
+// For such a call, Submit returns a tool_use block, and the next Submit must
+// carry the result. A result for a call the agent has since cancelled is
+// reported in the next prompt. The agent may ask its own permission before
+// calling a tool;
+// allow the "juggler" MCP server in its settings to be asked once.
+//
+// The agent's own tools stay enabled. To refuse some, add a tool hook to the
+// agent that runs `juggler acp-hook`, and list the tools under replace. This
+// steers the agent and is not a security boundary. The field names, reply and
+// tool names are the agent's own; for example, in acp.json:
+//
+//	"toolOverrides": {
+//	  "toolNameField": "toolCall.name",
+//	  "reply": "{\"decision\":\"deny\",\"reason\":\"Use the juggler {replacement} tool instead of {original}.\"}",
+//	  "replace": {"run_command": "bash", "write_file": "write",
+//	    "edit_file": "edit"}
+//	}
+//
+// and as the agent's hook command for every tool, guarded for runs outside
+// Juggler:
+//
+//	command -v juggler >/dev/null || exit 0; juggler acp-hook
+//
 // # Sessions across restarts
 //
 // Each turn sends the agent only the newest user message: the agent keeps the
@@ -149,6 +175,12 @@
 //   - permission.go  : session/request_permission → the asker, or Approver.
 //   - translate.go   : an agent's tool call as the Juggler call it amounts to.
 //   - conversation.go: provider.Conversation impl + inbound handler.
+//   - turn.go        : a prompt in flight: pause on a tool call, carry on,
+//     abandon.
+//   - toolhost.go    : the MCP server for Juggler's tools, one per thread.
+//   - bridge.go      : `juggler acp-tools`, the agent's pipe to that server.
+//   - tools.go       : what a session is told about that server.
+//   - hook.go        : `juggler acp-hook`, refusing an agent's own tools.
 //   - discover.go    : Discover, a one-off probe session: the options and
 //     models an agent offers.
 //   - client.go      : provider.Provider impl, NewClient, NewAgentClient.

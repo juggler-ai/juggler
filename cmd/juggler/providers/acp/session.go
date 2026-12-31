@@ -199,7 +199,11 @@ func handshake(ctx context.Context, tr *transport, spec AgentSpec, cwd, resumeID
 	}
 	caps := initRes.AgentCapabilities
 
-	s, modes, err := carryOn(ctx, tr, caps, resumeID, cwd)
+	servers, err := sessionServers(spec.toolSocket)
+	if err != nil {
+		return nil, false, err
+	}
+	s, modes, err := carryOn(ctx, tr, caps, resumeID, cwd, servers)
 	if err != nil {
 		if IsAuthRequired(err) {
 			return nil, false, classify(spec, initRes.AuthMethods, err)
@@ -209,7 +213,7 @@ func handshake(ctx context.Context, tr *transport, spec AgentSpec, cwd, resumeID
 	}
 	resumed := s != nil
 	if !resumed {
-		newRaw, err := tr.call(ctx, "session/new", newSessionParams{Cwd: cwd, MCPServers: []any{}})
+		newRaw, err := tr.call(ctx, "session/new", newSessionParams{Cwd: cwd, MCPServers: servers})
 		if err != nil {
 			return nil, false, classify(spec, initRes.AuthMethods, fmt.Errorf("acp session/new: %w", err))
 		}
@@ -244,7 +248,7 @@ func handshake(ctx context.Context, tr *transport, spec AgentSpec, cwd, resumeID
 // carryOn asks the agent to carry on session id: session/resume where it
 // serves it, else session/load. It returns no session, and no error, when
 // there is none to carry on or the agent can carry on none.
-func carryOn(ctx context.Context, tr *transport, caps agentCapabilities, id, cwd string) (*session, *sessionModes, error) {
+func carryOn(ctx context.Context, tr *transport, caps agentCapabilities, id, cwd string, servers []any) (*session, *sessionModes, error) {
 	method := ""
 	switch {
 	case id == "":
@@ -256,7 +260,7 @@ func carryOn(ctx context.Context, tr *transport, caps agentCapabilities, id, cwd
 	if method == "" {
 		return nil, nil, nil
 	}
-	raw, err := tr.call(ctx, method, carryOnParams{SessionID: id, Cwd: cwd, MCPServers: []any{}})
+	raw, err := tr.call(ctx, method, carryOnParams{SessionID: id, Cwd: cwd, MCPServers: servers})
 	if err != nil {
 		return nil, nil, fmt.Errorf("acp %s: %w", method, err)
 	}

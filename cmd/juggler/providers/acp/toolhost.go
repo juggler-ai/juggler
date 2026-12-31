@@ -1,0 +1,290 @@
+//     ▄▄ ▄▄ ▄▄  ▄▄▄▄  ▄▄▄▄ ▄▄    ▄▄▄▄▄ ▄▄▄▄
+//     ██ ██ ██ ██ ▄▄ ██ ▄▄ ██    ██▄▄  ██▄█▄   Copyright (c) 2026 Julian Storer
+//   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   AGPL-3.0-or-later - see LICENSE
+
+package acp
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"juggler/cmd/juggler/providers/provider"
+	"juggler/internal/atomicio"
+	"juggler/internal/jlog"
+)
+
+// toolFile is the JSON file read by [RunHook].
+type toolFile struct {
+	Tools     []string       `json:"tools"`
+	Overrides *ToolOverrides `json:"overrides,omitempty"`
+}
+
+// bridgeReply is an MCP tools/call result.
+type bridgeReply struct {
+	Content []any `json:"content"`
+	IsError bool  `json:"isError"`
+}
+
+func textReply(text string, isError bool) bridgeReply {
+	return bridgeReply{Content: []any{map[string]any{"type": "text", "text": text}}, IsError: isError}
+}
+
+// parkedCall is a tool call waiting for its result.
+type parkedCall struct {
+	id    string
+	name  string
+	input map[string]any
+	reply chan bridgeReply // buffered(1), written once
+	// from and request are the connection and MCP request id it came in on.
+	from    *transport
+	request string
+	// gone reports that the caller no longer waits. Needs the host's guard.
+	gone bool
+}
+
+// toolHost serves one thread's tools over MCP on a unix socket, and holds each
+// call until it is answered. A toolHost is safe for concurrent use. The zero
+// value is not usable. Call newToolHost.
+type toolHost struct {
+	dir      string // private to the user; holds the file and the socket
+	file     string
+	socket   string
+	listener net.Listener
+	// overrides must be set only between turns.
+	overrides *ToolOverrides
+
+	// arrived is signalled when a call is waiting to be taken.
+	arrived chan struct{}
+
+	guard lock
+	tools []mcpTool
+	// queued are the calls not yet taken, in arrival order.
+	queued []*parkedCall
+	// taken are the calls handed out and not yet answered.
+	taken  map[string]*parkedCall
+	closed bool
+}
+
+// newToolHost listens for one thread's tool calls. The caller closes it.
+func newToolHost() (*toolHost, error) {
+	// Short names: a unix socket's path has a small limit.
+	dir, err := os.MkdirTemp("", "jacp-*")
+	if err != nil {
+		return nil, fmt.Errorf("acp: create tool directory: %w", err)
+	}
+	h := &toolHost{
+		dir:     dir,
+		file:    filepath.Join(dir, "tools.json"),
+		socket:  filepath.Join(dir, "s"),
+		arrived: make(chan struct{}, 1),
+		guard:   newLock(),
+		tools:   []mcpTool{},
+		taken:   make(map[string]*parkedCall),
+	}
+	if h.listener, err = net.Listen("unix", h.socket); err != nil {
+		_ = os.RemoveAll(dir)
+		return nil, fmt.Errorf("acp: listen for tool calls: %w", err)
+	}
+	go h.accept()
+	return h, nil
+}
+
+// publish replaces the served tools.
+func (h *toolHost) publish(tools []provider.ToolDefinition) error {
+	list := make([]mcpTool, 0, len(tools))
+	names := make([]string, 0, len(tools))
+	for _, tool := range tools {
+		schema := tool.InputSchema
+		if len(schema) == 0 {
+			schema = json.RawMessage(`{"type":"object"}`)
+		}
+		list = append(list, mcpTool{Name: tool.Name, Description: tool.Description, InputSchema: schema})
+		names = append(names, tool.Name)
+	}
+	data, err := json.Marshal(toolFile{Tools: names, Overrides: h.overrides})
+	if err != nil {
+		return fmt.Errorf("acp: encode tools: %w", err)
+	}
+	if err := atomicio.WriteFile(h.file, data, 0o600); err != nil {
+		return fmt.Errorf("acp: write tool file: %w", err)
+	}
+	h.guard.acquire()
+	h.tools = list
+	h.guard.release()
+	return nil
+}
+
+func (h *toolHost) accept() {
+	for {
+		conn, err := h.listener.Accept()
+		if err != nil {
+			return
+		}
+		var rpc *transport
+		rpc = newTransport(conn, conn, func() {
+			h.giveUp(func(c *parkedCall) bool { return c.from == rpc })
+			_ = conn.Close()
+		}, nil)
+		rpc.start(&mcpPeer{host: h, rpc: rpc})
+	}
+}
+
+// mcpPeer answers the MCP requests of one connection.
+type mcpPeer struct {
+	host *toolHost
+	rpc  *transport
+}
+
+func (p *mcpPeer) handleNotification(method string, params json.RawMessage) {
+	var n struct {
+		RequestID json.RawMessage `json:"requestId"`
+	}
+	if method != "notifications/cancelled" || json.Unmarshal(params, &n) != nil {
+		return
+	}
+	id := idKey(n.RequestID)
+	p.host.giveUp(func(c *parkedCall) bool { return c.from == p.rpc && c.request == id })
+}
+
+func (p *mcpPeer) handleRequest(id json.RawMessage, method string, params json.RawMessage) {
+	var req struct {
+		ProtocolVersion string         `json:"protocolVersion"`
+		Name            string         `json:"name"`
+		Arguments       map[string]any `json:"arguments"`
+	}
+	var result any
+	err := json.Unmarshal(params, &req)
+	switch {
+	case method == "initialize":
+		version := req.ProtocolVersion
+		if version == "" {
+			version = "2024-11-05"
+		}
+		result = map[string]any{
+			"protocolVersion": version,
+			"capabilities":    map[string]any{"tools": map[string]any{}},
+			"serverInfo":      map[string]any{"name": toolServerName, "version": "1.0.0"},
+			// MCP's own way to tell any agent how to use a server.
+			"instructions": toolsPrompt,
+		}
+	case method == "ping":
+		result = map[string]any{}
+	case method == "tools/list":
+		p.host.guard.acquire()
+		result = map[string]any{"tools": p.host.tools}
+		p.host.guard.release()
+	case method == "tools/call" && err == nil:
+		result = p.host.call(&parkedCall{name: req.Name, input: req.Arguments, from: p.rpc, request: idKey(id)})
+	default:
+		if err := p.rpc.respondError(id, rpcCodeMethodNotFound, "method not found: "+method); err != nil {
+			jlog.Debug("[acp] tool server: %v", err)
+		}
+		return
+	}
+	if err := p.rpc.respond(id, result); err != nil {
+		jlog.Debug("[acp] tool server: %s: %v", method, err)
+	}
+}
+
+// call queues p, giving it an id, and blocks until it is answered.
+func (h *toolHost) call(p *parkedCall) bridgeReply {
+	var raw [12]byte
+	_, _ = rand.Read(raw[:]) // never fails
+	if p.input == nil {
+		p.input = map[string]any{}
+	}
+	p.id, p.reply = "toolu_acp_"+hex.EncodeToString(raw[:]), make(chan bridgeReply, 1)
+
+	h.guard.acquire()
+	if h.closed {
+		h.guard.release()
+		return textReply("Juggler closed the conversation.", true)
+	}
+	h.queued = append(h.queued, p)
+	h.guard.release()
+	select {
+	case h.arrived <- struct{}{}:
+	default: // already signalled
+	}
+	return <-p.reply
+}
+
+// take hands out every call waiting to be taken.
+func (h *toolHost) take() []*parkedCall {
+	h.guard.acquire()
+	defer h.guard.release()
+	calls := h.queued
+	h.queued = nil
+	for _, c := range calls {
+		h.taken[c.id] = c
+	}
+	return calls
+}
+
+// giveUp records that the callers of the calls match picks no longer wait. One
+// not yet taken is never handed out.
+func (h *toolHost) giveUp(match func(*parkedCall) bool) {
+	h.guard.acquire()
+	defer h.guard.release()
+	h.queued = slices.DeleteFunc(h.queued, func(c *parkedCall) bool {
+		if !match(c) {
+			return false
+		}
+		c.reply <- textReply("The caller gave up.", true)
+		return true
+	})
+	for _, c := range h.taken {
+		c.gone = c.gone || match(c)
+	}
+}
+
+// abandoned reports whether the caller of any of calls gave up on it.
+func (h *toolHost) abandoned(calls []*parkedCall) bool {
+	h.guard.acquire()
+	defer h.guard.release()
+	return slices.ContainsFunc(calls, func(c *parkedCall) bool { return c.gone })
+}
+
+// answer answers the taken call id, if it is still waiting.
+func (h *toolHost) answer(id string, reply bridgeReply) {
+	h.guard.acquire()
+	defer h.guard.release()
+	if c := h.taken[id]; c != nil {
+		delete(h.taken, id)
+		c.reply <- reply
+	}
+}
+
+// release answers every call still waiting, taken or not, with the error text.
+func (h *toolHost) release(text string) {
+	h.guard.acquire()
+	defer h.guard.release()
+	for _, c := range h.queued {
+		c.reply <- textReply(text, true)
+	}
+	h.queued = nil
+	for id, c := range h.taken {
+		delete(h.taken, id)
+		c.reply <- textReply(text, true)
+	}
+}
+
+// close stops listening, releases every call and removes the files.
+func (h *toolHost) close() {
+	h.guard.acquire()
+	h.closed = true
+	h.guard.release()
+	if err := h.listener.Close(); err != nil {
+		jlog.Debug("[acp] close tool socket: %v", err)
+	}
+	h.release("Juggler closed the conversation.")
+	if err := os.RemoveAll(h.dir); err != nil {
+		jlog.Debug("[acp] remove tool directory: %v", err)
+	}
+}

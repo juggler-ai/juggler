@@ -96,19 +96,34 @@ type threadSession struct {
 	// shuts so that a handshake the agent never answers cannot hold initLock,
 	// and with it the conversation's actor, for good.
 	handshaking atomic.Pointer[transport]
+	// host is nil for an agent served no tools.
+	host atomic.Pointer[toolHost]
+	// open is nil unless a prompt waits on a tool. Needs the submit token.
+	open *openPrompt
 }
 
-// turnState carries the callback and accumulators for one in-flight Submit.
+// turnState carries the callback and accumulators for one in-flight prompt.
 // session/update notifications (arriving on the reader goroutine) feed it.
 type turnState struct {
-	cb provider.StructuredStreamCallback
+	// emitting serialises calls to cb: chunks stream from the reader goroutine
+	// while a permission request, handled on its own, reports its decision. It
+	// guards the fields down to resumed.
+	emitting lock
+	cb       provider.StructuredStreamCallback
 	// ctx is the turn's own context, and asker the way it can put a question
 	// to the user — nil for a turn nobody is watching (provider.UserAsker).
 	ctx   context.Context
 	asker provider.UserAsker
-	// emitting serialises calls to cb: chunks stream from the reader goroutine
-	// while a permission request, handled on its own, reports its decision.
-	emitting lock
+	// stopped reports that the user cancelled the turn.
+	stopped atomic.Bool
+	// resumed is non-nil during a hold, and closed when it ends. backlog holds
+	// the chunks that arrive meanwhile.
+	backlog []provider.StreamChunk
+	resumed chan struct{}
+	// asks counts the permission requests being answered, which a hold waits
+	// out. answered is signalled as each ends.
+	asks     int
+	answered chan struct{}
 
 	guard  lock
 	output strings.Builder
@@ -119,7 +134,7 @@ type turnState struct {
 }
 
 func newTurnState(cb provider.StructuredStreamCallback) *turnState {
-	return &turnState{cb: cb, emitting: newLock(), guard: newLock()}
+	return &turnState{cb: cb, emitting: newLock(), guard: newLock(), answered: make(chan struct{}, 1)}
 }
 
 // emit hands one chunk of the agent's to the turn's callback, counting its
@@ -150,6 +165,110 @@ func (ts *turnState) show(chunk provider.StreamChunk) {
 	ts.emitting.release()
 	if err != nil {
 		ts.setErr(err)
+	}
+}
+
+// hold shows the calls take returns as tool_use blocks, then queues chunks
+// until attach or discard. It returns nil, and holds nothing, when take has no
+// calls or a permission request is being answered.
+func (ts *turnState) hold(take func() []*parkedCall) []*parkedCall {
+	ts.emitting.acquire()
+	defer ts.emitting.release()
+	// Returning the Submit would withdraw the question.
+	if ts.asks > 0 {
+		return nil
+	}
+	calls := take()
+	if len(calls) == 0 {
+		return nil
+	}
+	for _, c := range calls {
+		if _, err := ts.cb(provider.StreamChunk{Type: provider.ContentBlockTypeToolUse, ToolUseID: c.id, ToolName: c.name, ToolInput: c.input}); err != nil {
+			ts.setErr(err)
+		}
+	}
+	ts.resumed = make(chan struct{})
+	ts.cb = func(chunk provider.StreamChunk) (*provider.ToolResult, error) {
+		ts.backlog = append(ts.backlog, chunk)
+		return nil, nil
+	}
+	return calls
+}
+
+// restartOutput forgets the output counted so far.
+func (ts *turnState) restartOutput() {
+	ts.guard.acquire()
+	defer ts.guard.release()
+	ts.output.Reset()
+}
+
+// attach ends a hold, sending the queued and later chunks to cb.
+func (ts *turnState) attach(ctx context.Context, cb provider.StructuredStreamCallback) {
+	ts.emitting.acquire()
+	defer ts.emitting.release()
+	ts.ctx, ts.asker = ctx, provider.UserAskerFrom(ctx)
+	ts.unhold(cb)
+}
+
+// discard ends a hold and drops the queued and later chunks.
+func (ts *turnState) discard() {
+	ts.emitting.acquire()
+	defer ts.emitting.release()
+	ts.asker = nil
+	ts.unhold(func(provider.StreamChunk) (*provider.ToolResult, error) { return nil, nil })
+}
+
+// stopHolding calls discard if the prompt is held.
+func (ts *turnState) stopHolding() {
+	ts.emitting.acquire()
+	held := ts.resumed != nil
+	ts.emitting.release()
+	if held {
+		ts.discard()
+	}
+}
+
+// unhold makes cb the callback and ends any hold. The caller holds emitting.
+func (ts *turnState) unhold(cb provider.StructuredStreamCallback) {
+	ts.cb = cb
+	for _, chunk := range ts.backlog {
+		if _, err := cb(chunk); err != nil {
+			ts.setErr(err)
+		}
+	}
+	ts.backlog = nil
+	if ts.resumed != nil {
+		close(ts.resumed)
+		ts.resumed = nil
+	}
+}
+
+// startAsk returns the turn's context and asker for a permission request, and
+// keeps the prompt from being held until endAsk. It blocks while the prompt is
+// held.
+func (ts *turnState) startAsk() (context.Context, provider.UserAsker) {
+	for {
+		ts.emitting.acquire()
+		resumed := ts.resumed
+		if resumed == nil {
+			ts.asks++
+			ctx, asker := ts.ctx, ts.asker
+			ts.emitting.release()
+			return ctx, asker
+		}
+		ts.emitting.release()
+		<-resumed
+	}
+}
+
+// endAsk ends what startAsk began.
+func (ts *turnState) endAsk() {
+	ts.emitting.acquire()
+	ts.asks--
+	ts.emitting.release()
+	select {
+	case ts.answered <- struct{}{}:
+	default: // already signalled
 	}
 }
 
@@ -255,10 +374,12 @@ func (c *conversation) Submit(ctx context.Context, req provider.MessageRequest, 
 	if t == nil {
 		return nil, errConversationClosed
 	}
-	return t.submitTurn(ctx, msg, req.ThinkingLevel, callback)
+	return t.submitTurn(ctx, msg, req, callback)
 }
 
-func (t *threadSession) submitTurn(ctx context.Context, msg provider.Message, thinkingLevel string, callback provider.StructuredStreamCallback) (*provider.StreamResult, error) {
+// submitTurn resumes the waiting prompt if req has its tool results, and
+// otherwise prompts the agent with msg.
+func (t *threadSession) submitTurn(ctx context.Context, msg provider.Message, req provider.MessageRequest, callback provider.StructuredStreamCallback) (*provider.StreamResult, error) {
 	select {
 	case <-t.submit:
 		defer func() { t.submit <- struct{}{} }()
@@ -266,41 +387,68 @@ func (t *threadSession) submitTurn(ctx context.Context, msg provider.Message, th
 		return nil, ctx.Err()
 	}
 
-	sess, err := t.ensureSession(ctx)
+	if p := t.open; p != nil {
+		host := t.host.Load()
+		results, spoke := p.toolResults(req.Messages)
+		// A result for a caller that gave up is reported in a new prompt, and
+		// cancelling this one keeps a retry from running the tool again.
+		if len(results) == len(p.waiting) && !spoke && !p.ts.stopped.Load() && !p.finished() && !host.abandoned(p.waiting) {
+			if err := host.publish(req.Tools); err != nil {
+				return nil, err
+			}
+			t.open = nil
+			p.ts.attach(ctx, callback)
+			for id, m := range results {
+				host.answer(id, resultReply(m))
+			}
+			return t.drive(ctx, p, host)
+		}
+		// What the agent said while held is shown before the prompt is dropped.
+		if p.finished() {
+			p.ts.attach(ctx, callback)
+		}
+		t.abandon(p, host)
+		// The agent never read these results, so the next prompt reports them.
+		// With nothing newly said, msg is an earlier message: send them alone.
+		if owed := p.outcomes(results); owed != "" {
+			if spoke {
+				msg.Content = owed + "\nThe user's message:\n" + msg.Content
+			} else {
+				msg = provider.Message{Type: "user", Content: owed}
+			}
+		}
+	}
+
+	sess, err := t.ensureSession(ctx, req.Tools)
 	if err != nil {
 		return nil, err
+	}
+	host := t.host.Load()
+	if host != nil {
+		if err := host.publish(req.Tools); err != nil {
+			return nil, err
+		}
+		host.release("That tool call is no longer wanted.")
 	}
 	spec := t.conversation.client.spec
 
 	if err := sess.moveToModel(ctx, t.conversation.wantedModel()); err != nil {
 		return nil, t.failed(sess, spec, err)
 	}
-	if err := sess.applyThinkingLevel(ctx, thinkingLevel); err != nil {
+	if err := sess.applyThinkingLevel(ctx, req.ThinkingLevel); err != nil {
 		return nil, t.failed(sess, spec, err)
 	}
 
 	ts := newTurnState(callback)
 	ts.ctx, ts.asker = ctx, provider.UserAskerFrom(ctx)
 	t.turn.Store(ts)
-	defer t.turn.CompareAndSwap(ts, nil)
 
-	blocks := promptBlocks(msg, sess.images)
-	raw, err := sess.rpc.call(ctx, "session/prompt", promptParams{SessionID: sess.sessionID, Prompt: blocks})
-	if err != nil {
-		return nil, t.failed(sess, spec, err)
+	// A prompt that can pause must outlive this Submit.
+	promptCtx := ctx
+	if host != nil {
+		promptCtx = context.WithoutCancel(ctx)
 	}
-	if cbErr := ts.err(); cbErr != nil {
-		return nil, cbErr
-	}
-	if spec.SignedIn != nil {
-		spec.SignedIn()
-	}
-
-	var pr promptResult
-	if err := json.Unmarshal(raw, &pr); err != nil {
-		jlog.Debug("[acp] session/prompt: decode result: %v", err)
-	}
-	return turnResult(pr, ts, msg.Content), nil
+	return t.drive(ctx, sendPrompt(promptCtx, sess, ts, msg), host)
 }
 
 // turnResult is what a finished turn reports. The agent's own figures are used
@@ -370,6 +518,17 @@ func (t *threadSession) cancel() {
 	if err := sess.rpc.notify("session/cancel", cancelParams{SessionID: sess.sessionID}); err != nil {
 		jlog.Debug("[acp] session/cancel: %v", err)
 	}
+	ts := t.turn.Load()
+	if ts != nil {
+		ts.stopped.Store(true)
+	}
+	// A prompt waiting on a tool ends only once its calls are answered.
+	if host := t.host.Load(); host != nil {
+		host.release("The user stopped this turn.")
+	}
+	if ts != nil {
+		ts.stopHolding()
+	}
 }
 
 func (t *threadSession) close() {
@@ -378,6 +537,12 @@ func (t *threadSession) close() {
 	}
 	t.initLock.acquire()
 	sess := t.sess.Swap(nil)
+	if host := t.host.Swap(nil); host != nil {
+		host.close()
+	}
+	if ts := t.turn.Load(); ts != nil {
+		ts.stopHolding()
+	}
 	t.initLock.release()
 	if sess == nil {
 		return
@@ -389,8 +554,9 @@ func (t *threadSession) close() {
 }
 
 // ensureSession lazily spawns and handshakes this thread's agent, or replaces a
-// transport dropped after a crash.
-func (t *threadSession) ensureSession(ctx context.Context) (*session, error) {
+// transport dropped after a crash. tools are served to a new session if its
+// command has ToolOverrides.
+func (t *threadSession) ensureSession(ctx context.Context, tools []provider.ToolDefinition) (*session, error) {
 	if s := t.sess.Load(); s != nil && !s.rpc.closed() {
 		return s, nil
 	}
@@ -409,6 +575,24 @@ func (t *threadSession) ensureSession(ctx context.Context) (*session, error) {
 	agent, err := spec.Command()
 	if err != nil {
 		return nil, err
+	}
+	if err := agent.ToolOverrides.check(); err != nil {
+		return nil, err
+	}
+	if agent.ToolOverrides != nil {
+		host := t.host.Load()
+		if host == nil {
+			if host, err = newToolHost(); err != nil {
+				return nil, err
+			}
+			t.host.Store(host)
+		}
+		host.overrides = agent.ToolOverrides
+		// Published before the handshake, which may list the tools.
+		if err := host.publish(tools); err != nil {
+			return nil, err
+		}
+		spec.toolSocket, agent.toolFile = host.socket, host.file
 	}
 	proc, err := spawnAgent(ctx, c.client.workingDir, agent)
 	if err != nil {
@@ -511,12 +695,17 @@ func (t *threadSession) handlePermission(sess *session, id json.RawMessage, para
 	spec := t.conversation.client.spec
 	req := PermissionRequest{ToolCall: p.ToolCall, Options: p.Options}
 	var outcome PermissionOutcome
-	if ts := t.turn.Load(); ts != nil && ts.asker != nil {
+	var asking turnState
+	if ts := t.turn.Load(); ts != nil {
+		asking.ctx, asking.asker = ts.startAsk()
+		defer ts.endAsk()
+	}
+	if asking.asker != nil {
 		// A user is watching: Juggler's rules answer what they rule on, and
 		// the rest is the user's, shown in the thread and recorded there with
 		// the answer.
 		var answer provider.AskAnswer
-		outcome, answer = askUser(ts, spec, req)
+		outcome, answer = askUser(&asking, spec, req)
 		if answer.ByRules {
 			t.reportRuling(permissionSubject(p.ToolCall), granted(outcome, p.Options), answer.Reason)
 		}

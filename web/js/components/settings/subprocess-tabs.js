@@ -414,13 +414,15 @@ export function acpDotClass(status) {
  * @param {any} cfg - The project entry
  * @returns {{message: string, title: string, confirmText: string}} Dialog copy
  */
-function acpTrustConfirm(name, cfg) {
+export function acpTrustConfirm(name, cfg) {
   const command = [cfg.command, ...(Array.isArray(cfg.args) ? cfg.args : [])].filter(Boolean).join(' ');
   const env = Object.entries(cfg.env || {}).map(([k, v]) => `${k}=${v}`).join(' ');
   const options = Object.entries(cfg.options || {}).map(([k, v]) => `${k}=${v}`).join(' ');
+  const overrides = cfg.toolOverrides ? JSON.stringify(cfg.toolOverrides) : '';
+  const message = t('"{name}" comes from this project\'s .juggler/acp.json and runs with your permissions when a conversation uses it: {command}{hasEnv, select, yes { (environment: {env})} other {}}{hasOptions, select, yes { (session options: {options})} other {}}. Only trust it if you trust this project.',
+    { name, command, env, options, hasEnv: env ? 'yes' : 'no', hasOptions: options ? 'yes' : 'no' });
   return {
-    message: t('"{name}" comes from this project\'s .juggler/acp.json and runs with your permissions when a conversation uses it: {command}{hasEnv, select, yes { (environment: {env})} other {}}{hasOptions, select, yes { (session options: {options})} other {}}. Only trust it if you trust this project.',
-      { name, command, env, options, hasEnv: env ? 'yes' : 'no', hasOptions: options ? 'yes' : 'no' }),
+    message: overrides ? `${message} ${t('It is also given Juggler\'s tools: {overrides}', { overrides })}` : message,
     title: t('Trust this ACP agent?'),
     confirmText: t('Trust'),
   };
@@ -440,23 +442,29 @@ function acpTrustConfirm(name, cfg) {
  * @property {AcpOptionRow[]} [acpOptions] - The session options, in the order shown
  * @property {{busy?: boolean, error?: string, offered?: import('../../services/ops-api.js').AcpOfferedOption[], refused?: import('../../services/ops-api.js').AcpRefusedOption|null}|null} [acpOffer] - What the agent last said it offers
  * @property {AbortController|null} [acpOfferAbort] - The "Load options" request in flight
+ * @property {object} [toolOverrides] - The entry's toolOverrides, kept through a save
  */
 
 /**
  * Open the ACP form on an entry's session options, one row each.
  * @param {import('../config-tab.js').SubprocessConfig} cfg - Stored entry ({} when adding)
- * @returns {{acpOptions: AcpOptionRow[], acpOffer: null}} Form state to merge in
+ * @returns {{acpOptions: AcpOptionRow[], acpOffer: null, toolOverrides: object|undefined}} Form state to merge in
  */
 export function seedAcpOptions(cfg) {
   const options = (cfg && cfg.options) || {};
-  return { acpOptions: Object.entries(options).map(([id, value]) => ({ id, value: String(value) })), acpOffer: null };
+  return {
+    acpOptions: Object.entries(options).map(([id, value]) => ({ id, value: String(value) })),
+    acpOffer: null,
+    // No control yet; carried so that saving the form keeps it.
+    toolOverrides: cfg?.toolOverrides,
+  };
 }
 
 /**
  * The `options` an ACP entry is saved with: every row with an id and a value.
  * An id given twice is refused rather than one silently winning.
  * @param {AcpFormState} f - Form state
- * @returns {{options?: Record<string, string>}} The key to save, absent when there are no options
+ * @returns {{options?: Record<string, string>, toolOverrides?: object}} The keys to save, each absent when unset
  */
 export function acpOptionsToConfig(f) {
   /** @type {Record<string, string>} */
@@ -467,7 +475,10 @@ export function acpOptionsToConfig(f) {
     if (Object.hasOwn(options, id)) throw new Error(t('The session option “{id}” is set twice.', { id }));
     options[id] = row.value;
   }
-  return Object.keys(options).length ? { options } : {};
+  return {
+    ...(Object.keys(options).length ? { options } : {}),
+    ...(f.toolOverrides ? { toolOverrides: f.toolOverrides } : {}),
+  };
 }
 
 /**

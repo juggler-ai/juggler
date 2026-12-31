@@ -74,6 +74,17 @@ func Run(cfg Config) int {
 		return gitaskpass.Main(os.Args[1:], os.Getenv, os.Stdout)
 	}
 
+	// `juggler acp-tools` is the MCP server an ACP agent starts to reach
+	// Juggler's tools. Its stdout is the protocol, so nothing runs before it.
+	if len(os.Args) > 1 && os.Args[1] == acp.ToolsCommand {
+		return acp.ServeTools(os.Args[2:], os.Stdin, os.Stdout)
+	}
+	// `juggler acp-hook` is what a user's agent hook runs; its stdout is the
+	// hook's answer.
+	if len(os.Args) > 1 && os.Args[1] == acp.HookCommand {
+		return acp.RunHook(os.Stdin, os.Stdout)
+	}
+
 	// Install the asset overlay before anything reads web.Files — the machine
 	// server (`serve`, below) serves its sessions page from it as a session
 	// serves its app.

@@ -1,0 +1,448 @@
+//     ▄▄ ▄▄ ▄▄  ▄▄▄▄  ▄▄▄▄ ▄▄    ▄▄▄▄▄ ▄▄▄▄
+//     ██ ██ ██ ██ ▄▄ ██ ▄▄ ██    ██▄▄  ██▄█▄   Copyright (c) 2026 Julian Storer
+//   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   AGPL-3.0-or-later - see LICENSE
+
+package acp
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"net"
+	"os"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"juggler/cmd/juggler/providers/provider"
+)
+
+func TestServeTools(t *testing.T) {
+	host, err := newToolHost()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(host.close)
+	if err := host.publish([]provider.ToolDefinition{{Name: "bash", Description: "Run a command"}}); err != nil {
+		t.Fatal(err)
+	}
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	exit := make(chan int, 1)
+	go func() { exit <- ServeTools([]string{host.socket}, inR, outW) }()
+	out := bufio.NewScanner(outR)
+	send := func(line string) {
+		t.Helper()
+		if _, err := io.WriteString(inW, line+"\n"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expect := func(want string) {
+		t.Helper()
+		if !out.Scan() || !strings.Contains(out.Text(), want) {
+			t.Fatalf("answer = %s, want it to hold %s", out.Text(), want)
+		}
+	}
+
+	send(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`)
+	expect(`"protocolVersion":"2025-03-26"`)
+	send(`{"jsonrpc":"2.0","method":"notifications/initialized"}`) // takes no answer
+	send(`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
+	expect(`"tools":[{"name":"bash","description":"Run a command","inputSchema":{"type":"object"}}]`)
+
+	// A call waits for its result without holding up the requests behind it.
+	send(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"bash","arguments":{"command":"ls"}}}`)
+	<-host.arrived
+	send(`{"jsonrpc":"2.0","id":4,"method":"resources/list"}`)
+	expect(`"code":-32601`)
+	calls := host.take()
+	if len(calls) != 1 || calls[0].name != "bash" || calls[0].input["command"] != "ls" {
+		t.Fatalf("calls = %+v, want one bash ls", calls)
+	}
+	host.answer(calls[0].id, textReply("a.go", false))
+	expect(`"text":"a.go"`)
+
+	_ = inW.Close()
+	if code := <-exit; code != 0 {
+		t.Fatalf("exit code = %d", code)
+	}
+}
+
+// toolTurn is a conversation with an agent listed one tool, stopped where the
+// agent has its first prompt.
+type toolTurn struct {
+	conv   *conversation
+	fa     *fakeAgentPipes
+	params newSessionParams
+	socket string
+	prompt rpcMessage
+	done   chan submitResult
+	chunks *chunkCollector
+}
+
+func startToolTurn(t *testing.T, ctx context.Context, listed bool) *toolTurn {
+	t.Helper()
+	tt := &toolTurn{fa: newFakeAgent(), chunks: newChunkCollector()}
+	fakeSpawn(t, tt.fa)
+	agent := Command{Path: "agent"}
+	if listed {
+		agent.ToolOverrides = &ToolOverrides{}
+	}
+	tt.conv = newConversation(&Client{workingDir: "/w", spec: AgentSpec{
+		Command: func() (Command, error) { return agent, nil },
+	}}, "c1")
+	t.Cleanup(func() { _ = tt.conv.Close() })
+
+	tt.done = tt.submit(ctx, userReq("hi"), tt.chunks)
+	answerInit(t, tt.fa, map[string]any{})
+	m := tt.fa.readMsg(t)
+	if err := json.Unmarshal(m.Params, &tt.params); err != nil || m.Method != "session/new" {
+		t.Fatalf("call = %s %s, want session/new", m.Method, m.Params)
+	}
+	if listed {
+		data, _ := json.Marshal(tt.params.MCPServers[0])
+		var server mcpServer
+		if err := json.Unmarshal(data, &server); err != nil || server.Name != toolServerName || server.Args[0] != ToolsCommand {
+			t.Fatalf("server = %s, want the tool bridge", data)
+		}
+		tt.socket = server.Args[1]
+	}
+	tt.fa.writeResult(t, m.ID, map[string]any{"sessionId": "s1"})
+	tt.prompt = tt.fa.readMsg(t)
+	return tt
+}
+
+func (tt *toolTurn) submit(ctx context.Context, req provider.MessageRequest, col *chunkCollector) chan submitResult {
+	req.Tools = []provider.ToolDefinition{{Name: "bash"}}
+	done := make(chan submitResult, 1)
+	go func() {
+		r, err := tt.conv.Submit(ctx, req, col.cb)
+		done <- submitResult{r, err}
+	}()
+	return done
+}
+
+// call makes a tool call as the agent's MCP client does.
+func (tt *toolTurn) call(command string) chan bridgeReply {
+	out := make(chan bridgeReply, 1)
+	go func() {
+		var reply bridgeReply
+		conn, err := net.Dial("unix", tt.socket)
+		if err == nil {
+			defer func() { _ = conn.Close() }()
+			err = json.NewEncoder(conn).Encode(rpcMessage{JSONRPC: "2.0", ID: json.RawMessage(`1`), Method: "tools/call",
+				Params: json.RawMessage(`{"name":"bash","arguments":{"command":"` + command + `"}}`)})
+		}
+		var answer rpcMessage
+		if err == nil {
+			err = json.NewDecoder(conn).Decode(&answer)
+		}
+		if err == nil {
+			err = json.Unmarshal(answer.Result, &reply)
+		}
+		if err != nil {
+			reply = textReply(err.Error(), true)
+		}
+		out <- reply
+	}()
+	return out
+}
+
+func await[T any](t *testing.T, ch chan T) T {
+	t.Helper()
+	select {
+	case v := <-ch:
+		return v
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out")
+		panic("unreachable")
+	}
+}
+
+func replyText(r bridgeReply) string {
+	data, _ := json.Marshal(r)
+	return string(data)
+}
+
+func toolUses(col *chunkCollector) []provider.StreamChunk {
+	col.guard.acquire()
+	defer col.guard.release()
+	var uses []provider.StreamChunk
+	for _, c := range col.chunks {
+		if c.Type == provider.ContentBlockTypeToolUse {
+			uses = append(uses, c)
+		}
+	}
+	return uses
+}
+
+// paused waits for the Submit that hands a call to Juggler, and returns the
+// request that brings its result.
+func (tt *toolTurn) paused(t *testing.T, result string, isError bool) provider.MessageRequest {
+	t.Helper()
+	sr := await(t, tt.done)
+	if sr.err != nil || sr.res.StopReason != provider.StopReasonToolUse {
+		t.Fatalf("submit = %+v, %v, want a tool_use stop", sr.res, sr.err)
+	}
+	uses := toolUses(tt.chunks)
+	if len(uses) != 1 || uses[0].ToolName != "bash" {
+		t.Fatalf("tool uses = %+v, want one bash", uses)
+	}
+	req := userReq("hi")
+	req.Messages = append(req.Messages,
+		provider.Message{Type: "tool-use", ToolUseID: uses[0].ToolUseID, ToolName: "bash"},
+		provider.Message{Type: "tool-result", ToolUseID: uses[0].ToolUseID, Content: result, IsError: isError})
+	return req
+}
+
+func TestToolCalls(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("a call pauses the turn and its result carries it on", func(t *testing.T) {
+		tt := startToolTurn(t, ctx, true)
+		reply := tt.call("ls")
+		req := tt.paused(t, "a.go", false)
+		// Said while nothing is submitting; the next Submit must still get it.
+		tt.fa.writeNotification(t, "session/update", map[string]any{"sessionId": "s1", "update": map[string]any{
+			"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "held"}}})
+
+		col := newChunkCollector()
+		done := tt.submit(ctx, req, col)
+		if got := replyText(await(t, reply)); !strings.Contains(got, `"a.go"`) || !strings.Contains(got, `"isError":false`) {
+			t.Fatalf("agent was answered %s", got)
+		}
+		tt.fa.writeResult(t, tt.prompt.ID, map[string]any{"stopReason": "end_turn"})
+		sr := await(t, done)
+		if sr.err != nil || sr.res.StopReason != provider.StopReasonEndTurn {
+			t.Fatalf("submit = %+v, %v", sr.res, sr.err)
+		}
+		if text, _ := col.textAndThinking(); text != "held" {
+			t.Fatalf("text = %q, want the held chunk", text)
+		}
+	})
+
+	t.Run("a new message ends the paused prompt before sending its own", func(t *testing.T) {
+		tt := startToolTurn(t, ctx, true)
+		reply := tt.call("ls")
+		req := tt.paused(t, "denied by the user", true)
+		req.Messages = append(req.Messages, provider.Message{Type: "user", Content: "stop, do this"})
+
+		done := tt.submit(ctx, req, newChunkCollector())
+		await(t, reply)
+		if m := tt.fa.readMsg(t); m.Method != "session/cancel" {
+			t.Fatalf("call = %s, want session/cancel", m.Method)
+		}
+		tt.fa.writeResult(t, tt.prompt.ID, map[string]any{"stopReason": "cancelled"})
+		next := tt.fa.readMsg(t)
+		if next.Method != "session/prompt" || !strings.Contains(string(next.Params), "stop, do this") {
+			t.Fatalf("call = %s %s, want the new message", next.Method, next.Params)
+		}
+		// The cancel races any answer to the call, so the message says how it went.
+		for _, want := range []string{"bash", `\"ls\"`, "failed", "denied by the user"} {
+			if !strings.Contains(string(next.Params), want) {
+				t.Errorf("prompt = %s, want it to hold %s", next.Params, want)
+			}
+		}
+		tt.fa.writeResult(t, next.ID, map[string]any{"stopReason": "end_turn"})
+		if sr := await(t, done); sr.err != nil {
+			t.Fatal(sr.err)
+		}
+	})
+
+	t.Run("Cancel answers a paused call", func(t *testing.T) {
+		tt := startToolTurn(t, ctx, true)
+		reply := tt.call("ls")
+		tt.paused(t, "", false)
+		tt.conv.Cancel("")
+		if got := replyText(await(t, reply)); !strings.Contains(got, `"isError":true`) {
+			t.Fatalf("agent was answered %s", got)
+		}
+	})
+
+	t.Run("continuing a stopped turn tells the agent how its call went", func(t *testing.T) {
+		tt := startToolTurn(t, ctx, true)
+		reply := tt.call("ls")
+		req := tt.paused(t, "stopped by the user", true)
+		tt.conv.Cancel("")
+		await(t, reply)
+		if m := tt.fa.readMsg(t); m.Method != "session/cancel" {
+			t.Fatalf("call = %s, want session/cancel", m.Method)
+		}
+
+		done := tt.submit(ctx, req, newChunkCollector())
+		// The cancel sent again, since the prompt has not ended yet.
+		if m := tt.fa.readMsg(t); m.Method != "session/cancel" {
+			t.Fatalf("call = %s, want session/cancel", m.Method)
+		}
+		tt.fa.writeResult(t, tt.prompt.ID, map[string]any{"stopReason": "cancelled"})
+		next := tt.fa.readMsg(t)
+		if next.Method != "session/prompt" || !strings.Contains(string(next.Params), "stopped by the user") {
+			t.Fatalf("call = %s %s, want the stopped call's result", next.Method, next.Params)
+		}
+		tt.fa.writeResult(t, next.ID, map[string]any{"stopReason": "end_turn"})
+		if sr := await(t, done); sr.err != nil {
+			t.Fatal(sr.err)
+		}
+	})
+
+	t.Run("a cancelled Submit cancels the prompt", func(t *testing.T) {
+		cancellable, cancel := context.WithCancel(ctx)
+		tt := startToolTurn(t, cancellable, true)
+		cancel()
+		if m := tt.fa.readMsg(t); m.Method != "session/cancel" {
+			t.Fatalf("call = %s, want session/cancel", m.Method)
+		}
+		tt.fa.writeResult(t, tt.prompt.ID, map[string]any{"stopReason": "cancelled"})
+		if sr := await(t, tt.done); !errors.Is(sr.err, context.Canceled) {
+			t.Fatalf("err = %v, want context.Canceled", sr.err)
+		}
+	})
+
+	t.Run("a result for a call its caller gave up on is told in a new prompt", func(t *testing.T) {
+		for _, how := range []string{"cancelled", "disconnected"} {
+			tt := startToolTurn(t, ctx, true)
+			conn, err := net.Dial("unix", tt.socket)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = conn.Close() }()
+			enc, dec := json.NewEncoder(conn), json.NewDecoder(conn)
+			err = enc.Encode(rpcMessage{JSONRPC: "2.0", ID: json.RawMessage(`7`), Method: "tools/call",
+				Params: json.RawMessage(`{"name":"bash","arguments":{"command":"ls"}}`)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := tt.paused(t, "a.go", false)
+			if how == "disconnected" {
+				_ = conn.Close()
+				time.Sleep(100 * time.Millisecond) // nothing tells when the host has seen it
+			} else {
+				err = enc.Encode(rpcMessage{JSONRPC: "2.0", Method: "notifications/cancelled", Params: json.RawMessage(`{"requestId":7}`)})
+				if err == nil {
+					err = enc.Encode(rpcMessage{JSONRPC: "2.0", ID: json.RawMessage(`8`), Method: "ping", Params: json.RawMessage(`{}`)})
+				}
+				var pong rpcMessage
+				// Notifications are read in order, so the answer shows it was read.
+				if err == nil {
+					err = dec.Decode(&pong)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			retry := tt.call("ls")
+			host := tt.conv.thread("").host.Load()
+			for deadline, queued := time.Now().Add(3*time.Second), 0; queued == 0; time.Sleep(time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatal("the retry never arrived")
+				}
+				host.guard.acquire()
+				queued = len(host.queued)
+				host.guard.release()
+			}
+
+			done := tt.submit(ctx, req, newChunkCollector())
+			if m := tt.fa.readMsg(t); m.Method != "session/cancel" {
+				t.Fatalf("%s: call = %s, want session/cancel", how, m.Method)
+			}
+			if got := replyText(await(t, retry)); !strings.Contains(got, `"isError":true`) {
+				t.Errorf("%s: retry was answered %s, want it not run", how, got)
+			}
+			tt.fa.writeResult(t, tt.prompt.ID, map[string]any{"stopReason": "cancelled"})
+			next := tt.fa.readMsg(t)
+			if next.Method != "session/prompt" || !strings.Contains(string(next.Params), "a.go") {
+				t.Fatalf("%s: call = %s %s, want the unread result", how, next.Method, next.Params)
+			}
+			tt.fa.writeResult(t, next.ID, map[string]any{"stopReason": "end_turn"})
+			if sr := await(t, done); sr.err != nil {
+				t.Fatal(sr.err)
+			}
+		}
+	})
+
+	t.Run("what the agent said before ending a held prompt is shown", func(t *testing.T) {
+		tt := startToolTurn(t, ctx, true)
+		tt.call("ls")
+		req := tt.paused(t, "a.go", false)
+		tt.fa.writeNotification(t, "session/update", map[string]any{"sessionId": "s1", "update": map[string]any{
+			"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "final"}}})
+		tt.fa.writeResult(t, tt.prompt.ID, map[string]any{"stopReason": "end_turn"})
+		thread := tt.conv.thread("")
+		<-thread.submit
+		prompt := thread.open
+		thread.submit <- struct{}{}
+		await(t, prompt.done)
+
+		col := newChunkCollector()
+		done := tt.submit(ctx, req, col)
+		next := tt.fa.readMsg(t)
+		if next.Method != "session/prompt" || !strings.Contains(string(next.Params), "a.go") {
+			t.Fatalf("call = %s %s, want the unread result", next.Method, next.Params)
+		}
+		tt.fa.writeResult(t, next.ID, map[string]any{"stopReason": "end_turn"})
+		if sr := await(t, done); sr.err != nil {
+			t.Fatal(sr.err)
+		}
+		if text, _ := col.textAndThinking(); text != "final" {
+			t.Fatalf("text = %q, want what was said while held", text)
+		}
+	})
+
+	t.Run("a call does not pause the turn while a question is open", func(t *testing.T) {
+		asked, answer := make(chan struct{}), make(chan struct{})
+		var withdrawn atomic.Bool
+		asking := provider.WithUserAsker(ctx, func(ctx context.Context, _ provider.Ask) (provider.AskAnswer, error) {
+			close(asked)
+			<-answer
+			withdrawn.Store(ctx.Err() != nil)
+			return provider.AskAnswer{OptionID: "ok"}, nil
+		})
+		tt := startToolTurn(t, asking, true)
+		tt.fa.writeRequest(t, rawID(9), "session/request_permission", requestPermissionParams{
+			SessionID: "s1",
+			ToolCall:  json.RawMessage(`{"toolCallId":"t1","title":"Edit main.go"}`),
+			Options:   []permissionOption{{OptionID: "ok", Kind: kindAllowOnce}},
+		})
+		await(t, asked)
+		tt.call("ls")
+		select {
+		case sr := <-tt.done:
+			t.Fatalf("submit = %+v, %v with a question open", sr.res, sr.err)
+		case <-time.After(100 * time.Millisecond):
+		}
+		close(answer)
+		if m := tt.fa.readMsg(t); !strings.Contains(string(m.Result), `"ok"`) {
+			t.Fatalf("permission response = %s, want the allow", m.Result)
+		}
+		tt.paused(t, "a.go", false)
+		if withdrawn.Load() {
+			t.Error("the question was withdrawn")
+		}
+	})
+	t.Run("closing removes what the thread listened on", func(t *testing.T) {
+		tt := startToolTurn(t, ctx, true)
+		tt.fa.writeResult(t, tt.prompt.ID, map[string]any{"stopReason": "end_turn"})
+		await(t, tt.done)
+		if err := tt.conv.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(tt.socket); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("tool socket after close: %v, want it removed", err)
+		}
+	})
+
+	t.Run("an agent not set to be listed tools is handed no server", func(t *testing.T) {
+		tt := startToolTurn(t, ctx, false)
+		if len(tt.params.MCPServers) != 0 {
+			t.Fatalf("session/new = %+v, want no server", tt.params)
+		}
+		tt.fa.writeResult(t, tt.prompt.ID, map[string]any{"stopReason": "end_turn"})
+		if sr := await(t, tt.done); sr.err != nil {
+			t.Fatal(sr.err)
+		}
+	})
+}

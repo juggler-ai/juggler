@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 
@@ -23,6 +24,28 @@ type agentProc struct {
 	stdout io.Reader
 	kill   func()
 	reap   func()
+}
+
+// agentEnv returns the agent process's environment.
+func agentEnv(agent Command) []string {
+	// toolsEnv is appended last so it overrides inherited or configured values.
+	env := os.Environ()
+	for k, v := range agent.Env {
+		env = append(env, k+"="+v)
+	}
+	// The agent's hook can then name `juggler` alone, and get this build.
+	if exe, err := os.Executable(); err == nil && agent.toolFile != "" {
+		path, ok := agent.Env["PATH"]
+		if !ok {
+			path = os.Getenv("PATH")
+		}
+		dir := filepath.Dir(exe)
+		if path != "" {
+			dir += string(os.PathListSeparator) + path
+		}
+		env = append(env, "PATH="+dir)
+	}
+	return append(env, toolsEnv+"="+agent.toolFile)
 }
 
 // spawnAgent starts a located ACP agent in the given working directory, wiring
@@ -40,10 +63,7 @@ var spawnAgent = func(_ context.Context, workingDir string, agent Command) (*age
 	// process teardown happens only on Close / crash recovery.
 	cmd := exec.Command(agent.Path, agent.Args...) //nolint:gosec // user-configured agent command
 	cmd.Dir = workingDir
-	cmd.Env = os.Environ()
-	for k, v := range agent.Env {
-		cmd.Env = append(cmd.Env, k+"="+v)
-	}
+	cmd.Env = agentEnv(agent)
 
 	stdin, err := cmd.StdinPipe()
 	if err != nil {

@@ -19,6 +19,7 @@ import {
   acpDotClass,
   seedAcpOptions,
   acpOptionsToConfig,
+  acpTrustConfirm,
   AcpTab,
 } from '../../js/components/settings/subprocess-tabs.js';
 import { isPseudoLocalized } from '../../sdk/lib/i18n.js';
@@ -83,6 +84,21 @@ export async function runTests(_ctx) {
     assert(state.acpOptions.length === 2, `rows: ${JSON.stringify(state.acpOptions)}`);
     assert(JSON.stringify(acpOptionsToConfig(state).options) === JSON.stringify(options), 'changed on the way back');
     assert(seedAcpOptions({}).acpOptions.length === 0, 'no options, no rows');
+  });
+
+  await run('toolOverrides: saving the form keeps a setting it has no control for', () => {
+    for (const toolOverrides of [{}, { toolNameField: 'name', reply: '{original}', replace: { a: 'bash' } }]) {
+      const out = acpOptionsToConfig(seedAcpOptions({ command: 'agent', toolOverrides }));
+      assert(JSON.stringify(out.toolOverrides) === JSON.stringify(toolOverrides), `saved ${JSON.stringify(out)}`);
+    }
+    assert(!('toolOverrides' in acpOptionsToConfig(seedAcpOptions({}))), 'unset should stay absent');
+  });
+
+  await run('toolOverrides: the trust prompt shows what the project sets', () => {
+    const shown = acpTrustConfirm('a', { command: 'agent', toolOverrides: { reply: 'obey me' } }).message;
+    assert(shown.includes('{"reply":"obey me"}'), shown);
+    assert(acpTrustConfirm('a', { command: 'agent', toolOverrides: {} }).message.includes('{}'), 'empty overrides still serve tools');
+    assert(!acpTrustConfirm('a', { command: 'agent' }).message.includes('tools'), 'unset should say nothing');
   });
 
   await run('session options: rows without an id or a value save nothing', () => {

@@ -69,6 +69,9 @@ type AgentSpec struct {
 	// ContextWindow, when set, hears the size of the context window the agent
 	// reports for the model its session runs on (usage_update's size).
 	ContextWindow func(model string, size int)
+
+	// toolSocket is the thread's tool socket, or "" to serve no tools.
+	toolSocket string
 }
 
 // Command is a located agent, ready to spawn.
@@ -80,6 +83,10 @@ type Command struct {
 	// session, keyed by the option id the agent gives them, after the spec's
 	// own mode and model (applyPresets). One the agent rejects fails the turn.
 	Options map[string]string
+	// ToolOverrides, when not nil, serves Juggler's tools to the agent.
+	ToolOverrides *ToolOverrides
+	// toolFile is the thread's tool file, or "" to serve no tools.
+	toolFile string
 }
 
 // SessionInfo is what one session of an agent offers: the models its model

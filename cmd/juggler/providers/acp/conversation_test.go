@@ -437,3 +437,30 @@ func TestConversationAgentCrash(t *testing.T) {
 		t.Fatal("crash must drop the session so the next Submit re-spawns")
 	}
 }
+
+func TestLatestUserMessage(t *testing.T) {
+	msg := func(kind, content string) provider.Message { return provider.Message{Type: kind, Content: content} }
+	cases := []struct {
+		name string
+		msgs []provider.Message
+		want string
+	}{
+		{"a reminder does not replace the task", []provider.Message{
+			msg("context-item", "project rules"), msg("user", "the task"), msg("system-reminder", "the rules"),
+		}, "the task\n\nthe rules"},
+		{"what the agent has answered is not resent", []provider.Message{
+			msg("user", "first"), msg("assistant", "done"), msg("guidance", "be brief"), msg("user", "second"),
+		}, "be brief\n\nsecond"},
+		{"with nothing new the newest is sent again", []provider.Message{
+			msg("user", "first"), msg("assistant", "partly"),
+		}, "first"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := latestUserMessage(tc.msgs)
+			if !ok || got.Content != tc.want {
+				t.Errorf("latestUserMessage = %q, %v, want %q", got.Content, ok, tc.want)
+			}
+		})
+	}
+}

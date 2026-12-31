@@ -647,6 +647,40 @@ func TestMetaToolsContinueLoop(t *testing.T) {
 	w.doc.Destroy()
 }
 
+// TestFailedToolCallHasResult checks that a call the worker runs itself and
+// cannot carry out is answered with its error, not left without a result.
+func TestFailedToolCallHasResult(t *testing.T) {
+	cases := []struct{ name, tool, input, want string }{
+		{"create_thread without a prompt", "create_thread", `{"task":"x"}`, "prompt is required"},
+		{"meta tool input not an object", "drop_context_items", `[]`, "failed to parse"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w := NewConversationWorker("test-conv", "user:test")
+			defer w.doc.Destroy()
+
+			if _, err := w.currentRun().processLLMResponse(&LLMResponse{
+				Blocks: []LLMResponseBlock{
+					{Type: "tool_use", ID: "tool-1", Name: tc.tool, Input: json.RawMessage(tc.input)},
+				},
+				StopReason: "tool_use",
+			}); err != nil {
+				t.Fatalf("processLLMResponse failed: %v", err)
+			}
+
+			for _, m := range w.currentRun().buildMessages(nil) {
+				if m["type"] == "tool-result" && m["toolUseId"] == "tool-1" {
+					if content := fmt.Sprint(m["content"]); !strings.Contains(content, tc.want) {
+						t.Errorf("result = %q, want %q", content, tc.want)
+					}
+					return
+				}
+			}
+			t.Error("the failed call has no tool result")
+		})
+	}
+}
+
 // TestLLMResponseBlockJSONCompatibility verifies that LLMResponseBlock correctly
 // deserializes JSON from the server format (provider.ContentBlock field names).
 //

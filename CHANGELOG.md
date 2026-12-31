@@ -12,6 +12,7 @@ The project follows semantic versioning.
 - Conversations the agent opens start on the default strategy; Settings → Sub-agents can inherit it or the model
 - `juggler run` gives bash commands two minutes by default, up from 30 seconds
 - Fixed TaskOutput waits over five minutes failing in `juggler run`
+- A failed `create_thread` call now reports its error to the model
 
 ## [0.9.1] - 2026-12-31
 

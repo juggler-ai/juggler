@@ -1357,6 +1357,8 @@ func (r *run) processLLMResponse(response *LLMResponse) (bool, error) {
 		if block.Name == "create_thread" {
 			if err := r.executeCreateThread(block.ID, block.Name, block.Input); err != nil {
 				r.log.Error("Thread creation failed: %v", err)
+				// Answered, so the model can correct the call.
+				r.addMetaToolResult(block.ID, block.Name, block.Input, "Error: "+err.Error(), true)
 			}
 			continue
 		}

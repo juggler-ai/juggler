@@ -102,9 +102,15 @@ class PermissionControls extends JugglerElement {
   setMessageThread(messageThread) {
     // No-op when the binding hasn't actually changed. The parent
     // (composer-box) re-calls this on every conversation-tab column rebuild,
-    // i.e. on every message arrival. Re-rendering here would nuke the
-    // popup DOM (and any focused input inside it) for no reason.
+    // i.e. on every change to the conversation. Re-rendering here would nuke
+    // the popup DOM (and any focused input inside it) for no reason. A thread
+    // column is handed a fresh wrapper for the same thread on each rebuild, so
+    // "the same thread" is the same container in the same conversation, and
+    // the wrapper already bound keeps its listeners.
     if (this.messageThread === messageThread) return;
+    if (messageThread && this.messageThread
+        && messageThread.container === this.messageThread.container
+        && messageThread.conversation === this.messageThread.conversation) return;
 
     this._stopListening();
     this.messageThread = messageThread;

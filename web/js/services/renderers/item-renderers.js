@@ -801,6 +801,11 @@ function renderThread(host, container, message) {
   copyable.appendChild(summary);
   body.appendChild(copyable);
 
+  // What was last painted. The live updater runs on every change anywhere in
+  // the conversation's doc — a turn streaming beside this item is many a
+  // second — and a repaint rebuilds the summary's markdown, which drops the
+  // reader's selection and scroll position, so an unchanged one is skipped.
+  let paintedKey = '';
   const paint = () => {
     const { text } = getThreadDisplayContent(message);
     const conv = host._messageThread?.conversation;
@@ -812,6 +817,11 @@ function renderThread(host, container, message) {
       if (Object.keys(byThread).length > 0) live = { byThread };
     }
     const status = getThreadStatus(message, live);
+    const key = status.showSummary
+      ? `summary:${text}`
+      : `status:${status.kind}:${status.message}:${status.spinner ? 1 : 0}`;
+    if (key === paintedKey) return;
+    paintedKey = key;
     paintThreadSummary(summary, text, { status, fileRefs: fileRefContext(host._messageThread, conv) });
     // The copy affordance belongs to the summary surface, so it appears exactly
     // when paintThreadSummary paints one.

@@ -330,6 +330,7 @@ import { runTests as runPresetBrowserAriaTests } from '../unit-tests/preset-brow
 import { runTests as runAutocompleteAriaTests } from '../unit-tests/autocomplete-aria-test.js';
 import { runTests as runUnclaimedConversationsTests } from '../unit-tests/unclaimed-conversations-test.js';
 import { runTests as runThreadColumnSelectionTests } from '../unit-tests/thread-column-selection-test.js';
+import { runTests as runThreadColumnSteadyTests } from '../unit-tests/thread-column-steady-test.js';
 import { runTests as runThreadSelectionPinTests } from '../unit-tests/thread-selection-pin-test.js';
 import { runTests as runThreadPinSurvivesRevealTests } from '../unit-tests/thread-pin-survives-reveal-test.js';
 import { runTests as runThreadStreamPinTests } from '../unit-tests/thread-stream-pin-test.js';
@@ -504,6 +505,7 @@ import { runTests as runForeignPageBarTests } from '../unit-tests/foreign-page-b
 import { runTests as runUIEventManagerTests } from '../unit-tests/ui-event-manager-test.js';
 import { runTests as runPropertiesPanelHelpersTests } from '../unit-tests/properties-panel-helpers-test.js';
 import { runTests as runPropertiesPanelTests } from '../unit-tests/properties-panel-test.js';
+import { runTests as runPropertiesPanelSteadyTests } from '../unit-tests/properties-panel-steady-test.js';
 import { runTests as runWorkspaceDialogsTests } from '../unit-tests/workspace-dialogs-test.js';
 import { runTests as runContextItemBaseTests } from '../unit-tests/context-item-base-test.js';
 import { runTests as runCapabilityNameReadersTests } from '../unit-tests/capability-name-readers-test.js';
@@ -1023,6 +1025,7 @@ const UNIT_TEST_SUITES = [
   { name: 'unit:command-menu-order', run: runCommandMenuOrderTests },
   { name: 'unit:unclaimed-conversations', run: runUnclaimedConversationsTests },
   { name: 'unit:thread-column-selection', run: runThreadColumnSelectionTests },
+  { name: 'unit:thread-column-steady', run: runThreadColumnSteadyTests },
   { name: 'unit:thread-selection-pin', run: runThreadSelectionPinTests },
   // Exclusive: it asserts on document.activeElement, which every lane in the
   // shared origin can move.
@@ -1183,6 +1186,7 @@ const UNIT_TEST_SUITES = [
   { name: 'unit:ui-event-manager', run: runUIEventManagerTests },
   { name: 'unit:properties-panel-helpers', run: runPropertiesPanelHelpersTests },
   { name: 'unit:properties-panel', run: runPropertiesPanelTests },
+  { name: 'unit:properties-panel-steady', run: runPropertiesPanelSteadyTests },
   { name: 'unit:workspace-dialogs', run: runWorkspaceDialogsTests },
   { name: 'unit:context-item-base', run: runContextItemBaseTests },
   { name: 'unit:capability-name-readers', run: runCapabilityNameReadersTests },

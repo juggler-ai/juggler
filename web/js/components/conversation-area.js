@@ -219,6 +219,8 @@ class ConversationArea extends JugglerElement {
     this._memberToGroup = new Map();
     /** @type {import('../model/message-thread.js').MessageThread|null} @private - The thread holding this column's thread item, set by showThreadHeader and left in place when the header hides */
     this._parentMessageThread = null;
+    /** @type {{threadYMap: any, parentContainer: any, key: string}|null} @private - What the thread header was last drawn from, so showThreadHeader can leave an unchanged one alone; null while it is hidden */
+    this._shownThreadHeader = null;
     /** @type {(() => void)|null} @private - Unsubscribe from the session feed the workspace banner rides, held alongside the Yjs observers and torn down with them */
     this._unsubscribeSession = null;
   }
@@ -1062,6 +1064,21 @@ class ConversationArea extends JugglerElement {
     const header = this.querySelector('.thread-column-header');
     if (!header) return;
 
+    // The tab calls this on every rebuild — every change to the conversation —
+    // and hands over a fresh wrapper for the same parent thread each time.
+    // Rebuilding the buttons under a reader drops their focus and can lose a
+    // click, so an unchanged header is left alone. What it draws follows from
+    // the thread item, the parent's container, the title, whether the thread
+    // can be expanded, and where the deleted item stands (Delete up to here is
+    // offered only past the first item).
+    const deleteId = viewItemId || threadYMap.get('itemId');
+    const deleteIdx = (parentMessageThread && deleteId) ? parentMessageThread.findIndexByItemId(deleteId) : -1;
+    const shown = this._shownThreadHeader;
+    const key = `${displayGoal}\u0000${threadYMap.get('handedOff') === true}\u0000${deleteId}\u0000${Math.sign(deleteIdx)}`;
+    if (shown && shown.threadYMap === threadYMap && shown.parentContainer === parentMessageThread?.container
+        && shown.key === key) return;
+    this._shownThreadHeader = { threadYMap, parentContainer: parentMessageThread?.container, key };
+
     header.classList.remove('hidden');
     const actionsEl = /** @type {HTMLElement|null} */ (this.querySelector('thread-column-actions'));
     actionsEl?.classList.remove('hidden');
@@ -1170,6 +1187,7 @@ class ConversationArea extends JugglerElement {
    * Hide thread column header
    */
   hideThreadHeader() {
+    this._shownThreadHeader = null;
     const header = this.querySelector('.thread-column-header');
     if (header) header.classList.add('hidden');
     this.querySelector('thread-column-actions')?.classList.add('hidden');

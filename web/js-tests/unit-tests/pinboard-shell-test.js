@@ -1310,6 +1310,32 @@ export async function runTests(_ctx) {
       }
     });
 
+    // The rail opens over the pin and closes when the pointer leaves it, so
+    // anything in the pin that rises above it — the git pin's split handles
+    // sit at --z-raised — closes it under a pointer still crossing its names,
+    // short of the close buttons. Hit-testing reads layout, not paint.
+    await run('nothing a pin raises comes up through the open rail', async () => {
+      const { doc, frame } = await styledProbeFrame(1600, 600, budgetFor(4000));
+      try {
+        const panel = doc.createElement('div');
+        panel.className = 'pinboard-panel';
+        panel.style.cssText = 'position:relative;transform:none;visibility:visible;height:20rem;width:60rem';
+        panel.innerHTML = '<pinboard-rail class="is-open is-expanded"><div class="pinboard-rail__inner" style="transition:none"></div></pinboard-rail>'
+          + '<div class="pinboard-panel__main"><pinboard-content style="display:flex;flex:1">'
+          + '<div class="raised" style="position:absolute;left:5rem;top:0;bottom:0;width:1rem;z-index:var(--z-raised)"></div>'
+          + '</pinboard-content></div>';
+        doc.body.appendChild(panel);
+        const inner = /** @type {HTMLElement} */ (panel.querySelector('.pinboard-rail__inner'));
+        const raised = /** @type {HTMLElement} */ (panel.querySelector('.raised')).getBoundingClientRect();
+        assert(inner.getBoundingClientRect().right > raised.right, 'the open rail lies across the raised element');
+        const hit = doc.elementFromPoint(raised.left + raised.width / 2, raised.top + raised.height / 2);
+        assert(hit === inner || inner.contains(hit),
+          `the pointer there is over the rail, got ${hit?.className || hit?.tagName}`);
+      } finally {
+        frame.remove();
+      }
+    });
+
     await run('the rail measures its longest name, and lets a dragged width stand in for it', async () => {
       // A rail of its own in a row, displayed whatever the lane's width: the
       // measuring and the drag are under test, not the phone breakpoint.

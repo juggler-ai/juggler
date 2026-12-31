@@ -175,6 +175,13 @@ pinboard-shell.is-docked .pinboard-panel {
     flex-direction: column;
     min-width: 0;
     min-height: 0;
+
+    /* The rail opens over the pin (.pinboard-rail__inner), so nothing a pin
+       raises — the git pin's split handles sit at --z-raised — may come up
+       through it: under a peeking rail it would be drawn across the names, and
+       the pointer crossing it would leave the rail and close it short of the
+       close buttons. Menus a pin opens are mounted on the body, outside this. */
+    isolation: isolate;
 }
 
 /* The rail. Its own box keeps a fixed slot in the row — a glyph's width, or the

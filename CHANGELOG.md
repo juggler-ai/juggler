@@ -48,6 +48,7 @@ The project follows semantic versioning.
 - Grouped transcripts keep approvals and questions in sight instead of inside tool groups
 - MCP and ACP settings fields no longer autocorrect or capitalise commands and arguments
 - Fixed Enter not sending on touchscreen laptops with a trackpad or mouse
+- Fixed the pinboard's hover-opened tab list closing before reaching its close buttons
 
 ## [0.9.0] - 2026-12-21
 

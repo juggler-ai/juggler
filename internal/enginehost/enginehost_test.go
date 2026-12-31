@@ -75,7 +75,7 @@ func TestProbeNode(t *testing.T) {
 			}
 			runVersion := func(string) (string, error) { return tc.version, tc.versionErr }
 
-			info := ProbeNode(lookPath, runVersion)
+			info := ProbeNode(noEnv, lookPath, runVersion)
 			if info.OK != tc.wantOK {
 				t.Fatalf("ProbeNode OK = %v, want %v (info=%+v)", info.OK, tc.wantOK, info)
 			}
@@ -93,6 +93,43 @@ func TestProbeNode(t *testing.T) {
 			}
 		})
 	}
+}
+
+// noEnv is a getenv fake for a process with an empty environment.
+func noEnv(string) string { return "" }
+
+// TestProbeNodeExplicitBinary checks that JUGGLER_NODE names the node binary
+// outright: PATH is never consulted, so a bundled node can serve the engine
+// without being put on the PATH that the agent's own commands inherit.
+func TestProbeNodeExplicitBinary(t *testing.T) {
+	const bundled = "/opt/bundle/node/bin/node"
+	getenv := func(k string) string {
+		if k == NodeEnvVar {
+			return bundled
+		}
+		return ""
+	}
+	noLookPath := func(name string) (string, error) {
+		t.Errorf("lookPath(%q) called although %s was set", name, NodeEnvVar)
+		return "/usr/bin/" + name, nil
+	}
+
+	t.Run("usable", func(t *testing.T) {
+		var ran string
+		info := ProbeNode(getenv, noLookPath, func(path string) (string, error) {
+			ran = path
+			return "v24.1.0\n", nil
+		})
+		if !info.OK || info.Path != bundled || ran != bundled {
+			t.Fatalf("ProbeNode = %+v (ran %q), want OK at %s", info, ran, bundled)
+		}
+	})
+	t.Run("broken", func(t *testing.T) {
+		info := ProbeNode(getenv, noLookPath, func(string) (string, error) { return "", errNotFound })
+		if info.OK || info.Path != bundled || !strings.Contains(info.Problem, NodeEnvVar) {
+			t.Fatalf("ProbeNode = %+v, want a problem naming %s at %s", info, NodeEnvVar, bundled)
+		}
+	})
 }
 
 func TestChoose(t *testing.T) {

@@ -13,6 +13,10 @@ The desktop app (`juggler-app`) always needs a real display. Headless setups
 run only the server, and you connect to it from a browser (or the desktop app)
 on another machine.
 
+The quickest route skips the first two steps below: the
+[headless bundle](#the-headless-bundle) needs neither the libraries nor a
+Node.js install.
+
 ## 1. Install the runtime libraries
 
 On Ubuntu 24.04+ / Debian:
@@ -130,6 +134,30 @@ below. The app keeps the pairing from then on.
 
 `juggler-app --url <address>` opens a one-off window onto a server, which the
 app doesn't reopen next time.
+
+## The headless bundle
+
+Each release also carries `juggler-headless-<version>-linux-<arch>.tgz`
+(amd64 and arm64), a download for hosts that should install nothing: the
+server built without the GTK/WebKitGTK libraries, a pinned official Node.js
+for its engine, and a launcher. It needs glibc 2.28 or newer (Debian 10,
+Ubuntu 20.04, RHEL 8 and later; not Alpine) and no root. Unpack it anywhere
+and run the launcher, which takes every command the server does:
+
+```bash
+mkdir -p ~/.local/opt/juggler
+tar -xzf juggler-headless-<version>-linux-amd64.tgz -C ~/.local/opt/juggler
+~/.local/opt/juggler/juggler serve --lan
+```
+
+A symlink to the launcher (from `~/.local/bin`, say) works too. The launcher
+sets `JUGGLER_NODE` to the bundled Node and `JUGGLER_ENGINE_HOST` to `node`,
+and leaves `PATH` alone, so the commands the agent runs see the Node your
+system has, or none, rather than the bundle's.
+
+This build runs the engine only in Node: it has no webview fallback, and no
+desktop app. `make headless-bundle` builds it from source (`GOARCH=arm64` for
+the other architecture), on any host, with no C toolchain.
 
 ## Running one prompt and exiting
 
@@ -249,9 +277,12 @@ To keep the run off the web, switch off its web tools in the project's
 
 | Value | Effect |
 |---|---|
-| `auto` (default) | Node when a usable one is on `PATH`, otherwise the WebKitGTK webview |
+| `auto` (default) | Node when a usable one is found, otherwise the WebKitGTK webview |
 | `node` | Node, or refuse to start and say why |
 | `webview` | The hidden WebKitGTK webview |
+
+`JUGGLER_NODE` names the Node binary to use, in place of the one on `PATH`:
+the engine runs in it, and nothing else sees it.
 
 `juggler doctor` prints what each probe found — display, Node, Xvfb — and the
 host it would choose, then the setup checks that need no running server

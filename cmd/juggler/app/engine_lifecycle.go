@@ -359,10 +359,10 @@ func displayPresent(goos string) bool {
 }
 
 // probeNode is the production adapter around enginehost.ProbeNode: it resolves
-// node on PATH and runs `node --version` with a short timeout so a wedged node
-// can never stall startup.
+// node ($JUGGLER_NODE, else PATH) and runs `node --version` with a short
+// timeout so a wedged node can never stall startup.
 func probeNode() enginehost.NodeInfo {
-	return enginehost.ProbeNode(exec.LookPath, func(path string) (string, error) {
+	return enginehost.ProbeNode(os.Getenv, exec.LookPath, func(path string) (string, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		out, err := exec.CommandContext(ctx, path, "--version").Output()

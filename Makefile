@@ -1,4 +1,4 @@
-.PHONY: build test test-build test-go test-full benchmark dev clean fmt lint lint-files lint-go lint-deadcode lint-pruning lint-js lint-js-rules lint-js-app lint-js-tests lint-js-deadcode lint-eol lint-types lint-css lint-i18n fix fix-files fix-fmt fix-go fix-js fix-css node-deps help models-sync mac-app install-mac app-icon-embed wails-runtime-embed wails-runtime-build test-wails-patches win-icon release-build-mac mac-dmg mac-dmg-pack win-installer win-installer-pack linux-binaries linux-tarball linux-tarball-pack linux-desktop linux-desktop-files mac-codesign linux-compat-server
+.PHONY: build test test-build test-go test-full benchmark dev clean fmt lint lint-files lint-go lint-deadcode lint-pruning lint-js lint-js-rules lint-js-app lint-js-tests lint-js-deadcode lint-eol lint-types lint-css lint-i18n fix fix-files fix-fmt fix-go fix-js fix-css node-deps help models-sync mac-app install-mac app-icon-embed wails-runtime-embed wails-runtime-build test-wails-patches win-icon release-build-mac mac-dmg mac-dmg-pack win-installer win-installer-pack linux-binaries linux-tarball linux-tarball-pack linux-desktop linux-desktop-files mac-codesign linux-compat-server headless-bundle
 
 # Binary name
 BINARY_NAME=juggler
@@ -427,6 +427,22 @@ linux-compat-server: app-icon-embed wails-runtime-embed
 		--build-arg LDFLAGS="$(LDFLAGS_BASE) $(RELEASE_LDFLAGS)" \
 		--build-arg TAGS="production,$(BUILD_TAGS)" \
 		-f packaging/docker/Dockerfile.build-jammy .
+
+## headless-bundle: Build the headless Linux bundle for $(GOARCH) (amd64 or
+## arm64): a server built without cgo plus a pinned official Node.js for its
+## engine, and a launcher, all in one relocatable archive that needs only glibc
+## 2.28+ (packaging/linux/headless-bundle.sh has the layout). Runs on any host —
+## the build is pure Go and the Node binary is downloaded and checksummed.
+## Output: bin/juggler-headless-$(VERSION)-linux-$(GOARCH).tgz (+ .sha256).
+## The server is built with Wails' `server` tag, which compiles every GUI
+## backend out, so it can only run the engine in Node: the launcher selects that
+## host. $(SERVER_BIN) is deliberately NOT honoured: a server built with cgo
+## would need the desktop libraries this bundle exists to do without.
+headless-bundle: app-icon-embed wails-runtime-embed
+	@mkdir -p $(MAC_STAGE)
+	@echo "  → juggler-headless ($(GOARCH), no cgo)"
+	@CGO_ENABLED=0 GOOS=linux GOARCH=$(GOARCH) $(GOCMD) build -tags production,$(BUILD_TAGS),server -ldflags "$(LDFLAGS_BASE) $(RELEASE_LDFLAGS)" -o $(MAC_STAGE)/juggler-headless-$(GOARCH) ./cmd/juggler
+	@bash packaging/linux/headless-bundle.sh $(MAC_STAGE)/juggler-headless-$(GOARCH) $(GOARCH) $(VERSION) $(COMMIT) $(BUILD_DIR)
 
 ## linux-tarball: linux-binaries + package them (README + checksums) into one
 ## tarball. Output: bin/juggler-linux-$(GOARCH).tar.xz.

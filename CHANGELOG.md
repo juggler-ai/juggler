@@ -8,6 +8,7 @@ The project follows semantic versioning.
 
 ## [Unreleased]
 
+- Headless Linux download: the server with its own Node, no desktop libraries needed
 - Conversations the agent opens start on the default strategy; Settings → Sub-agents can inherit it or the model
 - `juggler run` gives bash commands two minutes by default, up from 30 seconds
 - Fixed TaskOutput waits over five minutes failing in `juggler run`

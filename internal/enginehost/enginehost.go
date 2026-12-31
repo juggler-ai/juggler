@@ -29,6 +29,11 @@ import (
 // reported as an error by Choose rather than silently ignored.
 const EnvVar = "JUGGLER_ENGINE_HOST"
 
+// NodeEnvVar names the node binary the node host runs, in place of the one on
+// PATH. It lets a self-contained install ship its own node without putting it
+// on the PATH that the agent's commands inherit.
+const NodeEnvVar = "JUGGLER_NODE"
+
 // MinNodeMajor is the lowest Node.js major version the node host accepts.
 // Node 22 is the first release line where WebSocket is a global enabled by
 // default (earlier lines keep it behind --experimental-websocket), so the
@@ -58,8 +63,9 @@ func (m Mode) String() string {
 }
 
 // NodeInfo is the result of probing the host for a usable Node.js runtime.
-// A NodeInfo is "usable" (OK) only when node is present on PATH AND meets
-// MinNodeMajor; Problem always explains a false OK in one user-facing line.
+// A NodeInfo is "usable" (OK) only when node is present (at NodeEnvVar, or on
+// PATH) AND meets MinNodeMajor; Problem always explains a false OK in one
+// user-facing line.
 type NodeInfo struct {
 	Path    string // resolved path to the node binary ("" when not found)
 	Version string // raw version string as reported, e.g. "v22.3.0" ("" when unknown)
@@ -68,21 +74,28 @@ type NodeInfo struct {
 	Problem string // human-readable reason OK is false ("" when OK)
 }
 
-// ProbeNode looks for a usable Node.js runtime. lookPath resolves a binary on
-// PATH (os/exec.LookPath in production); runVersion runs `<path> --version` and
-// returns its stdout (an exec.Command in production). Both are injected so the
-// probe is fully testable without a node install.
-func ProbeNode(lookPath func(string) (string, error), runVersion func(path string) (string, error)) NodeInfo {
-	path, err := lookPath("node")
-	if err != nil {
-		return NodeInfo{Problem: "Node.js was not found on PATH"}
+// ProbeNode looks for a usable Node.js runtime: the binary NodeEnvVar names
+// when it is set, otherwise node on PATH. getenv reads the environment
+// (os.Getenv in production); lookPath resolves a binary on PATH
+// (os/exec.LookPath); runVersion runs `<path> --version` and returns its stdout
+// (an exec.Command). All are injected so the probe is fully testable without a
+// node install.
+func ProbeNode(getenv func(string) string, lookPath func(string) (string, error), runVersion func(path string) (string, error)) NodeInfo {
+	path := strings.TrimSpace(getenv(NodeEnvVar))
+	if path == "" {
+		found, err := lookPath("node")
+		if err != nil {
+			return NodeInfo{Problem: "Node.js was not found on PATH"}
+		}
+		path = found
 	}
 	out, err := runVersion(path)
 	if err != nil {
-		return NodeInfo{
-			Path:    path,
-			Problem: fmt.Sprintf("found node at %s but `node --version` failed: %v", path, err),
+		problem := fmt.Sprintf("found node at %s but `node --version` failed: %v", path, err)
+		if getenv(NodeEnvVar) != "" {
+			problem = fmt.Sprintf("%s=%s but `%s --version` failed: %v", NodeEnvVar, path, path, err)
 		}
+		return NodeInfo{Path: path, Problem: problem}
 	}
 	version := strings.TrimSpace(out)
 	major, ok := parseNodeMajor(version)

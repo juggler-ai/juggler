@@ -137,6 +137,8 @@ func (t *threadSession) drive(ctx context.Context, p *openPrompt, host *toolHost
 // pause leaves p, held for calls, open for their results.
 func (t *threadSession) pause(p *openPrompt, calls []*parkedCall) (*provider.StreamResult, error) {
 	p.waiting = calls
+	// An agent that calls a tool has read its prompt.
+	p.sess.delivered()
 	if err := p.ts.err(); err != nil {
 		t.abandon(p, t.host.Load())
 		return nil, err
@@ -158,6 +160,7 @@ func (t *threadSession) finish(p *openPrompt, host *toolHost) (*provider.StreamR
 	if p.err != nil {
 		return nil, t.failed(p.sess, spec, p.err)
 	}
+	p.sess.delivered()
 	if err := p.ts.err(); err != nil {
 		return nil, err
 	}

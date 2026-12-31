@@ -74,10 +74,10 @@
 //     tool blocks.
 //  2. The turn is driven off session/update notifications, not the callback's
 //     return value.
-//  3. The strategy layer is bypassed for ACP turns — iteration caps,
-//     meta-tools and context-item injection do not apply, because the agent
-//     runs its own loop. This is the main product limitation of an ACP
-//     backend; it is by design, not a gap to paper over. Juggler's approval
+//  3. Juggler does not drive the loop of an ACP turn — iteration caps do not
+//     apply, and the system prompt and context items reach only an agent
+//     served Juggler's tools, once per session (below). This is the main
+//     product limitation of an ACP backend. Juggler's approval
 //     rules do apply, to what the agent asks permission for (below), and
 //     Juggler never compacts the conversation (ProviderInfo.KeepsOwnHistory).
 //
@@ -103,7 +103,9 @@
 //
 // # Juggler's tools
 //
-// An agent with toolOverrides in acp.json is served Juggler's tools over MCP.
+// An agent with toolOverrides in acp.json is served Juggler's tools over MCP,
+// and each new session gets Juggler's system prompt and context items: in
+// systemPrompt where the agent takes one, else ahead of its first prompt.
 // For such a call, Submit returns a tool_use block, and the next Submit must
 // carry the result. A result for a call the agent has since cancelled is
 // reported in the next prompt. The agent may ask its own permission before

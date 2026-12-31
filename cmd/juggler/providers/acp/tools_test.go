@@ -84,7 +84,7 @@ type toolTurn struct {
 	chunks *chunkCollector
 }
 
-func startToolTurn(t *testing.T, ctx context.Context, listed bool) *toolTurn {
+func startToolTurn(t *testing.T, ctx context.Context, listed bool, caps ...map[string]any) *toolTurn {
 	t.Helper()
 	tt := &toolTurn{fa: newFakeAgent(), chunks: newChunkCollector()}
 	fakeSpawn(t, tt.fa)
@@ -97,8 +97,11 @@ func startToolTurn(t *testing.T, ctx context.Context, listed bool) *toolTurn {
 	}}, "c1")
 	t.Cleanup(func() { _ = tt.conv.Close() })
 
-	tt.done = tt.submit(ctx, userReq("hi"), tt.chunks)
-	answerInit(t, tt.fa, map[string]any{})
+	req := userReq("hi")
+	req.SystemPrompt = "be brief"
+	req.Messages = append([]provider.Message{{Type: "context-item", Content: "the project rules"}}, req.Messages...)
+	tt.done = tt.submit(ctx, req, tt.chunks)
+	answerInit(t, tt.fa, append(caps, map[string]any{})[0])
 	m := tt.fa.readMsg(t)
 	if err := json.Unmarshal(m.Params, &tt.params); err != nil || m.Method != "session/new" {
 		t.Fatalf("call = %s %s, want session/new", m.Method, m.Params)
@@ -240,6 +243,9 @@ func TestToolCalls(t *testing.T) {
 		next := tt.fa.readMsg(t)
 		if next.Method != "session/prompt" || !strings.Contains(string(next.Params), "stop, do this") {
 			t.Fatalf("call = %s %s, want the new message", next.Method, next.Params)
+		}
+		if strings.Contains(string(next.Params), "be brief") {
+			t.Errorf("prompt = %s, want the instructions sent only once", next.Params)
 		}
 		// The cancel races any answer to the call, so the message says how it went.
 		for _, want := range []string{"bash", `\"ls\"`, "failed", "denied by the user"} {
@@ -423,6 +429,50 @@ func TestToolCalls(t *testing.T) {
 			t.Error("the question was withdrawn")
 		}
 	})
+
+	t.Run("a new session is sent Juggler's instructions with its first prompt", func(t *testing.T) {
+		for listed, want := range map[bool]bool{true: true, false: false} {
+			tt := startToolTurn(t, ctx, listed)
+			for _, text := range []string{"be brief", "the project rules"} {
+				if got := strings.Contains(string(tt.prompt.Params), text); got != want {
+					t.Errorf("served tools %v: prompt = %s, holds %q = %v", listed, tt.prompt.Params, text, got)
+				}
+			}
+			tt.fa.writeResult(t, tt.prompt.ID, map[string]any{"stopReason": "end_turn"})
+			await(t, tt.done)
+		}
+	})
+
+	t.Run("an agent that takes a system prompt is sent them there", func(t *testing.T) {
+		tt := startToolTurn(t, ctx, true, map[string]any{"sessionCapabilities": map[string]any{"systemPrompt": map[string]any{}}})
+		got := tt.params.SystemPrompt
+		if got == nil || got.Mode != "append" || len(got.Content) != 1 || got.Content[0].Text != "be brief\n\nthe project rules" {
+			t.Fatalf("systemPrompt = %+v", got)
+		}
+		if strings.Contains(string(tt.prompt.Params), "be brief") {
+			t.Errorf("prompt = %s, want the message alone", tt.prompt.Params)
+		}
+		tt.fa.writeResult(t, tt.prompt.ID, map[string]any{"stopReason": "end_turn"})
+		await(t, tt.done)
+	})
+
+	t.Run("instructions a prompt failed to deliver are sent again", func(t *testing.T) {
+		tt := startToolTurn(t, ctx, true)
+		tt.fa.writeLine(t, rpcMessage{JSONRPC: "2.0", ID: tt.prompt.ID, Error: &rpcError{Code: rpcCodeInternalError, Message: "overloaded"}})
+		if sr := await(t, tt.done); sr.err == nil {
+			t.Fatal("want the prompt's error")
+		}
+		done := tt.submit(ctx, userReq("again"), newChunkCollector())
+		next := tt.fa.readMsg(t)
+		if next.Method != "session/prompt" || !strings.Contains(string(next.Params), "be brief") {
+			t.Fatalf("call = %s %s, want the instructions", next.Method, next.Params)
+		}
+		tt.fa.writeResult(t, next.ID, map[string]any{"stopReason": "end_turn"})
+		if sr := await(t, done); sr.err != nil {
+			t.Fatal(sr.err)
+		}
+	})
+
 	t.Run("closing removes what the thread listened on", func(t *testing.T) {
 		tt := startToolTurn(t, ctx, true)
 		tt.fa.writeResult(t, tt.prompt.ID, map[string]any{"stopReason": "end_turn"})

@@ -72,6 +72,9 @@ type AgentSpec struct {
 
 	// toolSocket is the thread's tool socket, or "" to serve no tools.
 	toolSocket string
+	// instructions is added to the session's system prompt, if the agent takes
+	// one.
+	instructions string
 }
 
 // Command is a located agent, ready to spawn.

@@ -419,7 +419,7 @@ func (t *threadSession) submitTurn(ctx context.Context, msg provider.Message, re
 		}
 	}
 
-	sess, err := t.ensureSession(ctx, req.Tools)
+	sess, err := t.ensureSession(ctx, req)
 	if err != nil {
 		return nil, err
 	}
@@ -447,6 +447,9 @@ func (t *threadSession) submitTurn(ctx context.Context, msg provider.Message, re
 	promptCtx := ctx
 	if host != nil {
 		promptCtx = context.WithoutCancel(ctx)
+	}
+	if sess.preamble != "" {
+		msg.Content = "Instructions from Juggler, the application the user is working in:\n\n" + sess.preamble + "\n\nThe user's message:\n" + msg.Content
 	}
 	return t.drive(ctx, sendPrompt(promptCtx, sess, ts, msg), host)
 }
@@ -554,9 +557,9 @@ func (t *threadSession) close() {
 }
 
 // ensureSession lazily spawns and handshakes this thread's agent, or replaces a
-// transport dropped after a crash. tools are served to a new session if its
-// command has ToolOverrides.
-func (t *threadSession) ensureSession(ctx context.Context, tools []provider.ToolDefinition) (*session, error) {
+// transport dropped after a crash. A command with ToolOverrides is given req's
+// tools and instructions.
+func (t *threadSession) ensureSession(ctx context.Context, req provider.MessageRequest) (*session, error) {
 	if s := t.sess.Load(); s != nil && !s.rpc.closed() {
 		return s, nil
 	}
@@ -589,10 +592,11 @@ func (t *threadSession) ensureSession(ctx context.Context, tools []provider.Tool
 		}
 		host.overrides = agent.ToolOverrides
 		// Published before the handshake, which may list the tools.
-		if err := host.publish(tools); err != nil {
+		if err := host.publish(req.Tools); err != nil {
 			return nil, err
 		}
 		spec.toolSocket, agent.toolFile = host.socket, host.file
+		spec.instructions = instructions(req)
 	}
 	proc, err := spawnAgent(ctx, c.client.workingDir, agent)
 	if err != nil {
@@ -618,7 +622,11 @@ func (t *threadSession) ensureSession(ctx context.Context, tools []provider.Tool
 		return nil, err
 	}
 	if !resumed {
-		storeSession(c.client.projectRoot, c.convID, t.threadID, key, s.sessionID)
+		s.remember = func() { storeSession(c.client.projectRoot, c.convID, t.threadID, key, s.sessionID) }
+		// A session still owed its preamble is not one to carry on.
+		if s.preamble == "" {
+			s.delivered()
+		}
 	}
 	t.sess.Store(s)
 	if spec.SessionOptions != nil {
@@ -777,6 +785,18 @@ func (t *threadSession) failed(sess *session, spec AgentSpec, err error) error {
 		t.dropSession(sess)
 	}
 	return classify(spec, sess.authMethods, err)
+}
+
+// instructions returns req's system prompt and context items as one text, or ""
+// if it has neither.
+func instructions(req provider.MessageRequest) string {
+	parts := []string{req.SystemPrompt}
+	for _, m := range req.Messages {
+		if m.Type == "context-item" || m.Type == "context-item-updated" {
+			parts = append(parts, m.Content)
+		}
+	}
+	return strings.TrimSpace(strings.Join(parts, "\n\n"))
 }
 
 // latestUserMessage joins the user messages, system reminders and guidance

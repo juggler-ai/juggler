@@ -68,16 +68,21 @@ func answerInit(t *testing.T, fa *fakeAgentPipes, caps map[string]any) {
 // them already set — agy is known to reset them on resume without saying.
 func TestHandshakeResumesAStoredSession(t *testing.T) {
 	tr, fa := startTransport(t, newRecordingHandler())
-	res := runHandshake(tr, AgentSpec{Model: "pro", Modes: []string{"auto"}}, "old-session")
-	answerInit(t, fa, map[string]any{"loadSession": true, "sessionCapabilities": map[string]any{"resume": map[string]any{}}})
+	res := runHandshake(tr, AgentSpec{Model: "pro", Modes: []string{"auto"}, instructions: "be brief"}, "old-session")
+	answerInit(t, fa, map[string]any{"loadSession": true, "sessionCapabilities": map[string]any{
+		"resume": map[string]any{}, "systemPrompt": map[string]any{}}})
 
 	m := fa.readMsg(t)
 	var p struct {
-		SessionID string `json:"sessionId"`
-		Cwd       string `json:"cwd"`
+		SessionID    string        `json:"sessionId"`
+		Cwd          string        `json:"cwd"`
+		SystemPrompt *systemPrompt `json:"systemPrompt"`
 	}
 	if err := json.Unmarshal(m.Params, &p); err != nil || m.Method != "session/resume" || p.SessionID != "old-session" || p.Cwd != "/w" {
 		t.Fatalf("call = %s %s, want session/resume of old-session in /w", m.Method, m.Params)
+	}
+	if p.SystemPrompt == nil || p.SystemPrompt.Content[0].Text != "be brief" {
+		t.Errorf("params = %s, want the system prompt sent again", m.Params)
 	}
 	opts := []configOption{
 		selectOption(t, "mode", categoryMode, "auto", "default", "auto"),

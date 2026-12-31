@@ -13,7 +13,7 @@ The project follows semantic versioning.
 - Experimental feature: Soundscapes: hear your agents working as ambient sound (enable it from the bell button)
 - Gemini Helium supported, with its five thinking levels from minimal to xhigh
 - Hugging Face provider, using the Inference Providers router and HF_TOKEN
-- `juggler run` takes `--model` and `--thinking`, reports token usage, and writes ATIF trajectories
+- `juggler run` takes `--model`, `--thinking` and `--shell-timeout`, reports token usage, and writes ATIF trajectories
 - Custom endpoints can declare their reasoning levels and send reasoning back to the model
 - Connectivity shows ways in, new devices and who can connect at a glance
 - Devices can pair with a password, or skip pairing on LAN after a warning
@@ -21,6 +21,7 @@ The project follows semantic versioning.
 - Says when macOS blocks Juggler from the local network, with a link to fix it
 - ACP agents work like any model: pick them in the picker, approve their actions in chat
 - A project's ACP agents wait until you trust them before they run
+- Reading a background task's output waits for it to finish, instead of the agent polling
 - Fixed very large conversations taking minutes to open
 - Fixed long conversations stalling the agent and leaving viewers stuck on "Receiving"
 - Compacting no longer copies the conversation's whole history again each time
@@ -48,7 +49,6 @@ The project follows semantic versioning.
 - Grouped transcripts keep approvals and questions in sight instead of inside tool groups
 - MCP and ACP settings fields no longer autocorrect or capitalise commands and arguments
 - Fixed Enter not sending on touchscreen laptops with a trackpad or mouse
-- Fixed the pinboard's hover-opened tab list closing before reaching its close buttons
 
 ## [0.9.0] - 2026-12-21
 

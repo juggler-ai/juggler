@@ -55,6 +55,9 @@ export {
   OpsError,
   MAX_EXEC_TIMEOUT_MS,
   DEFAULT_EXEC_TIMEOUT_MS,
+  // How long a read of a background task waits for it by default, and at most
+  TASK_OUTPUT_DEFAULT_WAIT_MS,
+  TASK_OUTPUT_MAX_WAIT_MS,
   // Any operation of any tool the server registered, by the tool id it was
   // registered under, through the entry tool calls of the agent use
   callTool,

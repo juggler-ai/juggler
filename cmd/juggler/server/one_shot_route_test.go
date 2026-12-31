@@ -138,10 +138,11 @@ func TestOneShotRouteAnswersWithTheEnginesResult(t *testing.T) {
 	conn := r.connectEngine(t)
 
 	answers := r.post(context.Background(), OneShotRequest{
-		Prompt: "fix it", StrategyID: "yolo", Name: "Run 1", TimeoutMs: 90_000,
+		Prompt: "fix it", StrategyID: "yolo", Name: "Run 1", TimeoutMs: 90_000, ShellTimeoutMs: 120_000,
 	})
 	frame := awaitRunFrame(t, conn)
-	if frame.Prompt != "fix it" || frame.StrategyID != "yolo" || frame.Name != "Run 1" || frame.TimeoutMs != 90_000 {
+	if frame.Prompt != "fix it" || frame.StrategyID != "yolo" || frame.Name != "Run 1" || frame.TimeoutMs != 90_000 ||
+		frame.ShellTimeoutMs != 120_000 {
 		t.Fatalf("the engine was asked %+v, want the request as posted", frame)
 	}
 	if err := conn.WriteJSON(map[string]any{

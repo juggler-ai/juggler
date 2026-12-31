@@ -175,7 +175,7 @@ func (ops *ShellOperations) Execute(ctx context.Context, operation string, param
 	case "getOutput":
 		return ops.getOutput(params)
 	case "getOutputDelta":
-		return ops.getOutputDelta(params)
+		return ops.getOutputDelta(ctx, params)
 	case "kill":
 		return ops.kill(params)
 	case "listBackgroundShells":
@@ -270,7 +270,12 @@ func (ops *ShellOperations) getOutput(params map[string]any) (any, error) {
 // a running task never re-ingests output it has already seen. The cumulative
 // getOutput path is untouched — the Monitor live-output panel, which keeps its
 // own diff cursor over the full buffer, keeps calling that.
-func (ops *ShellOperations) getOutputDelta(params map[string]any) (any, error) {
+//
+// waitMs (optional, capped at maxOutputWaitMs) holds the read while the task is
+// still running — until it ends, the wait elapses or ctx is cancelled — and
+// then returns everything new. To a model every read is a paid round trip, so a
+// read that answers at once with nothing new invites a loop of them.
+func (ops *ShellOperations) getOutputDelta(ctx context.Context, params map[string]any) (any, error) {
 	taskID, ok := params["taskId"].(string)
 	if !ok || taskID == "" {
 		return nil, fmt.Errorf("missing taskId parameter")
@@ -285,6 +290,9 @@ func (ops *ShellOperations) getOutputDelta(params map[string]any) (any, error) {
 		}, nil
 	}
 
+	if waitMs, _ := params["waitMs"].(float64); waitMs > 0 {
+		waitForTaskEnd(ctx, taskID, capDuration(waitMs, maxOutputWaitMs))
+	}
 	state := getShellDelta(taskID)
 
 	result := map[string]any{
@@ -307,6 +315,38 @@ func (ops *ShellOperations) getOutputDelta(params map[string]any) (any, error) {
 	}
 
 	return result, nil
+}
+
+// maxOutputWaitMs caps how long one getOutputDelta read may wait for its task.
+const maxOutputWaitMs = 600000
+
+// outputWaitTick is how often a waiting read asks whether its task has ended.
+const outputWaitTick = 200 * time.Millisecond
+
+// capDuration turns a millisecond count into a Duration no longer than capMs.
+func capDuration(ms float64, capMs int) time.Duration {
+	if ms > float64(capMs) {
+		ms = float64(capMs)
+	}
+	return time.Duration(ms) * time.Millisecond
+}
+
+// waitForTaskEnd returns once the task is no longer running, wait has elapsed,
+// or ctx is done, whichever comes first.
+func waitForTaskEnd(ctx context.Context, taskID string, wait time.Duration) {
+	deadline := time.NewTimer(wait)
+	defer deadline.Stop()
+	tick := time.NewTicker(outputWaitTick)
+	defer tick.Stop()
+	for getShellStatus(taskID) == TaskRunning {
+		select {
+		case <-ctx.Done():
+			return
+		case <-deadline.C:
+			return
+		case <-tick.C:
+		}
+	}
 }
 
 // kill terminates a background shell

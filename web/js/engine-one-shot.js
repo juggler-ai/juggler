@@ -56,7 +56,7 @@ const DEFAULT_TIMEOUT_MS = 30 * 60 * 1000;
  * and a realm that never becomes ready arrives here as a rejection carrying the
  * reason, which is a better answer than the one the spawn would have given.
  * @param {import('./model/session.js').default|null} session - The engine's live Session
- * @param {{requestId?: string, prompt?: string, strategyId?: string, name?: string, timeoutMs?: number, modelConfig?: {provider?: string, model?: string, thinking?: string}}} request - The server's run-one-shot message
+ * @param {{requestId?: string, prompt?: string, strategyId?: string, name?: string, timeoutMs?: number, modelConfig?: {provider?: string, model?: string, thinking?: string}, shellTimeoutMs?: number}} request - The server's run-one-shot message
  * @param {Promise<void>} [ready] - Settles when the realm can spawn workers
  * @returns {Promise<void>} Resolves once the single result has been sent
  */
@@ -67,6 +67,7 @@ export async function runOneShot(session, request, ready) {
   const name = String(request?.name || markUntranslated('Run'));
   const timeoutMs = Number(request?.timeoutMs) || DEFAULT_TIMEOUT_MS;
   const modelConfig = modelConfigFrom(request?.modelConfig);
+  const shellTimeoutMs = Number(request?.shellTimeoutMs) || 0;
 
   /** @type {{status: string, conversationId: string, turns: number, finalText: string, parkedTool: string, errorText: string}} */
   const result = {
@@ -96,6 +97,7 @@ export async function runOneShot(session, request, ready) {
       prompt,
       strategyId,
       modelConfig,
+      shellTimeoutMs,
       timeoutMs: timeoutMs + ENGINE_PATIENCE_MARGIN_MS,
       label: markUntranslated('one-shot run')
     });
@@ -142,13 +144,16 @@ function modelConfigFrom(model) {
  * A prompt the conversation refused, a timeout and an abort all throw; what the
  * turn itself did — finished, parked, or recorded an error — is the outcome.
  * @param {import('./model/conversation.js').default} conversation - A freshly created conversation
- * @param {{prompt: string, strategyId: string, modelConfig?: import('./model/conversation.js').ModelConfig|null, timeoutMs: number, signal?: AbortSignal, label: string}} options -
- *   `modelConfig` replaces the conversation's model when given; `signal` ends
- *   the wait early; `label` names the run in its log and its errors
+ * @param {{prompt: string, strategyId: string, modelConfig?: import('./model/conversation.js').ModelConfig|null, shellTimeoutMs?: number, timeoutMs: number, signal?: AbortSignal, label: string}} options -
+ *   `modelConfig` replaces the conversation's model when given;
+ *   `shellTimeoutMs`, when above 0, is the default a bash command the model
+ *   gave no timeout runs under; `signal` ends the wait early; `label` names
+ *   the run in its log and its errors
  * @returns {Promise<UnattendedOutcome>} How the turn ended
  */
-async function runUnattended(conversation, { prompt, strategyId, modelConfig = null, timeoutMs, signal, label }) {
+async function runUnattended(conversation, { prompt, strategyId, modelConfig = null, shellTimeoutMs = 0, timeoutMs, signal, label }) {
   if (modelConfig) conversation.setModelConfig(modelConfig);
+  if (shellTimeoutMs > 0) conversation.setDefaultShellTimeout(shellTimeoutMs);
   configureForUnattendedUse(conversation, strategyId);
 
   // Capture the turn epoch BEFORE sending: the worker is idle right now, and

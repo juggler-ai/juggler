@@ -179,7 +179,7 @@ func TestGetOutput_ReturnsDeltaNotCumulative(t *testing.T) {
 
 	// First delta read after A appears returns exactly "A\n".
 	waitForOutput(t, id, "A", 5*time.Second)
-	out1, err := shellOps.getOutputDelta(map[string]any{"taskId": id})
+	out1, err := shellOps.getOutputDelta(context.Background(), map[string]any{"taskId": id})
 	if err != nil {
 		t.Fatalf("getOutputDelta #1 failed: %v", err)
 	}
@@ -194,7 +194,7 @@ func TestGetOutput_ReturnsDeltaNotCumulative(t *testing.T) {
 	// Second delta read before B is a no-op: the cursor already consumed "A\n".
 	// The cumulative getOutput path must STILL return the full log — proving the
 	// delta cursor is isolated and the Monitor live-output panel is unaffected.
-	out2, err := shellOps.getOutputDelta(map[string]any{"taskId": id})
+	out2, err := shellOps.getOutputDelta(context.Background(), map[string]any{"taskId": id})
 	if err != nil {
 		t.Fatalf("getOutputDelta #2 failed: %v", err)
 	}
@@ -211,12 +211,84 @@ func TestGetOutput_ReturnsDeltaNotCumulative(t *testing.T) {
 
 	// Third delta read after B appears returns only the NEW line, not "A\nB\n".
 	waitForOutput(t, id, "B", 5*time.Second)
-	out3, err := shellOps.getOutputDelta(map[string]any{"taskId": id})
+	out3, err := shellOps.getOutputDelta(context.Background(), map[string]any{"taskId": id})
 	if err != nil {
 		t.Fatalf("getOutputDelta #3 failed: %v", err)
 	}
 	if got := out3.(map[string]any)["output"]; got != "B\n" {
 		t.Fatalf("third delta: expected %q (delta only), got %q", "B\n", got)
+	}
+}
+
+// startTask starts a background command for a getOutputDelta test and stops it
+// when the test ends.
+func startTask(t *testing.T, shellOps *ShellOperations, command string) string {
+	t.Helper()
+	res, err := shellOps.startBackground(map[string]any{"command": command})
+	if err != nil {
+		t.Fatalf("startBackground failed: %v", err)
+	}
+	id, _ := res.(map[string]any)["task_id"].(string)
+	if id == "" {
+		t.Fatalf("startBackground returned no task_id: %+v", res)
+	}
+	t.Cleanup(func() { KillTask(id) })
+	return id
+}
+
+// TestGetOutputDelta_WaitReturnsWhenTaskEnds: with waitMs, a read of a running
+// task waits for it to finish and hands back its output and exit code in one
+// call, so a model need not poll a task that has nothing new to say.
+func TestGetOutputDelta_WaitReturnsWhenTaskEnds(t *testing.T) {
+	requirePOSIXShell(t)
+	shellOps := NewShellOperations(NewPathScope(t.TempDir(), nil))
+	id := startTask(t, shellOps, "sleep 1; echo done")
+
+	out, err := shellOps.getOutputDelta(context.Background(), map[string]any{"taskId": id, "waitMs": float64(60000)})
+	if err != nil {
+		t.Fatalf("getOutputDelta failed: %v", err)
+	}
+	m := out.(map[string]any)
+	if m["status"] != "completed" || m["output"] != "done\n" || m["exitCode"] != 0 {
+		t.Fatalf("expected the finished task's output and exit code, got %+v", m)
+	}
+}
+
+// TestGetOutputDelta_WaitIsBounded: a task still running when waitMs elapses
+// is reported as running, after at least that long.
+func TestGetOutputDelta_WaitIsBounded(t *testing.T) {
+	requirePOSIXShell(t)
+	shellOps := NewShellOperations(NewPathScope(t.TempDir(), nil))
+	id := startTask(t, shellOps, "sleep 60")
+
+	start := time.Now()
+	out, err := shellOps.getOutputDelta(context.Background(), map[string]any{"taskId": id, "waitMs": float64(300)})
+	if err != nil {
+		t.Fatalf("getOutputDelta failed: %v", err)
+	}
+	if got := out.(map[string]any)["status"]; got != "running" {
+		t.Fatalf("expected running after the wait elapsed, got %v", got)
+	}
+	if waited := time.Since(start); waited < 300*time.Millisecond {
+		t.Fatalf("returned after %v, before the 300ms wait", waited)
+	}
+}
+
+// TestGetOutputDelta_WaitEndsOnCancel: cancelling the call (the user stopping
+// the tool) ends the wait at once, with the task still running.
+func TestGetOutputDelta_WaitEndsOnCancel(t *testing.T) {
+	requirePOSIXShell(t)
+	shellOps := NewShellOperations(NewPathScope(t.TempDir(), nil))
+	id := startTask(t, shellOps, "sleep 60")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { time.Sleep(100 * time.Millisecond); cancel() }()
+	out, err := shellOps.getOutputDelta(ctx, map[string]any{"taskId": id, "waitMs": float64(600000)})
+	if err != nil {
+		t.Fatalf("getOutputDelta failed: %v", err)
+	}
+	if got := out.(map[string]any)["status"]; got != "running" {
+		t.Fatalf("expected running after the cancel, got %v", got)
 	}
 }
 

@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import ContextItem from 'juggler/context-item';
-import { shellOutputDelta } from 'juggler/ops';
+import { shellOutputDelta, TASK_OUTPUT_DEFAULT_WAIT_MS, TASK_OUTPUT_MAX_WAIT_MS } from 'juggler/ops';
 import { translator, markUntranslated, markForTranslation } from 'juggler/i18n';
 
 const t = translator('@juggler/core');
@@ -43,13 +43,21 @@ class TaskOutputContextItem extends ContextItem {
       {
         name: 'TaskOutput',
         category: 'read',
-        description: markUntranslated('Read a background task\'s status and only the NEW output since your last read (tasks started by Monitor or bash run_in_background), plus the exit code once finished — polling is cheap and never repeats output. To learn of completion without polling, prefer an `until … done` guard in the background command, or Monitor.'),
+        description: markUntranslated(`Read a background task's status and only the NEW output since your last read (tasks started by Monitor or bash run_in_background), plus the exit code once finished; output is never repeated. By default a read of a running task waits for it to finish, up to \`timeout\` (default ${TASK_OUTPUT_DEFAULT_WAIT_MS / 1000}s), so call it again only once that wait has passed — never in a tight loop. Pass block: false to look without waiting.`),
         input_schema: {
           type: 'object',
           properties: {
             task_id: {
               type: 'string',
               description: markUntranslated('The task id returned when the background task was started.')
+            },
+            block: {
+              type: 'boolean',
+              description: markUntranslated('Wait for a running task to finish before answering (default true).')
+            },
+            timeout: {
+              type: 'number',
+              description: markUntranslated(`How long to wait, in milliseconds, when block is true (default ${TASK_OUTPUT_DEFAULT_WAIT_MS}, max ${TASK_OUTPUT_MAX_WAIT_MS}).`)
             }
           },
           required: ['task_id']
@@ -67,7 +75,15 @@ class TaskOutputContextItem extends ContextItem {
     if (!toolInput.task_id || typeof toolInput.task_id !== 'string') {
       return { valid: false, error: 'Missing required parameter: task_id' };
     }
-    return { valid: true, params: toolInput };
+    if (toolInput.block !== undefined && typeof toolInput.block !== 'boolean') {
+      return { valid: false, error: 'block must be true or false' };
+    }
+    const timeout = toolInput.timeout;
+    if (timeout !== undefined && (typeof timeout !== 'number' || !(timeout >= 0))) {
+      return { valid: false, error: 'timeout must be a number of milliseconds, 0 or more' };
+    }
+    const waitMs = toolInput.block === false ? 0 : Math.min(timeout ?? TASK_OUTPUT_DEFAULT_WAIT_MS, TASK_OUTPUT_MAX_WAIT_MS);
+    return { valid: true, params: { ...toolInput, waitMs } };
   }
 
   /**
@@ -78,10 +94,12 @@ class TaskOutputContextItem extends ContextItem {
     // The conversation goes with the id: reading a task's output advances a
     // cursor, so a read aimed at the wrong conversation would consume output
     // meant for someone else rather than merely showing it.
+    // The signal ends a wait the user stops, on the server too.
     const result = await shellOutputDelta({
       taskId: /** @type {string} */ (params.task_id),
       convId: this.conversation.id,
-    });
+      waitMs: /** @type {number} */ (params.waitMs ?? 0),
+    }, this.signal);
     return /** @type {Record<string, unknown>} */ (result);
   }
 

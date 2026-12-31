@@ -168,6 +168,39 @@ func TestRunSendsItsPromptToTheChildWithItsToken(t *testing.T) {
 	}
 }
 
+// --shell-timeout is the default a bash command gets in this run when the model
+// names none: parsed, bounded, and sent to the child, which hands it to the
+// conversation. Without it the request carries none and the tool's own default
+// stands.
+func TestRunSendsItsShellTimeout(t *testing.T) {
+	opts, code := parseOneShotFlags([]string{"--shell-timeout", "2m", "fix it"})
+	if opts == nil {
+		t.Fatalf("parse failed with code %d", code)
+	}
+	if opts.shellTimeout != 2*time.Minute {
+		t.Fatalf("shellTimeout = %v, want 2m", opts.shellTimeout)
+	}
+	for _, bad := range []string{"-1s", "21m"} {
+		if o, code := parseOneShotFlags([]string{"--shell-timeout", bad, "fix it"}); o != nil || code != exitRunUsage {
+			t.Errorf("--shell-timeout %s was accepted", bad)
+		}
+	}
+
+	var got server.OneShotRequest
+	addr := standInChild(t, func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		_ = json.NewEncoder(w).Encode(server.OneShotResult{Status: server.OneShotCompleted})
+	})
+	run := testRunOptions()
+	run.shellTimeout = 2 * time.Minute
+	if code, res := runAgainstChild(context.Background(), addr, "t", run); code != exitRunCompleted {
+		t.Fatalf("code %d, result %+v", code, res)
+	}
+	if got.ShellTimeoutMs != 120000 {
+		t.Errorf("the child was asked for a shell timeout of %dms, want 120000", got.ShellTimeoutMs)
+	}
+}
+
 // The exit code is what an unattended caller reads, so every answer the child
 // can give lands on exactly one documented code — and a status this side does
 // not know is never mistaken for success. The status reported beside it is

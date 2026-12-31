@@ -78,6 +78,9 @@ type OneShotRequest struct {
 	// Model replaces the conversation's model, thinking level included, for
 	// this run. Nil runs the default model.
 	Model *core.ModelRef `json:"modelConfig,omitempty"`
+	// ShellTimeoutMs is the default timeout, in milliseconds, a bash command in
+	// this run gets when the model names none. Zero keeps the tool's own.
+	ShellTimeoutMs int64 `json:"shellTimeoutMs,omitempty"`
 }
 
 // OneShotResult is what the engine reports back.
@@ -197,6 +200,8 @@ func (s *Server) startOneShot(req OneShotRequest) (<-chan OneShotResult, error) 
 		Name:       req.Name,
 		TimeoutMs:  req.TimeoutMs,
 		Model:      req.Model,
+
+		ShellTimeoutMs: req.ShellTimeoutMs,
 	}) {
 		s.oneShot.disarm()
 		return nil, fmt.Errorf("the engine's connection closed before the run could be sent")

@@ -2431,6 +2431,34 @@ export async function runTests() {
     check('an ordinary mv runs', ran.join() === 'mv a b');
   }
 
+  // A conversation can carry its own default command timeout (`juggler run
+  // --shell-timeout`): a foreground command the model gave no timeout runs under
+  // it; one that names its own keeps it; and without the default the backend's
+  // own applies.
+  {
+    const session = { platform: 'linux', home: TEST_HOME, projectPath: '/p' };
+    const mt = { getAllowedPaths: () => [], getRulesFor: () => [{ kind: 'glob', value: '*', enabled: true }], items: [] };
+    /** @type {Array<number|undefined>} */
+    const asked = [];
+    const withDefault = (/** @type {number|null} */ ms) => {
+      const item = new ExecuteContextItem(/** @type {import('juggler/context-item').ItemContext} */ (/** @type {unknown} */ ({
+        id: 'st1', session, conversation: { id: 'c1', session, defaultShellTimeoutMs: ms }, messageThread: mt
+      })));
+      /** @type {any} */ (item)._ops = {
+        shellStreaming: async (/** @type {any} */ p) => { asked.push(p.timeout); return { command: p.command, stdout: '', exitCode: 0, success: true }; }
+      };
+      return item;
+    };
+    const check = (/** @type {string} */ name, /** @type {boolean} */ ok) => { if (ok) passed++; else { failed++; errors.push(`shell-timeout default: ${name}`); } };
+
+    await withDefault(120000).execute({ command: 'ls' });
+    check(`a command with no timeout runs under the conversation's default (asked ${asked.at(-1)})`, asked.at(-1) === 120000);
+    await withDefault(120000).execute({ command: 'ls', timeout: 5000 });
+    check(`a command's own timeout wins (asked ${asked.at(-1)})`, asked.at(-1) === 5000);
+    await withDefault(null).execute({ command: 'ls' });
+    check(`without a default the backend's applies (asked ${asked.at(-1)})`, asked.at(-1) === undefined);
+  }
+
   // === A background run's way to the Running tasks pin ===
   // The properties panel offers a control for it whenever something enabled can
   // show the tasks, and the card's Background badge opens the same pin — but only

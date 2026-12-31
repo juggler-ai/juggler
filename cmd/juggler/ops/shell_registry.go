@@ -125,6 +125,7 @@ const (
 	regRemove
 	regList
 	regGetState
+	regGetStatus
 	regGetDelta
 	regUpdateCmd
 	regAppendOutput
@@ -313,6 +314,15 @@ func runShellRegistry() {
 			} else {
 				op.resp <- registryResp{snapshot: shell.snapshot()}
 			}
+
+		case regGetStatus:
+			// Status alone, without copying the output: what a waiting
+			// getOutputDelta asks on every tick.
+			var snap TaskOutputState
+			if shell := shells[op.id]; shell != nil {
+				snap.Status = shell.status
+			}
+			op.resp <- registryResp{snapshot: snap}
 
 		case regGetDelta:
 			// Read-and-advance: return only the output produced since the last
@@ -522,6 +532,14 @@ func getShellState(id string) TaskOutputState {
 	resp := make(chan registryResp, 1)
 	registryCh() <- registryOp{kind: regGetState, id: id, resp: resp}
 	return (<-resp).snapshot
+}
+
+// getShellStatus is the shell's status alone ("" for an unknown id), via the
+// registry goroutine.
+func getShellStatus(id string) TaskStatus {
+	resp := make(chan registryResp, 1)
+	registryCh() <- registryOp{kind: regGetStatus, id: id, resp: resp}
+	return (<-resp).snapshot.Status
 }
 
 // getShellDelta returns the shell's output produced since the previous

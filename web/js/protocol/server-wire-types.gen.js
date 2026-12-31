@@ -195,6 +195,7 @@
  * @property {string} name
  * @property {number} timeoutMs
  * @property {ModelRef} [modelConfig]
+ * @property {number} [shellTimeoutMs] - ShellTimeoutMs is the default timeout, in milliseconds, for a bash command the model names none for; absent keeps the tool's own.
  */
 
 /**

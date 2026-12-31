@@ -117,6 +117,9 @@ const IMPORTED_FROM_KEY = 'importedFrom';
  */
 const UNATTENDED_KEY = 'unattended';
 
+/** Metadata key for a conversation's own default bash timeout (see Conversation.setDefaultShellTimeout). */
+const SHELL_TIMEOUT_KEY = 'defaultShellTimeoutMs';
+
 /** Metadata key marking a conversation whose runs skip beforeFinish hooks (see Conversation.skipFinishHooks). */
 const NO_FINISH_HOOKS_KEY = 'noFinishHooks';
 
@@ -1003,6 +1006,22 @@ class Conversation {
   /** @returns {boolean} Whether nobody is attending this conversation (see setUnattended) */
   get unattended() {
     return this.getMetadata(UNATTENDED_KEY) === true;
+  }
+
+  /**
+   * Give this conversation its own default timeout for a foreground bash
+   * command the model names none for (`juggler run --shell-timeout`). Doc
+   * metadata, so sub-threads and a reload mid-run see it.
+   * @param {number} ms - The default, in milliseconds
+   */
+  setDefaultShellTimeout(ms) {
+    this.setMetadata(SHELL_TIMEOUT_KEY, ms);
+  }
+
+  /** @returns {number|null} This conversation's own default bash timeout in ms, or null for the tool's (see setDefaultShellTimeout) */
+  get defaultShellTimeoutMs() {
+    const ms = this.getMetadata(SHELL_TIMEOUT_KEY);
+    return typeof ms === 'number' && ms > 0 ? ms : null;
   }
 
   /**

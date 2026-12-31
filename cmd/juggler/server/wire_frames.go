@@ -156,6 +156,9 @@ type runOneShotFrame struct {
 	Name       string         `json:"name"`
 	TimeoutMs  int64          `json:"timeoutMs"`
 	Model      *core.ModelRef `json:"modelConfig,omitempty"`
+	// ShellTimeoutMs is the default timeout, in milliseconds, for a bash command
+	// the model names none for; absent keeps the tool's own.
+	ShellTimeoutMs int64 `json:"shellTimeoutMs,omitempty"`
 }
 
 // shellOutputFrame is one chunk of a streaming shell command, or its refusal.

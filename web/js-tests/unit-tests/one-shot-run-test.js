@@ -45,7 +45,10 @@ function item(fields) {
 function makeConversation({ completedTurns = 0, status = 'idle' } = {}) {
   const observers = new Set();
   const state = { items: /** @type {any[]} */ ([]), completedTurns, status };
-  const spy = { strategy: '', rules: /** @type {any[]} */ ([]), autoApprove: false, unattended: false, sinceTurnAtSend: -1 };
+  const spy = {
+    strategy: '', rules: /** @type {any[]} */ ([]), autoApprove: false, unattended: false, sinceTurnAtSend: -1,
+    shellTimeoutMs: /** @type {number|undefined} */ (undefined)
+  };
 
   const fire = () => {
     for (const fn of [...observers]) fn();
@@ -75,6 +78,7 @@ function makeConversation({ completedTurns = 0, status = 'idle' } = {}) {
     get completedTurns() { return state.completedTurns; },
     setAutoApprove: (/** @type {boolean} */ on) => { spy.autoApprove = on; },
     setUnattended: (/** @type {boolean} */ on) => { spy.unattended = on; },
+    setDefaultShellTimeout: (/** @type {number} */ ms) => { spy.shellTimeoutMs = ms; },
     /** @type {(msg: string) => Promise<string|null>} */
     sendMessage: async () => null
   };
@@ -241,6 +245,21 @@ export async function runTests(_ctx) {
     assert(!!conversation.spy.rules.find((/** @type {any} */ r) => r.type === 'write-file'), 'no write-file rule was added');
     assert(!!execute, 'no execute rule was added');
     assert(execute.rule.scope === 'conversation', `the execute grant was ${execute.rule.scope}-scoped, which outlives this run`);
+    // No shell timeout asked for: the bash tool keeps its own default.
+    assert(conversation.spy.shellTimeoutMs === undefined, `a shell timeout of ${conversation.spy.shellTimeoutMs} was set unasked`);
+  });
+
+  // `juggler run --shell-timeout` reaches the conversation, where the bash tool
+  // reads it as the default for a command the model gave no timeout.
+  await test('a run\'s shell timeout becomes its conversation\'s bash default', async () => {
+    const conversation = makeConversation({ completedTurns: 0 });
+    conversation.sendMessage = async () => {
+      conversation.state.completedTurns = 1;
+      queueMicrotask(conversation.fire);
+      return null;
+    };
+    await capture(makeSession(conversation), { shellTimeoutMs: 120000 });
+    assert(conversation.spy.shellTimeoutMs === 120000, `shell timeout was ${conversation.spy.shellTimeoutMs}`);
   });
 
   await test('the fence is taken before the send, so the idle already there is not read as the turn', async () => {

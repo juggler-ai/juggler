@@ -67,6 +67,10 @@ const (
 // container is not still there tomorrow.
 const defaultRunTimeout = 30 * time.Minute
 
+// maxShellTimeout is the longest --shell-timeout: the bash tool's own cap on
+// any command's timeout (maxExecTimeoutMs in cmd/juggler/ops/shell_exec.go).
+const maxShellTimeout = 20 * time.Minute
+
 // Why a run stopped before the child answered, as the causes of its context.
 var (
 	errRunInterrupted = errors.New("the run was interrupted")
@@ -85,6 +89,9 @@ type oneShotOptions struct {
 	model *core.ModelRef
 	// atif is where the run's ATIF trajectory is written; empty writes none.
 	atif string
+	// shellTimeout is the default a bash command gets in this run when the
+	// model names none; zero keeps the tool's own.
+	shellTimeout time.Duration
 	// name is the conversation's name, and therefore how its directory is found
 	// again — including when the run times out and the engine never says which
 	// conversation it made. It is stamped with the start time so consecutive
@@ -104,6 +111,7 @@ func parseOneShotFlags(args []string) (*oneShotOptions, int) {
 	model := fs.String("model", "", "Model to run, as <provider>/<model> (defaults to the default model)")
 	thinking := fs.String("thinking", "", "Reasoning level to run the model at, one the model offers (needs --model)")
 	atif := fs.String("atif", "", "Write the run's trajectory to this file, in ATIF (the Agent Trajectory Interchange Format)")
+	shellTimeout := fs.Duration("shell-timeout", 0, "Default timeout for a bash command that names none (defaults to the tool's own)")
 	fs.Usage = func() {
 		out := fs.Output()
 		fmt.Fprintf(out, "Juggler — run one prompt to completion and exit.\n\nUsage: %s run [options] <prompt>\n\n"+
@@ -134,6 +142,10 @@ func parseOneShotFlags(args []string) (*oneShotOptions, int) {
 		modelRef = &core.ModelRef{Provider: providerID, Model: modelID, Thinking: *thinking}
 	} else if *thinking != "" {
 		fmt.Fprintln(os.Stderr, "--thinking needs --model, naming the model it is a level of.")
+		return nil, exitRunUsage
+	}
+	if *shellTimeout < 0 || *shellTimeout > maxShellTimeout {
+		fmt.Fprintf(os.Stderr, "--shell-timeout %v is not between 0 and %v.\n", *shellTimeout, maxShellTimeout)
 		return nil, exitRunUsage
 	}
 
@@ -173,6 +185,8 @@ func parseOneShotFlags(args []string) (*oneShotOptions, int) {
 		model:    modelRef,
 		atif:     *atif,
 		name:     "Run " + time.Now().Format("2006-01-02 15-04-05"),
+
+		shellTimeout: *shellTimeout,
 	}, exitRunCompleted
 }
 
@@ -270,6 +284,8 @@ func runAgainstChild(ctx context.Context, addr, token string, opts *oneShotOptio
 		Name:       opts.name,
 		TimeoutMs:  opts.timeout.Milliseconds(),
 		Model:      opts.model,
+
+		ShellTimeoutMs: opts.shellTimeout.Milliseconds(),
 	})
 	if err != nil {
 		return failed("%v", err)

@@ -13,7 +13,8 @@
  *   4. Monitor shares the `execute` permission domain, so a grant already given
  *      to bash auto-approves the equivalent monitor without re-prompting;
  *   5. a persistent monitor asks for no deadline; a non-persistent one keeps
- *      its capped timeout.
+ *      its capped timeout;
+ *   6. a TaskOutput read waits for its task by default, bounded and capped.
  * @module unit-tests/monitor-tools
  */
 
@@ -25,7 +26,7 @@ import {
 } from '../utilities/test-helpers.js';
 import contextItemRegistry from '../../js/registries/context-item-registry.js';
 import { generateToolDefinitions, resolveToolName } from '../../js/services/tool-generator.js';
-import { MAX_EXEC_TIMEOUT_MS } from '../../js/services/ops-api.js';
+import { MAX_EXEC_TIMEOUT_MS, TASK_OUTPUT_DEFAULT_WAIT_MS, TASK_OUTPUT_MAX_WAIT_MS } from '../../js/services/ops-api.js';
 
 /**
  * @typedef {object} TestContext
@@ -199,6 +200,39 @@ export async function runTests(_ctx) {
   } catch (e) {
     failed++;
     errors.push(`monitor timeouts: ${e instanceof Error ? e.message : String(e)}`);
+  }
+
+  // =========================================================================
+  // Test 6: How long a TaskOutput read waits for its task. By default it waits
+  // (up to TASK_OUTPUT_DEFAULT_WAIT_MS) — to a model each read is a paid round
+  // trip, and one that answers at once with nothing new invites a loop of them.
+  // `block: false` reads at once; `timeout` sets the wait, capped.
+  // =========================================================================
+  try {
+    const conversation = await createTestConversation(session);
+    const Cls = /** @type {any} */ (contextItemRegistry.getByToolName('TaskOutput'));
+    const item = new Cls({ id: Cls.MANIFEST.id, session, conversation, messageThread: conversation.rootMessageThread });
+    const waitAsked = async (/** @type {Record<string, unknown>} */ input) => {
+      const v = await item.validate({ task_id: 'bg-1', ...input });
+      assert(v.valid, `validate(${JSON.stringify(input)}) should pass: ${v.error}`);
+      return v.params.waitMs;
+    };
+
+    const props = Cls.getToolDefinitions()[0].input_schema.properties;
+    assert(props.block && props.timeout, 'TaskOutput schema should expose block and timeout');
+    assert(!/polling is cheap/i.test(Cls.getToolDefinitions()[0].description), 'TaskOutput must not invite polling');
+    const dflt = await waitAsked({});
+    assert(dflt === TASK_OUTPUT_DEFAULT_WAIT_MS, `default wait should be ${TASK_OUTPUT_DEFAULT_WAIT_MS}, got ${dflt}`);
+    assert(await waitAsked({ block: false }) === 0, 'block:false should read at once');
+    assert(await waitAsked({ timeout: 5000 }) === 5000, 'timeout should set the wait');
+    assert(await waitAsked({ timeout: 99999999 }) === TASK_OUTPUT_MAX_WAIT_MS, 'timeout should be capped');
+    const bad = await item.validate({ task_id: 'bg-1', timeout: -5 });
+    assert(!bad.valid, 'a negative timeout should be refused');
+
+    passed++;
+  } catch (e) {
+    failed++;
+    errors.push(`task output wait: ${e instanceof Error ? e.message : String(e)}`);
   }
 
   return { passed, failed, errors };

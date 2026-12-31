@@ -928,8 +928,12 @@ class ExecuteContextItem extends ContextItem {
     // full-output spill file under that conversation (deleted when it is), and
     // with the thread and tool call so the session's process list can lead back
     // to this action while it runs.
+    // A command the model gave no timeout runs under its conversation's own
+    // default when it has one (`juggler run --shell-timeout`), else the backend's.
+    const ownDefault = params.timeout === undefined ? this.conversation.defaultShellTimeoutMs : null;
     const execParams = /** @type {import('../../../js/services/ops-api.js').ShellExecuteParams} */ ({
       ...params,
+      ...(ownDefault ? { timeout: ownDefault } : {}),
       convId: this.conversation.id,
       threadId: this.messageThread?.threadItemId || '',
       toolUseId: this.toolUseId
@@ -1312,7 +1316,8 @@ class ExecuteContextItem extends ContextItem {
     if (input.description) {
       helpers.addLlmDescription(wrapper, t('Description'), String(input.description));
     }
-    const ms = typeof input.timeout === 'number' ? input.timeout : DEFAULT_EXEC_TIMEOUT_MS;
+    const ms = typeof input.timeout === 'number' ? input.timeout
+      : (!input.run_in_background && (ctx.conversation ?? this.conversation)?.defaultShellTimeoutMs) || DEFAULT_EXEC_TIMEOUT_MS;
     helpers.addSubsection(wrapper, t('Timeout'), prettyTimeout(ms), 'properties-panel-code');
 
     if (!input.run_in_background) {

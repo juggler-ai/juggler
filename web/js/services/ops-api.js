@@ -79,7 +79,9 @@ export class OpsError extends Error {
  * invoked without an explicit `timeout`. Single source of truth for the
  * front-end: the tool's schema description and properties-panel display are
  * both derived from this. The Go backend applies the same default
- * (defaultExecTimeoutMs in shell_ops.go).
+ * (defaultExecTimeoutMs in shell_exec.go). A conversation can carry a default of
+ * its own (Conversation.setDefaultShellTimeout), which the bash tool sends in
+ * this one's place.
  */
 export const DEFAULT_EXEC_TIMEOUT_MS = 30000;
 
@@ -90,6 +92,20 @@ export const DEFAULT_EXEC_TIMEOUT_MS = 30000;
  * The Go backend enforces the same cap (maxExecTimeoutMs in shell_ops.go).
  */
 export const MAX_EXEC_TIMEOUT_MS = 1200000;
+
+/**
+ * How long a TaskOutput read waits for a still-running task to end before it
+ * answers, unless the model says otherwise. To a model every read is a paid
+ * round trip, so a read that answers at once with nothing new invites a loop
+ * of them.
+ */
+export const TASK_OUTPUT_DEFAULT_WAIT_MS = 30000;
+
+/**
+ * The longest one TaskOutput read may wait. The Go backend enforces the same
+ * cap (maxOutputWaitMs in shell_ops.go).
+ */
+export const TASK_OUTPUT_MAX_WAIT_MS = 600000;
 
 /**
  * Backstop deadline on a single `/api/ops/call` request.
@@ -1370,8 +1386,9 @@ export async function shellBackground(params, workspaceId) {
  * @property {string} [convId] - The conversation the task belongs to. When given,
  *   the server refuses an id belonging to a different conversation; the project the
  *   task was started in is always checked whether this is given or not.
- * @property {boolean} [block] - Whether to wait for completion (not yet implemented)
- * @property {number} [timeout] - Max wait time in ms (not yet implemented)
+ * @property {number} [waitMs] - {@link shellOutputDelta} only: wait up to this
+ *   long (capped at {@link TASK_OUTPUT_MAX_WAIT_MS}) for a running task to end
+ *   before answering. Absent or 0 answers at once.
  */
 
 /**
@@ -1400,12 +1417,16 @@ export async function shellOutput(params) {
  * repeated polling returns only unseen output — never the whole accumulated log
  * again. Used by the TaskOutput tool; the cumulative {@link shellOutput} is
  * left for consumers (the Monitor live-output panel) that keep their own cursor.
+ * With `waitMs` it first waits for a running task to end, for at most that long.
  * @param {ShellGetOutputParams} params
+ * @param {AbortSignal} [signal] - Ends a wait early, on the server too
  * @returns {Promise<ShellGetOutputResult & {outputIsNew?: boolean}>} Delta output result
  */
-export async function shellOutputDelta(params) {
+export async function shellOutputDelta(params, signal) {
   requireParam(params, 'taskId', 'task_id');
-  return callOp('shell', 'getOutputDelta', params);
+  // The longest wait (TASK_OUTPUT_MAX_WAIT_MS) sits well inside the request
+  // backstop, so a waiting read is never given up on as lost.
+  return callOp('shell', 'getOutputDelta', params, signal);
 }
 
 /**

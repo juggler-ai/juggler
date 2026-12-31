@@ -5,6 +5,7 @@
 package ops
 
 import (
+	"context"
 	"testing"
 	"time"
 )
@@ -75,7 +76,7 @@ func TestTaskFromAnotherProjectIsUnreachable(t *testing.T) {
 		t.Fatalf("getOutput from another project: expected not_found, got %q", got)
 	}
 
-	res, err = fromB.getOutputDelta(map[string]any{"taskId": id})
+	res, err = fromB.getOutputDelta(context.Background(), map[string]any{"taskId": id})
 	if err != nil {
 		t.Fatalf("getOutputDelta errored: %v", err)
 	}

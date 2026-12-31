@@ -9,7 +9,11 @@ import { createUserMessage } from 'juggler/model';
 import { decodeHtmlEntities } from 'juggler/utils/html';
 import { toolActionResultData } from '../lib/tool-action-result.js';
 import { loadedSkillNames } from '../lib/thread-skills.js';
-import { agentConversationsCopySettings } from '../../../js/services/agent-conversation-settings.js';
+import {
+  agentConversationsCopySettings,
+  agentConversationsInheritModel,
+  agentConversationsInheritStrategy
+} from '../../../js/services/agent-conversation-settings.js';
 import { resolveAgentModel } from 'juggler/ops';
 import { modelChoiceProperty } from '../lib/model-choice.js';
 
@@ -39,15 +43,22 @@ const t = translator('@juggler/core');
  * is showing the conversation that asked and its composer is empty (see
  * `Session.shouldFollowRequest`). Anyone else just gains a new tab.
  *
- * Unless the user has turned it off (Settings → Sub-agents), the new conversation
- * starts with the settings of the thread that called the tool: its strategy,
- * model, system prompt and conversation-scoped permissions
- * (`Conversation.copySettingsTo`), and the skills loaded in it, loaded again
- * by visible `skill` calls. The model is the one of these the call may choose:
- * a `model` parameter names a tier of the user's settings, or a model the user
- * named, resolved server-side under the user's rule for how far agents may
- * choose (`resolveAgentModel`). Nothing else can be chosen, so the model can
- * open a conversation with only the permissions it already has.
+ * What it takes from the thread that called the tool is three per-project
+ * choices in Settings → Sub-agents (`services/agent-conversation-settings.js`):
+ *  - its system prompt and conversation-scoped permissions
+ *    (`Conversation.copySettingsTo`), and the skills loaded in it, loaded again
+ *    by visible `skill` calls — unless the user turns that off;
+ *  - its model, unless the user chooses the default model instead;
+ *  - its strategy only if the user opts in. Otherwise the conversation starts
+ *    on the project's default strategy, as the + button's do, so a YOLO
+ *    conversation does not hand its approval-free mode to work that runs on
+ *    its own and never reports back.
+ * The model is the one setting the call may choose: a `model` parameter names
+ * a tier of the user's settings, or a model the user named, resolved
+ * server-side under the user's rule for how far agents may choose
+ * (`resolveAgentModel`). Nothing else can be chosen, so the model can open a
+ * conversation with no permissions beyond its own and those the user gives
+ * every new conversation.
  *
  * The initial message is then seeded into the new conversation:
  *  - `autostart` (default): `sendMessage` posts the message AND starts the turn,
@@ -165,7 +176,10 @@ class NewConversationContextItem extends ContextItem {
 
     // The thread the tool was called from: the one whose settings a copy takes.
     const sourceThread = this.messageThread || this.conversation?.rootMessageThread || null;
-    const copySettings = !!(sourceThread && this.conversation && agentConversationsCopySettings(session));
+    const canCopy = !!(sourceThread && this.conversation);
+    const copySettings = canCopy && agentConversationsCopySettings(session);
+    const inheritModel = canCopy && agentConversationsInheritModel(session);
+    const inheritStrategy = canCopy && agentConversationsInheritStrategy(session);
 
     // A model the call asks for is resolved before anything is created, so a
     // refusal leaves no empty tab behind, and against the caller's own model,
@@ -196,9 +210,10 @@ class NewConversationContextItem extends ContextItem {
       // The new conversation is spawned to carry on work that is about the
       // files in this one's workspace, so it is born working there too.
       workspaceId: this.conversation?.workspaceId || '',
-      // Seeded for the strategy it starts on, so the copy goes in here rather
-      // than after (Conversation.copySettingsTo).
-      strategyId: copySettings ? sourceThread.getEffectiveStrategyId() : ''
+      // Seeded for the strategy it starts on, so the opener's goes in here
+      // rather than after (Conversation.copySettingsTo). Empty: the project's
+      // default strategy, as the + button's get.
+      strategyId: (inheritStrategy && sourceThread?.getEffectiveStrategyId()) || ''
     });
 
     const conv = session.getConversation(newId);
@@ -212,13 +227,22 @@ class NewConversationContextItem extends ContextItem {
 
     // Model, system prompt and permissions, before the first message, so its
     // turn runs under them.
-    if (copySettings) this.conversation.copySettingsTo(conv, sourceThread);
+    /** @type {string[]} */
+    let skills = [];
+    if (sourceThread && this.conversation) {
+      if (copySettings) {
+        this.conversation.copySettingsTo(conv, sourceThread, { model: inheritModel });
+        // The skills whose instructions are in the opening thread's context, loaded
+        // again in the new one by the same visible `skill` calls a `$name` makes.
+        skills = loadedSkillNames(sourceThread);
+      } else if (inheritModel && sourceThread.modelConfig) {
+        // Written whole, as the copy writes it, so a thinking level comes too.
+        mt.modelConfig = { ...sourceThread.modelConfig };
+      }
+    }
     // After the copy, which would otherwise put the caller's model back. Written
     // whole, as the copy writes it, so the dials the choice carries come too.
     if (chosenModel) mt.modelConfig = { ...chosenModel };
-    // The skills whose instructions are in the opening thread's context, loaded
-    // again in the new one by the same visible `skill` calls a `$name` makes.
-    const skills = copySettings ? loadedSkillNames(sourceThread) : [];
 
     if (autostart) {
       // sendMessage posts the user message AND starts the turn in the new

@@ -1849,15 +1849,19 @@ class Conversation {
    * conversation for the strategy it starts on — its instruction files
    * included. This runs after that seeding, so what it copies wins over the
    * defaults.
+   *
+   * With `model: false` the model is left as the new conversation was seeded
+   * (the default model for new conversations).
    * @param {Conversation} destConversation - The new conversation.
    * @param {import('./message-thread.js').default} sourceThread - The thread it was started from.
+   * @param {{model?: boolean}} [opts] - Whether to copy the model (default true).
    * @returns {void}
    */
-  copySettingsTo(destConversation, sourceThread) {
+  copySettingsTo(destConversation, sourceThread, { model = true } = {}) {
     const destRoot = destConversation.rootMessageThread;
     // Written whole, not through setModelConfig, which skips a config naming
     // the same model — and with it a different thinking level.
-    const modelConfig = sourceThread.modelConfig;
+    const modelConfig = model ? sourceThread.modelConfig : null;
     if (modelConfig) destRoot.modelConfig = { ...modelConfig };
     const convRules = this.getMetadata(CONVERSATION_RULES_KEY);
     const convPaths = this.getMetadata(CONVERSATION_PATHS_KEY);

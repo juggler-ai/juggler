@@ -266,8 +266,10 @@ Juggler Core provides:
 - **Explore** / **Research** — sub-agents investigating the codebase (read-only) or the
   web, returning only findings.
 - **create_thread** — a self-contained sub-task in a thread the user can open and steer.
-- **new_conversation** — an independent peer conversation in its own tab, inheriting
-  strategy, model, prompt, permissions and skills unless turned off in Settings → Sub-agents.
+- **new_conversation** — an independent peer conversation in its own tab. Settings →
+  Sub-agents chooses what it takes from the opener: model (inherited by default), strategy
+  (the default strategy unless set to inherit, so YOLO is not carried over), and prompt,
+  permissions and skills (copied unless turned off).
 - **todo** (checklist), **plan** (approval-gated plan, then tracked; the user may add a
   note when approving), **memory** (durable
   project facts), **skill** (load an Agent Skill), **pin_to_pinboard**.

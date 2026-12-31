@@ -12,7 +12,8 @@
  *  - The `new_conversation` tool's execute, against a stub session whose
  *    create hands back a real conversation: the strategy it asks the create
  *    for, the skills it loads (and in what order against a parked message),
- *    and that the per-project setting turns all of it off.
+ *    and how the three per-project settings (settings, model, strategy) each
+ *    turn their part on or off.
  *
  * The engine realm the tool really runs in is out of the integration
  * harness's reach (see `new-conversation-tool-seeds-message`), so the session
@@ -30,7 +31,11 @@ import {
   assert
 } from '../../../js-tests/utilities/test-helpers.js';
 import { createToolActionMessage, TOOL_STATES } from '../../../sdk/lib/message.js';
-import { AGENT_CONVERSATIONS_START_FRESH_META_KEY } from '../../../js/services/agent-conversation-settings.js';
+import {
+  AGENT_CONVERSATIONS_START_FRESH_META_KEY,
+  AGENT_CONVERSATIONS_INHERIT_MODEL_META_KEY,
+  AGENT_CONVERSATIONS_INHERIT_STRATEGY_META_KEY
+} from '../../../js/services/agent-conversation-settings.js';
 
 /**
  * @typedef {object} TestResult
@@ -184,11 +189,12 @@ export async function runTests(_ctx) {
       `conversation rule not carried: ${JSON.stringify(rules)}`);
   });
 
-  await test('the tool opens on the caller\'s strategy, with its settings, and loads its skills with the message', async () => {
+  await test('by default the tool opens on the default strategy, with the caller\'s model and settings, and loads its skills with the message', async () => {
     const src = await sourceConversation();
     const dest = await newConversation();
     const { createOpts, sends } = await runTool(src, dest, { message: 'carry on' });
-    assert(createOpts[0]?.strategyId === 'read-only', `create should be asked for the caller's strategy; got ${JSON.stringify(createOpts[0])}`);
+    assert(createOpts[0]?.strategyId === '', `create should be left to the default strategy; got ${JSON.stringify(createOpts[0])}`);
+    assert(promptItem(dest).data.text === 'SOURCE PROMPT', 'the system prompt should be copied');
     assert(dest.rootMessageThread.modelConfig?.thinking === 'high', 'settings should be copied before the first message');
     assert(sends.length === 1 && sends[0]?.text === 'carry on', `expected one send of the message; got ${JSON.stringify(sends)}`);
     const skills = sends[0]?.opts?.skills;
@@ -217,6 +223,31 @@ export async function runTests(_ctx) {
     const stamp = String(parked?.get?.('timestamp') ?? '');
     const ms = new Date(stamp).getTime();
     assert(!isNaN(ms) && ms >= before - 1000 && ms <= Date.now() + 1000, `the parked message's timestamp: ${JSON.stringify(stamp)}`);
+  });
+
+  await test('with the strategy setting on, the tool opens on the caller\'s strategy', async () => {
+    const src = await sourceConversation();
+    const dest = await newConversation();
+    const { createOpts } = await runTool(src, dest, { message: 'carry on' }, { [AGENT_CONVERSATIONS_INHERIT_STRATEGY_META_KEY]: true });
+    assert(createOpts[0]?.strategyId === 'read-only', `create should be asked for the caller's strategy; got ${JSON.stringify(createOpts[0])}`);
+  });
+
+  await test('with the model set to the default, the settings are copied but the model is not', async () => {
+    const src = await sourceConversation();
+    const dest = await newConversation();
+    await runTool(src, dest, { message: 'carry on' }, { [AGENT_CONVERSATIONS_INHERIT_MODEL_META_KEY]: false });
+    assert(dest.rootMessageThread.modelConfig?.thinking === undefined, `the model must not be copied; got ${JSON.stringify(dest.rootMessageThread.modelConfig)}`);
+    assert(promptItem(dest).data.text === 'SOURCE PROMPT', 'the system prompt should still be copied');
+  });
+
+  await test('with copying off but the model inherited, only the model is copied', async () => {
+    const src = await sourceConversation();
+    const dest = await newConversation();
+    const { sends } = await runTool(src, dest, { message: 'carry on' },
+      { [AGENT_CONVERSATIONS_START_FRESH_META_KEY]: true, [AGENT_CONVERSATIONS_INHERIT_MODEL_META_KEY]: true });
+    assert(dest.rootMessageThread.modelConfig?.thinking === 'high', `the model should be copied; got ${JSON.stringify(dest.rootMessageThread.modelConfig)}`);
+    assert(promptItem(dest).data.text !== 'SOURCE PROMPT', 'the system prompt must not be copied');
+    assert(!sends[0]?.opts?.skills, `no skills should be loaded; got ${JSON.stringify(sends[0]?.opts)}`);
   });
 
   await test('with the setting off, the tool copies nothing and loads no skills', async () => {

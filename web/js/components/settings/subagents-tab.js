@@ -11,19 +11,27 @@
 
 import { errorText } from '../../../sdk/lib/error-utils.js';
 import { buildToggleRow } from './notifications-tab.js';
-import { agentConversationsCopySettings, setAgentConversationsCopySettings } from '../../services/agent-conversation-settings.js';
+import { buildSelectRow } from './appearance-tab.js';
+import {
+  agentConversationsCopySettings,
+  setAgentConversationsCopySettings,
+  agentConversationsInheritModel,
+  setAgentConversationsInheritModel,
+  agentConversationsInheritStrategy,
+  setAgentConversationsInheritStrategy,
+} from '../../services/agent-conversation-settings.js';
 import * as settingsApi from '../../services/settings-api.js';
 import { showAlert } from '../modal-dialog.js';
 import { getAppSession } from '../../utils/app-session.js';
-import { t } from '../../../sdk/lib/i18n.js';
+import { t, markForTranslation } from '../../../sdk/lib/i18n.js';
 import { ModelRowsTab } from './model-rows-tab.js';
 import { appendMillionTokensField } from './number-field.js';
 
 /**
  * "Sub-agents" tab (id `sub-agents`): everything about work an agent hands
  * off — the models it may ask for (standard, advanced, and how far it may
- * choose), whether a conversation it opens copies the settings of the one
- * that opened it, and the two limits on what delegated work may spend.
+ * choose), what a conversation it opens takes from the one that opened it,
+ * and the two limits on what delegated work may spend.
  *
  * The tier rows read their own choices (GET /api/standard-model and
  * /api/advanced-model) and persist via PUT to the same routes; the agent choice
@@ -259,21 +267,52 @@ export class SubagentsTab extends ModelRowsTab {
   }
 
   /**
-   * Render the switch for whether a conversation the agent opens starts on the
-   * settings of the one that opened it rather than on the new-conversation
-   * defaults. The project's, persisted to session metadata.
+   * Render what a conversation the agent opens takes from the one that opened
+   * it: its model and its strategy (each the opener's or the new-conversation
+   * default), and a switch for its system prompt, permissions and skills. The
+   * project's, persisted to session metadata.
    */
   renderCopySettingsField() {
     const container = this.host.querySelector('#agent-conversations-form');
     if (!container) return;
     container.innerHTML = '';
+    const session = getAppSession();
+
+    const model = buildSelectRow({
+      id: 'agent-conversations-model-select',
+      name: t('Model'),
+      description: t('A model the agent asks for when it opens the conversation takes the place of either.'),
+      options: [
+        { value: 'inherit', label: markForTranslation('The opening conversation\'s model') },
+        { value: 'default', label: markForTranslation('The default model for new conversations') },
+      ],
+      value: agentConversationsInheritModel(session) ? 'inherit' : 'default',
+    });
+    model.select.addEventListener('change', () =>
+      setAgentConversationsInheritModel(getAppSession(), model.select.value === 'inherit'));
+    container.appendChild(model.row);
+
+    const strategy = buildSelectRow({
+      id: 'agent-conversations-strategy-select',
+      name: t('Strategy'),
+      description: t('These conversations run on their own and never report back, so a strategy such as ' +
+        'YOLO, which skips approvals, is carried into them only if you choose the opening conversation\'s.'),
+      options: [
+        { value: 'default', label: markForTranslation('The default strategy for new conversations') },
+        { value: 'inherit', label: markForTranslation('The opening conversation\'s strategy') },
+      ],
+      value: agentConversationsInheritStrategy(session) ? 'inherit' : 'default',
+    });
+    strategy.select.addEventListener('change', () =>
+      setAgentConversationsInheritStrategy(getAppSession(), strategy.select.value === 'inherit'));
+    container.appendChild(strategy.row);
 
     const { row } = buildToggleRow(
-      t('Copy settings into conversations the agent opens'),
-      t('When the agent opens a new conversation, it starts on the strategy, model, system prompt ' +
-      'and permissions of the conversation that opened it, with the same skills loaded. Turn this ' +
-      'off to start them from your new conversation defaults instead.'),
-      agentConversationsCopySettings(getAppSession()),
+      t('Copy the system prompt, permissions and skills'),
+      t('When the agent opens a new conversation, it starts with the system prompt and permissions ' +
+      'of the conversation that opened it, with the same skills loaded. Turn this off to start ' +
+      'them from your new conversation defaults instead.'),
+      agentConversationsCopySettings(session),
       (on) => setAgentConversationsCopySettings(getAppSession(), on),
     );
     container.appendChild(row);

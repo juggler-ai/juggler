@@ -8,6 +8,8 @@ The project follows semantic versioning.
 
 ## [Unreleased]
 
+- Conversations the agent opens start on the default strategy; Settings → Sub-agents can inherit it or the model
+
 ## [0.9.1] - 2026-12-31
 
 - Quiet transcript mode folds each turn's work away, leaving messages and answers

@@ -8,6 +8,8 @@ The project follows semantic versioning.
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-31
+
 - Quiet transcript mode folds each turn's work away, leaving messages and answers
 - Keyboard shortcuts are editable in Settings; new keys open Git, Project files, Terminal
 - Experimental feature: Soundscapes: hear your agents working as ambient sound (enable it from the bell button)

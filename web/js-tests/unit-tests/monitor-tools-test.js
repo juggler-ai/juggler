@@ -14,7 +14,8 @@
  *      to bash auto-approves the equivalent monitor without re-prompting;
  *   5. a persistent monitor asks for no deadline; a non-persistent one keeps
  *      its capped timeout;
- *   6. a TaskOutput read waits for its task by default, bounded and capped.
+ *   6. a TaskOutput read waits for its task by default, bounded and capped;
+ *   7. a long TaskOutput wait is made of short held reads whose output is joined.
  * @module unit-tests/monitor-tools
  */
 
@@ -233,6 +234,55 @@ export async function runTests(_ctx) {
   } catch (e) {
     failed++;
     errors.push(`task output wait: ${e instanceof Error ? e.message : String(e)}`);
+  }
+
+  // =========================================================================
+  // Test 7: A long TaskOutput wait is made of short held reads. A held read
+  // sends nothing until it answers, and Node's fetch (the engine host of
+  // `juggler run`) gives up on a response whose headers take more than 300 s, so
+  // a 10-minute wait asked as one request failed with "fetch failed". No read
+  // may hold longer than the default wait; the reads add up to the wait asked
+  // for and stop once the task ends, and their new output is joined.
+  // =========================================================================
+  try {
+    const conversation = await createTestConversation(session);
+    const Cls = /** @type {any} */ (contextItemRegistry.getByToolName('TaskOutput'));
+    const item = new Cls({ id: Cls.MANIFEST.id, session, conversation, messageThread: conversation.rootMessageThread });
+    /** @type {number[]} */
+    let asked = [];
+    let finishAfter = Infinity;
+    item.readOutputDelta = async (/** @type {{waitMs: number}} */ p) => {
+      asked.push(p.waitMs);
+      return asked.length >= finishAfter
+        ? { task_id: 'bg-1', status: 'completed', exitCode: 0, output: 'done' }
+        : { task_id: 'bg-1', status: 'running', output: `part${asked.length} ` };
+    };
+    const sum = (/** @type {number[]} */ xs) => xs.reduce((a, b) => a + b, 0);
+
+    const ended = await item.execute({ task_id: 'bg-1', waitMs: TASK_OUTPUT_MAX_WAIT_MS });
+    // (finishAfter is Infinity here: the task never ends within the wait.)
+    assert(asked.every(w => w > 0 && w <= TASK_OUTPUT_DEFAULT_WAIT_MS),
+      `every held read should wait at most ${TASK_OUTPUT_DEFAULT_WAIT_MS} ms, asked ${JSON.stringify(asked)}`);
+    assert(sum(asked) === TASK_OUTPUT_MAX_WAIT_MS, `the reads should add up to the wait asked for, got ${sum(asked)}`);
+    assert(ended.status === 'running', `a wait that runs out answers the task still running, got ${ended.status}`);
+    assert(ended.output === asked.map((_, i) => `part${i + 1} `).join(''), 'every read\'s new output should be joined');
+
+    asked = [];
+    finishAfter = 3;
+    const done = await item.execute({ task_id: 'bg-1', waitMs: TASK_OUTPUT_MAX_WAIT_MS });
+    assert(asked.length === 3, `reads should stop once the task ends, made ${asked.length}`);
+    assert(done.status === 'completed' && done.exitCode === 0, `the last read's status should be answered, got ${done.status}`);
+    assert(done.output === 'part1 part2 done', `output should be joined in order, got ${JSON.stringify(done.output)}`);
+
+    asked = [];
+    finishAfter = Infinity;
+    await item.execute({ task_id: 'bg-1', waitMs: 0 });
+    assert(asked.length === 1 && asked[0] === 0, `block:false should be one read that does not wait, asked ${JSON.stringify(asked)}`);
+
+    passed++;
+  } catch (e) {
+    failed++;
+    errors.push(`task output long wait: ${e instanceof Error ? e.message : String(e)}`);
   }
 
   return { passed, failed, errors };

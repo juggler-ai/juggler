@@ -10,6 +10,14 @@ import { translator, markUntranslated, markForTranslation } from 'juggler/i18n';
 const t = translator('@juggler/core');
 
 /**
+ * The longest one held read waits. A held read sends nothing until it answers,
+ * and Node's fetch (the engine host of `juggler run`) gives up on a response
+ * whose headers take more than 300 s, so a longer wait is made of reads this
+ * long — the default wait, which every engine host holds.
+ */
+const WAIT_SLICE_MS = TASK_OUTPUT_DEFAULT_WAIT_MS;
+
+/**
  * TaskOutputContextItem — read the captured output of a background task started
  * by `Monitor` or by `bash` with `run_in_background`.
  * @class
@@ -91,15 +99,36 @@ class TaskOutputContextItem extends ContextItem {
    * @returns {Promise<Record<string, unknown>>} Task output result
    */
   async execute(params) {
+    // A wait is spent in reads of at most WAIT_SLICE_MS, each advancing the
+    // cursor, until the task stops running or the wait is used up; the answer
+    // is the last read's, with every read's new output joined.
+    let remaining = /** @type {number} */ (params.waitMs ?? 0);
+    /** @type {string[]} */
+    const output = [];
+    let reads = 0;
+    /** @type {Record<string, unknown>} */
+    let result;
+    do {
+      const waitMs = Math.min(remaining, WAIT_SLICE_MS);
+      remaining -= waitMs;
+      result = await this.readOutputDelta({ taskId: /** @type {string} */ (params.task_id), waitMs });
+      reads++;
+      if (typeof result.output === 'string') output.push(result.output);
+    } while (remaining > 0 && result.status === 'running');
+    return reads > 1 ? { ...result, output: output.join('') } : result;
+  }
+
+  /**
+   * One read of the task's new output, waiting up to `waitMs` for it to end.
+   * @param {{taskId: string, waitMs: number}} read - The task and how long to wait
+   * @returns {Promise<Record<string, unknown>>} The read's result
+   */
+  async readOutputDelta({ taskId, waitMs }) {
     // The conversation goes with the id: reading a task's output advances a
     // cursor, so a read aimed at the wrong conversation would consume output
     // meant for someone else rather than merely showing it.
     // The signal ends a wait the user stops, on the server too.
-    const result = await shellOutputDelta({
-      taskId: /** @type {string} */ (params.task_id),
-      convId: this.conversation.id,
-      waitMs: /** @type {number} */ (params.waitMs ?? 0),
-    }, this.signal);
+    const result = await shellOutputDelta({ taskId, convId: this.conversation.id, waitMs }, this.signal);
     return /** @type {Record<string, unknown>} */ (result);
   }
 

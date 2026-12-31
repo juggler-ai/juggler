@@ -9,6 +9,7 @@ The project follows semantic versioning.
 ## [Unreleased]
 
 - Conversations the agent opens start on the default strategy; Settings → Sub-agents can inherit it or the model
+- Fixed TaskOutput waits over five minutes failing in `juggler run`
 
 ## [0.9.1] - 2026-12-31
 

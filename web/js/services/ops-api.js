@@ -102,8 +102,9 @@ export const MAX_EXEC_TIMEOUT_MS = 1200000;
 export const TASK_OUTPUT_DEFAULT_WAIT_MS = 30000;
 
 /**
- * The longest one TaskOutput read may wait. The Go backend enforces the same
- * cap (maxOutputWaitMs in shell_ops.go).
+ * The longest one TaskOutput call may wait, spent in reads of at most the
+ * default wait (task-output-context-item.js). The Go backend caps a single read
+ * at the same (maxOutputWaitMs in shell_ops.go).
  */
 export const TASK_OUTPUT_MAX_WAIT_MS = 600000;
 

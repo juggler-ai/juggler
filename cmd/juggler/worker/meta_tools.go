@@ -20,7 +20,9 @@ func isMetaTool(toolName string) bool {
 func (r *run) executeMetaTool(toolUseID, toolName string, toolInput json.RawMessage) error {
 	var input map[string]any
 	if err := json.Unmarshal(toolInput, &input); err != nil {
-		return fmt.Errorf("failed to parse meta tool input: %w", err)
+		err = fmt.Errorf("failed to parse meta tool input: %w", err)
+		r.addMetaToolResult(toolUseID, toolName, toolInput, "Error: "+err.Error(), true)
+		return err
 	}
 
 	var (

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -589,17 +590,33 @@ func (t *threadSession) failed(sess *session, spec AgentSpec, err error) error {
 	return classify(spec, sess.authMethods, err)
 }
 
-// latestUserMessage is the newest user message with something to send: text,
-// or an attachment. The agent keeps the conversation's history itself, so a
-// turn sends it only what is new.
+// latestUserMessage joins the user messages, system reminders and guidance
+// since the agent's last reply into one. With nothing new, it takes the newest
+// ones before that reply.
 func latestUserMessage(msgs []provider.Message) (provider.Message, bool) {
-	for i := len(msgs) - 1; i >= 0; i-- {
-		m := msgs[i]
-		if provider.MessageTypeToRole(m.Type) == "user" && (strings.TrimSpace(m.Content) != "" || len(m.Parts) > 0) {
-			return m, true
+	var msg provider.Message
+	found := false
+	for _, m := range slices.Backward(msgs) {
+		if found && provider.MessageTypeToRole(m.Type) == "assistant" {
+			break
 		}
+		// Context items and tool results also have the user role, but are not
+		// something said to the agent.
+		switch m.Type {
+		case "user", "system-reminder", "guidance":
+		default:
+			continue
+		}
+		if strings.TrimSpace(m.Content) == "" && len(m.Parts) == 0 {
+			continue
+		}
+		if found {
+			m.Content = strings.TrimSpace(m.Content + "\n\n" + msg.Content)
+			m.Parts = append(slices.Clip(m.Parts), msg.Parts...)
+		}
+		msg, found = m, true
 	}
-	return provider.Message{}, false
+	return msg, found
 }
 
 // imageWithheldNote tells a text-only agent that the user attached images it

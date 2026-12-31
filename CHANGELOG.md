@@ -13,6 +13,7 @@ The project follows semantic versioning.
 - `juggler run` gives bash commands two minutes by default, up from 30 seconds
 - Fixed TaskOutput waits over five minutes failing in `juggler run`
 - A failed `create_thread` call now reports its error to the model
+- Fixed ACP sub-agents not receiving the question they were asked
 
 ## [0.9.1] - 2026-12-31
 

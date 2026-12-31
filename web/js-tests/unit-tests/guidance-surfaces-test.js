@@ -3,7 +3,8 @@
 //   ▄▄█▀ ▀███▀ ▀███▀ ▀███▀ ██▄▄▄ ██▄▄▄ ██ ██   AGPL-3.0-or-later - see LICENSE
 
 /**
- * Guidance where it is mounted, over the app's own engine and catalogue:
+ * Guidance where it is mounted, over the app's own catalogue (in an engine
+ * whose usage and guidance state are the test's, not the shared User prefs):
  *   1. A real conversation footer whose meter reads 75% of the window shows the
  *      long-conversation hint, and its Compact button sends /compact on that
  *      thread — the same path as typing it.
@@ -30,6 +31,9 @@ import {
 import '../../js/components/conversation-footer.js';
 import { LONG_TURN_MS } from '../../js/services/guidance/feature-catalogue.js';
 import { runningSince } from '../../js/services/guidance/turn-clock.js';
+import { createNudgeEngine } from '../../js/services/guidance/nudge-engine.js';
+import { NUDGES } from '../../js/services/guidance/nudge-catalogue.js';
+import { createUsageStore } from '../../js/services/guidance/usage-signals.js';
 
 /**
  * @returns {Promise<{passed: number, failed: number, errors: string[]}>} Aggregated test results.
@@ -70,9 +74,25 @@ export async function runTests() {
 
     const footer = /** @type {any} */ (document.createElement('conversation-footer'));
     host.appendChild(footer);
+    const nudge = /** @type {any} */ (footer.querySelector('juggler-nudge'));
+    // The app's catalogue over state of this test's own. The app engine's
+    // usage record and guidance state are User prefs, shared by every lane on
+    // the test server, so whichever sends and dismissals the other lanes have
+    // made by now would decide which later footer hint (slash commands, the
+    // off-switch offer) takes the slot once the meter's hint goes.
+    if (nudge) {
+      const usage = createUsageStore({ save: () => {} });
+      /** @type {{user: any}} */
+      const store = { user: null };
+      nudge.engine = createNudgeEngine({
+        catalogue: NUDGES,
+        usage,
+        user: { load: () => store.user, save: (s) => { store.user = s; } },
+        project: { load: () => null, save: () => {} },
+      });
+    }
     footer.setMessageThread(thread);
     footer.update({ isProcessing: false, canContinue: true });
-    const nudge = /** @type {any} */ (footer.querySelector('juggler-nudge'));
 
     try {
       await run('1: a long conversation\u2019s footer offers Compact and Hand off', async () => {
@@ -86,7 +106,7 @@ export async function runTests() {
         check(sent[0][0] === '/compact', `sent ${JSON.stringify(sent[0][0])}`);
         check(sent[0][2] === thread, 'on the footer\u2019s thread');
         footer._setNudgeReading({ total: 10_000, budget: 100_000 });
-        check(nudge.hidden === true, 'a short conversation has no hint');
+        check(nudge.hidden === true, `a short conversation has no hint, got ${nudge.nudgeId}`);
       });
 
       await run('2: not while a turn runs', () => {

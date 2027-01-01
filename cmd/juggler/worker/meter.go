@@ -66,8 +66,12 @@ type meterReading struct {
 // already carries something else: the message a run starts on, a steering
 // message, another notice. Said after the results, it would cost a CLI respawn
 // at every tool round-trip.
+//
+// A provider that keeps its own history (KeepsOwnHistory — an ACP agent) is
+// told nothing: it is sent only what is new, so the prompt measured here is not
+// its context, and a fresh_context would fold a transcript it never reads back.
 func (r *run) announceMeter() {
-	if !r.t.offeredTools[freshContextToolName] {
+	if !r.t.offeredTools[freshContextToolName] || keepsOwnHistory(r.resolveModelConfig()) {
 		return
 	}
 	items := r.getTargetItems()

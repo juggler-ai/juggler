@@ -157,3 +157,41 @@ func TestMeterLeavesAToolResultsOnlyContinuationAlone(t *testing.T) {
 		ItemTypeAssistant,
 	})
 }
+
+// TestMeterSilentForAProviderKeepingItsOwnHistory: an agent that keeps its own
+// history (an ACP agent) is sent only what is new each turn, and Juggler never
+// compacts it, so the prompt Juggler measures is not the agent's context and a
+// fresh_context would fold a transcript the agent never reads back. Nothing it
+// could act on, so it is told nothing, even when fresh_context is offered.
+func TestMeterSilentForAProviderKeepingItsOwnHistory(t *testing.T) {
+	name := "meter-own-history-" + generateRequestID()
+	provider.RegisterProvider(provider.ProviderInfo{Name: name, KeepsOwnHistory: true},
+		func(provider.Config) (provider.Provider, error) {
+			return nil, errors.New("not dispatched in this test")
+		})
+	t.Cleanup(func() { provider.UnregisterProvider(name) })
+
+	w := meterWorker(t, "conv-meter-own-history")
+	w.doc.SetMetadata("defaultModelConfig", map[string]any{"provider": name, "model": "test"})
+	w.setMockResponses([]MockResponse{
+		dropCall("tu-1", 1000),
+		{Blocks: []LLMResponseBlock{{Type: "text", Content: "done"}}, StopReason: "end_turn", InputTokens: 1200, OutputTokens: 20},
+		{Blocks: []LLMResponseBlock{{Type: "text", Content: "again"}}, StopReason: "end_turn", InputTokens: 1300, OutputTokens: 20},
+	})
+	stop := make(chan struct{})
+	t.Cleanup(func() { close(stop) })
+	feedEngineOffering(w, stop, "drop_context_items", freshContextToolName)
+
+	sendMsg(t, w, SendMessageMessage{Type: "send-message", Text: "go"})
+	w.quiesce(t)
+	sendMsg(t, w, SendMessageMessage{Type: "send-message", Text: "more"})
+	w.quiesce(t)
+
+	requireLabels(t, "transcript", meterTranscript(w), []string{
+		ItemTypeUser,
+		ItemTypeMetaToolResult,
+		ItemTypeAssistant,
+		ItemTypeUser,
+		ItemTypeAssistant,
+	})
+}

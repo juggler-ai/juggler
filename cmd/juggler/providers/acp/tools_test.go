@@ -295,6 +295,32 @@ func TestToolCalls(t *testing.T) {
 		}
 	})
 
+	t.Run("a call nobody answers is released, and a late result still reported", func(t *testing.T) {
+		defer func(d time.Duration) { holdTimeout = d }(holdTimeout)
+		holdTimeout = 50 * time.Millisecond
+		tt := startToolTurn(t, ctx, true)
+		reply := tt.call("ls")
+		req := tt.paused(t, "a.go", false)
+
+		if m := tt.fa.readMsg(t); m.Method != "session/cancel" {
+			t.Fatalf("call = %s, want session/cancel", m.Method)
+		}
+		if got := replyText(await(t, reply)); !strings.Contains(got, `"isError":true`) {
+			t.Fatalf("agent was answered %s", got)
+		}
+		tt.fa.writeResult(t, tt.prompt.ID, map[string]any{"stopReason": "cancelled"})
+
+		done := tt.submit(ctx, req, newChunkCollector())
+		next := tt.fa.readMsg(t)
+		if next.Method != "session/prompt" || !strings.Contains(string(next.Params), "a.go") {
+			t.Fatalf("call = %s %s, want the late result", next.Method, next.Params)
+		}
+		tt.fa.writeResult(t, next.ID, map[string]any{"stopReason": "end_turn"})
+		if sr := await(t, done); sr.err != nil {
+			t.Fatal(sr.err)
+		}
+	})
+
 	t.Run("a cancelled Submit cancels the prompt", func(t *testing.T) {
 		cancellable, cancel := context.WithCancel(ctx)
 		tt := startToolTurn(t, cancellable, true)

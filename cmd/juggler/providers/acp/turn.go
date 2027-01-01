@@ -21,6 +21,9 @@ import (
 // process is given up.
 const abandonTimeout = 10 * time.Second
 
+// holdTimeout is how long a prompt waits for the results of its calls.
+var holdTimeout = time.Hour // a variable, so tests can shorten it
+
 // openPrompt is a session/prompt in flight. It may span several Submits.
 type openPrompt struct {
 	sess *session
@@ -29,6 +32,8 @@ type openPrompt struct {
 	text string
 	// waiting are the calls handed to Juggler and not yet answered.
 	waiting []*parkedCall
+	// pauses counts the times it has handed calls over. Needs the submit token.
+	pauses int
 
 	done chan struct{} // closed once raw and err are set
 	raw  json.RawMessage
@@ -128,7 +133,7 @@ func (t *threadSession) drive(ctx context.Context, p *openPrompt, host *toolHost
 		case <-p.done:
 			return t.finish(p, host)
 		case <-stopped:
-			t.abandon(p, host)
+			t.abandon(p, host, stoppedText)
 			return nil, ctx.Err()
 		}
 	}
@@ -140,13 +145,29 @@ func (t *threadSession) pause(p *openPrompt, calls []*parkedCall) (*provider.Str
 	// An agent that calls a tool has read its prompt.
 	p.sess.delivered()
 	if err := p.ts.err(); err != nil {
-		t.abandon(p, t.host.Load())
+		t.abandon(p, t.host.Load(), stoppedText)
 		return nil, err
 	}
 	res := turnResult(promptResult{StopReason: string(provider.StopReasonToolUse)}, p.ts, p.text)
 	p.ts.restartOutput()
 	t.open = p
+	p.pauses++
+	pause := p.pauses
+	time.AfterFunc(holdTimeout, func() { t.expire(p, pause) })
 	return res, nil
+}
+
+// expire abandons p if it still waits on the calls of the given pause. p stays
+// open, so the next Submit reports any results it brings.
+func (t *threadSession) expire(p *openPrompt, pause int) {
+	<-t.submit
+	defer func() { t.submit <- struct{}{} }()
+	if t.open != p || p.pauses != pause {
+		return
+	}
+	jlog.Info("[acp] no tool results after %s; cancelling the prompt", holdTimeout)
+	t.abandon(p, t.host.Load(), "Juggler stopped waiting for this tool call.")
+	t.open = p
 }
 
 // finish reports the prompt that ended.
@@ -174,9 +195,12 @@ func (t *threadSession) finish(p *openPrompt, host *toolHost) (*provider.StreamR
 	return turnResult(pr, p.ts, p.text), nil
 }
 
-// abandon cancels p and blocks until it ends, dropping the session after
-// abandonTimeout.
-func (t *threadSession) abandon(p *openPrompt, host *toolHost) {
+// stoppedText answers the calls of a prompt the user stopped.
+const stoppedText = "The user stopped this turn."
+
+// abandon cancels p, answers its calls with the error text reason, and blocks
+// until it ends, dropping the session after abandonTimeout.
+func (t *threadSession) abandon(p *openPrompt, host *toolHost, reason string) {
 	t.open = nil
 	p.ts.discard()
 	t.turn.CompareAndSwap(p.ts, nil)
@@ -186,7 +210,7 @@ func (t *threadSession) abandon(p *openPrompt, host *toolHost) {
 		}
 	}
 	if host != nil {
-		host.release("The user stopped this turn.")
+		host.release(reason)
 	}
 	select {
 	case <-p.done:

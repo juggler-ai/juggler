@@ -107,9 +107,10 @@
 // and each new session gets Juggler's system prompt and context items: in
 // systemPrompt where the agent takes one, else ahead of its first prompt.
 // For such a call, Submit returns a tool_use block, and the next Submit must
-// carry the result. A result for a call the agent has since cancelled is
-// reported in the next prompt. The agent may ask its own permission before
-// calling a tool;
+// carry the result. After an hour without one, the prompt is cancelled, and a
+// later result is reported in the next prompt, as is one for a call the agent
+// has since cancelled. The agent may ask its own
+// permission before calling a tool;
 // allow the "juggler" MCP server in its settings to be asked once.
 //
 // The agent's own tools stay enabled. To refuse some, add a tool hook to the

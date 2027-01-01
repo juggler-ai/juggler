@@ -407,7 +407,7 @@ func (t *threadSession) submitTurn(ctx context.Context, msg provider.Message, re
 		if p.finished() {
 			p.ts.attach(ctx, callback)
 		}
-		t.abandon(p, host)
+		t.abandon(p, host, stoppedText)
 		// The agent never read these results, so the next prompt reports them.
 		// With nothing newly said, msg is an earlier message: send them alone.
 		if owed := p.outcomes(results); owed != "" {

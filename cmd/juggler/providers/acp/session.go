@@ -228,7 +228,7 @@ func handshake(ctx context.Context, tr *transport, spec AgentSpec, cwd, resumeID
 	}
 	caps := initRes.AgentCapabilities
 
-	servers, err := sessionServers(spec.toolSocket)
+	servers, err := sessionServers(spec.toolSocket, spec.toolToken)
 	if err != nil {
 		return nil, false, err
 	}

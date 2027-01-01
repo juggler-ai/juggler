@@ -72,6 +72,8 @@ type AgentSpec struct {
 
 	// toolSocket is the thread's tool socket, or "" to serve no tools.
 	toolSocket string
+	// toolToken is the one toolSocket asks for.
+	toolToken string
 	// instructions is added to the session's system prompt, if the agent takes
 	// one.
 	instructions string

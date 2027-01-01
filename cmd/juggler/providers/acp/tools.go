@@ -31,7 +31,8 @@ type envVariable struct {
 }
 
 // sessionServers returns a session's mcpServers. It is empty if socket is "".
-func sessionServers(socket string) ([]any, error) {
+// token is the one the socket asks for.
+func sessionServers(socket, token string) ([]any, error) {
 	if socket == "" {
 		return []any{}, nil
 	}
@@ -39,5 +40,5 @@ func sessionServers(socket string) ([]any, error) {
 	if err != nil {
 		return nil, fmt.Errorf("acp: locate the tool bridge: %w", err)
 	}
-	return []any{mcpServer{Name: toolServerName, Command: exe, Args: []string{ToolsCommand, socket}, Env: []envVariable{}}}, nil
+	return []any{mcpServer{Name: toolServerName, Command: exe, Args: []string{ToolsCommand, socket}, Env: []envVariable{{Name: tokenEnv, Value: token}}}}, nil
 }

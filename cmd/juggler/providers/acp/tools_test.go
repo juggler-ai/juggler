@@ -45,6 +45,7 @@ func TestServeTools(t *testing.T) {
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	exit := make(chan int, 1)
+	t.Setenv(tokenEnv, host.token)
 	go func() { exit <- ServeTools([]string{host.socket}, inR, outW) }()
 	out := bufio.NewScanner(outR)
 	send := func(line string) {
@@ -96,7 +97,7 @@ func TestCloseEndsToolConnections(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = conn.Close() })
 	// A round trip, so that the connection is accepted before close.
-	if _, err := io.WriteString(conn, `{"jsonrpc":"2.0","id":1,"method":"ping"}`+"\n"); err != nil {
+	if _, err := io.WriteString(conn, host.token+"\n"+`{"jsonrpc":"2.0","id":1,"method":"ping"}`+"\n"); err != nil {
 		t.Fatal(err)
 	}
 	answers := bufio.NewReader(conn)
@@ -110,6 +111,33 @@ func TestCloseEndsToolConnections(t *testing.T) {
 	}
 	if _, err := answers.ReadString('\n'); !errors.Is(err, io.EOF) {
 		t.Fatalf("read after close: %v, want the connection ended", err)
+	}
+}
+
+func TestToolConnectionNeedsToken(t *testing.T) {
+	host, err := newToolHost()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(host.close)
+	call := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"bash"}}` + "\n"
+	for name, sent := range map[string]string{"no token": call, "a wrong token": "nope\n" + call} {
+		conn, err := net.Dial("unix", host.socket)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = conn.Close() })
+		_, _ = io.WriteString(conn, sent) // fails if already refused
+		if err := conn.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		// A reset is a refusal too: the host closed with input unread.
+		if _, err := conn.Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+			t.Errorf("%s: read = %v, want the connection refused", name, err)
+		}
+	}
+	if calls := host.take(); len(calls) != 0 {
+		t.Errorf("calls = %+v, want none", calls)
 	}
 }
 
@@ -172,6 +200,7 @@ type toolTurn struct {
 	fa     *fakeAgentPipes
 	params newSessionParams
 	socket string
+	token  string
 	prompt rpcMessage
 	done   chan submitResult
 	chunks *chunkCollector
@@ -205,7 +234,10 @@ func startToolTurn(t *testing.T, ctx context.Context, listed bool, caps ...map[s
 		if err := json.Unmarshal(data, &server); err != nil || server.Name != toolServerName || server.Args[0] != ToolsCommand {
 			t.Fatalf("server = %s, want the tool bridge", data)
 		}
-		tt.socket = server.Args[1]
+		if len(server.Env) != 1 || server.Env[0].Name != tokenEnv || server.Env[0].Value == "" {
+			t.Fatalf("server = %s, want the token in its env", data)
+		}
+		tt.socket, tt.token = server.Args[1], server.Env[0].Value
 	}
 	tt.fa.writeResult(t, m.ID, map[string]any{"sessionId": "s1"})
 	tt.prompt = tt.fa.readMsg(t)
@@ -230,6 +262,9 @@ func (tt *toolTurn) call(command string) chan mcptool.CallResult {
 		conn, err := net.Dial("unix", tt.socket)
 		if err == nil {
 			defer func() { _ = conn.Close() }()
+			_, err = io.WriteString(conn, tt.token+"\n")
+		}
+		if err == nil {
 			err = json.NewEncoder(conn).Encode(rpcMessage{JSONRPC: "2.0", ID: json.RawMessage(`1`), Method: "tools/call",
 				Params: json.RawMessage(`{"name":"bash","arguments":{"command":"` + command + `"}}`)})
 		}
@@ -576,8 +611,11 @@ func TestToolCalls(t *testing.T) {
 			}
 			defer func() { _ = conn.Close() }()
 			enc, dec := json.NewEncoder(conn), json.NewDecoder(conn)
-			err = enc.Encode(rpcMessage{JSONRPC: "2.0", ID: json.RawMessage(`7`), Method: "tools/call",
-				Params: json.RawMessage(`{"name":"bash","arguments":{"command":"ls"}}`)})
+			_, err = io.WriteString(conn, tt.token+"\n")
+			if err == nil {
+				err = enc.Encode(rpcMessage{JSONRPC: "2.0", ID: json.RawMessage(`7`), Method: "tools/call",
+					Params: json.RawMessage(`{"name":"bash","arguments":{"command":"ls"}}`)})
+			}
 			if err != nil {
 				t.Fatal(err)
 			}

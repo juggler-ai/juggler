@@ -5,7 +5,10 @@
 package acp
 
 import (
+	"bufio"
+	"bytes"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -54,6 +57,7 @@ type toolHost struct {
 	held     *flock.Flock // locked until close
 	file     string
 	socket   string
+	token    string // a connection sends it first
 	listener net.Listener
 	// overrides must be set only between turns.
 	overrides *ToolOverrides
@@ -125,6 +129,7 @@ func newToolHost() (*toolHost, error) {
 		dir:     dir,
 		file:    filepath.Join(dir, "tools.json"),
 		socket:  filepath.Join(dir, "s"),
+		token:   rand.Text(),
 		arrived: make(chan struct{}, 1),
 		guard:   newLock(),
 		tools:   []mcptool.Tool{},
@@ -192,8 +197,22 @@ func (h *toolHost) serve(conn net.Conn) {
 		return
 	}
 	h.conns[conn] = struct{}{}
+	go h.authorize(conn)
+}
+
+// authorize answers conn's requests if its first line is h's token, and drops
+// it otherwise.
+func (h *toolHost) authorize(conn net.Conn) {
+	r := bufio.NewReader(conn)
+	line, err := r.ReadSlice('\n')
+	if err != nil || subtle.ConstantTimeCompare(bytes.TrimSuffix(line, []byte("\n")), []byte(h.token)) != 1 {
+		jlog.Info("[acp] refused a tool connection without the token")
+		h.drop(conn)
+		return
+	}
+	// r, not conn: it may hold what followed the token.
 	var rpc *transport
-	rpc = newTransport(conn, conn, func() {
+	rpc = newTransport(conn, r, func() {
 		h.giveUp(func(c *parkedCall) bool { return c.from == rpc })
 		h.drop(conn)
 	}, nil)

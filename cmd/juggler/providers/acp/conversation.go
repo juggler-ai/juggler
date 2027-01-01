@@ -597,7 +597,7 @@ func (t *threadSession) ensureSession(ctx context.Context, req provider.MessageR
 		if err := host.publish(req.Tools); err != nil {
 			return nil, err
 		}
-		spec.toolSocket, agent.toolFile = host.socket, host.file
+		spec.toolSocket, spec.toolToken, agent.toolFile = host.socket, host.token, host.file
 		spec.instructions = instructions(req)
 	}
 	proc, err := spawnAgent(ctx, c.client.workingDir, agent)

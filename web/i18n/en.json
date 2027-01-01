@@ -2143,6 +2143,7 @@
   "Stopped after finding {count} repositories": "Stopped after finding {count} repositories",
   "Stopped after searching {count} directories": "Stopped after searching {count} directories",
   "Stopped on conflicts. Resolve them in Changes, or abort.": "Stopped on conflicts. Resolve them in Changes, or abort.",
+  "Stopped on conflicts. Your changes are in the stash “{stash}”, and won't be put back when this ends: apply it yourself afterwards.": "Stopped on conflicts. Your changes are in the stash “{stash}”, and won't be put back when this ends: apply it yourself afterwards.",
   "Stopped the turn that was running.": "Stopped the turn that was running.",
   "Stopped. What would you like instead?": "Stopped. What would you like instead?",
   "Stopped. Your move…": "Stopped. Your move…",

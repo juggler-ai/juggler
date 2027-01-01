@@ -35,6 +35,23 @@ func TestBuildToolUseMap_NormalisesSupersededToolNames(t *testing.T) {
 	}
 }
 
+// TestBuildToolUseMap_InputIsAlwaysAnObject pins that a recorded input which
+// is not a JSON object replays as an empty object. Providers require a
+// tool_use's input to be one — Anthropic refuses a block without it — so a
+// missing or null input would fail every later request of the conversation.
+func TestBuildToolUseMap_InputIsAlwaysAnObject(t *testing.T) {
+	for _, raw := range []string{``, `null`, `{"path":`, `"a string"`, `[1,2]`} {
+		item := ConversationItem{Type: ItemTypeToolAction, ToolUseID: "call_1", ToolName: "read"}
+		if raw != "" {
+			item.ToolInput = json.RawMessage(raw)
+		}
+		input, ok := buildToolUseMap(item)["toolInput"].(map[string]any)
+		if !ok || input == nil || len(input) != 0 {
+			t.Errorf("input %q replayed as %#v, want an empty object", raw, buildToolUseMap(item)["toolInput"])
+		}
+	}
+}
+
 // TestWireToolName_PassesThroughUnknownNames pins that the mapping is additive:
 // a name with no entry — every current tool, and every MCP tool — is untouched.
 func TestWireToolName_PassesThroughUnknownNames(t *testing.T) {

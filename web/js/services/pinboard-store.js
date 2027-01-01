@@ -290,7 +290,7 @@ const pinboardStore = {
    *
    * What a pin *started* is the other half of that line and belongs to the pin:
    * a type may define `willRemove` to release a server it launched, which
-   * `pinboardView.remove` awaits on the way through. This is the low-level edit
+   * `pinboardView.remove` starts on the way through. This is the low-level edit
    * and does not call it — a batch of operations is not a user removing a pin —
    * so anything that removes a pin on the user's behalf should go through the
    * view rather than here.

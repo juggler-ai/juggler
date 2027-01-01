@@ -66,23 +66,19 @@ type toolCallAccumulator struct {
 }
 
 // emitToolCall unmarshals one accumulator's streamed arguments and emits its
-// tool_use stream chunk, reporting whether it did. Empty arguments are treated
-// as an empty object so a no-argument tool call still emits (rather than
-// failing JSON parsing). A call never identified is not emitted: with no call
-// id its result could not be matched back to it, and with no name there is
-// nothing to run.
+// tool_use stream chunk, reporting whether it did. Arguments are parsed by
+// provider.ParseToolCallInput: empty ones are an empty object, and ones that
+// do not parse fail the turn as unusable output. A call never identified is
+// not emitted: with no call id its result could not be matched back to it, and
+// with no name there is nothing to run.
 func emitToolCall(acc *toolCallAccumulator, callback provider.StructuredStreamCallback) (bool, error) {
 	if acc.id == "" || acc.name == "" {
 		jlog.Info("[openai] dropping tool call: no call id or name ever arrived (call id %q, name %q)", acc.id, acc.name)
 		return false, nil
 	}
-	argsStr := acc.argsBuilder.String()
-	if argsStr == "" {
-		argsStr = "{}"
-	}
-	var input map[string]any
-	if err := json.Unmarshal([]byte(argsStr), &input); err != nil {
-		return false, fmt.Errorf("LLM generated invalid JSON for tool %s (id: %s): %w\nRaw args: %s", acc.name, acc.id, err, argsStr)
+	input, err := provider.ParseToolCallInput(acc.name, acc.id, acc.argsBuilder.String())
+	if err != nil {
+		return false, err
 	}
 	if _, err := callback(provider.StreamChunk{
 		Type:      provider.ContentBlockTypeToolUse,

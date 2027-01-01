@@ -539,7 +539,7 @@ class MemoryContextItem extends ContextItem {
    * Status UI. With no actionStatus this is the persistent item card; with one
    * it is a remember/forget tool-action.
    * @override
-   * @param {import('../../../js/services/action-executor.js').ActionStatus|null} [actionStatus] - Execution status
+   * @param {import('juggler/context-item').ActionStatus|null} [actionStatus] - Execution status
    * @returns {import('juggler/context-item').ResultStatusMessage|null} Status message config
    */
   getStatusUI(actionStatus) {
@@ -552,28 +552,28 @@ class MemoryContextItem extends ContextItem {
     // plus the edit badge distinguishes it from the 'Project memory' store.
     // Built from the structured `result` (what `execute` returned, as stored),
     // never from `content`, which is the model's English. Storage keeps a
-    // `removed` list of more than five as `removedCount` alone.
-    if (actionStatus.success) {
-      const r = /** @type {{action?: string, fact?: string, match?: string, removed?: string[], removedCount?: number}} */ (actionStatus.result || {});
-      if (r.action === 'forget') {
-        const match = r.match ?? '';
-        let summary;
-        if (r.removed && r.removed.length) {
-          summary = r.removed.join('; ');
-        } else if (typeof r.removedCount === 'number' && r.removedCount > 0) {
-          summary = t('Removed {count, plural, one {# entry} other {# entries}} matching “{match}”.', { count: r.removedCount, match });
-        } else {
-          summary = t('No match for “{match}”', { match });
+    // `removed` list of more than five as `removedCount` alone. A failure shows
+    // the model's English error as it was.
+    return this.buildStatusUI(actionStatus, {
+      typeName: t('Memory'),
+      pending: t('Memory'),
+      success: () => {
+        const r = /** @type {{action?: string, fact?: string, match?: string, removed?: string[], removedCount?: number}} */ (actionStatus.result || {});
+        if (r.action === 'forget') {
+          const match = r.match ?? '';
+          let summary;
+          if (r.removed && r.removed.length) {
+            summary = r.removed.join('; ');
+          } else if (typeof r.removedCount === 'number' && r.removedCount > 0) {
+            summary = t('Removed {count, plural, one {# entry} other {# entries}} matching “{match}”.', { count: r.removedCount, match });
+          } else {
+            summary = t('No match for “{match}”', { match });
+          }
+          return { typeName: t('Forget'), summary };
         }
-        return { typeName: t('Forget'), summary, status: /** @type {const} */ ('success') };
+        return { typeName: t('Remember'), summary: `${r.fact}` };
       }
-      return { typeName: t('Remember'), summary: `${r.fact}`, status: /** @type {const} */ ('success') };
-    }
-    if (actionStatus.error) {
-      // The model's English error, shown as it was.
-      return { typeName: t('Memory'), summary: actionStatus.error, status: /** @type {const} */ ('error') };
-    }
-    return { typeName: t('Memory'), summary: t('Memory') };
+    });
   }
 
   /**

@@ -198,6 +198,48 @@ export async function runTests() {
       `the answer must name the files with unsaved edits, after their copies are kept; got ${JSON.stringify(answered)}`
     );
 
+    // ---- F: the page says it is working until it answers --------------------
+    // The host waits on a page only while the page says it is working, so the
+    // first word goes the moment the announcement arrives — before the rescue,
+    // which a busy page can take a while over — and more follow at the
+    // interval the announcement asked for until the answer goes. A flush that
+    // lands only after several beats proves they keep coming however long it
+    // takes.
+    // Whether they stop once it has gone shows in the next announcement's:
+    // beats at one interval fire in turn, so a first announcement's still
+    // running would come between the second's.
+    /** @type {string[]} */
+    const order = [];
+    /**
+     * @param {string} token
+     * @returns {Promise<void>}
+     */
+    const slowAnswer = (token) => {
+      let beats = 0;
+      /** @type {() => void} */
+      let beatsSeen = () => {};
+      const severalBeats = new Promise((resolve) => { beatsSeen = () => resolve(undefined); });
+      return answerCloseRequest(token, {
+        rescue: () => { order.push(`rescue:${token}`); return ['slow']; },
+        flush: () => severalBeats,
+        alive: (/** @type {string} */ t) => {
+          order.push(`alive:${t}`);
+          if (++beats === 3) beatsSeen();
+        },
+        report: async (t) => { order.push(`report:${t}`); },
+      }, 1);
+    };
+    await slowAnswer('10');
+    check(order[0] === 'alive:10' && order[1] === 'rescue:10',
+      `the first sign of life must go before the rescue; got ${JSON.stringify(order.slice(0, 2))}`);
+    check(order.filter((o) => o === 'alive:10').length >= 3 && order[order.length - 1] === 'report:10',
+      `signs of life must keep coming until the answer goes; got ${JSON.stringify(order)}`);
+    const answeredAt = order.length;
+    await slowAnswer('11');
+    const after = order.slice(answeredAt);
+    check(!after.includes('alive:10'),
+      `signs of life must stop once the answer has gone; after it came ${JSON.stringify(after)}`);
+
     if (failed === 0) {
       logger.info('[draft-close-flush-test] Test PASSED - draft rescued inside the debounce window reached disk');
     }

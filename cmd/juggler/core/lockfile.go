@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"juggler/internal/atomicio"
 	"juggler/internal/jlog"
 	"juggler/internal/projectpaths"
 
@@ -152,18 +153,21 @@ func (l *InstanceLock) Release() error {
 	return l.flock.Unlock()
 }
 
-// writeInstanceInfo writes the current instance info to disk
+// writeInstanceInfo writes the current instance info to disk, whole: a launch
+// the lock refuses, or a test finding the server's address, reads it while
+// UpdateAddr may be rewriting it. The flock is on juggler.lock, never on this
+// file, so replacing it by rename leaves the lock alone.
 func (l *InstanceLock) writeInstanceInfo() error {
 	data, err := json.MarshalIndent(l.info, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(l.infoPath, data, 0600)
+	return atomicio.WriteFile(l.infoPath, data, 0600)
 }
 
 // readInstanceInfo reads instance info from disk
 func (l *InstanceLock) readInstanceInfo() (*InstanceInfo, error) {
-	data, err := os.ReadFile(l.infoPath)
+	data, err := atomicio.RobustReadFile(l.infoPath)
 	if err != nil {
 		return nil, err
 	}
@@ -246,7 +250,7 @@ func CheckProjectLocked(projectPath string) (bool, *InstanceInfo, error) {
 	}
 
 	// Lock is held — read the instance info for a useful error message.
-	data, err := os.ReadFile(infoPath)
+	data, err := atomicio.RobustReadFile(infoPath)
 	if err != nil {
 		return true, nil, nil
 	}

@@ -37,7 +37,10 @@ type wireManifest struct {
 		ProviderTypes struct {
 			Types []string `json:"types"`
 		} `json:"providerTypes"`
-		ItemTypes          []string `json:"itemTypes"`
+		ItemTypes               []string `json:"itemTypes"`
+		ConversationalItemTypes struct {
+			Types []string `json:"types"`
+		} `json:"conversationalItemTypes"`
 		ProcessingStatuses []struct {
 			Status     string `json:"status"`
 			HoldsClaim bool   `json:"holdsClaim"`
@@ -529,6 +532,29 @@ func TestWireParityActivitiesAndItemTypes(t *testing.T) {
 	requireSameSet(t, "item types", itemTypes, setOf(m.Worker.ItemTypes...))
 	requireAtLeast(t, "Activity constants", activities, 2)
 	requireSameSet(t, "activities", activities, setOf(m.Worker.Activities...))
+}
+
+// TestWireParityConversationalItemTypes pins isConversationalItemType to the
+// manifest's conversationalItemTypes, which the JS half holds
+// isConversationalItemType (web/sdk/lib/message.js) to: the two bound the
+// same leading run of starting context (sub-thread seeding here, /compact's
+// preserved context there), so a type only one side counts as history splits
+// them.
+func TestWireParityConversationalItemTypes(t *testing.T) {
+	m := loadWireManifest(t)
+	declared := setOf(m.Worker.ConversationalItemTypes.Types...)
+	requireAtLeast(t, "conversational item types", declared, 5)
+	all := setOf(m.Worker.ItemTypes...)
+	for typ := range declared {
+		if !all[typ] {
+			t.Errorf("conversationalItemTypes lists %q, which itemTypes does not", typ)
+		}
+	}
+	for _, typ := range m.Worker.ItemTypes {
+		if got := isConversationalItemType(typ); got != declared[typ] {
+			t.Errorf("isConversationalItemType(%q) = %v, but the manifest says %v", typ, got, declared[typ])
+		}
+	}
 }
 
 // TestWireParityPendingRequests pins the statuses and kinds a pendingItems

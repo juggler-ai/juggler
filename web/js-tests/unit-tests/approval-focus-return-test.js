@@ -18,7 +18,8 @@
  *
  * Covers both halves of the rule: that focus comes back at all, and that it is
  * reclaimed when the answer's re-render bounces it to <body> a beat later — a
- * hand-back that fires once has already spent itself by then.
+ * hand-back that fires once has already spent itself by then. And that the
+ * user's next action ends the hand-back, so it never fights them.
  * @module unit-tests/approval-focus-return-test
  */
 
@@ -171,8 +172,8 @@ export async function runTests() {
     // The hand-back has to survive the answer's re-render, not just fire once.
     // A rebuild around the resolved item can bounce focus back to <body> a beat
     // after it is placed, and a single attempt has already spent itself by then
-    // — leaving the keyboard stranded for the rest of the turn. Rule 20 retries
-    // across a short window, so a bounce inside that window is reclaimed.
+    // — leaving the keyboard stranded for the rest of the turn. Rule 20 watches
+    // until the user acts, so a bounce before then is reclaimed.
     // Simulated here by dropping focus shortly after the hand-back is requested.
     // The bounce is driven by the hand-back's OWN action rather than a timer:
     // the first time it places focus in the box, blur synchronously from the
@@ -204,7 +205,18 @@ export async function runTests() {
       + `${afterBounce === document.body ? '(body)' : ''}`
     );
 
-    passed = 2;
+    // The hand-back watches until the user acts, not for a span of time, so
+    // the user acting must end it: focus they drop afterwards is theirs to
+    // drop, and taking it back would fight them.
+    host.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    textarea.blur();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert(
+      document.activeElement !== textarea,
+      'the hand-back must stand down once the user acts, but it took focus back after a pointerdown'
+    );
+
+    passed = 3;
   } catch (e) {
     failed = 1;
     errors.push(e instanceof Error ? e.message : String(e));

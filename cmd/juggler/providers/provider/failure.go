@@ -474,7 +474,7 @@ type textRule struct {
 // later"): those stay unknown, and the retry policy decides what an unknown is
 // worth.
 var textRules = []textRule{
-	{FailureQuotaExhausted, []string{"insufficient_quota", "credit balance is too low", "out of credits", "insufficient balance", "billing_error", "no resource package"}},
+	{FailureQuotaExhausted, []string{"insufficient_quota", "credit balance is too low", "out of credits", "insufficient balance", "billing_error", "no resource package", "exceeded your current quota"}},
 	{FailureRateLimited, []string{"429", "rate limit", "rate_limit", "too many requests"}},
 	{FailureAuth, []string{"authentication_error", "invalid x-api-key", "invalid api key", "invalid_api_key", "unauthorized"}},
 	{FailureRefused, []string{"safety filter", "content_filter", "content policy", "content_policy"}},

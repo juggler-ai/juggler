@@ -224,7 +224,7 @@ class GlobContextItem extends ContextItem {
   /**
    * Get status UI configuration
    * @override
-   * @param {import('../../../js/services/action-executor.js').ActionStatus|null} actionStatus - Action execution status
+   * @param {import('juggler/context-item').ActionStatus|null} actionStatus - Action execution status
    * @param {Record<string, unknown>} toolInput - Original tool input parameters
    * @param {{conversation?: unknown, session?: unknown, toolUseId?: string}} [context] - Optional context
    * @returns {import('juggler/context-item').ResultStatusMessage|null} Status message config

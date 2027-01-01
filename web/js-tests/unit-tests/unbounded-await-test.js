@@ -29,7 +29,7 @@
 
 import { assert, waitFor, withTimeout } from '../utilities/test-helpers.js';
 import { __setOpCallTimeoutForTest } from '../../js/services/ops-api.js';
-import { readFile, fetchAssetText, OpsError } from '../../js/services/ops-api.js';
+import { readFile, fetchAssetText, OpsError, saveProgramSnapshot } from '../../js/services/ops-api.js';
 import { runInSandbox } from '../../sdk/lib/sandbox-runner.js';
 import { createSandboxBridge } from '../../js/engine-worker-sandbox.js';
 import { serverPath } from '../../js/utils/api-url.js';
@@ -145,6 +145,35 @@ export async function runTests(_ctx) {
       errors.push(`asset read deadline: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
       __setOpCallTimeoutForTest();
+      restoreFetch();
+    }
+  }
+
+  // Test 1c: a program's snapshot save, which the approval card waits on, ends
+  // when the link to the server dies (the socket's watchdog declares a silent
+  // one dead), not on a clock of its own that would cut off a large save a
+  // slow disk is still writing.
+  {
+    const restoreFetch = stubDeadOpFetch('/api/session/conversations/c1/programs/t1');
+    try {
+      /** @type {{drop: (() => void)|null}} */
+      const link = { drop: null };
+      const whenLinkDrops = (/** @type {() => void} */ cb) => { link.drop = cb; return () => { link.drop = null; }; };
+      const saving = saveProgramSnapshot('c1', 't1', { held: null }, undefined, { whenLinkDrops });
+      const settled = saving.then(() => 'kept', (e) => e);
+      await Promise.resolve();
+      const drop = link.drop;
+      assert(typeof drop === 'function', 'the save must watch the link to the server');
+      /** @type {() => void} */ (drop)();
+      const threw = await withTimeout(settled, 4000, 'a save whose link dropped never settled');
+      assert(threw instanceof Error, `a save whose link dropped must fail, got ${String(threw)}`);
+      assert(link.drop === null, 'the save must stop watching the link once it has settled');
+
+      passed++;
+    } catch (e) {
+      failed++;
+      errors.push(`snapshot save ends with the link: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
       restoreFetch();
     }
   }

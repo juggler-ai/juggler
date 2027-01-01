@@ -106,12 +106,12 @@ let _recentPinIds = [];
 let _status = '';
 
 /**
- * How long a pin's type is given to release what it started before the removal
- * goes ahead without it. Long enough for a local server to be asked to stop,
- * short enough that a click on Remove is still a click that removes something.
- * @type {number}
+ * The releases this viewer has started that have not finished, each with the
+ * type and normalized config of the pin it is releasing. A pin of the same
+ * thing is not added until its release has finished (see {@link settledRelease}).
+ * @type {Array<{typeId: string, config: Record<string, unknown>, done: Promise<void>}>}
  */
-const RELEASE_TIMEOUT_MS = 2000;
+let _releasing = [];
 
 /** @type {import('../utils/subscribers.js').Subscribers<[]>} */
 const _subscribers = createSubscribers('pinboard-view');
@@ -253,21 +253,31 @@ function isSingle(type) {
 function findDuplicate(typeId, config) {
   const type = pinboardItemRegistry.getType(typeId);
   for (const pin of pinboardStore.get()) {
-    if (pin.type !== typeId) continue;
-    // Without a provider there is no isSameConfig to ask, so fall back to the
-    // same shallow comparison the SDK defaults to.
-    if (!type) {
-      if (JSON.stringify(pin.config) === JSON.stringify(config)) return pin;
-      continue;
-    }
-    if (!type.allowsMultiple) return pin;
-    try {
-      if (type.isSameConfig(pin.config, config)) return pin;
-    } catch (err) {
-      console.error(`[Pinboard] Item type "${typeId}" failed to compare configs:`, err);
-    }
+    if (pin.type === typeId && sameThing(type, typeId, pin.config, config)) return pin;
   }
   return null;
+}
+
+/**
+ * Whether two pins of one type would show the same thing. A singleton type's
+ * pins always do; a multiple-instance type's do when its `isSameConfig` says so.
+ * @param {ReturnType<typeof pinboardItemRegistry.getType>} type - The type, if registered.
+ * @param {string} typeId - Item-type id, for reporting.
+ * @param {Record<string, unknown>} a - One normalized config.
+ * @param {Record<string, unknown>} b - The other.
+ * @returns {boolean} True when they show the same thing.
+ */
+function sameThing(type, typeId, a, b) {
+  // Without a provider there is no isSameConfig to ask, so fall back to the
+  // same shallow comparison the SDK defaults to.
+  if (!type) return JSON.stringify(a) === JSON.stringify(b);
+  if (!type.allowsMultiple) return true;
+  try {
+    return type.isSameConfig(a, b);
+  } catch (err) {
+    console.error(`[Pinboard] Item type "${typeId}" failed to compare configs:`, err);
+    return false;
+  }
 }
 
 /**
@@ -357,17 +367,19 @@ async function attempt(failed, edit) {
  * looking at is not its to touch: removing a view is not an instruction to act
  * on the world it was a view of.
  *
- * Advisory in every direction. It is awaited, so a type that stops a process has
- * a chance to finish; a type that throws is logged and the removal goes ahead
- * regardless; and a type that takes longer than {@link RELEASE_TIMEOUT_MS} is
- * left to finish on its own while the removal goes ahead without it. A pin the
- * user has asked to be rid of goes whatever its extension thinks about it, and
- * a Remove button that can be made to hang is not a Remove button.
+ * Advisory in every direction. The removal never waits on it: the pin leaves
+ * the board at once while the release runs to its end, however long that takes,
+ * and a type that throws is logged. A pin the user has asked to be rid of goes
+ * whatever its extension thinks about it, and a Remove button that can be made
+ * to hang is not a Remove button. What does wait is a pin of the same thing
+ * added in this viewer while the release is still running: it is written once
+ * the release has finished ({@link settledRelease}), so a release that lands
+ * late can never release what the new pin started.
  * @param {Pin} pin - The pin about to be removed.
  * @param {import('juggler/pinboard-item-type').PinActiveContext} [active] - The active snapshot.
- * @returns {Promise<void>} Resolves once the type has had its turn, or its time.
+ * @returns {void}
  */
-async function releasePin(pin, active) {
+function releasePin(pin, active) {
   const type = pinboardItemRegistry.getType(pin.type);
   if (!type) return;
   let config = pin.config;
@@ -377,23 +389,32 @@ async function releasePin(pin, active) {
     // A type that cannot make sense of its own stored config is still owed the
     // chance to release what it started; the raw config is better than nothing.
   }
-  /** @type {number|undefined} */
-  let timer;
-  const expired = new Promise((resolve) => {
-    timer = window.setTimeout(() => {
-      console.error(`[Pinboard] Item type "${pin.type}" took too long to release its pin; removing it anyway.`);
-      resolve(undefined);
-    }, RELEASE_TIMEOUT_MS);
-  });
-  const released = (async () => {
+  const done = (async () => {
     try {
       await type.willRemove(config, { active: active ?? null });
     } catch (err) {
       console.error(`[Pinboard] Item type "${pin.type}" failed to release its pin:`, err);
     }
   })();
-  await Promise.race([released, expired]);
-  window.clearTimeout(timer);
+  const entry = { typeId: pin.type, config, done };
+  _releasing.push(entry);
+  void done.then(() => { _releasing = _releasing.filter((e) => e !== entry); });
+}
+
+/**
+ * Wait until every release this viewer started for a pin the new one would
+ * duplicate ({@link sameThing}) has finished. Bounded by those releases and
+ * nothing else: a release that never finishes keeps the same thing from being
+ * pinned again in this viewer, which is safer than pinning it and having the
+ * release undo it whenever it does finish.
+ * @param {string} typeId - Item-type id of the pin about to be added.
+ * @param {Record<string, unknown>} config - Its normalized config.
+ * @returns {Promise<void>} Resolves once no such release is running.
+ */
+async function settledRelease(typeId, config) {
+  const type = pinboardItemRegistry.getType(typeId);
+  const pending = _releasing.filter((entry) => entry.typeId === typeId && sameThing(type, typeId, entry.config, config));
+  if (pending.length) await Promise.all(pending.map((entry) => entry.done));
 }
 
 const pinboardView = {
@@ -538,6 +559,7 @@ const pinboardView = {
         this.reveal(existing.id);
         return true;
       }
+      await settledRelease(typeId, normalized);
       const pins = await attempt((error) => t("Couldn't put that pin back. {error}", { error }),
         () => pinboardStore.applyOperations([{
           op: 'add', id: pinId, type: typeId, config, ...(isSingle(type) ? { single: true } : {}),
@@ -604,6 +626,7 @@ const pinboardView = {
       }
       return existing;
     }
+    await settledRelease(typeId, normalized);
     const single = isSingle(type);
     const pin = await attempt((error) => t("Couldn't add that pin. {error}", { error }),
       () => pinboardStore.add(typeId, normalized, { single }));
@@ -786,7 +809,7 @@ const pinboardView = {
    */
   async remove(pinId, active) {
     const pin = pinboardStore.getPin(pinId);
-    if (pin) await releasePin(pin, active);
+    if (pin) releasePin(pin, active);
     await attempt((error) => t("Couldn't remove that pin. {error}", { error }), () => pinboardStore.remove(pinId));
   },
 
@@ -813,6 +836,7 @@ const pinboardView = {
     _recalled = false;
     _remembered = null;
     _recentPinIds = [];
+    _releasing = [];
     _generation++;
     _status = '';
   },

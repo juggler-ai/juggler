@@ -304,7 +304,8 @@ func anyRequest(*http.Request) bool { return true }
 //     minimise/maximise/close/raise/fullscreen state and Dock bounce. (theme
 //     also seeds the next window's bare-frame colour, from a fixed set; a
 //     framed page's theme does neither, controlTheme.)
-//   - drafts-flushed: its reply to a close or quit the app announced to it.
+//   - drafts-flushed, drafts-flushing: its reply to a close or quit the app
+//     announced to it, and its signs of life while it works on that reply.
 //   - attach, server-page: moving itself to a session of its own server, or
 //     back to that server's page (attachRemote, controlServerPage).
 //   - reopen: the project of the session of its own server it showed when the
@@ -349,6 +350,7 @@ var windowActions = map[string]controlAction{
 	"control":          {handle: (*appState).controlWindowState, remote: anyRequest},
 	"attention":        {handle: (*appState).controlAttention, remote: anyRequest},
 	"drafts-flushed":   {handle: (*appState).controlDraftsFlushed, remote: anyRequest},
+	"drafts-flushing":  {handle: (*appState).controlDraftsFlushing, remote: anyRequest},
 	"attach":           {handle: (*appState).controlAttach, remote: anyRequest},
 	"server-page":      {handle: (*appState).controlServerPage, remote: anyRequest},
 	"reopen":           {handle: (*appState).controlReopen, remote: anyRequest},
@@ -1113,11 +1115,21 @@ var startQuit = func(a *appState) { go a.confirmThenQuit() }
 // fields) means all saved. Unlike every other action this is a reply to something the app asked,
 // so it only counts when it quotes the token from that announcement — a reply
 // to an earlier one must not release a later one. Always 204: the page has
-// nothing to do about a mismatch, and the waiter times out on its own.
+// nothing to do about a mismatch, and the waiter keeps waiting for the page's
+// answer to the current announcement, or its silence.
 func (a *appState) controlDraftsFlushed(w http.ResponseWriter, r *http.Request, e *winEntry) {
 	q := r.URL.Query()
 	unsaved, _ := strconv.Atoi(q.Get("unsaved"))
 	a.releaseFlushWait(e, q.Get("token"), flushReport{unsaved: unsaved, edits: q["edit"]})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// controlDraftsFlushing is the page's sign of life while it works on its reply
+// to a close-requested announcement: sent when the announcement arrives, then
+// every beat until the reply goes (awaitFlush). It counts only when it quotes
+// the current announcement's token. Always 204, as for drafts-flushed.
+func (a *appState) controlDraftsFlushing(w http.ResponseWriter, r *http.Request, e *winEntry) {
+	a.noteFlushAlive(e, r.URL.Query().Get("token"))
 	w.WriteHeader(http.StatusNoContent)
 }
 

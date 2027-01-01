@@ -17,6 +17,8 @@ import (
 	"unicode"
 
 	"golang.org/x/text/unicode/norm"
+
+	"juggler/internal/atomicio"
 )
 
 // GenerateConvID returns a fresh `conv_<9-char base36>` id, matching the
@@ -144,7 +146,7 @@ func CloneConvFolder(ctx context.Context, srcDir, dstDir string, doc []byte) err
 		return err
 	}
 	if doc != nil {
-		err = os.WriteFile(ConvDocPath(dstDir), doc, 0o644)
+		err = atomicio.WriteFile(ConvDocPath(dstDir), doc, 0o644)
 	} else {
 		err = copyFileIfExists(ctx, ConvDocPath(srcDir), ConvDocPath(dstDir))
 	}

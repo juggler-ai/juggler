@@ -40,6 +40,7 @@ import (
 	"slices"
 	"strings"
 
+	"juggler/cmd/juggler/gitrepo"
 	"juggler/internal/atomicio"
 	"juggler/internal/projectpaths"
 	"juggler/internal/userpaths"
@@ -151,7 +152,7 @@ func Overrides(projectRoot string) map[string]string {
 
 func readFile(sc Scope, projectRoot string) FileState {
 	f := FileState{Scope: sc, Path: Path(sc, projectRoot), Env: map[string]string{}}
-	data, err := os.ReadFile(f.Path)
+	data, err := atomicio.RobustReadFile(f.Path)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			f.Exists = true
@@ -231,7 +232,7 @@ var approvalSlot = make(chan struct{}, 1)
 // store approves nothing.
 func readApprovals() map[string]bool {
 	out := map[string]bool{}
-	data, err := os.ReadFile(approvalPath())
+	data, err := atomicio.RobustReadFile(approvalPath())
 	if err != nil {
 		return out
 	}
@@ -327,15 +328,17 @@ func writeFile(path string, data []byte, perm os.FileMode) error {
 	return atomicio.WriteFile(path, data, perm)
 }
 
-// excludeLocal adds localExcludePattern to the .git/info/exclude of the
-// repository holding projectRoot, once. A project outside git, or in a checkout
-// whose .git is a file (a linked worktree), is left alone.
+// excludeLocal adds localExcludePattern to the info/exclude of the repository
+// holding projectRoot, once: the one in its common directory, which is where
+// git reads it for every tree of the repository, a linked worktree or a
+// submodule included. A project outside git, or in a tree whose .git names no
+// repository, is left alone.
 func excludeLocal(projectRoot string) error {
 	gitDir := ""
 	for dir := filepath.Clean(projectRoot); ; {
-		if info, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
-			if info.IsDir() {
-				gitDir = filepath.Join(dir, ".git")
+		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+			if id, ok := gitrepo.Identity(dir); ok {
+				gitDir = id.CommonDir()
 			}
 			break
 		}

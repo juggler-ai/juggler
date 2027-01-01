@@ -93,6 +93,10 @@ func resolveGitDir(dir, printed string) (string, error) {
 // comparable, which is what a cache keyed on a repository needs of it.
 type ID struct{ gitDir, commonDir string }
 
+// CommonDir is the directory every tree of the repository shares, where git
+// reads info/exclude.
+func (id ID) CommonDir() string { return id.commonDir }
+
 // Identity reads the directories of the repository whose working tree is dir
 // off disk, the way git finds them, so that a cached read can be keyed on them
 // without running git: `.git` is the git directory, or a file naming it, and a
@@ -110,11 +114,11 @@ func Identity(dir string) (ID, bool) {
 	}
 	gitDir := dotGit
 	if !info.IsDir() {
-		named, ok := readSmallFile(dotGit)
-		if !ok || !strings.HasPrefix(named, "gitdir: ") {
+		named, ok := GitFile(dir)
+		if !ok {
 			return ID{}, false
 		}
-		gitDir = strings.TrimPrefix(named, "gitdir: ")
+		gitDir = named
 		if !filepath.IsAbs(gitDir) {
 			gitDir = filepath.Join(dir, gitDir)
 		}
@@ -137,6 +141,23 @@ func Identity(dir string) (ID, bool) {
 		return ID{}, false
 	}
 	return ID{gitDir: gitDir, commonDir: common}, true
+}
+
+// GitFile is the git directory named by dir's `.git` when that is a file, as
+// a linked worktree's or a submodule's is: the path as written, relative to
+// dir or absolute, and neither resolved nor checked to exist — a tree moved
+// away from its repository still names where the repository was. false is a
+// `.git` that is missing, a directory, or not a file git would read.
+func GitFile(dir string) (string, bool) {
+	dotGit := filepath.Join(dir, ".git")
+	if info, err := os.Stat(dotGit); err != nil || !info.Mode().IsRegular() {
+		return "", false
+	}
+	named, ok := readSmallFile(dotGit)
+	if !ok || !strings.HasPrefix(named, "gitdir: ") {
+		return "", false
+	}
+	return filepath.FromSlash(strings.TrimPrefix(named, "gitdir: ")), true
 }
 
 // readSmallFile is the first line of one of git's own pointer files, which

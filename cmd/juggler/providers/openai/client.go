@@ -42,7 +42,7 @@ func Register() {
 // visionGeneration is the OpenAI generation from which every mainline gpt model
 // accepts image input. A model wrongly reported text-only does not error: the
 // images are simply dropped from the turn.
-const visionGeneration = 5
+var visionGeneration = provider.Version{5}
 
 // inputModalities reports the input modalities for an OpenAI model id. Returns
 // ["text","image"] for vision-capable families, nil (text-only) otherwise.
@@ -64,7 +64,7 @@ func inputModalities(modelID string) []string {
 // TestImageInputAgainstModelsDev checks this against models.dev.
 func supportsVision(modelID string) bool {
 	m := strings.ToLower(modelID)
-	if openaibase.GPTGeneration(m) >= visionGeneration {
+	if openaibase.GPTGeneration(m).AtLeast(visionGeneration) {
 		return true
 	}
 	switch {

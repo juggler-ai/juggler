@@ -175,12 +175,11 @@ func LoadConfig(projectPath string) (*Config, error) {
 	configPath := configFilePath(projectPath)
 
 	cfg := DefaultConfig()
-	if _, err := os.Stat(configPath); os.IsNotExist(err) {
-		return cfg, nil
-	}
-
-	data, err := os.ReadFile(configPath)
+	data, err := atomicio.RobustReadFile(configPath)
 	if err != nil {
+		if os.IsNotExist(err) {
+			return cfg, nil
+		}
 		return nil, fmt.Errorf("failed to read config: %w", err)
 	}
 	if err := json.Unmarshal(data, cfg); err != nil {

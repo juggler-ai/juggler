@@ -165,21 +165,16 @@ class PathInput extends JugglerElement {
    * Intercept paste so a path copied from Finder (or anywhere) that arrives
    * wrapped in quotes lands in the field unquoted. Only the pasted fragment is
    * dequoted, and only when it actually changes — otherwise the browser's
-   * default paste runs untouched and we just refresh completions afterwards.
+   * default paste runs untouched, and the `input` event it fires once the text
+   * is in refreshes completions.
    * @param {ClipboardEvent} e
    * @private
    */
   _onPaste(e) {
-    if (!this._input || !e.clipboardData) {
-      setTimeout(() => this._onInput(), 0);
-      return;
-    }
+    if (!this._input || !e.clipboardData) return;
     const raw = e.clipboardData.getData('text');
     const cleaned = stripSurroundingQuotes(raw);
-    if (cleaned === raw) {
-      setTimeout(() => this._onInput(), 0);
-      return;
-    }
+    if (cleaned === raw) return;
     e.preventDefault();
     const input = this._input;
     const start = input.selectionStart ?? input.value.length;

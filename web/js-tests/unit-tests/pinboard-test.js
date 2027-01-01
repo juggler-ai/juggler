@@ -758,14 +758,12 @@ export async function runTests(_ctx) {
     });
 
     await run('a release that never finishes does not hold the removal open', async () => {
-      // The real wait is the point: a Remove button an extension can make hang
-      // is not a Remove button, so the removal has to go ahead on its own. This
-      // case therefore sits out the release deadline once — and that makes it the
-      // one place in the suite where `window.fetch` is stubbed for two whole
-      // seconds while the realm carries on being a live viewer. A board reload is
-      // one broadcast or one periodic poll away at any moment and lands as a GET
-      // inside that window, so one is performed deliberately here: whatever else
-      // turns up, exactly one board write is the removal.
+      // A Remove button an extension can make hang is not a Remove button, so
+      // the removal has to go ahead while the release is still running. A board
+      // reload is one broadcast or one periodic poll away at any moment and can
+      // land as a GET while `window.fetch` is stubbed, so one is performed
+      // deliberately here: whatever else turns up, exactly one board write is
+      // the removal.
       await seed([{ id: 'pin_r', type: 'test-release-pin', config: {} }]);
       registerReleaseProbe(() => new Promise(() => {}));
       const stub = stubFetch(() => ({ ok: true, json: async () => ({ pins: [] }) }));
@@ -794,6 +792,42 @@ export async function runTests(_ctx) {
         pinboardStore.get().length === 0,
         `and the board must be the one the server sent back; it holds ${pinboardStore.get().length} pins`
       );
+    });
+
+    await run('a pin added again waits for the release of the one it replaces', async () => {
+      // A release that lands after the same thing has been pinned again would
+      // release what the new pin opened — a web preview's forwarding, closed
+      // under a pin that shows it open.
+      await seed([{ id: 'pin_r', type: 'test-release-pin', config: { port: 3939 } }]);
+      /** @type {string[]} */
+      const events = [];
+      /** @type {() => void} */
+      let letGo = () => {};
+      registerReleaseProbe(() => new Promise((resolve) => {
+        letGo = () => { events.push('released'); resolve(); };
+      }));
+      const stub = stubFetch((url, opts) => {
+        if (!url.includes('/pinboard/operations')) return { ok: true, json: async () => ({ pins: pinboardStore.get() }) };
+        const ops = JSON.parse(opts.body).operations;
+        events.push(ops.map((/** @type {any} */ o) => o.op).join('+'));
+        const added = ops.filter((/** @type {any} */ o) => o.op === 'add')
+          .map((/** @type {any} */ o) => ({ id: o.id, type: o.type, config: o.config }));
+        return { ok: true, json: async () => ({ pins: added }) };
+      });
+      try {
+        await pinboardView.remove('pin_r');
+        const adding = pinboardView.add('test-release-pin', { port: 3939 });
+        // One task boundary: everything the add can do without the release has run.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        letGo();
+        await adding;
+      } finally {
+        stub.restore();
+        pinboardItemRegistry.reset();
+        pinboardView.reset();
+      }
+      assert(events.join(',') === 'remove,released,add',
+        `the new pin must be written only once the old one's release has finished: ${events.join(',')}`);
     });
   }
 

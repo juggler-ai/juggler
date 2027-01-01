@@ -14,18 +14,17 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
+	"juggler/cmd/juggler/core"
 	"juggler/internal/atomicio"
 	"juggler/internal/httpx"
 	"juggler/internal/jlog"
 	"juggler/internal/userpaths"
 
-	"github.com/gofrs/flock"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 	"golang.org/x/oauth2"
@@ -162,30 +161,12 @@ var testHookAwaitingOAuthLock func()
 func withOAuthLock(fn func() error) error {
 	oauthSlot <- struct{}{}
 	defer func() { <-oauthSlot }()
-	if err := os.MkdirAll(userpaths.ConfigDir(), 0o700); err != nil {
-		return err
-	}
 	if testHookAwaitingOAuthLock != nil {
 		testHookAwaitingOAuthLock()
 	}
-	l := flock.New(oauthLockPath())
 	// The holder's work is bounded (a save, or a refresh under
-	// oauthRefreshTimeout), so this only expires on a holder that has stopped.
-	ctx, cancel := context.WithTimeout(context.Background(), oauthLockTimeout)
-	defer cancel()
-	locked, err := l.TryLockContext(ctx, 20*time.Millisecond)
-	if err != nil {
-		return fmt.Errorf("locking the saved sign-ins: %w", err)
-	}
-	if !locked {
-		return errors.New("timed out waiting for the saved sign-ins' lock")
-	}
-	defer func() {
-		if err := l.Unlock(); err != nil {
-			jlog.Error("[mcp] releasing the saved sign-ins' lock: %v", err)
-		}
-	}()
-	return fn()
+	// oauthRefreshTimeout), so the wait only expires on a holder that has stopped.
+	return core.WithFileLock(oauthLockPath(), "saved sign-ins", oauthLockTimeout, fn)
 }
 
 // saveOAuth records (rec non-nil) or forgets (rec nil) the sign-in for a URL.

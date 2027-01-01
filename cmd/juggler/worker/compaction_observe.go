@@ -23,8 +23,8 @@ import (
 //     failed, which would otherwise spend its hidden calls without a trace. The
 //     start line matters as much: a compaction can run for minutes before any
 //     outcome, and the log is where a user looks to learn why it is running.
-//   - Durable state carries the accounting: the compaction-summary item's
-//     Data, the folded thread's compactionAccounting map, and the terminal
+//   - Durable state carries the accounting: a recovery fold thread's Data, a
+//     /compact fold thread's compactionAccounting map, and the terminal
 //     error item's data on failure — so success, failure, and cancellation
 //     all leave complete operation-level diagnostics.
 //

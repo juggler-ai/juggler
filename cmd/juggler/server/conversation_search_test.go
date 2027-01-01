@@ -282,6 +282,40 @@ func TestConversationSearchToolInputText(t *testing.T) {
 	}
 }
 
+// A compaction's summary is the result of the fold thread that holds the
+// history it summarised, and a search finds it there as a summary hit on that
+// thread. A stub standing in a later fold for an earlier one carries the same
+// summary and gives no second hit.
+func TestConversationSearchFindsCompactionSummaries(t *testing.T) {
+	s := newTestServerStateWithProject(t)
+	summary, _ := json.Marshal("Earlier we rewrote the lexer tables.")
+	fold := worker.ConversationItem{
+		Type: worker.ItemTypeThread, ItemID: "i_fold", Goal: "Compacted conversation history",
+		BoundedCompaction: true, Result: summary,
+	}
+	stub := fold
+	stub.ItemID, stub.FoldRef = "i_stub", "i_fold"
+	storedTranscript(t, s, "Compacted",
+		[]worker.ConversationItem{fold, {Type: worker.ItemTypeUser, ItemID: "i_user", Content: "now the lexer tests"}},
+		[]worker.ConversationItem{stub}, nil)
+
+	page := searchPage(t, s, conversationSearchRequest{Query: "lexer"})
+	if len(page.Conversations) != 1 {
+		t.Fatalf("conversations = %+v, want one", page.Conversations)
+	}
+	var got, items []string
+	for _, h := range page.Conversations[0].Hits {
+		got = append(got, hitLine(h))
+		items = append(items, h.Item)
+	}
+	if want := []string{"summary: Earlier we rewrote the [lexer] tables.", "user: now the [lexer] tests"}; !slices.Equal(got, want) {
+		t.Errorf("hits:\n got %q\nwant %q", got, want)
+	}
+	if want := []string{"i_fold", "i_user"}; !slices.Equal(items, want) {
+		t.Errorf("items = %v, want %v", items, want)
+	}
+}
+
 func mustMatcher(t *testing.T, query string) *regexp.Regexp {
 	t.Helper()
 	re, err := convSearchMatcher(conversationSearchRequest{Query: query})

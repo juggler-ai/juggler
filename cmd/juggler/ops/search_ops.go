@@ -366,10 +366,11 @@ func (ops *SearchOperations) searchListedFiles(ctx context.Context, listed []str
 		if ctx.Err() != nil {
 			return matches, false
 		}
-		absPath, err := ops.scope.ResolveRead(name, false, false)
+		resolved, err := ops.scope.Resolve(name)
 		if err != nil {
 			continue
 		}
+		absPath := resolved.AbsPath
 		info, err := os.Stat(absPath)
 		if err != nil || info.IsDir() || info.Size() > maxSearchFileBytes {
 			continue

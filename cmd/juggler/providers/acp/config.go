@@ -69,7 +69,7 @@ func readConfigFile(path string) (Config, error) {
 	if path == "" {
 		return Config{}, nil
 	}
-	data, err := os.ReadFile(path)
+	data, err := atomicio.RobustReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return Config{}, nil

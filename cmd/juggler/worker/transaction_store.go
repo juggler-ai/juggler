@@ -210,7 +210,7 @@ func (s *TransactionStore) path(convID, txnID string) string {
 	return filepath.Join(s.dir(convID), txnID+".json")
 }
 
-// Save writes a transaction blob atomically (temp file + rename).
+// Save writes a transaction blob whole or not at all (atomicio.WriteFile).
 // Creates the parent directory if needed. No-op if the conversation is
 // unknown to the path provider (e.g. test setups without persistence).
 func (s *TransactionStore) Save(convID, txnID string, data []byte) error {
@@ -222,20 +222,15 @@ func (s *TransactionStore) Save(convID, txnID string, data []byte) error {
 		return fmt.Errorf("create txn dir: %w", err)
 	}
 	dst := s.path(convID, txnID)
-	tmp := dst + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return fmt.Errorf("write txn temp: %w", err)
-	}
-	if err := atomicio.RobustRename(tmp, dst); err != nil {
-		os.Remove(tmp)
-		return fmt.Errorf("rename txn: %w", err)
+	if err := atomicio.WriteFile(dst, data, 0o644); err != nil {
+		return fmt.Errorf("write txn: %w", err)
 	}
 	return nil
 }
 
 // Load reads a transaction blob. Returns os.ErrNotExist if absent.
 func (s *TransactionStore) Load(convID, txnID string) ([]byte, error) {
-	return os.ReadFile(s.path(convID, txnID))
+	return atomicio.RobustReadFile(s.path(convID, txnID))
 }
 
 // List returns the transaction IDs currently on disk for a conversation.

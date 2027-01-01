@@ -157,6 +157,10 @@ type agentRun struct {
 	clientID  string
 	convID    string
 	timer     *time.Timer
+	// ctx lives as long as the run: finishAgentRun cancels it, so whatever
+	// the run waits on before the engine has it ends with the run.
+	ctx    context.Context
+	cancel context.CancelFunc
 }
 
 // agentRunHub is the session's runs in flight, by run id. Its map belongs to
@@ -222,6 +226,7 @@ func (s *Server) startAgentRun(req AgentRunStart, requester Sender, clientID str
 	}
 
 	refusal, busy := "", false
+	var runCtx context.Context
 	s.agentRunHub().do(func(runs map[string]*agentRun) {
 		if _, dup := runs[req.RunID]; dup {
 			refusal = "a run with this id is already going"
@@ -232,10 +237,12 @@ func (s *Server) startAgentRun(req AgentRunStart, requester Sender, clientID str
 			return
 		}
 		run := &agentRun{id: req.RunID, requester: requester, clientID: clientID}
+		run.ctx, run.cancel = context.WithCancel(context.Background())
 		run.timer = time.AfterFunc(timeout, func() {
 			s.finishAgentRun(req.RunID, agentRunResultFrame{Status: AgentRunTimedOut, ErrorText: fmt.Sprintf("the run did not finish within %s", timeout)}, true)
 		})
 		runs[req.RunID] = run
+		runCtx = run.ctx
 	})
 	if refusal != "" {
 		kind := ""
@@ -247,11 +254,11 @@ func (s *Server) startAgentRun(req AgentRunStart, requester Sender, clientID str
 	}
 
 	// Resolving the model can wait on provider state, so it is kept off the
-	// socket's read loop.
+	// socket's read loop. It waits as long as the run lives: a provider refresh
+	// that is still going is not cut short, and the run's timeout, a cancel or
+	// the requester leaving ends the wait with the run.
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		model, err := s.resolveAgentRunModel(ctx, req.Model)
+		model, err := s.resolveAgentRunModel(runCtx, req.Model)
 		if err != nil {
 			s.finishAgentRun(req.RunID, agentRunResultFrame{Status: AgentRunFailed, ErrorText: err.Error()}, false)
 			return
@@ -361,6 +368,7 @@ func (s *Server) finishAgentRun(runID string, res agentRunResultFrame, tellEngin
 		return
 	}
 	run.timer.Stop()
+	run.cancel()
 	if tellEngine {
 		engineRecipient{s}.Send(cancelAgentRunFrame{Type: frameCancelAgentRun, RunID: runID})
 	}

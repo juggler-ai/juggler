@@ -313,7 +313,7 @@ class NewConversationContextItem extends ContextItem {
    * Status UI for the `new_conversation` tool-action row: the standard type
    * badge ("Created conversation") followed by the new conversation's name.
    * @override
-   * @param {import('../../../js/services/action-executor.js').ActionStatus|null} [actionStatus] - Execution status
+   * @param {import('juggler/context-item').ActionStatus|null} [actionStatus] - Execution status
    * @returns {import('juggler/context-item').ResultStatusMessage|null} Status message config
    */
   getStatusUI(actionStatus) {

@@ -53,9 +53,17 @@
 
     "itemTypes": [
       "user", "assistant", "thinking", "provider-state", "tool-action", "error", "meta-tool-result",
-      "thread", "system-reminder", "guidance", "system-prompt", "compaction-summary", "notice",
+      "thread", "system-reminder", "guidance", "system-prompt", "notice",
       "dropped-file", "provider-ask"
     ],
+
+    "conversationalItemTypes": {
+      "$comment": "The itemTypes that are conversation history rather than standing context: exactly what the worker's isConversationalItemType and web/sdk/lib/message.js's isConversationalItemType accept.",
+      "types": [
+        "user", "assistant", "thinking", "provider-state", "tool-action", "error", "meta-tool-result",
+        "thread", "system-reminder", "guidance", "notice", "provider-ask"
+      ]
+    },
 
     "processingStatuses": [
       { "status": "idle", "holdsClaim": false, "emitted": true },

@@ -149,7 +149,7 @@ export function jumpToAttentionConversation(session) {
  *
  * The tab activates synchronously on a switch, but its first render can be
  * deferred; the reveal runs on the next frame, in the tab holding `id`, which
- * retries until its columns are ready.
+ * waits for its columns if they are not built yet.
  * @param {import('../model/session.js').default} session
  * @param {string} id - The conversation on screen.
  * @returns {void}

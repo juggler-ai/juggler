@@ -130,13 +130,29 @@ func stopMatchingTasks(op registryOp, reason string, grace time.Duration) int {
 	// together, so they are all equally far through it. Each escalation then
 	// skips itself if its task was reaped during the grace — by then the pid it
 	// would name belongs to whoever the OS gave it to next.
-	if grace > 0 {
-		time.Sleep(grace)
-	}
+	awaitReaped(stopping, grace)
 	for _, task := range stopping {
 		task.forceKillGroup()
 	}
 	return result.stopped
+}
+
+// awaitReaped waits until every task has been reaped, or grace has passed,
+// whichever comes first. The grace is the most a stop pays, not what it costs:
+// tasks that went at the polite signal release the caller as soon as they have.
+func awaitReaped(tasks []stoppingTask, grace time.Duration) {
+	if grace <= 0 {
+		return
+	}
+	expired := time.NewTimer(grace)
+	defer expired.Stop()
+	for _, task := range tasks {
+		select {
+		case <-task.reaped:
+		case <-expired.C:
+			return
+		}
+	}
 }
 
 // KillTask terminates a running background task by id. Returns true if the task

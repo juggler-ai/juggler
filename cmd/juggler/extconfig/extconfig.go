@@ -234,24 +234,7 @@ func (o *operations) save(extID string, values map[string]any) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(filename), "config-*.json.tmp")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName)
-	if err := tmp.Chmod(0o600); err != nil {
-		tmp.Close()
-		return err
-	}
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := atomicio.RobustRename(tmpName, filename); err != nil {
+	if err := atomicio.WriteFile(filename, data, 0o600); err != nil {
 		return fmt.Errorf("write extension config: %w", err)
 	}
 	return nil

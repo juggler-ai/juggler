@@ -17,6 +17,7 @@
 import { assert } from '../utilities/test-helpers.js';
 import Session from '../../js/model/session.js';
 import ConversationRegistry from '../../js/model/conversation-registry.js';
+import { MAX_CONVERSATION_NAME_LENGTH } from '../../js/utils/constants.js';
 import '../../js/components/conversation-bar.js';
 
 /**
@@ -283,6 +284,32 @@ export async function runTests() {
         `straight after the press the tab shows "${shownName(bar)}" — nothing says the click did anything`);
     } finally {
       session.setAutoNaming('c1', false);
+      teardown();
+    }
+  });
+
+  await check('the field caps a name in code points, so 48 emoji fit and a 49th does not', async () => {
+    const session = makeSession('Old name');
+    const { bar, teardown } = mountBar(session);
+    try {
+      bar._enterRenameMode('c1');
+      const input = /** @type {HTMLInputElement} */ (field());
+      // The browser's own maxlength counts UTF-16 units: at 48 it would stop
+      // typing halfway through a name of 48 emoji the auto-namer may have written.
+      assert(input.maxLength < 0 || input.maxLength >= 2 * MAX_CONVERSATION_NAME_LENGTH,
+        `the field's maxlength ${input.maxLength} would stop a name of ${MAX_CONVERSATION_NAME_LENGTH} emoji`);
+
+      const atCap = '🚀'.repeat(MAX_CONVERSATION_NAME_LENGTH);
+      input.value = `${atCap}🚀`;
+      input.setSelectionRange(input.value.length, input.value.length);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      assert(input.value === atCap,
+        `a paste one code point over the cap left ${[...input.value].length} code points`);
+
+      await typeAnd(input, atCap, 'Enter');
+      assert(JSON.stringify(session.renamed) === JSON.stringify([['c1', atCap]]),
+        `the ${MAX_CONVERSATION_NAME_LENGTH}-emoji name was not stored whole, got ${JSON.stringify(session.renamed)}`);
+    } finally {
       teardown();
     }
   });

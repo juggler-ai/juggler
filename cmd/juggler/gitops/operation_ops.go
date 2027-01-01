@@ -14,6 +14,7 @@ import (
 
 	"juggler/cmd/juggler/gitrepo"
 	"juggler/cmd/juggler/msg"
+	"juggler/internal/jlog"
 )
 
 // The Operation place's writes: the merge, rebase, cherry-pick or revert in
@@ -344,9 +345,15 @@ func unresolve(r *runner, op Op) (Result, error) {
 }
 
 // recordSetAside notes the stash a write that stopped on conflicts set the
-// tree's changes aside in.
-func (r *runner) recordSetAside(stash string) {
-	_ = os.WriteFile(filepath.Join(r.gitDir, gitrepo.SetAsideFile), []byte(stash+"\n"), 0o600)
+// tree's changes aside in. Without the note, nothing that ends the operation
+// puts them back, so a note that can't be written is logged and the caller
+// tells the user where the changes are (unrecordedConflictsError).
+func (r *runner) recordSetAside(stash string) error {
+	if err := os.WriteFile(filepath.Join(r.gitDir, gitrepo.SetAsideFile), []byte(stash+"\n"), 0o600); err != nil {
+		jlog.Error("[gitops] couldn't note the changes set aside in stash %s, so they won't be put back: %v", stash, err)
+		return err
+	}
+	return nil
 }
 
 // setAsideStash is the stash recordSetAside noted, or "".

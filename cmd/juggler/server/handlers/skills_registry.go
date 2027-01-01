@@ -18,6 +18,7 @@ import (
 
 	"juggler/cmd/juggler/core"
 	"juggler/cmd/juggler/msg"
+	"juggler/internal/jlog"
 
 	"github.com/gorilla/mux"
 )
@@ -195,7 +196,11 @@ func (api *SkillsRegistryAPI) loadSources() []core.SkillSource {
 	stored, found := core.ReadSkillSources()
 	if !found {
 		stored = defaultSources()
-		_ = core.WriteSkillSources(stored)
+		// Unwritten, the file is still absent, so the next read seeds the same
+		// defaults again: nothing the user chose is lost.
+		if err := core.WriteSkillSources(stored); err != nil {
+			jlog.Error("[skills] couldn't save the default skill registries: %v", err)
+		}
 	}
 	seen := map[string]bool{}
 	var sources []core.SkillSource
@@ -230,8 +235,12 @@ func (api *SkillsRegistryAPI) loadCatalog(id string) *SourceCatalog {
 	return &cat
 }
 
+// saveCatalog caches cat for the next server. The cache only saves a fetch, so
+// one that can't be written is logged and the catalog served regardless.
 func (api *SkillsRegistryAPI) saveCatalog(cat *SourceCatalog) {
-	_ = core.WriteSkillCatalogCache(cat.SourceID, cat)
+	if err := core.WriteSkillCatalogCache(cat.SourceID, cat); err != nil {
+		jlog.Error("[skills] couldn't cache the %s catalog: %v", cat.SourceID, err)
+	}
 }
 
 // ── catalog build ───────────────────────────────────────────────────────────
@@ -610,7 +619,10 @@ func (api *SkillsRegistryAPI) HandleInstall(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	_ = core.RecordSkillInstall(finalDir, core.SkillInstallRecord{
+	// The skill is in place and works whatever becomes of its record, so a
+	// record that can't be written is logged and the install still succeeds;
+	// without it the marketplace doesn't know the skill came from there.
+	if err := core.RecordSkillInstall(finalDir, core.SkillInstallRecord{
 		Source:      src.ID,
 		Repo:        src.Repo,
 		Ref:         cat.Ref,
@@ -621,7 +633,9 @@ func (api *SkillsRegistryAPI) HandleInstall(w http.ResponseWriter, r *http.Reque
 		Scope:       req.Scope,
 		RootSource:  req.Target,
 		InstalledAt: api.now(),
-	})
+	}); err != nil {
+		jlog.Error("[skills] installed %s but couldn't record where it came from: %v", finalDir, err)
+	}
 
 	WriteJSON(w, r, 0, map[string]any{
 		"installedPath": finalDir,

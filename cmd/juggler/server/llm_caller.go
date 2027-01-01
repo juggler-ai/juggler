@@ -14,6 +14,7 @@ import (
 	"juggler/cmd/juggler/core"
 	"juggler/cmd/juggler/osactivity"
 	"juggler/cmd/juggler/providers/provider"
+	"juggler/cmd/juggler/server/handlers"
 	"juggler/cmd/juggler/worker"
 	"juggler/internal/jlog"
 )
@@ -114,15 +115,13 @@ func (s *Server) createWindowResolver() worker.WindowResolverFunc {
 // absent/empty value means enabled (default-on). If the credentials store can't
 // be constructed, the gate fails open to enabled (current behavior).
 func (s *Server) createAutoCompactGate() worker.AutoCompactGateFunc {
-	// Raw credential key mirrors handlers/config.go autoCompactDisabledKey.
-	const autoCompactDisabledKey = "auto_compact_disabled"
 	store, err := core.NewCredentialsStore()
 	if err != nil {
 		jlog.Error("auto-compaction gate: credentials store unavailable, defaulting to enabled: %v", err)
 		return func() bool { return true }
 	}
 	return func() bool {
-		return store.GetRawKey(autoCompactDisabledKey) != "1"
+		return store.GetRawKey(handlers.AutoCompactDisabledCredKey) != "1"
 	}
 }
 
@@ -138,8 +137,7 @@ func (s *Server) createAutoCompactGate() worker.AutoCompactGateFunc {
 // failing open to unlimited would quietly remove the guard on the machines least
 // able to report that it had gone.
 func (s *Server) createSpendLimitResolver() worker.SpendLimitFunc {
-	// Raw credential key mirrors handlers/config.go spendLimitTokensKey.
-	return tokenLimitResolver("spend_limit_tokens", "spend ceiling", worker.DefaultSpendCeilingTokens)
+	return tokenLimitResolver(handlers.SpendLimitTokensCredKey, "spend ceiling", worker.DefaultSpendCeilingTokens)
 }
 
 // createRunBudgetResolver returns the per-run budget resolver injected into
@@ -148,8 +146,7 @@ func (s *Server) createSpendLimitResolver() worker.SpendLimitFunc {
 // spend ceiling's: read live, absent or unparseable means the default, 0 means
 // no budget.
 func (s *Server) createRunBudgetResolver() worker.RunBudgetFunc {
-	// Raw credential key mirrors handlers/config.go runBudgetTokensKey.
-	return tokenLimitResolver("run_budget_tokens", "run budget", worker.DefaultRunBudgetTokens)
+	return tokenLimitResolver(handlers.RunBudgetTokensCredKey, "run budget", worker.DefaultRunBudgetTokens)
 }
 
 // createKeepRecentResolver returns the resolver injected into every worker
@@ -158,8 +155,7 @@ func (s *Server) createRunBudgetResolver() worker.RunBudgetFunc {
 // fold. Blank, unparseable or negative means the default; the worker clamps the
 // top of the range.
 func (s *Server) createKeepRecentResolver() worker.KeepRecentFunc {
-	// Raw credential key mirrors handlers/config.go compactKeepRecentPercentKey.
-	resolve := tokenLimitResolver("compact_keep_recent_percent", "keep-recent setting", worker.DefaultCompactKeepRecentPercent)
+	resolve := tokenLimitResolver(handlers.CompactKeepRecentPercentCredKey, "keep-recent setting", worker.DefaultCompactKeepRecentPercent)
 	return func() int { return int(min(resolve(), worker.MaxCompactKeepRecentPercent)) }
 }
 
@@ -209,8 +205,8 @@ func (s *Server) createLLMCaller() worker.LLMCallFunc {
 		// the turn with a clear error rather than letting tool requests be
 		// silently dropped to a missing engine. No-op (returns true) in tests and
 		// the test-pool, where the engine is an always-on iframe.
-		if !s.engine.ensureReady() {
-			return nil, fmt.Errorf("engine is not available — tools cannot execute (the engine WebView did not connect in time)")
+		if !s.engine.ensureReady(ctx) {
+			return nil, fmt.Errorf("engine is not available — tools cannot execute (the engine WebView did not connect)")
 		}
 
 		// Parse worker request

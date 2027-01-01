@@ -2143,6 +2143,7 @@
   "Stopped after finding {count} repositories": "[Šţöþþéð åƒţéŕ ƒîñðîñĝ {count} ŕéþöšîţöŕîéš ···········]",
   "Stopped after searching {count} directories": "[Šţöþþéð åƒţéŕ šéåŕçĥîñĝ {count} ðîŕéçţöŕîéš ···········]",
   "Stopped on conflicts. Resolve them in Changes, or abort.": "[Šţöþþéð öñ çöñƒļîçţš. Ŕéšöļṽé ţĥéɱ îñ Çĥåñĝéš, öŕ åƀöŕţ. ················]",
+  "Stopped on conflicts. Your changes are in the stash “{stash}”, and won't be put back when this ends: apply it yourself afterwards.": "[Šţöþþéð öñ çöñƒļîçţš. Ýöûŕ çĥåñĝéš åŕé îñ ţĥé šţåšĥ “{stash}”, åñð ŵöñ''ţ ƀé þûţ ƀåçķ ŵĥéñ ţĥîš éñðš: åþþļý îţ ýöûŕšéļƒ åƒţéŕŵåŕðš. ·································]",
   "Stopped the turn that was running.": "[Šţöþþéð ţĥé ţûŕñ ţĥåţ ŵåš ŕûññîñĝ. ··········]",
   "Stopped. What would you like instead?": "[Šţöþþéð. Ŵĥåţ ŵöûļð ýöû ļîķé îñšţéåð? ···········]",
   "Stopped. Your move…": "[Šţöþþéð. Ýöûŕ ɱöṽé… ·····]",

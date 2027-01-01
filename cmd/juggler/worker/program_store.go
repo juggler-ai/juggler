@@ -114,13 +114,8 @@ func (s *ProgramStore) Save(convID, toolUseID string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return fmt.Errorf("create programs dir: %w", err)
 	}
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	if err := atomicio.WriteFile(p, data, 0o644); err != nil {
 		return fmt.Errorf("write program snapshot: %w", err)
-	}
-	if err := atomicio.RobustRename(tmp, p); err != nil {
-		os.Remove(tmp)
-		return fmt.Errorf("rename program snapshot: %w", err)
 	}
 	return nil
 }

@@ -542,11 +542,13 @@ class PinboardItemType {
    * file. Leaving a process running that the user now has no window onto is the
    * problem this exists to solve, and it is the only one.
    *
-   * Best-effort and advisory: it is awaited, but throwing does not stop the
-   * removal, and neither does taking too long — a couple of seconds in, the
-   * removal goes ahead and leaves you to finish on your own. A pin the user has
-   * asked to be rid of goes whatever its type thinks about it, so do the release
-   * and do not bargain. Not called when an extension is disabled or the app
+   * Best-effort and advisory: the pin leaves the board without waiting for
+   * this, and throwing does not bring it back. A pin the user has asked to be
+   * rid of goes whatever its type thinks about it, so do the release and do not
+   * bargain. Do finish, though: until the returned promise settles, a pin of
+   * the same thing (by `isSameConfig`) added in that window waits, so that a
+   * release landing late never undoes a pin made after it. Not called when an
+   * extension is disabled or the app
    * quits — there is no promise here that a resource is ever cleaned up, only
    * that the obvious moment is offered.
    *

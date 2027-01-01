@@ -109,7 +109,7 @@ class RestoreDroppedFileContextItem extends ContextItem {
 
   /**
    * @override
-   * @param {import('../../../js/services/action-executor.js').ActionStatus|null} actionStatus - Action status
+   * @param {import('juggler/context-item').ActionStatus|null} actionStatus - Action status
    * @param {Record<string, unknown>} toolInput - Original tool input
    * @returns {import('juggler/context-item').ResultStatusMessage|null} Status message config
    */

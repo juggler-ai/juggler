@@ -264,11 +264,12 @@ type Server struct {
 }
 
 // EngineReadyGate blocks until the always-alive hidden engine WebView is
-// connected and ready to execute tools, returning true on success. Wired from
-// the production headless path via SetEngineReadyGate (see startEngineHost in
-// app/engine_lifecycle.go); it only
-// ever blocks during the startup connect window or a watchdog re-exec restart.
-type EngineReadyGate func() bool
+// connected and ready to execute tools, returning true on success and false
+// when the engine is not coming or ctx is done. Wired from the production
+// headless path via SetEngineReadyGate (see startEngineHost in
+// app/engine_lifecycle.go); it only blocks while the engine is starting or
+// being revived.
+type EngineReadyGate func(ctx context.Context) bool
 
 // Config contains server configuration
 type Config struct {

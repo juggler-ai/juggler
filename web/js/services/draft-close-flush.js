@@ -19,6 +19,8 @@ import { reportFault } from '../utils/fault-report.js';
  *   conversation to disk; rejects when the save failed or went unanswered.
  * @property {() => Promise<string[]>} [edits] - Keeps a copy of every unsaved
  *   edit to a file and names the files edited and never saved.
+ * @property {(token: string) => void} [alive] - Tells the host this page is
+ *   still working on its answer to the announcement token names.
  * @property {(token: string, unsaved: number, edits?: string[]) => Promise<void>} report -
  *   Answers the host's announcement, naming how many conversations could not
  *   be confirmed on disk, and the files holding edits never saved.
@@ -51,18 +53,39 @@ export async function flushRescuedDrafts({ rescue, flush }) {
  * may proceed, naming the conversations that could not be confirmed saved and
  * the files edited and never saved, so it can ask before the window goes. The
  * host waits on that reply, so this always answers.
+ *
+ * The host waits for as long as this page says it is working, and gives up on
+ * one that falls silent, so the page says so (parts.alive) the moment the
+ * announcement arrives — ahead of the rescue, which a busy page can take a
+ * while over — and then every beatMs until the answer goes. The beats ride
+ * this page's main thread, the one the flush needs: a page held there for long
+ * goes quiet, which is what the host gives up on.
  * @param {string | undefined} token - Ack token identifying the host's
  *   announcement; without one there is no host waiting.
  * @param {DraftFlushParts} parts
+ * @param {number} [beatMs] - How often the host asked for a sign of life; a
+ *   host that asked for none is sent none.
  * @returns {Promise<void>}
  */
-export async function answerCloseRequest(token, parts) {
-  const [unsaved, edits] = await Promise.all([
-    flushRescuedDrafts(parts),
-    parts.edits ? parts.edits().catch((err) => {
-      reportFault('edit-flush', err);
-      return /** @type {string[]} */ ([]);
-    }) : [],
-  ]);
-  if (token) await parts.report(token, unsaved, edits);
+export async function answerCloseRequest(token, parts, beatMs) {
+  const { alive } = parts;
+  /** @type {ReturnType<typeof setInterval> | undefined} */
+  let beat;
+  if (token && alive && beatMs && beatMs > 0) {
+    alive(token);
+    beat = setInterval(() => alive(token), beatMs);
+  }
+  try {
+    const [unsaved, edits] = await Promise.all([
+      flushRescuedDrafts(parts),
+      parts.edits ? parts.edits().catch((err) => {
+        reportFault('edit-flush', err);
+        return /** @type {string[]} */ ([]);
+      }) : [],
+    ]);
+    clearInterval(beat);
+    if (token) await parts.report(token, unsaved, edits);
+  } finally {
+    clearInterval(beat);
+  }
 }

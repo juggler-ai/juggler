@@ -208,8 +208,9 @@ export function closeThisWindow() {
  * means everything was saved.
  *
  * A no-op without a native host (a browser tab has nothing waiting on it, and
- * pagehide covers that case instead). Failures are swallowed: the host bounds
- * its own wait, so a dropped reply costs a timeout, never a hang.
+ * pagehide covers that case instead). Failures are swallowed: the host stops
+ * waiting once this page falls silent, so a dropped reply costs that silence,
+ * never a hang.
  * @param {string} token - The ackToken from the close-requested event.
  * @param {number} [unsaved] - Conversations not confirmed on disk.
  * @param {string[]} [edits] - Files edited and never saved, by name.
@@ -223,8 +224,24 @@ export async function reportDraftsFlushed(token, unsaved = 0, edits = []) {
   try {
     await fetch(url, { method: 'POST' });
   } catch {
-    // Nothing to recover: the host times out and quits regardless.
+    // Nothing to recover: the host gives up on a silent page and quits regardless.
   }
+}
+
+/**
+ * Tell the native host that this page is still working on its answer to the
+ * close it announced (token), so it keeps waiting for {@link reportDraftsFlushed}
+ * however long the flush takes: the host waits on a page that says so, and
+ * gives up only on one that falls silent. Sent when the announcement arrives
+ * and then at the interval the announcement asked for.
+ *
+ * A no-op without a native host. Fire-and-forget: a beat lost is covered by the
+ * next.
+ * @param {string} token - The ackToken from the close-requested event.
+ * @returns {void}
+ */
+export function reportDraftsFlushing(token) {
+  postWindowControl('drafts-flushing', `?token=${encodeURIComponent(token)}`);
 }
 
 /**

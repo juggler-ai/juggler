@@ -182,8 +182,10 @@ the ceiling, or the provider rejects the turn with its own context-overflow
 error — Juggler recovers instead of failing the turn:
 
 1. The status line shows *"Compacting"*.
-2. The oldest history is summarized into a compaction-summary item; the most
-   recent conversation stays verbatim (see [How much is kept](#how-much-is-kept)).
+2. The oldest history is folded into a *"Compacted conversation history"*
+   sub-thread whose result summarizes it: the folded items stay inside it, for
+   inspection and undo, and the model reads the summary. The most recent
+   conversation stays verbatim (see [How much is kept](#how-much-is-kept)).
    Tool calls and their results fold atomically, so a pair is never split, and
    any earlier compaction summary is carried into the new one — summaries
    never stack.
@@ -197,7 +199,7 @@ error — Juggler recovers instead of failing the turn:
 If **your newest message alone** exceeds the window, recovery cannot help and
 you get a concise terminal error — nothing is folded. Edits made while a
 summary is being built abort the fold rather than clobbering newer content.
-Summary and error items carry the operation's accounting (calls, token usage,
+The compacted sub-thread and the error item carry the operation's accounting (calls, token usage,
 duration) in their item data, so you can inspect what the recovery cost.
 
 ## The conversation spend ceiling

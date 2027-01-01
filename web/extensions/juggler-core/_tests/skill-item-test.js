@@ -565,6 +565,9 @@ export async function runTests(_ctx) {
         shown[`type name ${name}`] = String(ui?.typeName);
       }
       // An error row is the model's English error, shown as it was.
+      const cancelledRow = /** @type {any} */ (item.getStatusUI(/** @type {any} */ ({ success: false, cancelled: true })));
+      check('cancelled row', () => assert(cancelledRow?.status === 'cancelled', `a cancelled row is not drawn as cancelled: ${JSON.stringify(cancelledRow)}`));
+      shown['row cancelled'] = String(cancelledRow?.summary);
       const errorRow = /** @type {any} */ (item.getStatusUI(/** @type {any} */ ({ success: false, error: 'No skill named "9"' })));
       check('error row', () => assert(errorRow.summary === 'No skill named "9"', `error row changed: ${JSON.stringify(errorRow.summary)}`));
       shown['type name error'] = String(errorRow.typeName);

@@ -166,29 +166,11 @@ func trustAuthored(projectRoot string, prev, next map[string]ServerConfig) error
 	return addTrusted(fps...)
 }
 
-// writePrivateFile writes data to path readable by the owner only, publishing
-// it with an atomic rename so a reader never sees a partial file.
+// writePrivateFile writes data to path readable by the owner only, whole or
+// not at all (atomicio.WriteFile), creating its directory owner-only if need be.
 func writePrivateFile(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, filepath.Base(path)+"-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	defer func() { _ = os.Remove(tmpName) }() // no-op once the rename succeeds
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return atomicio.RobustRename(tmpName, path)
+	return atomicio.WriteFile(path, data, 0o600)
 }

@@ -131,13 +131,10 @@ func (s *AssetStore) Save(convID string, data []byte, mime string) (AssetRef, er
 	if _, err := os.Stat(dst); err == nil {
 		return ref, nil // already stored — content-addressed dedup
 	}
-	tmp := dst + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return ref, fmt.Errorf("write asset temp: %w", err)
-	}
-	if err := atomicio.RobustRename(tmp, dst); err != nil {
-		os.Remove(tmp)
-		return ref, fmt.Errorf("rename asset: %w", err)
+	// Two saves of one hash may race here; each writes a temp of its own and
+	// the last to publish wins, with identical bytes.
+	if err := atomicio.WriteFile(dst, data, 0o644); err != nil {
+		return ref, fmt.Errorf("write asset: %w", err)
 	}
 	return ref, nil
 }
@@ -149,7 +146,7 @@ func (s *AssetStore) Get(convID, sha string) (data []byte, mime string, err erro
 	if !ok {
 		return nil, "", os.ErrNotExist
 	}
-	data, err = os.ReadFile(p)
+	data, err = atomicio.RobustReadFile(p)
 	if err != nil {
 		return nil, "", err
 	}

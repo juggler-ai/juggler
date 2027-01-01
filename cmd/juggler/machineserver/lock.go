@@ -107,31 +107,16 @@ func (l *MachineLock) Release() error {
 }
 
 // writeInfo replaces server.json with a file only its owner can read, since it
-// carries the control-API token. It writes a fresh file (os.CreateTemp makes it
-// 0600) and renames it over the old one, so a server.json left behind with
-// wider permissions never has the token written into it, and a reader never
-// sees half a file.
+// carries the control-API token. atomicio.WriteFile writes a fresh 0600 file
+// and renames it over the old one, so a server.json left behind with wider
+// permissions never has the token written into it, and a reader never sees half
+// a file. The flock is on server.lock, never on this file.
 func (l *MachineLock) writeInfo() error {
 	data, err := json.MarshalIndent(l.info, "", "  ")
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(l.infoPath), ".server-*.json")
-	if err != nil {
-		return err
-	}
-	_, werr := tmp.Write(data)
-	cerr := tmp.Close()
-	if werr == nil {
-		werr = cerr
-	}
-	if werr == nil {
-		werr = atomicio.RobustRename(tmp.Name(), l.infoPath)
-	}
-	if werr != nil {
-		_ = os.Remove(tmp.Name())
-	}
-	return werr
+	return atomicio.WriteFile(l.infoPath, data, 0o600)
 }
 
 // lockState is what probing the machine lock found.

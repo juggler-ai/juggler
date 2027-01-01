@@ -6,7 +6,6 @@ package server
 
 import (
 	"encoding/json"
-	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -17,6 +16,7 @@ import (
 	"juggler/cmd/juggler/gitattr"
 	"juggler/cmd/juggler/msg"
 	"juggler/cmd/juggler/worker"
+	"juggler/internal/atomicio"
 )
 
 // What a conversation digest keeps, in bytes of text. A digest is part of a
@@ -150,7 +150,7 @@ func (d conversationDirectory) itemsOf(id, dir string) []worker.ConversationItem
 			return live.Document().GetItems()
 		}
 	}
-	state, err := os.ReadFile(core.ConvDocPath(dir))
+	state, err := atomicio.RobustReadFile(core.ConvDocPath(dir))
 	if err != nil {
 		return nil
 	}

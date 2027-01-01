@@ -22,30 +22,26 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
-// engineConnectTimeout bounds how long the engine-readiness gate waits for the
-// hidden engine WebView to load /engine and connect its WebSocket. Generous: a
-// cold engine connects in ~1–2s at startup; this is the ceiling a turn waits
-// before failing with engine-not-available (only ever relevant during the
-// startup window or a watchdog re-exec, since the engine otherwise stays up).
-const engineConnectTimeout = 30 * time.Second
-
 // engineStartupTimeout is how long a reloaded engine may go without connecting
 // or getting any further towards it before the server gives up on it and exits
 // (startEngineHost). Giving up is for an engine that cannot come up at all, and
-// all a longer span costs that one is the extra wait. A variable so tests can
-// shrink it.
+// all a longer span costs that one is the extra wait. The engine-readiness gate
+// gives up on an engine nothing is working on after the same span without
+// progress. A variable so tests can shrink it.
 var engineStartupTimeout = 2 * time.Minute
 
 // engineReloadAfter is how long a starting engine may go without connecting or
 // getting any further before it is reloaded, once, in case its first load has
-// wedged. The node host cannot reload in place, so for it this is where the
-// server gives up (nodeHost.Recover). A variable so tests can shrink it.
-var engineReloadAfter = engineConnectTimeout
+// wedged. Generous: a cold engine connects in ~1–2s. The node host cannot
+// reload in place, so for it this is where the server gives up
+// (nodeHost.Recover). A variable so tests can shrink it.
+var engineReloadAfter = 30 * time.Second
 
 // engineServer is what startEngineHost needs of the server.
 type engineServer interface {
 	GetAddr() string
 	WaitForEngineConnected(timeout time.Duration) bool
+	AwaitEngine(ctx context.Context, idle time.Duration) bool
 	EngineBootProgressAt() time.Time
 	SetEngineReadyGate(gate server.EngineReadyGate)
 	SetEngineRecovery(fn server.EngineRecovery)
@@ -98,7 +94,7 @@ func reloadEngineWindow(win *application.WebviewWindow, addr string) {
 // zero-value default (WebviewGpuPolicyAlways), WebKitGTK insists on the
 // hardware path and, on a broken or absent GL stack (VM software GL, no DRI,
 // headless), fails to bring the WebView up at all — the engine WebSocket never
-// connects, engineConnectTimeout elapses, and tool execution never starts.
+// connects, the startup watchdog gives up, and tool execution never starts.
 // Scoped to this window only: the visible viewer window is a separate window in
 // the juggler-app process and keeps its own (accelerated) GPU policy.
 func newEngineWindow(app *application.App, addr string) *application.WebviewWindow {
@@ -211,9 +207,11 @@ func (h *webviewHost) Stop() {}
 //
 // The gate makes a turn (or a worker-driven strategy hook) wait until the engine
 // is connected before it can emit tool requests. In steady state the engine is
-// already connected and the gate returns immediately; it only ever blocks during
-// the startup connect window or while a main-thread-watchdog re-exec is bringing
-// a fresh image back up.
+// already connected and the gate returns immediately; it only ever blocks while
+// the engine is starting or being revived. It waits on the engine's progress,
+// not the clock (server.AwaitEngine): a turn fails only once the supervisor has
+// given up on the engine, the turn is cancelled, or an engine nothing is working
+// on has gone engineStartupTimeout without getting any further in its boot.
 //
 // The engine host is the entire reason a headless server exists: it is the only
 // thing that executes tools, and its engine role is loopback-restricted, so no
@@ -282,7 +280,7 @@ func startEngineHost(host engineHost, srv engineServer, requestQuit func()) {
 			fmt.Sprintf("the hidden engine %s made no progress towards initialising for %v", host.Describe(), budget)))
 		requestQuit()
 	}()
-	srv.SetEngineReadyGate(func() bool { return srv.WaitForEngineConnected(engineConnectTimeout) })
+	srv.SetEngineReadyGate(func(ctx context.Context) bool { return srv.AwaitEngine(ctx, engineStartupTimeout) })
 
 	// Hand the server the lever for the failure its own supervisor can detect but
 	// not repair: an engine whose realm has stopped answering and which did not

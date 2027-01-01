@@ -6,14 +6,15 @@ package app
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
 	"juggler/cmd/juggler/extmanifest"
+	"juggler/cmd/juggler/gitcmd"
 	"juggler/internal/userpaths"
 	"juggler/web"
 )
@@ -359,7 +360,8 @@ func extAdd(args []string) int {
 		return 1
 	}
 
-	cmd := exec.Command("git", gitCloneArgs(url, dest)...)
+	cmd := gitcmd.Command(context.Background(), "", gitcmd.Interactive, gitCloneArgs(url, dest)...)
+	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {

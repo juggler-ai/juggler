@@ -370,7 +370,7 @@ class AskUserQuestionContextItem extends ContextItem {
   /**
    * Get status UI configuration
    * @override
-   * @param {import('../../../js/services/action-executor.js').ActionStatus|null} actionStatus - Action execution status
+   * @param {import('juggler/context-item').ActionStatus|null} actionStatus - Action execution status
    * @param {Record<string, unknown>} toolInput - Original tool input parameters
    * @param {{conversation?: import('../../../js/model/conversation.js').default, messageThread?: import('../../../js/model/message-thread.js').MessageThread, toolUseId?: string}} [context] - UI context
    * @returns {import('juggler/context-item').ResultStatusMessage|null} Status message config

@@ -781,27 +781,23 @@ class SkillContextItem extends ContextItem {
    * Status UI. With no actionStatus this is the standing skills card; with one
    * it is a `skill` load event.
    * @override
-   * @param {import('../../../js/services/action-executor.js').ActionStatus|null} [actionStatus] - Execution status
+   * @param {import('juggler/context-item').ActionStatus|null} [actionStatus] - Execution status
    * @returns {import('juggler/context-item').ResultStatusMessage|null} Status message config
    */
   getStatusUI(actionStatus) {
     if (!actionStatus) {
       return { typeName: t('Skills'), summary: t('Loadable instruction sets — listed for the assistant') };
     }
-    if (actionStatus.pending) {
-      return { typeName: t('Skill'), summary: t('Loading…'), status: /** @type {const} */ ('running') };
-    }
-    if (actionStatus.success) {
-      const r = /** @type {{name?: string, alreadyLoaded?: boolean}} */ (actionStatus.result || {});
-      const name = r.name || t('skill');
-      const summary = r.alreadyLoaded ? t('{name} (already loaded)', { name }) : name;
-      return { typeName: t('Skill'), summary, status: /** @type {const} */ ('success') };
-    }
-    if (actionStatus.error) {
-      // The model's English error, shown as it was.
-      return { typeName: t('Skill'), summary: actionStatus.error, status: /** @type {const} */ ('error') };
-    }
-    return { typeName: t('Skill'), summary: t('Skill') };
+    // A failure shows the model's English error as it was.
+    return this.buildStatusUI(actionStatus, {
+      typeName: t('Skill'),
+      pending: t('Loading…'),
+      success: () => {
+        const r = /** @type {{name?: string, alreadyLoaded?: boolean}} */ (actionStatus.result || {});
+        const name = r.name || t('skill');
+        return r.alreadyLoaded ? t('{name} (already loaded)', { name }) : name;
+      }
+    });
   }
 }
 

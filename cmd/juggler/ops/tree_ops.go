@@ -644,7 +644,7 @@ func (ops *TreeOperations) expandDirectory(params map[string]any) (any, error) {
 	// Resolve and confirm the path stays within the working directory (or an
 	// allowed root), using the same containment check as the other
 	// read/search/tree ops, unless the user named it themselves.
-	absPath, err := ops.scope.ResolveRead(path, p.UserInitiated, false)
+	absPath, err := ops.scope.ResolveUserInitiated(path, p.UserInitiated)
 	if err != nil {
 		return nil, err
 	}
@@ -718,7 +718,7 @@ func (ops *TreeOperations) directorySize(ctx context.Context, params map[string]
 	if p.Path == nil {
 		return nil, fmt.Errorf("missing or invalid 'path' parameter")
 	}
-	absPath, err := ops.scope.ResolveRead(*p.Path, p.UserInitiated, false)
+	absPath, err := ops.scope.ResolveUserInitiated(*p.Path, p.UserInitiated)
 	if err != nil {
 		return nil, err
 	}

@@ -103,6 +103,13 @@ func TestCommandModes(t *testing.T) {
 	if slices.Contains(write, "--no-optional-locks") {
 		t.Errorf("a write takes the locks it needs: %v", write)
 	}
+	interactive := Command(t.Context(), "/x", Interactive, "clone")
+	if slices.Contains(interactive.Args, "--no-optional-locks") {
+		t.Errorf("an interactive command takes the locks it needs: %v", interactive.Args)
+	}
+	if slices.Contains(interactive.Env, "GIT_TERMINAL_PROMPT=0") {
+		t.Error("an interactive command may not be kept from asking for credentials")
+	}
 }
 
 // A write's stdin reaches git and its stdout comes back whole.

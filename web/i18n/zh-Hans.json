@@ -2143,6 +2143,7 @@
   "Stopped after finding {count} repositories": "找到 {count} 个仓库后停止",
   "Stopped after searching {count} directories": "搜索 {count} 个目录后停止",
   "Stopped on conflicts. Resolve them in Changes, or abort.": "因冲突而停止。请在“更改”中解决，或中止。",
+  "Stopped on conflicts. Your changes are in the stash “{stash}”, and won't be put back when this ends: apply it yourself afterwards.": "因冲突而停止。你的更改在贮藏“{stash}”中，结束时不会被恢复：之后请自行应用它。",
   "Stopped the turn that was running.": "已停止正在运行的回合。",
   "Stopped. What would you like instead?": "已停止。你希望改用什么？",
   "Stopped. Your move…": "已停止。该你了…",

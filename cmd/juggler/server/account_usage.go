@@ -5,10 +5,9 @@
 package server
 
 import (
-	"os"
-
 	"juggler/cmd/juggler/core"
 	"juggler/cmd/juggler/worker"
+	"juggler/internal/atomicio"
 	"juggler/internal/projectpaths"
 )
 
@@ -32,7 +31,7 @@ func countConversationsUsing(wm *worker.Manager, project, providerID string) (in
 		if w := wm.Get(id); w != nil {
 			providers = w.ModelProviders()
 		} else {
-			state, err := os.ReadFile(core.ConvDocPath(dir))
+			state, err := atomicio.RobustReadFile(core.ConvDocPath(dir))
 			if err != nil {
 				continue
 			}

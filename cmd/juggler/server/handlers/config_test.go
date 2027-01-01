@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"juggler/cmd/juggler/core"
@@ -174,6 +176,46 @@ func TestLMStudioHostRoundTrip(t *testing.T) {
 	}
 }
 
+// TestUpdateConfigRawKeySaveFailureIsReported pins that a raw setting the
+// credentials store fails to write is reported to the client, as a failed API
+// key is, rather than answered with a success the settings UI would believe.
+// The config dir is a regular file, so every credentials write fails.
+func TestUpdateConfigRawKeySaveFailureIsReported(t *testing.T) {
+	blocker := filepath.Join(t.TempDir(), "not-a-dir")
+	if err := os.WriteFile(blocker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("JUGGLER_CONFIG_DIR", blocker)
+	credStore, err := core.NewCredentialsStore()
+	if err != nil {
+		t.Fatalf("NewCredentialsStore: %v", err)
+	}
+	project := t.TempDir()
+	api := NewConfigAPI(credStore, func() string { return project }, nil, nil)
+
+	for _, body := range []map[string]any{
+		{"ollama_host": "http://127.0.0.1:11434"},
+		{"auto_name_disabled": true},
+	} {
+		raw, _ := json.Marshal(body)
+		rec := httptest.NewRecorder()
+		api.HandleUpdateConfig(rec, httptest.NewRequest(http.MethodPut, "/api/config", bytes.NewReader(raw)))
+		if rec.Code != http.StatusInternalServerError {
+			t.Errorf("PUT %v with an unwritable store = %d, want 500 (body %s)", body, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+// TestHostSettingsAreTrimmed pins that a host pasted with surrounding
+// whitespace is stored trimmed, like every other text setting.
+func TestHostSettingsAreTrimmed(t *testing.T) {
+	api := newTestConfigAPI(t)
+	putConfig(t, api, map[string]any{"ollama_host": "  http://10.0.0.5:11434 \n"})
+	if got := api.credStore.GetRawKey("ollama_host"); got != "http://10.0.0.5:11434" {
+		t.Fatalf("stored ollama_host = %q, want it trimmed", got)
+	}
+}
+
 // getAutoNameConfig drives HandleGetConfig and returns the autoNameDisabled and
 // autoNameInstruction fields from the payload.
 func getAutoNameConfig(t *testing.T, api *ConfigAPI) (bool, string) {
@@ -275,8 +317,8 @@ func TestReplySuggestionsDisabledRoundTrip(t *testing.T) {
 }
 
 // TestDisabledFlagsAreIndependent pins that the three off switches sharing
-// storeDisabledFlag keep their own keys. They are now one code path, so a
-// mistyped key would silently make one switch operate another.
+// the rawSettingDisabledFlag path keep their own keys. They are one code path,
+// so a mistyped key would silently make one switch operate another.
 func TestDisabledFlagsAreIndependent(t *testing.T) {
 	api := newTestConfigAPI(t)
 

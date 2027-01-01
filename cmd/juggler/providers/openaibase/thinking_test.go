@@ -92,6 +92,14 @@ func TestOpenAIThinkingSpec(t *testing.T) {
 		{model: "gpt-5.4", noControl: true},
 		{model: "gpt-5.4-mini", noControl: true},
 		{model: "gpt-5.5", noControl: true},
+		// The "none" generations are matched by version, not by prefix: 5.10,
+		// 5.12, 5.20 and 5.60 are later generations, not gpt-5.1, 5.2 or 5.6.
+		{model: "gpt-5.2", wantLevels: []string{"none", "low", "medium", "high"}, wantDefault: "medium"},
+		{model: "gpt-5.6-sol", wantLevels: []string{"none", "low", "medium", "high"}, wantDefault: "medium"},
+		{model: "gpt-5.10", noControl: true},
+		{model: "gpt-5.12-mini", noControl: true},
+		{model: "gpt-5.20", noControl: true},
+		{model: "gpt-5.60-sol", noControl: true},
 		// A -pro model takes a narrower set than its generation (gpt-5-pro
 		// "only supports" high; gpt-5.2-pro medium, high and xhigh), so the
 		// generation's rule must not reach it: it runs at its own default.

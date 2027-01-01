@@ -273,7 +273,7 @@ func (m folderMove) repoint(s string) (string, bool) {
 // baseDir, work and pristine) — and the rest of the document is written back
 // as it was read. The first move that matches a string is the one applied.
 func repointWorkspacePaths(sessionPath string, moves ...folderMove) error {
-	data, err := os.ReadFile(sessionPath)
+	data, err := atomicio.RobustReadFile(sessionPath)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil

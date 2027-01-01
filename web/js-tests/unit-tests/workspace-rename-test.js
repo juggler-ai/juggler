@@ -273,8 +273,12 @@ export async function runTests() {
       bar.render();
       clickName(bar, 'ws_a');
 
-      assert(/** @type {HTMLInputElement} */ (field()).maxLength === 48,
-        `a label is capped where it is typed, got ${/** @type {HTMLInputElement} */ (field()).maxLength}`);
+      const input = /** @type {HTMLInputElement} */ (field());
+      input.value = 'A'.repeat(49);
+      input.setSelectionRange(49, 49);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      assert(input.value === 'A'.repeat(48),
+        `a label is capped where it is typed, got ${input.value.length} characters`);
     } finally {
       teardown();
     }

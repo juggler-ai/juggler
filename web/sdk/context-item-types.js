@@ -115,6 +115,13 @@
  */
 
 /**
+ * Execution status of a tool call, as handed to getStatusUI() and
+ * `buildStatusUI()`: `pending` while it runs, then `success` with `result`, or a
+ * failure with `error` (and `cancelled` when the call was cancelled).
+ * @typedef {import('../js/services/action-executor.js').ActionStatus} ActionStatus
+ */
+
+/**
  * Semantic status for result styling.
  * - success: Completed successfully (green)
  * - error: Failed with an error (red)

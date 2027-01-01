@@ -11,57 +11,147 @@ import (
 
 	"juggler/cmd/juggler/core"
 	"juggler/cmd/juggler/msg"
+	"juggler/cmd/juggler/providers/claudecode"
+	"juggler/cmd/juggler/providers/llamacpp"
+	"juggler/cmd/juggler/providers/lmstudio"
+	"juggler/cmd/juggler/providers/localai"
+	"juggler/cmd/juggler/providers/ollama"
 	"juggler/cmd/juggler/providers/provider"
-	"juggler/internal/jlog"
+	"juggler/cmd/juggler/providers/streamidle"
 )
 
-// Raw credentials.json keys for non-API-key settings persisted via /api/config.
-// Kept in sync with the producing packages (e.g. ollama.HostCredKey,
-// claudecode.BinaryPathCredKey) — the frontend posts these literal names.
+// Raw credentials.json keys for settings that no provider package owns. The
+// server reads them (server/llm_caller.go, server/auto_name.go) through these
+// names, and the config PUT body carries them as its field names.
 const (
-	ollamaHostKey           = "ollama_host"
-	llamacppHostKey         = "llamacpp_host"
-	localaiHostKey          = "localai_host"
-	lmstudioHostKey         = "lmstudio_host"
-	claudecodeBinaryPathKey = "claudecode_binary_path"
-	streamIdleTimeoutKey    = "stream_idle_timeout" // mirrors streamidle.CredKey
-	// spendLimitTokensKey stores the conversation spend ceiling in cumulative
-	// NEW input tokens — cache reads excluded, as the counter meters them
-	// (worker/spend.go) — as a string. Absent/unparseable ⇒ the shipped default
-	// (worker.DefaultSpendCeilingTokens); "0" ⇒ no ceiling. Read live by the
-	// resolver in server/llm_caller.go, which this key mirrors.
-	spendLimitTokensKey = "spend_limit_tokens"
-	// runBudgetTokensKey stores the per-run budget of a delegated child in
+	// SpendLimitTokensCredKey stores the conversation spend ceiling in
+	// cumulative NEW input tokens — cache reads excluded, as the counter meters
+	// them (worker/spend.go) — as a string. Absent/unparseable ⇒ the shipped
+	// default (worker.DefaultSpendCeilingTokens); "0" ⇒ no ceiling. Read live by
+	// the resolver in server/llm_caller.go.
+	SpendLimitTokensCredKey = "spend_limit_tokens"
+	// RunBudgetTokensCredKey stores the per-run budget of a delegated child in
 	// weighted input tokens (worker/run_budget.go), as a string, under the same
 	// rules: absent/unparseable ⇒ worker.DefaultRunBudgetTokens, "0" ⇒ no
-	// budget. Mirrored by the resolver in server/llm_caller.go.
-	runBudgetTokensKey = "run_budget_tokens"
-	// autoCompactDisabledKey stores the disabled state of automatic compaction,
-	// so an absent/empty value means enabled (the default). "1" means disabled.
-	// Mirrored by createAutoCompactGate in server/llm_caller.go.
-	autoCompactDisabledKey = "auto_compact_disabled"
-	// compactKeepRecentPercentKey stores the share of the conversation a fold
-	// keeps verbatim, as a whole-percent string. Absent/unparseable ⇒
-	// worker.DefaultCompactKeepRecentPercent. Mirrored by the resolver in
+	// budget. Read live by the resolver in server/llm_caller.go.
+	RunBudgetTokensCredKey = "run_budget_tokens"
+	// AutoCompactDisabledCredKey stores the disabled state of automatic
+	// compaction, so an absent/empty value means enabled (the default). "1"
+	// means disabled. Read by createAutoCompactGate in server/llm_caller.go.
+	AutoCompactDisabledCredKey = "auto_compact_disabled"
+	// CompactKeepRecentPercentCredKey stores the share of the conversation a
+	// fold keeps verbatim, as a whole-percent string. Absent/unparseable ⇒
+	// worker.DefaultCompactKeepRecentPercent. Read by the resolver in
 	// server/llm_caller.go.
-	compactKeepRecentPercentKey = "compact_keep_recent_percent"
-	// autoNameDisabledKey stores the disabled state of tab auto-naming, so an
-	// absent/empty value means enabled (the default). "1" means disabled. Read
-	// live by server/auto_name.go's autoNamer (gates the LLM namer) and mirrored
-	// on the client by services/auto-name-setting.js (gates the new-tab rename
-	// prompt vs. focusing the composer).
-	autoNameDisabledKey = "auto_name_disabled"
-	// autoNameInstructionKey stores an optional custom title instruction for the
-	// tab auto-namer, replacing the built-in autoNameTitleInstruction. Empty ⇒ the
-	// built-in one applies. The fixed data guard is appended server-side either way.
-	autoNameInstructionKey = "auto_name_instruction"
-	// replySuggestionsDisabledKey stores the disabled state of reply suggestions,
-	// so an absent/empty value means enabled (the default). "1" means disabled.
-	// Read only on the client, by services/reply-suggestions-setting.js — the
-	// suggestions are generated in the browser through /api/llm/complete, so the
-	// server never consults this key itself and only persists it.
+	CompactKeepRecentPercentCredKey = "compact_keep_recent_percent"
+	// AutoNameDisabledCredKey stores the disabled state of tab auto-naming, so
+	// an absent/empty value means enabled (the default). "1" means disabled.
+	// Read live by server/auto_name.go's autoNamer (gates the LLM namer) and
+	// mirrored on the client by services/auto-name-setting.js (gates the new-tab
+	// rename prompt vs. focusing the composer).
+	AutoNameDisabledCredKey = "auto_name_disabled"
+	// AutoNameInstructionCredKey stores an optional custom title instruction for
+	// the tab auto-namer, replacing the built-in autoNameTitleInstruction. Empty
+	// ⇒ the built-in one applies. The fixed data guard is appended server-side
+	// either way.
+	AutoNameInstructionCredKey = "auto_name_instruction"
+	// replySuggestionsDisabledKey stores the disabled state of reply
+	// suggestions, so an absent/empty value means enabled (the default). "1"
+	// means disabled. Read only on the client, by
+	// services/reply-suggestions-setting.js — the suggestions are generated in
+	// the browser through /api/llm/complete, so the server never consults this
+	// key itself and only persists it.
 	replySuggestionsDisabledKey = "reply_suggestions_disabled"
 )
+
+// rawSettingKind says how a raw setting is read from a config PUT body, stored,
+// and echoed in the config GET.
+type rawSettingKind int
+
+const (
+	// rawSettingText is a string, stored with surrounding whitespace trimmed and
+	// echoed as stored. Blank deletes the key, restoring the default.
+	rawSettingText rawSettingKind = iota
+	// rawSettingDisabledFlag is an "off switch" stored as the DISABLED state, so
+	// an absent or empty key means enabled — which is what makes every one of
+	// these settings ship on without writing anything to disk. The wire value is
+	// a bool or the string "1"/""; anything else reads as false, so a malformed
+	// body turns a feature on rather than off. Echoed as a bool.
+	rawSettingDisabledFlag
+)
+
+// rawSetting is one non-API-key setting persisted as a raw credential through
+// /api/config. The PUT body names it by its credentials.json key; the GET
+// payload by getField.
+type rawSetting struct {
+	credKey  string
+	getField string
+	kind     rawSettingKind
+}
+
+// rawSettings lists every raw setting /api/config reads and writes. Each is
+// read live by its consumer — GetRawKey re-reads the file — so a change takes
+// effect on the next turn, fold or stream without a restart:
+//   - The local-server hosts (Ollama, llama.cpp, LocalAI, LM Studio) are
+//     re-read on the provider refresh fireCredsChanged triggers, so the model
+//     list and each model's context window re-fetch from the new server.
+//   - The Claude Code binary path is read ahead of auto-detection, so a path
+//     for an obscure install location applies on the next turn. Enabling the
+//     provider is left to the settings UI's toggle.
+//   - The stream idle timeout (whole seconds) is read at each stream start;
+//     blank/invalid falls back to the provider watchdog's default.
+//   - The spend ceiling, run budget and keep-recent share are read at each
+//     turn boundary or fold; blank restores the default, "0" removes a limit.
+//   - The off switches and the custom auto-name instruction are read by their
+//     consumers on the next attempt.
+var rawSettings = []rawSetting{
+	{ollama.HostCredKey, "ollamaHost", rawSettingText},
+	{llamacpp.HostCredKey, "llamacppHost", rawSettingText},
+	{localai.HostCredKey, "localaiHost", rawSettingText},
+	{lmstudio.HostCredKey, "lmstudioHost", rawSettingText},
+	{claudecode.BinaryPathCredKey, "claudecodeBinaryPath", rawSettingText},
+	{streamidle.CredKey, "streamIdleTimeout", rawSettingText},
+	{SpendLimitTokensCredKey, "spendLimitTokens", rawSettingText},
+	{RunBudgetTokensCredKey, "runBudgetTokens", rawSettingText},
+	{AutoCompactDisabledCredKey, "autoCompactDisabled", rawSettingDisabledFlag},
+	{CompactKeepRecentPercentCredKey, "compactKeepRecentPercent", rawSettingText},
+	{AutoNameDisabledCredKey, "autoNameDisabled", rawSettingDisabledFlag},
+	{AutoNameInstructionCredKey, "autoNameInstruction", rawSettingText},
+	{replySuggestionsDisabledKey, "replySuggestionsDisabled", rawSettingDisabledFlag},
+}
+
+// storedValue returns what a PUT body's value for s stores, and false when the
+// value has a type the setting does not take (the setting is then left alone).
+func (s rawSetting) storedValue(v any) (string, bool) {
+	switch s.kind {
+	case rawSettingDisabledFlag:
+		disabled := false
+		switch t := v.(type) {
+		case bool:
+			disabled = t
+		case string:
+			disabled = strings.TrimSpace(t) == "1"
+		}
+		if disabled {
+			return "1", true
+		}
+		return "", true
+	default:
+		str, ok := v.(string)
+		if !ok {
+			return "", false
+		}
+		return strings.TrimSpace(str), true
+	}
+}
+
+// echoedValue returns the config GET's value for s, given what is stored.
+func (s rawSetting) echoedValue(stored string) any {
+	if s.kind == rawSettingDisabledFlag {
+		return stored == "1"
+	}
+	return stored
+}
 
 // ConfigAPI handles configuration-related HTTP requests. It reads the
 // project path through a provider func. onCredsChanged is invoked whenever
@@ -110,36 +200,6 @@ func (c *ConfigAPI) firePluginsChanged() {
 // projectPath returns the current project path, or "" if none.
 func (c *ConfigAPI) projectPath() string { return c.pathProvider() }
 
-// storeDisabledFlag persists one of the "off switch" raw credentials from a
-// config PUT body, if the request carried it. Each is stored as the DISABLED
-// state, so an absent or empty key means enabled — which is what makes every
-// one of these settings ship on without writing anything to disk.
-//
-// The wire value is a bool or the string "1"/""; anything else reads as false,
-// so a malformed body turns a feature on rather than off. label names the
-// setting in the failure log. A write failure is logged, never fatal: the rest
-// of the config PUT is unrelated and still worth applying.
-func (c *ConfigAPI) storeDisabledFlag(req map[string]any, key, label string) {
-	v, ok := req[key]
-	if !ok {
-		return
-	}
-	disabled := false
-	switch t := v.(type) {
-	case bool:
-		disabled = t
-	case string:
-		disabled = strings.TrimSpace(t) == "1"
-	}
-	stored := ""
-	if disabled {
-		stored = "1"
-	}
-	if err := c.credStore.SetRawKey(key, stored); err != nil {
-		jlog.Error("Failed to save %s setting: %v", label, err)
-	}
-}
-
 // HandleGetConfig returns the current configuration (without sensitive data)
 func (c *ConfigAPI) HandleGetConfig(w http.ResponseWriter, r *http.Request) {
 	// Load current config
@@ -168,20 +228,10 @@ func (c *ConfigAPI) HandleGetConfig(w http.ResponseWriter, r *http.Request) {
 			"host": cfg.Server.Host,
 			"port": cfg.Server.Port,
 		},
-		"ollamaHost":               c.credStore.GetRawKey(ollamaHostKey),
-		"llamacppHost":             c.credStore.GetRawKey(llamacppHostKey),
-		"localaiHost":              c.credStore.GetRawKey(localaiHostKey),
-		"lmstudioHost":             c.credStore.GetRawKey(lmstudioHostKey),
-		"claudecodeBinaryPath":     c.credStore.GetRawKey(claudecodeBinaryPathKey),
-		"streamIdleTimeout":        c.credStore.GetRawKey(streamIdleTimeoutKey),
-		"spendLimitTokens":         c.credStore.GetRawKey(spendLimitTokensKey),
-		"runBudgetTokens":          c.credStore.GetRawKey(runBudgetTokensKey),
-		"autoCompactDisabled":      c.credStore.GetRawKey(autoCompactDisabledKey) == "1",
-		"compactKeepRecentPercent": c.credStore.GetRawKey(compactKeepRecentPercentKey),
-		"autoNameDisabled":         c.credStore.GetRawKey(autoNameDisabledKey) == "1",
-		"autoNameInstruction":      c.credStore.GetRawKey(autoNameInstructionKey),
-		"autoNameDefaultPrompt":    c.AutoNameDefaultPrompt,
-		"replySuggestionsDisabled": c.credStore.GetRawKey(replySuggestionsDisabledKey) == "1",
+		"autoNameDefaultPrompt": c.AutoNameDefaultPrompt,
+	}
+	for _, s := range rawSettings {
+		response[s.getField] = s.echoedValue(c.credStore.GetRawKey(s.credKey))
 	}
 
 	WriteSuccess(w, r, response)
@@ -227,131 +277,20 @@ func (c *ConfigAPI) HandleUpdateConfig(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Handle Ollama daemon host override (raw credential). Triggers a provider refresh via fireCredsChanged so the model
-	// list re-fetches against the new host.
-	if hostValue, ok := req[ollamaHostKey]; ok {
-		if hostStr, ok := hostValue.(string); ok {
-			if err := c.credStore.SetRawKey(ollamaHostKey, hostStr); err != nil {
-				jlog.Error("Failed to save Ollama host: %v", err)
-			}
+	// Raw settings (rawSettings). A failed write is reported as a failed API
+	// key is: the settings UI must not show a value as saved that is not.
+	for _, s := range rawSettings {
+		v, ok := req[s.credKey]
+		if !ok {
+			continue
 		}
-	}
-
-	// Handle the local OpenAI-compatible server host override (raw credential),
-	// same shape as the Ollama one above: fireCredsChanged refreshes the
-	// provider list so the model list, and each model's context window, re-fetch
-	// against the new host. The window is probed live, from whichever endpoint
-	// the server there answers.
-	if hostValue, ok := req[llamacppHostKey]; ok {
-		if hostStr, ok := hostValue.(string); ok {
-			if err := c.credStore.SetRawKey(llamacppHostKey, hostStr); err != nil {
-				jlog.Error("Failed to save llama.cpp host: %v", err)
-			}
+		stored, ok := s.storedValue(v)
+		if !ok {
+			continue
 		}
-	}
-
-	// Handle the LocalAI host override (raw credential). Same shape again: the
-	// provider re-reads the host on the refresh fireCredsChanged triggers, so
-	// the model list and the window each model reports come from the new server.
-	if hostValue, ok := req[localaiHostKey]; ok {
-		if hostStr, ok := hostValue.(string); ok {
-			if err := c.credStore.SetRawKey(localaiHostKey, hostStr); err != nil {
-				jlog.Error("Failed to save LocalAI host: %v", err)
-			}
-		}
-	}
-
-	// Handle the LM Studio host override (raw credential), the same shape as the
-	// two above: the refresh fireCredsChanged triggers re-reads the model table,
-	// and each model's loaded window, from the new server.
-	if hostValue, ok := req[lmstudioHostKey]; ok {
-		if hostStr, ok := hostValue.(string); ok {
-			if err := c.credStore.SetRawKey(lmstudioHostKey, hostStr); err != nil {
-				jlog.Error("Failed to save LM Studio host: %v", err)
-			}
-		}
-	}
-
-	// Handle the Claude Code CLI binary-path override (raw credential). The
-	// claudecode provider reads it live, ahead of auto-detection, so a path for
-	// an obscure install location takes effect on the next turn. fireCredsChanged
-	// (below) refreshes the provider list. Enabling the provider is left to the
-	// settings UI's toggle (the frontend flips it when a path is saved).
-	if pathValue, ok := req[claudecodeBinaryPathKey]; ok {
-		if pathStr, ok := pathValue.(string); ok {
-			if err := c.credStore.SetRawKey(claudecodeBinaryPathKey, strings.TrimSpace(pathStr)); err != nil {
-				jlog.Error("Failed to save Claude Code binary path: %v", err)
-			}
-		}
-	}
-
-	// Handle the global stream idle timeout (raw credential, whole seconds). The
-	// streamidle resolver reads it live at each stream start, so a new value
-	// takes effect on the next turn without a restart. Blank/invalid clears the
-	// override (the provider watchdog falls back to its 180s default).
-	if v, ok := req[streamIdleTimeoutKey]; ok {
-		if s, ok := v.(string); ok {
-			if err := c.credStore.SetRawKey(streamIdleTimeoutKey, strings.TrimSpace(s)); err != nil {
-				jlog.Error("Failed to save stream idle timeout: %v", err)
-			}
-		}
-	}
-
-	// The conversation spend ceiling (raw credential, cumulative input tokens).
-	// The resolver reads it live at each turn boundary, so a new value takes
-	// effect on the next turn. Blank clears the override (the shipped default
-	// applies); "0" switches the ceiling off.
-	if v, ok := req[spendLimitTokensKey]; ok {
-		if str, ok := v.(string); ok {
-			if err := c.credStore.SetRawKey(spendLimitTokensKey, strings.TrimSpace(str)); err != nil {
-				jlog.Error("Failed to save spend ceiling: %v", err)
-			}
-		}
-	}
-
-	// The per-run budget of a delegated child, same shape: read live at each
-	// turn boundary, blank restores the default, "0" removes the budget.
-	if v, ok := req[runBudgetTokensKey]; ok {
-		if str, ok := v.(string); ok {
-			if err := c.credStore.SetRawKey(runBudgetTokensKey, strings.TrimSpace(str)); err != nil {
-				jlog.Error("Failed to save run budget: %v", err)
-			}
-		}
-	}
-
-	// The global auto-compaction off switch. The gate resolver reads it live
-	// (GetRawKey re-reads disk), so a toggle takes effect on the next turn
-	// without a restart.
-	c.storeDisabledFlag(req, autoCompactDisabledKey, "auto-compaction")
-
-	// How much recent conversation a fold keeps, same shape as the token limits:
-	// read live at the next fold, blank restores the default.
-	if v, ok := req[compactKeepRecentPercentKey]; ok {
-		if str, ok := v.(string); ok {
-			if err := c.credStore.SetRawKey(compactKeepRecentPercentKey, strings.TrimSpace(str)); err != nil {
-				jlog.Error("Failed to save keep-recent setting: %v", err)
-			}
-		}
-	}
-
-	// The global tab auto-naming off switch, same shape as the auto-compaction
-	// one. autoNamer reads it live, so a toggle takes effect on the next
-	// auto-name attempt without a restart.
-	c.storeDisabledFlag(req, autoNameDisabledKey, "auto-naming")
-
-	// The global reply-suggestions off switch, same shape again. Nothing
-	// server-side reads it back: the suggestions are generated in the browser,
-	// which mirrors this key in its own cache.
-	c.storeDisabledFlag(req, replySuggestionsDisabledKey, "reply suggestions")
-
-	// Handle the optional custom auto-name instruction (raw credential). Read
-	// live by autoNamer as the first-attempt system prompt; blank clears it back
-	// to the built-in prompt.
-	if v, ok := req[autoNameInstructionKey]; ok {
-		if s, ok := v.(string); ok {
-			if err := c.credStore.SetRawKey(autoNameInstructionKey, strings.TrimSpace(s)); err != nil {
-				jlog.Error("Failed to save auto-name instruction: %v", err)
-			}
+		if err := c.credStore.SetRawKey(s.credKey, stored); err != nil {
+			WriteMessageError(w, r, http.StatusInternalServerError, msg.New("Couldn't save config: {detail}", "detail", s.credKey+": "+err.Error()))
+			return
 		}
 	}
 

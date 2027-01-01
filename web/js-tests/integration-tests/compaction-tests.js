@@ -848,12 +848,12 @@ const compactionQueuedDroppedByStopTest = {
  * should be above the law.
  *
  * Asserts every item in the thread (the swept snapshots AND the appended
- * summary message) carries a non-empty itemId.
+ * summarization prompt) carries a non-empty itemId.
  * @type {import('../utilities/integration-test-runner.js').IntegrationTestDefinition}
  */
-const compactionSummaryMessageSelectableTest = {
-  name: 'compaction-summary-message-selectable',
-  description: 'The appended summary user message gets an itemId so it is selectable/deletable like any message',
+const compactionPromptMessageSelectableTest = {
+  name: 'compaction-prompt-message-selectable',
+  description: 'The appended summarization prompt gets an itemId so it is selectable/deletable like any message',
   fixture: 'unit-test-fixture',
 
   llmResponses: [
@@ -873,19 +873,19 @@ const compactionSummaryMessageSelectableTest = {
     const root = conversation.rootMessageThread.items;
     const threadItem = root.find((/** @type {any} */ it) => it.get('type') === 'thread');
     if (!threadItem) {
-      throw new Error('compaction-summary-message-selectable: no thread item at parent');
+      throw new Error('compaction-prompt-message-selectable: no thread item at parent');
     }
     const nested = threadItem.get('items');
     const items = typeof nested?.toArray === 'function' ? nested.toArray() : [];
     if (items.length === 0) {
-      throw new Error('compaction-summary-message-selectable: thread has no nested items');
+      throw new Error('compaction-prompt-message-selectable: thread has no nested items');
     }
     // EVERY item in the thread must have a non-empty itemId — none above the law.
     items.forEach((/** @type {any} */ it, /** @type {number} */ i) => {
       const id = it.get?.('itemId');
       if (!id || id === '') {
         throw new Error(
-          `compaction-summary-message-selectable: thread item [${i}] ` +
+          `compaction-prompt-message-selectable: thread item [${i}] ` +
 					`(type=${it.get?.('type')}) has no itemId — it would render with ` +
 					'message-id="" and be unselectable/undeletable'
         );
@@ -974,7 +974,7 @@ const compactionKeepsRecentTest = {
 export const tests = [
   compactionBasicTest,
   compactionKeepsRecentTest,
-  compactionSummaryMessageSelectableTest,
+  compactionPromptMessageSelectableTest,
   compactionUpToTest,
   compactionSweepsThinkingTest,
   compactionUndoRestoresConversationTest,

@@ -4,7 +4,7 @@
 
 import { fetchJson } from './http.js';
 import { apiUrl } from '../utils/api-url.js';
-import wsService from './websocket.js';
+import { whenLinkDrops } from './websocket.js';
 
 /** @type {AbortController|null} */
 let _currentController = null;
@@ -21,22 +21,6 @@ let _pathController = null;
  */
 function workspaceParam(workspaceId) {
   return workspaceId ? `&workspace=${encodeURIComponent(workspaceId)}` : '';
-}
-
-/**
- * Call `onDrop` once the link to the server is dead: at once if it is down
- * now, else when it closes. The socket's own watchdog declares a silent link
- * dead (LINK_STALL_MS, websocket.js), so this ends for a link that hangs as
- * well as one that fails.
- * @param {() => void} onDrop - Called once, when the link is dead
- * @returns {() => void} Stops watching
- */
-function whenLinkDrops(onDrop) {
-  if (!wsService.isConnected()) {
-    onDrop();
-    return () => {};
-  }
-  return wsService.on('close', () => onDrop());
 }
 
 /**

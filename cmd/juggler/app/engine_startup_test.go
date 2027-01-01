@@ -5,6 +5,7 @@
 package app
 
 import (
+	"context"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -41,6 +42,15 @@ func (f *fakeEngineServer) WaitForEngineConnected(timeout time.Duration) bool {
 	case <-f.connected:
 		return true
 	case <-time.After(timeout):
+		return false
+	}
+}
+
+func (f *fakeEngineServer) AwaitEngine(ctx context.Context, _ time.Duration) bool {
+	select {
+	case <-f.connected:
+		return true
+	case <-ctx.Done():
 		return false
 	}
 }

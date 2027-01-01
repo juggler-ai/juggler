@@ -331,7 +331,11 @@ func (s *Server) pluginWatchDirs() []pluginWatchDir {
 		if dir == "" {
 			return
 		}
-		_ = os.MkdirAll(dir, 0o755)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			// A tree that isn't there is watched as no directories at all, so
+			// nothing later added under it is noticed until a restart.
+			jlog.Error("[PluginWatcher] Couldn't create %s, so changes under it aren't watched: %v", dir, err)
+		}
 		dirs = append(dirs, pluginWatchDir{path: dir, isExtension: isExtension})
 	}
 	watch(s.extensionsAPI.UserExtensionDir(), true)

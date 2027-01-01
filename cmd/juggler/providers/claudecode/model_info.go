@@ -15,6 +15,8 @@ import (
 	"juggler/cmd/juggler/msg"
 	"juggler/cmd/juggler/providers/provider"
 	"juggler/cmd/juggler/providers/utils"
+	"juggler/internal/atomicio"
+	"juggler/internal/jlog"
 	"juggler/internal/userpaths"
 )
 
@@ -257,7 +259,7 @@ func loadModelInfoCache() map[string]provider.ModelInfo {
 	if path == "" {
 		return cache
 	}
-	data, err := os.ReadFile(path)
+	data, err := atomicio.RobustReadFile(path)
 	if err != nil {
 		return cache
 	}
@@ -295,12 +297,17 @@ func saveModelInfoCache(cache map[string]provider.ModelInfo) {
 	}
 	data, err := json.MarshalIndent(stored, "", "  ")
 	if err != nil {
+		jlog.Error("[claudecode] cannot encode model info cache: %v", err)
 		return
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		jlog.Error("[claudecode] cannot create model info cache directory: %v", err)
 		return
 	}
-	_ = os.WriteFile(path, data, 0o644)
+	// Written whole: another project's server may be reading it.
+	if err := atomicio.WriteFile(path, data, 0o644); err != nil {
+		jlog.Error("[claudecode] cannot save model info cache %s: %v", path, err)
+	}
 }
 
 // SetModelInfoChangedHook registers a callback fired whenever a model's cached

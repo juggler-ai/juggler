@@ -319,7 +319,7 @@ class McpServerRestartContextItem extends ContextItem {
 
   /**
    * @override
-   * @param {import('../../../js/services/action-executor.js').ActionStatus|null} actionStatus
+   * @param {import('juggler/context-item').ActionStatus|null} actionStatus
    * @param {Record<string, unknown>} toolInput
    * @returns {import('juggler/context-item').ResultStatusMessage|null} Status message, or null
    */

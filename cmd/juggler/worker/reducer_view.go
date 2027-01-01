@@ -7,6 +7,8 @@ package worker
 import (
 	"encoding/json"
 
+	"juggler/internal/jlog"
+
 	ycrdt "github.com/skyterra/y-crdt"
 )
 
@@ -105,14 +107,23 @@ func reducerTranscriptJSON(threadYMap *ycrdt.YMap) json.RawMessage {
 // reducerItemFromRaw converts one array entry with convert, falling back for an
 // entry stored as a plain value rather than a Y.Map exactly as
 // getItemsFromArrayLocked does. Such entries carry no nested Y types, so the
-// fallback has no transcript to copy.
+// fallback has no transcript to copy. An entry that does not decode is the
+// empty item there, so it is here too: the reducer never decides from a part of
+// an item the document's readers do not see. This runs after every event the
+// run loop handles, so the failure is logged at debug level.
 func reducerItemFromRaw(v any, convert func(*ycrdt.YMap) ConversationItem) ConversationItem {
 	if m, ok := v.(*ycrdt.YMap); ok {
 		return convert(m)
 	}
+	data, err := json.Marshal(fromYcrdt(v))
+	if err != nil {
+		jlog.Debug("[doc] a plain-value item does not encode (%v); read as empty", err)
+		return ConversationItem{}
+	}
 	var item ConversationItem
-	if data, err := json.Marshal(fromYcrdt(v)); err == nil {
-		_ = json.Unmarshal(data, &item)
+	if err := json.Unmarshal(data, &item); err != nil {
+		jlog.Debug("[doc] a plain-value item does not decode (%v); read as empty", err)
+		return ConversationItem{}
 	}
 	return item
 }

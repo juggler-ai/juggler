@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
-	"strconv"
 	"strings"
 
 	"juggler/cmd/juggler/providers/provider"
@@ -296,10 +295,13 @@ func (c *Client) unauthorizedHintText() string {
 
 // enhanceError maps a failed call onto the provider vocabulary the worker
 // classifies, adding human-oriented hints to the common cases. A typed
-// *openai.Error becomes a RateLimitedError (a 429 that is not an exhausted
-// quota) or an APIError carrying its status, its code and the server's own
-// retry verdict. Signals that non-OpenAI-compatible gateways surface only in
-// the raw message text fall back to substring checks.
+// *openai.Error becomes a RateLimitedError (a 429 whose code and type do not
+// say otherwise, such as an exhausted quota) or an APIError carrying its
+// status, its code and the server's own retry verdict. Signals that
+// non-OpenAI-compatible gateways surface only in the raw message text are
+// classified by the shared text rules (provider.ClassifyFailureText), so an
+// untyped error is judged here exactly as the worker judges it; only the hints
+// are this package's own.
 func (c *Client) enhanceError(err error) error {
 	// Already classified where it was raised: a stall, a cut-off, an in-band
 	// error event.
@@ -313,7 +315,7 @@ func (c *Client) enhanceError(err error) error {
 	}
 	var apiErr *openai.Error
 	if errors.As(err, &apiErr) {
-		if apiErr.StatusCode == http.StatusTooManyRequests && apiErr.Code != "insufficient_quota" && apiErr.Type != "insufficient_quota" {
+		if apiErr.StatusCode == http.StatusTooManyRequests && isPlainRateLimit(apiErr) {
 			return rateLimited(err, apiErr)
 		}
 		return c.apiFailure(err, apiErr)
@@ -321,19 +323,35 @@ func (c *Client) enhanceError(err error) error {
 
 	// Fallback: some providers report these signals only in the message text.
 	errMsg := err.Error()
-	switch {
-	case strings.Contains(errMsg, "401") || strings.Contains(errMsg, "Unauthorized"):
+	switch provider.ClassifyFailureText(errMsg).Kind {
+	case provider.FailureAuth:
 		return fmt.Errorf("%w (hint: %s)", err, c.unauthorizedHintText())
-	case strings.Contains(errMsg, "429") || strings.Contains(errMsg, "Too Many Requests"):
+	case provider.FailureRateLimited:
 		return rateLimited(err, nil)
-	case strings.Contains(errMsg, "insufficient_quota") || strings.Contains(errMsg, "quota") ||
-		strings.Contains(errMsg, "Insufficient balance") || strings.Contains(errMsg, "no resource package"):
-		return fmt.Errorf("%w (hint: your account may be out of credits)", err)
-	case strings.Contains(errMsg, "model") && strings.Contains(errMsg, "does not exist"):
+	case provider.FailureQuotaExhausted:
+		return fmt.Errorf("%w (hint: %s)", err, outOfCreditsHint)
+	}
+	if strings.Contains(errMsg, "model") && strings.Contains(errMsg, "does not exist") {
 		return fmt.Errorf("%w (hint: the specified model may not be available)", err)
 	}
 
 	return err
+}
+
+const outOfCreditsHint = "your account may be out of credits"
+
+// isPlainRateLimit reports whether a 429's code and type leave it a rate
+// limit, by the shared classifier's reading of each: a 429 whose code or type
+// names an exhausted quota, or anything else that waiting does not end, is not
+// one.
+func isPlainRateLimit(apiErr *openai.Error) bool {
+	for _, t := range []string{apiErr.Code, apiErr.Type} {
+		probe := &provider.APIError{Status: http.StatusTooManyRequests, Type: t}
+		if provider.ClassifyFailure(probe).Kind != provider.FailureRateLimited {
+			return false
+		}
+	}
+	return true
 }
 
 // apiFailure maps a typed SDK error onto provider.APIError. The hint a reader
@@ -349,12 +367,6 @@ func (c *Client) apiFailure(err error, apiErr *openai.Error) error {
 		errType = apiErr.Type
 	}
 	message := withProviderMessage(err.Error(), apiErr)
-	switch {
-	case apiErr.StatusCode == http.StatusUnauthorized:
-		message += " (hint: " + c.unauthorizedHintText() + ")"
-	case errType == "insufficient_quota":
-		message += " (hint: your account may be out of credits)"
-	}
 	failure := &provider.APIError{
 		Provider:   c.providerName,
 		Status:     apiErr.StatusCode,
@@ -364,6 +376,12 @@ func (c *Client) apiFailure(err error, apiErr *openai.Error) error {
 		Cause:      err,
 	}
 	failure.ShouldRetry = provider.ShouldRetryHeader(header)
+	switch {
+	case apiErr.StatusCode == http.StatusUnauthorized:
+		failure.Message += " (hint: " + c.unauthorizedHintText() + ")"
+	case provider.ClassifyFailure(failure).Kind == provider.FailureQuotaExhausted:
+		failure.Message += " (hint: " + outOfCreditsHint + ")"
+	}
 	return failure
 }
 
@@ -643,30 +661,27 @@ func NewClientFromProviderConfig(cfg provider.Config, baseURL string, quirks Qui
 	})
 }
 
-// GPTGeneration parses the generation number out of an OpenAI `gpt-<version>`
-// model id: "gpt-6-astra" → 6, "gpt-5.6-sol" → 5.6, "gpt-4o" → 4,
+// GPTGeneration parses the generation out of an OpenAI `gpt-<version>` model
+// id: "gpt-6-astra" → 6, "gpt-5.6-sol" → 5.6, "gpt-5.10" → 5.10, "gpt-4o" → 4,
 // "gpt-3.5-turbo" → 3.5. Anything that is not a gpt-<version> id — "o3",
-// "gpt-oss-120b", "chatgpt-4o-latest", a third party's slug — returns 0.
+// "gpt-oss-120b", "chatgpt-4o-latest", a third party's slug — returns nil,
+// which is earlier than every generation.
 //
 // Capability questions about OpenAI's own line are asked in generations rather
 // than by listing slugs, because the slugs are unknowable in advance: the
 // codename after the number changes every release (sol, terra, luna, astra) and
 // a list of them is a list that is out of date the day a model ships. The
 // number is the part that carries the meaning.
-func GPTGeneration(model string) float64 {
+func GPTGeneration(model string) provider.Version {
 	rest, ok := strings.CutPrefix(strings.ToLower(model), "gpt-")
 	if !ok {
-		return 0
+		return nil
 	}
 	end := 0
 	for end < len(rest) && (rest[end] == '.' || (rest[end] >= '0' && rest[end] <= '9')) {
 		end++
 	}
-	version, err := strconv.ParseFloat(strings.TrimSuffix(rest[:end], "."), 64)
-	if err != nil {
-		return 0
-	}
-	return version
+	return provider.ParseVersion(strings.TrimSuffix(rest[:end], "."))
 }
 
 // responsesAPIGeneration is the OpenAI generation from which a tool-calling
@@ -676,7 +691,7 @@ func GPTGeneration(model string) float64 {
 // look like a failure: the model answers normally and simply never calls a
 // tool. What it cannot do there is combine tools with a reasoning effort, which
 // is every turn Juggler sends.
-const responsesAPIGeneration = 5.6
+var responsesAPIGeneration = provider.Version{5, 6}
 
 // IsResponsesAPIModel returns true if the model requires the Responses API
 // instead of Chat Completions: any codex id, and any OpenAI model from
@@ -687,7 +702,7 @@ func IsResponsesAPIModel(model string) bool {
 	if strings.Contains(strings.ToLower(model), "codex") {
 		return true
 	}
-	return GPTGeneration(model) >= responsesAPIGeneration
+	return GPTGeneration(model).AtLeast(responsesAPIGeneration)
 }
 
 // usesResponsesAPI reports whether this client's calls route through the

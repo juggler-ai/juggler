@@ -20,9 +20,10 @@ func TestOpenCmdNeverGoesThroughCmd(t *testing.T) {
 	if len(cmds) != 1 {
 		t.Fatalf("want one command, got %d", len(cmds))
 	}
-	args := cmds[0].Args
-	if base := strings.ToLower(filepath.Base(cmds[0].Path)); base == "cmd.exe" || base == "cmd" {
-		t.Fatalf("open runs %s: %q", cmds[0].Path, args)
+	cmd := cmds[0].cmd
+	args := cmd.Args
+	if base := strings.ToLower(filepath.Base(cmd.Path)); base == "cmd.exe" || base == "cmd" {
+		t.Fatalf("open runs %s: %q", cmd.Path, args)
 	}
 	if args[len(args)-1] != path {
 		t.Fatalf("the path must be the last argument, whole: %q", args)

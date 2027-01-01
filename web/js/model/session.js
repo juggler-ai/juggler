@@ -17,6 +17,7 @@ import {
   DUPLICATE_IN_PROGRESS_NOTICE,
   MAX_CONVERSATION_NAME_LENGTH
 } from '../utils/constants.js';
+import { codePointLength } from '../utils/code-points.js';
 import workerManager from '../services/worker-manager.js';
 import { uiPort } from '../services/ui-port.js';
 import { markForTranslation, markUntranslated, t } from '../../sdk/lib/i18n.js';
@@ -2449,11 +2450,13 @@ class Session {
     if (!newName || newName.trim() === '') {
       throw codedError('Conversation name is empty', 'INVALID');
     }
-    // Data-level enforcement of the shared name-length cap. The rename input
-    // caps typed input via `maxlength`, but paste and programmatic callers can
-    // still overshoot — reject those here rather than letting the server
-    // silently truncate the folder name to its filesystem-safety limit.
-    if (newName.trim().length > MAX_CONVERSATION_NAME_LENGTH) {
+    // Data-level enforcement of the shared name-length cap, counted in code
+    // points as the server counts runes, so a title the auto-namer wrote at the
+    // cap is still accepted. The rename editor clips what is typed, but
+    // programmatic callers can still overshoot — reject those here rather than
+    // letting the server silently truncate the folder name to its
+    // filesystem-safety limit.
+    if (codePointLength(newName.trim()) > MAX_CONVERSATION_NAME_LENGTH) {
       throw codedError(`Conversation name exceeds ${MAX_CONVERSATION_NAME_LENGTH} characters`, 'INVALID');
     }
 

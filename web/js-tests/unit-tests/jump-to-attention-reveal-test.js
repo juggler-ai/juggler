@@ -25,6 +25,7 @@ import {
   initializeRegistries,
   createTestSession,
   createApprovalTestConversation,
+  waitFor,
   assert
 } from '../utilities/test-helpers.js';
 import {
@@ -153,6 +154,57 @@ export async function runTests() {
       `the approval must be selected in its own thread column, got ${groupedCol?.getSelectedItemId()}`);
     assert(scrolledTo.includes(groupedCol),
       'the column holding the approval must be scrolled into view');
+
+    // --- A first showing syncs its columns a task later: the reveal waits ---
+    // ⌘J switches and reveals in one go, and a tab shown for the first time has
+    // no column to aim at until its deferred sync runs. The reveal must land
+    // when the columns arrive, however long that sync takes — so frames are
+    // withheld here, as a hidden or backgrounded window withholds them, to
+    // prove it waits on the sync and not on some number of frames.
+    tab.remove();
+    const realRaf = window.requestAnimationFrame;
+    window.requestAnimationFrame = () => 0;
+    try {
+      /**
+       * @param {string[]} revealed - Collects the ids the tab is asked to reveal.
+       * @returns {any} A hidden tab on the conversation.
+       */
+      const freshTab = (revealed) => {
+        const fresh = /** @type {any} */ (document.createElement('conversation-tab'));
+        container.appendChild(fresh);
+        fresh.setConversation(conversation);
+        const realRevealItem = fresh.revealItem.bind(fresh);
+        fresh.revealItem = (/** @type {string} */ id) => { revealed.push(id); return realRevealItem(id); };
+        return fresh;
+      };
+
+      /** @type {string[]} */
+      const revealed = [];
+      const fresh = freshTab(revealed);
+      fresh.setActive();
+      assert(!fresh._columns[0], 'test setup: a first showing should defer its columns');
+      fresh.revealAttention(true);
+      await waitFor(() => fresh.shown, { description: 'the first showing to sync its columns' });
+      assert(JSON.stringify(revealed) === JSON.stringify([approvalId]),
+        `a reveal asked before the columns existed must land once they do, got ${JSON.stringify(revealed)}`);
+      fresh.remove();
+
+      // Hidden before its columns arrive: the reveal was for that showing, and
+      // a later one must not replay it.
+      /** @type {string[]} */
+      const dropped = [];
+      const left = freshTab(dropped);
+      left.setActive();
+      left.revealAttention(true);
+      left.setHidden();
+      left.setActive();
+      await waitFor(() => left.shown, { description: 'the second showing to sync its columns' });
+      assert(dropped.length === 0,
+        `a reveal the user left before it landed was replayed on a later showing: ${JSON.stringify(dropped)}`);
+      left.remove();
+    } finally {
+      window.requestAnimationFrame = realRaf;
+    }
 
     passed = 1;
   } catch (e) {

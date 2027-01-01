@@ -19,47 +19,99 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-// windowStartupTimeout bounds how long we wait for the initial window to become
-// visible before treating the launch as a failure. Generous, so a slow machine
-// or a first-run webview warm-up never trips it — this is a "the window is never
-// coming" backstop, not a performance check.
-const windowStartupTimeout = 20 * time.Second
+// A window coming up is watched by asking the main loop, one probe at a time,
+// whether it is on screen yet (pollStartup). Putting a window up is main-thread
+// work — creating the native window and showing it — so a main loop that
+// answers a probe and has still not put the window up has had a turn and spent
+// it on something else. startupIdleProbes such answers in a row, startupProbeEvery
+// apart, is what "never coming" means: about 20s on an idle loop, and longer by
+// as much as a busy or slow machine makes each answer take. Time the loop spends
+// not answering counts for nothing, because a busy loop and a wedged one look
+// the same from here and killing a slow start is the failure this avoids.
+var startupProbeEvery = 250 * time.Millisecond
+
+const (
+	startupIdleProbes = 80
+	// startupProbeQuiet is how long a probe may go unanswered before that is
+	// logged — a diagnostic only; the watch keeps waiting on the same probe.
+	startupProbeQuiet = 20 * time.Second
+)
+
+// pollStartup asks probe whether what it watches has happened, one call at a
+// time and startupProbeEvery apart, until it answers true (reporting true),
+// done reports true before a probe, or — with idleLimit above zero — idleLimit
+// answers in a row were false (reporting false). A probe is never started
+// beside one still unanswered, so a wedged main loop holds one goroutine, not
+// one per tick; a probe unanswered for startupProbeQuiet is logged, once, under
+// what.
+func pollStartup(probe func() bool, done func() bool, idleLimit int, what string) bool {
+	idle := 0
+	for !done() {
+		res := make(chan bool, 1)
+		go func() { res <- probe() }()
+		var up bool
+		select {
+		case up = <-res:
+		case <-time.After(startupProbeQuiet):
+			logf("%s: the GUI event loop has not answered for %s; still waiting", what, startupProbeQuiet)
+			up = <-res
+		}
+		if up {
+			return true
+		}
+		if idle++; idleLimit > 0 && idle >= idleLimit {
+			return false
+		}
+		time.Sleep(startupProbeEvery)
+	}
+	return false
+}
+
+// windowGone reports whether e is no longer an open window, which ends any
+// watch on it coming up.
+func (a *appState) windowGone(e *winEntry) bool {
+	gone := false
+	a.reg(func(st *regState) { gone = st.windows[e.id] != e })
+	return gone
+}
 
 // revealInitialWindowWhenReady works around Wails waiting for WebView2's first
 // navigation before showing a non-hidden Windows window. Run assigns the native
 // implementation before it creates the HWND, so calling Show immediately can
 // race it and create a second implementation. A non-zero native Size proves the
 // HWND exists; Show is safe from that point and makes startup independent of
-// WebView2 navigation timing.
-func (a *appState) revealInitialWindowWhenReady(e *winEntry) {
-	deadline := time.After(windowStartupTimeout)
-	tick := time.NewTicker(25 * time.Millisecond)
-	defer tick.Stop()
-	for {
+// WebView2 navigation timing. It polls until then, or until up closes (the
+// window was put up another way); a window that never comes is the startup
+// watchdog's to report (watchWindowStartup).
+func (a *appState) revealInitialWindowWhenReady(e *winEntry, up <-chan struct{}) {
+	isUp := func() bool {
 		select {
-		case <-deadline:
-			return
-		case <-tick.C:
-			width, height := e.win.Size()
-			if width <= 0 || height <= 0 {
-				continue
-			}
-			application.InvokeAsync(func() {
-				if a.fitWindowToScreens(e) {
-					// Persist the corrected frame rather than waiting for the user to
-					// move the window: a session poisoned by an older build otherwise
-					// strands every launch from here on, which is the loop this breaks.
-					e.triggerSave()
-				}
-				if e.win.IsVisible() {
-					return
-				}
-				logf("initial window native frame ready but hidden; showing explicitly")
-				a.showWindow(e)
-			})
-			return
+		case <-up:
+			return true
+		default:
+			return false
 		}
 	}
+	framed := func() bool {
+		width, height := e.win.Size()
+		return width > 0 && height > 0
+	}
+	if !pollStartup(framed, func() bool { return isUp() || a.windowGone(e) }, 0, "initial window frame") {
+		return
+	}
+	application.InvokeAsync(func() {
+		if a.fitWindowToScreens(e) {
+			// Persist the corrected frame rather than waiting for the user to
+			// move the window: a session poisoned by an older build otherwise
+			// strands every launch from here on, which is the loop this breaks.
+			e.triggerSave()
+		}
+		if e.win.IsVisible() {
+			return
+		}
+		logf("initial window native frame ready but hidden; showing explicitly")
+		a.showWindow(e)
+	})
 }
 
 // rescueStrandedWindow moves a window that has come up where the user can
@@ -305,67 +357,38 @@ func (jlogWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// watchWindowStartup crashes the process if the initial window never becomes
-// visible within windowStartupTimeout. It is the backstop for the failure mode
-// where the event loop stays up but the native layer presents no window and
-// reports no error — the app would otherwise linger invisibly forever. It closes
-// `up` the moment the window is confirmed visible (a normal, healthy launch),
-// which also tells run() the loop's later exit was a real one, not a silent
-// never-showed exit. Runs on its own goroutine, started before app.Run().
+// neverPutUp is the reason a window never came up gives, for
+// webviewenv.UnavailableMessage.
+func neverPutUp() string {
+	return fmt.Sprintf("the window never became visible, though the GUI event loop answered %d times in a row without putting it up", startupIdleProbes)
+}
+
+// watchWindowStartup crashes the process if the main loop keeps running without
+// ever putting the initial window up (pollStartup). It is the backstop for the
+// failure mode where the event loop stays up but the native layer presents no
+// window and reports no error — the app would otherwise linger invisibly
+// forever. A start that is merely slow keeps the loop busy, and is waited for.
+// It closes `up` the moment the window is confirmed visible (a normal, healthy
+// launch), which also tells run() the loop's later exit was a real one, not a
+// silent never-showed exit. Runs on its own goroutine, started before app.Run().
 func (a *appState) watchWindowStartup(e *winEntry, up chan struct{}) {
-	deadline := time.After(windowStartupTimeout)
-	tick := time.NewTicker(250 * time.Millisecond)
-	defer tick.Stop()
-	for {
-		select {
-		case <-deadline:
-			fatalf("%s", webviewenv.UnavailableMessage(
-				fmt.Sprintf("the window never became visible within %s", windowStartupTimeout)))
-		case <-tick.C:
-			if a.windowIsVisible(e) {
-				close(up)
-				return
-			}
-		}
+	if pollStartup(func() bool { return windowPresented(e.win) }, func() bool { return false }, startupIdleProbes, "initial window") {
+		close(up)
+		return
 	}
+	fatalf("%s", webviewenv.UnavailableMessage(neverPutUp()))
 }
 
-// warnIfWindowNeverVisible polls a newly-opened non-initial window (Session ▸ New
-// Window, or a second-instance hand-off) and logs loudly if it never becomes
-// visible within windowStartupTimeout. Unlike the initial-window watchdog it does
-// not crash the process — other windows may be healthy — but it makes a window
-// that silently fails to appear diagnosable instead of invisible. Runs on its own
-// goroutine.
+// warnIfWindowNeverVisible watches a newly-opened non-initial window (Session ▸
+// New Window, or a second-instance hand-off) as watchWindowStartup does the
+// first, and logs loudly if it never comes up. It does not crash the process —
+// other windows may be healthy — but it makes a window that silently fails to
+// appear diagnosable instead of invisible. A window closed first ends the
+// watch. Runs on its own goroutine.
 func (a *appState) warnIfWindowNeverVisible(e *winEntry, context string) {
-	deadline := time.After(windowStartupTimeout)
-	tick := time.NewTicker(250 * time.Millisecond)
-	defer tick.Stop()
-	for {
-		select {
-		case <-deadline:
-			jlog.Error("[juggler-app] window %s (%s): %s", e.id, context, webviewenv.UnavailableMessage(
-				fmt.Sprintf("the window never became visible within %s", windowStartupTimeout)))
-			return
-		case <-tick.C:
-			if a.windowIsVisible(e) {
-				return
-			}
-		}
+	presented := func() bool { return windowPresented(e.win) }
+	if pollStartup(presented, func() bool { return a.windowGone(e) }, startupIdleProbes, "window "+e.id) || a.windowGone(e) {
+		return
 	}
-}
-
-// windowIsVisible probes whether the native window is up (windowPresented)
-// without letting a stalled main loop hang the watchdog. The probe marshals onto
-// the main thread; if that loop never starts (a wedged GTK init), the call blocks
-// — so we bound it and treat a non-answer as "not visible yet" and keep polling
-// until the deadline.
-func (a *appState) windowIsVisible(e *winEntry) bool {
-	res := make(chan bool, 1)
-	go func() { res <- windowPresented(e.win) }()
-	select {
-	case v := <-res:
-		return v
-	case <-time.After(500 * time.Millisecond):
-		return false
-	}
+	jlog.Error("[juggler-app] window %s (%s): %s", e.id, context, webviewenv.UnavailableMessage(neverPutUp()))
 }

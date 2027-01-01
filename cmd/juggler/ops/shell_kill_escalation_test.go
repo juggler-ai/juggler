@@ -314,3 +314,25 @@ func TestStopBackgroundTasksDoesNotForceKillReapedPids(t *testing.T) {
 		t.Fatalf("stopped task was force-killed %d time(s) after its process had been reaped; that pid can name something else by then", n)
 	}
 }
+
+// TestStopBackgroundTasksReturnsOnceTasksAreReaped: the grace is the most the
+// stop waits for its tasks to go, not a fixed cost — quitting with a task that
+// went at the polite stop must not sit out the rest of it. The grace here is
+// longer than the package may run, so a stop that sleeps it out fails on the
+// test timeout rather than on any clock of this test's.
+func TestStopBackgroundTasksReturnsOnceTasksAreReaped(t *testing.T) {
+	requirePOSIXShell(t)
+
+	root := t.TempDir()
+	id := startLoneProcessTask(t, root, "conv-stop-prompt")
+	reaped := reapedChan(t, id)
+
+	if stopped := StopBackgroundTasks(root, "Stopped when Juggler quit", time.Hour); stopped != 1 {
+		t.Fatalf("expected to stop 1 task, stopped %d", stopped)
+	}
+	select {
+	case <-reaped:
+	default:
+		t.Fatal("the stop returned with its grace unspent and its task not yet reaped")
+	}
+}

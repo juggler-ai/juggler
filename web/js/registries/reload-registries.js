@@ -61,19 +61,6 @@ function getLiveSessions() {
 }
 
 /**
- * How long the rebuild will defer to a running turn before going ahead anyway.
- * The deferral exists to keep registry maps immutable across an observed turn,
- * which is worth a wait but never worth a deadlock: every status this waits on
- * is written by the worker, so anything that leaves one set — a crashed worker,
- * a tool that never returns — would otherwise wedge the rebuild, and with it
- * every enable/disable in the catalog, for the life of the page. It is the only
- * clock the wait arms: anything sooner would be a poll, and the document says
- * when a turn ends.
- * @type {number}
- */
-export const QUIESCENCE_TIMEOUT_MS = 30000;
-
-/**
  * Whether a conversation is running a turn we should wait for.
  *
  * A conversation parked on a tool approval is deliberately NOT busy. The worker
@@ -106,29 +93,36 @@ export function anyLocalConversationBusy() {
 }
 
 /**
- * Wait for every locally-observed turn to finish, giving up after
- * {@link QUIESCENCE_TIMEOUT_MS}. Expiry is reported, not silent: a rebuild that
- * went ahead over a turn is the explanation for anything odd that turn then
- * sees, and there is nowhere else that would say so.
+ * Wait for every locally-observed turn to finish, however long that takes.
+ *
+ * Bounded by the turns and nothing else. A rebuild over a running turn resets
+ * the registries under it, and its next tool call, looked up by name in that
+ * window, is refused as an unknown tool. A status that never clears is not
+ * something to wait out with a clock either: the worker clears it on Stop, on
+ * a panic in the turn and on the next load (activity_state.go), and until then
+ * the conversation shows as running, so the user can end it, and this wait
+ * with it, from there.
  *
  * Asked again whenever something that decides the answer may have moved: any
  * conversation's document (its processingState frame, an approval landing —
  * everything {@link isConversationBusy} reads), and each session's feed, which
  * says when a conversation joins or leaves the set. A conversation that joins
- * is watched from then on.
+ * is watched from then on. It arms no clock: anything sooner than the document
+ * would be a poll.
  * @returns {Promise<void>}
  */
 async function waitForLocalQuiescence() {
   if (!anyLocalConversationBusy()) return;
-  const quiet = await new Promise((resolve) => {
+  // A rebuild that is waiting is otherwise invisible: say why it has not landed.
+  console.info('[registries] Waiting for running turns to end before rebuilding the capability registries.');
+  await new Promise((resolve) => {
     /** @type {Array<() => void>} */
     const offs = [];
-    const finish = (/** @type {boolean} */ answer) => {
-      clearTimeout(timer);
+    const check = () => {
+      if (anyLocalConversationBusy()) return;
       for (const off of offs.splice(0)) off();
-      resolve(answer);
+      resolve(undefined);
     };
-    const check = () => { if (!anyLocalConversationBusy()) finish(true); };
     const watch = (/** @type {import('../model/conversation.js').default|undefined} */ conv) => {
       const off = conv?.onDocumentChange?.(check);
       if (off) offs.push(off);
@@ -140,14 +134,7 @@ async function waitForLocalQuiescence() {
       }));
       for (const conv of session.conversations?.values?.() || []) watch(conv);
     }
-    const timer = setTimeout(() => finish(!anyLocalConversationBusy()), QUIESCENCE_TIMEOUT_MS);
   });
-  if (!quiet) {
-    console.warn(
-      `[registries] A turn was still running after ${QUIESCENCE_TIMEOUT_MS}ms; ` +
-      'rebuilding the capability registries anyway.'
-    );
-  }
 }
 
 /**

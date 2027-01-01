@@ -818,7 +818,7 @@ func stripConvTxnInputs(convDir string) {
 // was — unreadable, unparseable or unwritable alike — and a missing file is
 // reported as the os.ErrNotExist it is.
 func StripTxnBlobInput(path string) (stripped bool, err error) {
-	data, err := os.ReadFile(path)
+	data, err := atomicio.RobustReadFile(path)
 	if err != nil {
 		return false, err
 	}
@@ -836,12 +836,7 @@ func StripTxnBlobInput(path string) (stripped bool, err error) {
 	if err != nil {
 		return false, fmt.Errorf("re-encode: %w", err)
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, out, 0o644); err != nil {
-		return false, fmt.Errorf("write: %w", err)
-	}
-	if err := atomicio.RobustRename(tmp, path); err != nil {
-		os.Remove(tmp)
+	if err := atomicio.WriteFile(path, out, 0o644); err != nil {
 		return false, fmt.Errorf("replace: %w", err)
 	}
 	return true, nil
@@ -925,18 +920,17 @@ func (fs *FileSessionStore) Save(session *Session) error {
 	return nil
 }
 
-// writeConvDoc writes the Yjs document to <convDir>/doc.yjs.
-// Uses atomic temp+rename to avoid torn writes on crash. The temp name is fixed,
-// so a conversation has one writer at a time (SessionManager.holdConvFolder).
+// writeConvDoc writes the Yjs document to <convDir>/doc.yjs, whole or not at
+// all (atomicio.WriteFile), synced before it is published. A conversation has
+// one writer at a time (SessionManager.holdConvFolder), so the temps an earlier
+// process left by dying mid-write are swept first: no live write can own one.
 func writeConvDoc(dir string, yjsData []byte) error {
 	dst := ConvDocPath(dir)
-	tmp := dst + ".tmp"
-	if err := os.WriteFile(tmp, yjsData, 0o644); err != nil {
-		return fmt.Errorf("failed to write conversation binary: %w", err)
+	if err := atomicio.RemoveTemps(dst); err != nil {
+		jlog.Info("[session] failed to sweep stale temps of %s: %v", dst, err)
 	}
-	if err := atomicio.RobustRename(tmp, dst); err != nil {
-		os.Remove(tmp)
-		return fmt.Errorf("failed to rename conversation binary: %w", err)
+	if err := atomicio.WriteFile(dst, yjsData, 0o644); err != nil {
+		return fmt.Errorf("failed to write conversation binary: %w", err)
 	}
 	return nil
 }
@@ -1437,7 +1431,7 @@ func (fs *FileSessionStore) Load() (*Session, error) {
 	fs.sweepEphemeralRuns()
 
 	globalsPath := fs.sessionGlobalsPath()
-	globalsData, readErr := os.ReadFile(globalsPath)
+	globalsData, readErr := atomicio.RobustReadFile(globalsPath)
 
 	// The conversation folders scanned above are the authoritative source of
 	// truth for which conversations exist. session.json carries only the

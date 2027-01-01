@@ -1016,7 +1016,7 @@ class PlanContextItem extends ContextItem {
    * Get status UI for action bubble rendering.
    * Called with no args by context-item-message for the persistent plan item.
    * Called with actionStatus/toolInput by tool-action-message for plan tool-actions.
-   * @param {import('../../../js/services/action-executor.js').ActionStatus|null} [actionStatus] - Action status
+   * @param {import('juggler/context-item').ActionStatus|null} [actionStatus] - Action status
    * @param {Record<string, unknown>} [toolInput] - Tool input
    * @param {{conversation?: unknown, session?: unknown, toolUseId?: string}} [_context] - Context
    * @returns {import('juggler/context-item').ResultStatusMessage|null} Status UI config

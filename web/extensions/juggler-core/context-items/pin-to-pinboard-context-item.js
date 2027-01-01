@@ -324,7 +324,7 @@ class PinToPinboardContextItem extends ContextItem {
   }
 
   /**
-   * @param {import('../../../js/services/action-executor.js').ActionStatus|null} actionStatus - Execution state.
+   * @param {import('juggler/context-item').ActionStatus|null} actionStatus - Execution state.
    * @returns {import('juggler/context-item').ResultStatusMessage} Status row.
    */
   getStatusUI(actionStatus) {

@@ -18,6 +18,8 @@
  * @module utils/inline-rename
  */
 
+import { codePointLength, sliceCodePoints } from './code-points.js';
+
 /**
  * The name a row is currently showing, made editable in place.
  *
@@ -35,9 +37,9 @@
  * @param {object} options
  * @param {string} options.value - The name as it stands. Empty is fine: the
  *   editor opens blank and anything typed is a change.
- * @param {number} options.maxLength - The longest name the field accepts. The
- *   browser stops typed input at it; paste and anything programmatic is the
- *   caller's to catch.
+ * @param {number} options.maxLength - The longest name the field accepts, in
+ *   code points (the unit the server's caps count). Typing and pasting past it
+ *   are clipped as they arrive; anything programmatic is the caller's to catch.
  * @param {(value: string) => (void | string | Promise<void | string>)} options.commit -
  *   What to do with the trimmed, changed name. Return nothing — or an empty
  *   string, which is the same thing — to close the editor; return a message to
@@ -78,8 +80,26 @@ export function openInlineRename(host, { value, maxLength, commit, onClose, acti
   const input = /** @type {HTMLInputElement} */ (block.querySelector('.inline-rename-input'));
   const errorEl = /** @type {HTMLElement} */ (block.querySelector('.inline-rename-error'));
   const actionsEl = /** @type {HTMLElement} */ (block.querySelector('.inline-rename-actions'));
-  input.maxLength = maxLength;
   input.value = original;
+
+  // The cap is enforced here rather than by the `maxlength` attribute, which
+  // counts UTF-16 units and would stop a name of emoji halfway. Like
+  // `maxlength`, it refuses the part of an insertion that does not fit: the
+  // excess is taken from just before the caret, where the insertion landed.
+  const clipToCap = () => {
+    const value = input.value;
+    const excess = codePointLength(value) - maxLength;
+    if (excess <= 0) return;
+    const caret = input.selectionStart ?? value.length;
+    const before = value.slice(0, caret);
+    const head = sliceCodePoints(before, Math.max(0, codePointLength(before) - excess));
+    input.value = sliceCodePoints(head + value.slice(caret), maxLength);
+    input.setSelectionRange(head.length, head.length);
+  };
+  input.addEventListener('input', (e) => {
+    if (!(/** @type {InputEvent} */ (e).isComposing)) clipToCap();
+  });
+  input.addEventListener('compositionend', clipToCap);
 
   // Stop presses inside the editor from reaching the row underneath, which
   // would take a click for "rename this" all over again and a drag for a

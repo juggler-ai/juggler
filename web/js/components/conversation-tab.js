@@ -238,6 +238,20 @@ class ConversationTab extends JugglerElement {
      */
     this.pendingFocusReasserts = 0;
 
+    /**
+     * A reveal asked before this showing had columns ({@link revealAttention}),
+     * run when they arrive; null when none waits.
+     * @type {{selectApproval: boolean}|null} @private
+     */
+    this._pendingReveal = null;
+
+    /**
+     * Ends Rule 20's watch for stranded focus ({@link _watchStrandedInputFocus});
+     * null while none is open.
+     * @type {(() => void)|null} @private
+     */
+    this._endStrandedFocusWatch = null;
+
     /** @type {ColumnBuilder} @private - Builds the columns, and remembers what it last rendered into each */
     this._builder = new ColumnBuilder();
 
@@ -276,6 +290,8 @@ class ConversationTab extends JugglerElement {
     // Re-assignable (setConversation disposes and re-subscribes mid-life), so
     // they stay fields rather than addCleanup registrations.
     this._dropSubscriptions();
+    this._pendingReveal = null;
+    this._endStrandedFocusWatch?.();
   }
 
   /**
@@ -809,6 +825,16 @@ class ConversationTab extends JugglerElement {
   }
 
   /**
+   * Give the keyboard to the message box of the column the user is working in,
+   * for a caller outside the tab (the conversation bar entering a tab). A no-op
+   * until the tab's columns exist: wait for {@link whenTabShown} first.
+   * @returns {void}
+   */
+  focusComposer() {
+    this._focusInput();
+  }
+
+  /**
    * Re-assert keyboard focus on the input column `target` across a short window.
    *
    * A column built during a rebuild isn't focusable in the same synchronous
@@ -890,54 +916,73 @@ class ConversationTab extends JugglerElement {
    * the hand-back would silently never happen (the same reason
    * {@link _reassertInputFocus} avoids it).
    *
-   * One tick is not enough to land it, for the same reason a rebuild needs
+   * One attempt is not enough to land it, for the same reason a rebuild needs
    * {@link _reassertInputFocus}: the answer's re-render can bounce focus back to
    * <body> a beat after we place it, and while that rebuild is in flight the
    * column may have no composer-box at all — so a lone attempt either gets
    * undone or silently no-ops against a textarea that does not exist yet. Both
-   * strand the keyboard for the rest of the turn, so the hand-back is retried
-   * across a short window instead.
+   * strand the keyboard for the rest of the turn, so the hand-back watches for
+   * them instead ({@link _watchStrandedInputFocus}). The deferral also puts the
+   * watch after the answering event, so a keystroke that answered is not read
+   * as the user moving on.
    * @private
    */
   _onRestoreInputFocus() {
-    // ~240ms of ticks: long enough to outlast the answer's re-render even on a
-    // loaded machine, short enough that it cannot fight a later deliberate
-    // focus change (and it stops the moment anything else claims the keyboard).
-    setTimeout(() => this._reclaimStrandedInputFocus(8), 0);
+    setTimeout(() => this._watchStrandedInputFocus(), 0);
   }
 
   /**
-   * Rule 20's retry window: reclaim focus for the message box while it is
-   * stranded, until something with a better claim takes it.
+   * Rule 20's watch: reclaim focus for the message box whenever it is stranded,
+   * until the user acts or something with a better claim takes the keyboard.
    *
    * Reclaims STRANDED focus only. Focus on <body> is the signature of the
    * removed widget having dropped it with nothing else wanting it; anything
    * else holding the keyboard outranks us — chiefly the next pending approval,
    * which Rule 16 auto-engages when answering this one hands selection on — so
-   * seeing focus somewhere real ends the window rather than skipping one tick.
+   * seeing focus somewhere real ends the watch.
    *
-   * Keeps watching while focus sits in the input column, because placing it
-   * there is not the end of the story: a later re-render can still bounce it to
-   * <body> inside this window, which is the case a single attempt misses.
-   *
-   * Declined while the tab is hidden, during keyboard navigation (the user is
-   * driving the item list, not composing), or while an overlay owns the
-   * keyboard. Every condition is judged per tick, so a state change mid-window
-   * ends it.
-   * @param {number} attempts - Remaining retry ticks.
+   * It is judged on the events that can strand focus or supply its target,
+   * not on a clock: a change to the tab's DOM (the answer's re-render removing
+   * the focused box, or building the box to focus) and focus leaving the tab.
+   * However long that re-render takes, it is caught. What bounds the watch is
+   * the user: their next pointerdown or keydown ends it, so it never fights a
+   * deliberate focus change — by then focus is where they put it. Hiding or
+   * removing the tab ends it too, as do keyboard navigation (the user is
+   * driving the item list, not composing) and an overlay owning the keyboard.
    * @private
    */
-  _reclaimStrandedInputFocus(attempts) {
-    if (attempts <= 0) return;
-    if (this._isHidden || this._isKeyboardNavigating) return;
-    if (keyShortcutManager.suppressedByOverlay()) return;
-    const active = document.activeElement;
-    if (!active || active === document.body) {
-      this._focusInput();
-    } else if (!this._inputColumn()?.contains(active)) {
-      return;
-    }
-    setTimeout(() => this._reclaimStrandedInputFocus(attempts - 1), 30);
+  _watchStrandedInputFocus() {
+    this._endStrandedFocusWatch?.();
+    const controller = new AbortController();
+    const end = () => {
+      observer.disconnect();
+      controller.abort();
+      if (this._endStrandedFocusWatch === end) this._endStrandedFocusWatch = null;
+    };
+    const judge = () => {
+      if (controller.signal.aborted) return;
+      if (!this.isConnected || this._isHidden || this._isKeyboardNavigating
+          || keyShortcutManager.suppressedByOverlay()) {
+        end();
+        return;
+      }
+      const active = document.activeElement;
+      if (!active || active === document.body) {
+        this._focusInput();
+      } else if (!this._inputColumn()?.contains(active)) {
+        end();
+      }
+    };
+    const observer = new MutationObserver(judge);
+    this._endStrandedFocusWatch = end;
+    observer.observe(this, { childList: true, subtree: true });
+    const { signal } = controller;
+    // Judged once focus has settled: during focusout, activeElement is not yet
+    // where focus is going.
+    this.addEventListener('focusout', () => queueMicrotask(judge), { signal });
+    document.addEventListener('pointerdown', end, { capture: true, signal });
+    document.addEventListener('keydown', end, { capture: true, signal });
+    judge();
   }
 
   /** Mark this tab as active (visible). */
@@ -1009,6 +1054,9 @@ class ConversationTab extends JugglerElement {
    */
   _announceShown() {
     this.shown = true;
+    const reveal = this._pendingReveal;
+    this._pendingReveal = null;
+    if (reveal) this._revealAttentionNow(reveal.selectApproval);
     this.dispatchEvent(new CustomEvent(CONVERSATION_TAB_SHOWN, {
       bubbles: true,
       detail: { conversationId: this._conversation?.id ?? null },
@@ -1052,21 +1100,32 @@ class ConversationTab extends JugglerElement {
    * press Enter without clicking first. Otherwise the root column becomes active,
    * is brought into view, and scrolls to the end of the thread.
    *
-   * First activation of a hidden tab defers its render, so retry across frames
-   * until the columns exist.
+   * First activation of a hidden tab syncs its columns a task later, and that
+   * sync can take as long as the transcript needs. Asked before the columns
+   * exist, the reveal waits for that sync — {@link _announceShown} runs it — and
+   * is dropped if the tab is hidden or removed first ({@link setHidden},
+   * disconnectedCallback), since it was asked of that showing.
    * @param {boolean} selectApproval - Prefer the first pending approval over scroll.
-   * @param {number} [_attempt] - Internal retry counter.
    * @returns {void}
    */
-  revealAttention(selectApproval, _attempt = 0) {
+  revealAttention(selectApproval) {
     if (!this.classList.contains('is-active')) return;
-    const root = this._columns[0];
-    if (!root) {
-      if (_attempt < 30 && typeof requestAnimationFrame === 'function') {
-        requestAnimationFrame(() => this.revealAttention(selectApproval, _attempt + 1));
-      }
+    if (!this._columns[0]) {
+      this._pendingReveal = { selectApproval };
       return;
     }
+    this._pendingReveal = null;
+    this._revealAttentionNow(selectApproval);
+  }
+
+  /**
+   * {@link revealAttention}'s reveal, against columns that exist.
+   * @param {boolean} selectApproval - Prefer the first pending approval over scroll.
+   * @private
+   */
+  _revealAttentionNow(selectApproval) {
+    const root = this._columns[0];
+    if (!root) return;
     const approvalId = selectApproval && this._conversation
       ? findFirstPendingApprovalId([...this._conversation.rootItems])
       : null;
@@ -1175,6 +1234,8 @@ class ConversationTab extends JugglerElement {
     this.classList.add('hidden');
     this._isHidden = true;
     this.shown = false;
+    this._pendingReveal = null;
+    this._endStrandedFocusWatch?.();
     // Whatever this tab last announced is no longer what anyone is reading, so
     // its next activation must announce again even if the thread is the same.
     this._announcedThreadItemId = undefined;

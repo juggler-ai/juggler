@@ -1313,7 +1313,7 @@ func threadArrayHasRunTurns(arr *ycrdt.YArray) bool {
 		}
 		switch t := yMapString(m, keyType); t {
 		case ItemTypeAssistant, ItemTypeThinking, ItemTypeProviderState, ItemTypeToolAction,
-			ItemTypeMetaToolResult, ItemTypeThread, ItemTypeCompactionSummary:
+			ItemTypeMetaToolResult, ItemTypeThread:
 			return true
 		}
 	}

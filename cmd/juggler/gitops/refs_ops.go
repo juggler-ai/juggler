@@ -184,6 +184,13 @@ func conflictsError() *ConflictsError {
 	return &ConflictsError{Err: msg.NewError("Stopped on conflicts. Resolve them in Changes, or abort.")}
 }
 
+// unrecordedConflictsError is conflictsError for a write whose changes were
+// set aside in the stash with message aside, a stash that could not be noted,
+// so ending the operation won't put them back.
+func unrecordedConflictsError(aside string) *ConflictsError {
+	return &ConflictsError{Err: msg.NewError("Stopped on conflicts. Your changes are in the stash “{stash}”, and won't be put back when this ends: apply it yourself afterwards.", "stash", aside)}
+}
+
 func branchCreate(r *runner, op Op) (Result, error) {
 	if err := r.branchName(op.Name); err != nil {
 		return Result{}, err
@@ -438,8 +445,8 @@ func (r *runner) intoCurrentEnv(op Op, aside string, refuse func(error) error, e
 			}
 		}
 		if r.stopped() {
-			if stash != "" {
-				r.recordSetAside(stash)
+			if stash != "" && r.recordSetAside(stash) != nil {
+				return Result{Stash: stash}, unrecordedConflictsError(aside)
 			}
 			return Result{Stash: stash}, conflictsError()
 		}

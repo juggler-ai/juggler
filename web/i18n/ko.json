@@ -2143,6 +2143,7 @@
   "Stopped after finding {count} repositories": "저장소 {count}개를 찾은 후 중지됨",
   "Stopped after searching {count} directories": "디렉터리 {count}개를 검색한 후 중지됨",
   "Stopped on conflicts. Resolve them in Changes, or abort.": "충돌로 중지되었습니다. 변경 사항에서 해결하거나 중단하세요.",
+  "Stopped on conflicts. Your changes are in the stash “{stash}”, and won't be put back when this ends: apply it yourself afterwards.": "충돌로 중지되었습니다. 변경 사항은 stash “{stash}”에 있으며, 작업이 끝나도 되돌려지지 않습니다. 나중에 직접 적용하세요.",
   "Stopped the turn that was running.": "실행 중이던 턴을 중지했습니다.",
   "Stopped. What would you like instead?": "중지했습니다. 대신 무엇을 할까요?",
   "Stopped. Your move…": "중지했습니다. 이제 당신 차례입니다…",

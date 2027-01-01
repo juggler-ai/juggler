@@ -30,10 +30,12 @@ export const MAX_MESSAGE_HISTORY = 100;
 export const DRAFT_SAVE_DEBOUNCE_MS = 750;
 
 /**
- * How long the close/quit handshake waits for one conversation's worker to
- * confirm a rescued draft reached disk (milliseconds). Deliberately short: the
- * native host is blocked on our reply and would rather quit with a draft in
- * flight than hang on a wedged worker.
+ * How long a conversation's worker may say nothing while the close/quit
+ * handshake waits for it to confirm a rescued draft reached disk
+ * (milliseconds). The native host waits on this page for as long as the page
+ * says it is working, so this is the one bound on that wait: a worker silent
+ * this long is answered for as unsaved, and the host asks the user before the
+ * window goes. Short, because the user is waiting on a quit.
  */
 export const CLOSE_FLUSH_ACK_TIMEOUT_MS = 2500;
 
@@ -73,24 +75,27 @@ export const YJS_SYNC_BATCH_MAX_MS = 250;
 // ===== Conversation naming =====
 
 /**
- * Maximum length (in characters) of a conversation / tab name. Enforced at the
- * UI level (the inline-rename input's `maxlength`), the data level
+ * Maximum length of a conversation / tab name, in code points (Go's runes —
+ * never `String.length`, which counts an emoji as two). Enforced at the UI
+ * level (the inline-rename editor's clip), the data level
  * (`Session.renameConversation`), and for machine-derived names
  * (`uniqueSuffixedName`, which clips the base so "(copy)" / "(continued)"
- * fits), so it is the single source of truth for the limit. Kept just under the
- * server's filesystem-safety cap of 50 runes (`core.SanitizedNameMaxRunes`) so
- * a name we accept is never silently truncated when the folder is written to
- * disk.
+ * fits), so it is the single source of truth for the limit in the browser.
+ * Equal to the server auto-namer's title cap (`autoNameMaxLen`), so a title it
+ * writes is one the rename accepts; `TestAutoNameMaxLenMatchesJS` reads this
+ * line and fails if they drift. Kept just under the server's filesystem-safety
+ * cap of 50 runes (`core.SanitizedNameMaxRunes`) so a name we accept is never
+ * silently truncated when the folder is written to disk.
  */
 export const MAX_CONVERSATION_NAME_LENGTH = 48;
 
 // ===== Workspace naming =====
 
 /**
- * Maximum length (in characters) of a workspace's label — the name its box
- * carries in the tab strip. Enforced where the name is typed (the inline-rename
- * input's `maxlength`); the server's own limit (`core.MaxWorkspaceLabelLen`, 256)
- * is the backstop for anything that arrives another way.
+ * Maximum length of a workspace's label — the name its box carries in the tab
+ * strip — in code points. Enforced where the name is typed (the inline-rename
+ * editor's clip); the server's own limit (`core.MaxWorkspaceLabelLen`, 256
+ * runes) is the backstop for anything that arrives another way.
  *
  * The same figure as a conversation's for the same reason: the two are read one
  * above the other in a column a few hundred pixels wide, where a name longer

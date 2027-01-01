@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -169,47 +170,75 @@ func TestModelsUseResponsesAPI(t *testing.T) {
 // strength of its generation alone. Getting this wrong is not a graceful
 // degradation: the model is reachable and answers, it just cannot call a tool.
 func TestResponsesAPIRoutingFollowsGeneration(t *testing.T) {
-	// A generation at or beyond the cut-off, including ids that postdate this
-	// code — a new codename, a new major, a hypothetical later one.
-	for _, model := range []string{
-		"gpt-6-astra", "GPT-6-Astra", "gpt-6", "gpt-6.1-mini", "gpt-7", "gpt-5.6",
-		"gpt-5.7-newcodename", "codex-max", "gpt-5.3-codex",
-	} {
-		if !IsResponsesAPIModel(model) {
-			t.Errorf("IsResponsesAPIModel(%q) = false, want true — a gen-5.6-or-later id must route to Responses", model)
-		}
+	cases := map[string]bool{
+		// A generation at or beyond the cut-off, including ids that postdate
+		// this code — a new codename, a new major, a hypothetical later one.
+		// Versions compare part by part: 5.10 is later than 5.6, not 5.1.
+		"gpt-6-astra":         true,
+		"GPT-6-Astra":         true,
+		"gpt-6":               true,
+		"gpt-6.1-mini":        true,
+		"gpt-7":               true,
+		"gpt-5.6":             true,
+		"gpt-5.6-mini":        true,
+		"gpt-5.7-newcodename": true,
+		"gpt-5.10":            true,
+		"gpt-5.10-mini":       true,
+		"gpt-5.12-sol":        true,
+		// Any codex id, whatever its generation.
+		"codex-max":     true,
+		"gpt-5.3-codex": true,
+		"gpt-5.2-codex": true,
+		// Below the cut-off, and ids that carry no GPT generation at all: still
+		// Chat Completions.
+		"gpt-5.5":           false,
+		"gpt-5.1":           false,
+		"gpt-5":             false,
+		"gpt-4.1":           false,
+		"gpt-4.10":          false,
+		"gpt-4o":            false,
+		"gpt-4-turbo":       false,
+		"gpt-3.5-turbo":     false,
+		"o3":                false,
+		"gpt-oss-120b":      false,
+		"chatgpt-4o-latest": false,
+		"claude-sonnet-5":   false,
+		"":                  false,
 	}
-	// Below the cut-off, and ids that carry no GPT generation at all: unchanged,
-	// still Chat Completions.
-	for _, model := range []string{"gpt-5.5", "gpt-5", "gpt-4o", "gpt-4-turbo", "gpt-3.5-turbo", "o3", "gpt-oss-120b", ""} {
-		if IsResponsesAPIModel(model) {
-			t.Errorf("IsResponsesAPIModel(%q) = true, want false — routing must not sweep in older or non-GPT ids", model)
+	for model, want := range cases {
+		if got := IsResponsesAPIModel(model); got != want {
+			t.Errorf("IsResponsesAPIModel(%q) = %v, want %v — gen-5.6-or-later and codex ids route to Responses, nothing else", model, got, want)
 		}
 	}
 }
 
 // TestGPTGeneration pins the parser both routing and vision detection depend on.
 func TestGPTGeneration(t *testing.T) {
-	cases := map[string]float64{
-		"gpt-6-astra":   6,
-		"gpt-6":         6,
-		"gpt-5.6-sol":   5.6,
-		"gpt-5.6":       5.6,
-		"gpt-5":         5,
-		"gpt-4o":        4,
-		"gpt-4o-mini":   4,
-		"gpt-4.1":       4.1,
-		"gpt-3.5-turbo": 3.5,
+	cases := map[string]provider.Version{
+		"gpt-6-astra":   {6},
+		"gpt-6":         {6},
+		"gpt-5.6-sol":   {5, 6},
+		"gpt-5.6":       {5, 6},
+		"gpt-5.6-mini":  {5, 6},
+		"gpt-5.10":      {5, 10},
+		"gpt-5.5":       {5, 5},
+		"gpt-5":         {5},
+		"gpt-5.2-codex": {5, 2},
+		"gpt-4o":        {4},
+		"gpt-4o-mini":   {4},
+		"gpt-4.1":       {4, 1},
+		"gpt-3.5-turbo": {3, 5},
 		// Not a gpt-<version> id: no generation, and no accidental match on a
 		// digit that lives somewhere else in the slug.
-		"gpt-oss-120b":     0,
-		"chatgpt-4o-later": 0,
-		"o3":               0,
-		"codex-max":        0,
-		"":                 0,
+		"gpt-oss-120b":     nil,
+		"chatgpt-4o-later": nil,
+		"o3":               nil,
+		"codex-max":        nil,
+		"claude-sonnet-5":  nil,
+		"":                 nil,
 	}
 	for model, want := range cases {
-		if got := GPTGeneration(model); got != want {
+		if got := GPTGeneration(model); !slices.Equal(got, want) {
 			t.Errorf("GPTGeneration(%q) = %v, want %v", model, got, want)
 		}
 	}

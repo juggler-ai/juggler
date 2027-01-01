@@ -5,16 +5,18 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
 	"juggler/cmd/juggler/gitcmd"
+	"juggler/cmd/juggler/gitrepo"
+	"juggler/internal/atomicio"
 	"juggler/internal/jlog"
 	"juggler/internal/projectpaths"
 )
@@ -166,15 +168,14 @@ func repairWorktrees(project, sessionPath string) {
 		jlog.Info("[relocate] not repairing worktrees in %s: %v", project, err)
 		return
 	}
-	args := []string{"-c", "worktree.useRelativePaths=true", "-C", project, "worktree", "repair"}
+	args := []string{"-c", "worktree.useRelativePaths=true", "worktree", "repair"}
 	for _, root := range worktreeRoots(sessionPath) {
 		if _, err := os.Stat(root); err == nil {
 			args = append(args, root)
 		}
 	}
-	cmd := exec.Command("git", args...)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		jlog.Error("[relocate] git worktree repair in %s failed: %v: %s", project, err, strings.TrimSpace(string(out)))
+	if _, err := gitcmd.Exec(context.Background(), gitcmd.Request{Dir: project, Args: args}); err != nil {
+		jlog.Error("[relocate] git worktree repair in %s failed: %v", project, err)
 	}
 }
 
@@ -182,7 +183,7 @@ func repairWorktrees(project, sessionPath string) {
 // closed and are linked git worktrees (isLinkedWorktree). Which provider made
 // a row is not consulted: the tree on disk says what it is.
 func worktreeRoots(sessionPath string) []string {
-	data, err := os.ReadFile(sessionPath)
+	data, err := atomicio.RobustReadFile(sessionPath)
 	if err != nil {
 		return nil
 	}
@@ -205,20 +206,10 @@ func worktreeRoots(sessionPath string) []string {
 // file naming a directory under some repository's .git/worktrees. A main
 // checkout has a .git directory, and a submodule's .git file names
 // .git/modules instead; neither is one, nor is a plain copy of a tree.
+// The link is read as written and not followed: a tree that moved with the
+// project names a directory that is no longer there, which is what the repair
+// is for.
 func isLinkedWorktree(root string) bool {
-	info, err := os.Lstat(filepath.Join(root, ".git"))
-	if err != nil || !info.Mode().IsRegular() {
-		return false
-	}
-	data, err := os.ReadFile(filepath.Join(root, ".git"))
-	if err != nil {
-		return false
-	}
-	line, _, _ := strings.Cut(string(data), "\n")
-	gitdir, ok := strings.CutPrefix(strings.TrimSpace(line), "gitdir:")
-	if !ok {
-		return false
-	}
-	parent := filepath.Base(filepath.Dir(filepath.Clean(filepath.FromSlash(strings.TrimSpace(gitdir)))))
-	return parent == "worktrees"
+	gitDir, ok := gitrepo.GitFile(root)
+	return ok && filepath.Base(filepath.Dir(filepath.Clean(gitDir))) == "worktrees"
 }

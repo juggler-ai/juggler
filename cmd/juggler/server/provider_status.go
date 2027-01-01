@@ -321,7 +321,9 @@ func (s *Server) computeProviders(ctx context.Context) []ProviderStatus {
 			// Toggle providers with auto-detection: run detection on first use
 			if authType == provider.AuthTypeToggle && pInfo.AutoDetect != nil && !credStore.HasProviderFlag(pInfo.Name) {
 				if provider.CheckAutoDetect(pInfo.Name) {
-					_ = credStore.SetProviderEnabled(pInfo.Name, true)
+					if err := credStore.SetProviderEnabled(pInfo.Name, true); err != nil {
+						jlog.Error("computeProviders: detected %s but couldn't save it as enabled: %v", pInfo.Name, err)
+					}
 				}
 			}
 

@@ -90,8 +90,16 @@ func engineTrafficProvesLiveness(generic GenericWSMessage) bool {
 // noteAlive stamps the moment the engine last proved its realm is running.
 // Called on engine registration (a fresh connection has, by definition, just run
 // the code that opened it) and on every admissible inbound engine message.
+//
+// An engine heard from after more than the liveness window of wall time may
+// have been counted silent, so waiters are woken to look again. Silence is
+// counted in served time, which never runs ahead of wall time, so an engine
+// heard from sooner was never counted silent and wakes nobody.
 func (e *engineSupervisor) noteAlive() {
-	e.heartbeatAt.Store(time.Now().UnixNano())
+	now := time.Now().UnixNano()
+	if prev := e.heartbeatAt.Swap(now); time.Duration(now-prev) > e.livenessWindow() {
+		e.signal()
+	}
 }
 
 // engineBeat is one engine-heartbeat as heard: its number, the engine's count

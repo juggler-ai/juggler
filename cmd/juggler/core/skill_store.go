@@ -255,7 +255,7 @@ func UninstallSkill(dir string) error {
 // readJSONFile decodes path into v. A missing file returns found=false with no
 // error (an unconfigured source / first run is not a failure).
 func readJSONFile(path string, v any) (found bool, err error) {
-	data, err := os.ReadFile(path)
+	data, err := atomicio.RobustReadFile(path)
 	if os.IsNotExist(err) {
 		return false, nil
 	}

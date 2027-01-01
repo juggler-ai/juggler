@@ -20,6 +20,10 @@ const RecentsCap = 10
 
 // RecentsStore manages a user-level list of recently-opened project paths,
 // stored in ~/.juggler/cache/recents.json.
+//
+// The machine server and the desktop app both write it, each from several
+// goroutines, so every read-modify-write runs under recents.lock beside it
+// (WithFileLock). Reads are unlocked: a save lands by rename.
 type RecentsStore struct {
 	filePath string
 }
@@ -88,6 +92,16 @@ func (s *RecentsStore) Touch(path string, at time.Time) error {
 	if path == "" {
 		return nil
 	}
+	return s.withLock(func() error { return s.touchLocked(path, at) })
+}
+
+// withLock runs fn holding the recents lock.
+func (s *RecentsStore) withLock(fn func() error) error {
+	return withFileLock(filepath.Join(filepath.Dir(s.filePath), "recents.lock"), "recents", fn)
+}
+
+// touchLocked is Touch for a caller holding the recents lock.
+func (s *RecentsStore) touchLocked(path string, at time.Time) error {
 	f, err := s.read()
 	if err != nil {
 		return err
@@ -118,41 +132,60 @@ func (s *RecentsStore) Touch(path string, at time.Time) error {
 // reason other than "not found" — e.g. an offline network mount or a
 // permission error — is kept, so a temporarily-unreachable project isn't
 // forgotten; only definitively-absent folders are dropped.
+//
+// The folders are checked outside the lock, since a stat of an unreachable mount
+// can stall; the lock is taken only to drop the absent ones from the list as it
+// then stands, so a path touched meanwhile is kept.
 func (s *RecentsStore) Prune() ([]string, error) {
 	f, err := s.read()
 	if err != nil {
 		return nil, err
 	}
-	out := make([]string, 0, len(f.Paths))
-	changed := false
+	gone := map[string]bool{}
 	for _, p := range f.Paths {
 		info, statErr := os.Stat(p)
 		if statErr != nil {
 			if os.IsNotExist(statErr) {
-				changed = true // folder is gone — drop it
-				continue
+				gone[p] = true // folder is gone — drop it
 			}
-			out = append(out, p) // transient error — keep it
-			continue
+			continue // otherwise a transient error — keep it
 		}
 		if !info.IsDir() {
-			changed = true // exists but is a file now — can't be a project
-			continue
+			gone[p] = true // exists but is a file now — can't be a project
 		}
-		out = append(out, p)
 	}
-	if changed {
+	if len(gone) == 0 {
+		return f.Paths, nil
+	}
+	out := make([]string, 0, len(f.Paths))
+	for _, p := range f.Paths {
+		if !gone[p] {
+			out = append(out, p)
+		}
+	}
+	err = s.withLock(func() error {
+		cur, err := s.read()
+		if err != nil {
+			return err
+		}
+		out = make([]string, 0, len(cur.Paths))
+		for _, p := range cur.Paths {
+			if !gone[p] {
+				out = append(out, p)
+			}
+		}
+		if len(out) == len(cur.Paths) {
+			return nil
+		}
 		used := map[string]time.Time{}
 		for _, p := range out {
-			if t, ok := f.Used[p]; ok {
+			if t, ok := cur.Used[p]; ok {
 				used[p] = t
 			}
 		}
-		if err := s.save(recentsFile{Paths: out, Used: used}); err != nil {
-			return out, err
-		}
-	}
-	return out, nil
+		return s.save(recentsFile{Paths: out, Used: used})
+	})
+	return out, err
 }
 
 func (s *RecentsStore) save(f recentsFile) error {

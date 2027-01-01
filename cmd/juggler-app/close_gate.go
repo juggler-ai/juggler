@@ -47,7 +47,7 @@ func (a *appState) closeReady(e *winEntry) bool {
 }
 
 // cannotAnswerFlush reports whether w's page would never answer a flush, so
-// announcing one would only spend the whole closeFlushTimeout: a window already
+// announcing one would only spend a whole closeFlushSilence: a window already
 // settled (by the gate, or by a foreign page's fallback bar), or one showing a
 // stand-in, whose static page has no drafts and no listener. Must run on the
 // registry goroutine, inside a reg op.
@@ -134,12 +134,12 @@ func (a *appState) settleClose(e *winEntry) bool {
 		return false
 	}
 	// The page is live here, which is the whole reason the gate exists. A window
-	// with nothing to rescue answers in a few milliseconds; the deadline is for
-	// one that cannot answer at all.
+	// with nothing to rescue answers in a few milliseconds, and one with drafts
+	// is waited for while it says it is working; only silence gives up on it.
 	started := time.Now()
 	fw := a.notifyWindowCloseRequested(e)
 	logf("window %s: close gate: announced the close to its page (awaiting a reply: %t)", e.id, fw != nil)
-	report := a.awaitFlush(e.id, fw, started.Add(closeFlushTimeout))
+	report := a.awaitFlush(e.id, fw)
 	logf("window %s: close gate: page settled in %s (unsaved=%d, edits=%d)", e.id, time.Since(started).Round(time.Millisecond), report.unsaved, len(report.edits))
 	if report.unsaved > 0 || len(report.edits) > 0 {
 		logf("window %s: close gate: asking about unsaved work", e.id)

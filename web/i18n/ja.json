@@ -2143,6 +2143,7 @@
   "Stopped after finding {count} repositories": "{count} 個のリポジトリを見つけた時点で停止しました",
   "Stopped after searching {count} directories": "{count} 個のディレクトリを検索した時点で停止しました",
   "Stopped on conflicts. Resolve them in Changes, or abort.": "競合で停止しました。「変更」で解決するか、中止してください。",
+  "Stopped on conflicts. Your changes are in the stash “{stash}”, and won't be put back when this ends: apply it yourself afterwards.": "競合で停止しました。変更はスタッシュ「{stash}」にあり、終了しても元に戻されません。後でご自身で適用してください。",
   "Stopped the turn that was running.": "実行中だったターンを停止しました。",
   "Stopped. What would you like instead?": "停止しました。代わりにどうしますか？",
   "Stopped. Your move…": "停止しました。あなたの番です…",

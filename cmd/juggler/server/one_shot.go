@@ -267,18 +267,19 @@ func (s *Server) runOneShot(ctx context.Context, req OneShotRequest) OneShotResu
 // of its own: either the engine connects, or the process gives up on it and
 // shuts down (the engine startup watchdog), or the caller goes.
 func (s *Server) awaitEngine(ctx context.Context) string {
-	tick := time.NewTicker(100 * time.Millisecond)
-	defer tick.Stop()
-	for !s.IsEngineConnected() {
+	for {
+		changed := s.engine.changes()
+		if s.IsEngineConnected() {
+			return ""
+		}
 		select {
 		case <-ctx.Done():
 			return "the caller stopped waiting before the engine connected"
 		case <-s.ShutdownChan():
 			return "the server shut down before the engine connected"
-		case <-tick.C:
+		case <-changed:
 		}
 	}
-	return ""
 }
 
 // generateOneShotID mints the id one request and its answer are correlated by.

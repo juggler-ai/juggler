@@ -103,8 +103,8 @@ type conversationHits struct {
 // conversationHit is one match: the item it is in, by id (an item in a
 // sub-thread too, which a reveal finds by its id alone), what kind of text it
 // matched, and the match with a little of the text either side, whitespace
-// collapsed. Kind is user, assistant, thinking, summary, thread (a
-// sub-thread's goal), tool (what a tool was asked) or result (what it
+// collapsed. Kind is user, assistant, thinking, summary (a compaction fold's
+// result), thread (a sub-thread's goal), tool (what a tool was asked) or result (what it
 // returned). Tool names the tool for those two; Thread is the goal of the
 // sub-thread the item is in, ” for the conversation's own.
 type conversationHit struct {
@@ -352,8 +352,6 @@ func searchTranscript(items []worker.ConversationItem, re *regexp.Regexp, toolOu
 			switch item.Type {
 			case worker.ItemTypeUser, worker.ItemTypeAssistant, worker.ItemTypeThinking:
 				add(item.Type, item.Content)
-			case worker.ItemTypeCompactionSummary:
-				add("summary", item.Content)
 			case worker.ItemTypeToolAction:
 				add("tool", jsonText(item.ToolInput))
 				if toolOutput {
@@ -361,6 +359,12 @@ func searchTranscript(items []worker.ConversationItem, re *regexp.Regexp, toolOu
 				}
 			case worker.ItemTypeThread:
 				add("thread", item.Goal)
+				// A compaction fold's result is its summary. A stub (FoldRef)
+				// repeats the summary of the fold it stands for, which is
+				// searched where that fold is.
+				if item.BoundedCompaction && item.FoldRef == "" {
+					add("summary", jsonText(item.Result))
+				}
 				if item.AliasOf != "" {
 					continue
 				}

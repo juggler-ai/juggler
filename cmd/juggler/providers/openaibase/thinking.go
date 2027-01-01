@@ -7,6 +7,8 @@ package openaibase
 import (
 	"slices"
 	"strings"
+
+	"juggler/cmd/juggler/providers/provider"
 )
 
 // ThinkingSpec describes a model's reasoning-effort support. Each level name IS
@@ -121,12 +123,14 @@ func OpenAIThinkingSpec(modelID string) ThinkingSpec {
 
 	// GPT-5 family. gpt-5.1/5.2/5.6 accept an explicit "none" for fully-off; the
 	// original gpt-5 line (gpt-5, gpt-5-mini, gpt-5-nano) uses "minimal" as its
-	// lowest tier instead.
+	// lowest tier instead. Generations are compared as versions, never as id
+	// prefixes: "gpt-5.10" is not gpt-5.1.
 	if strings.HasPrefix(m, "gpt-5") {
-		if strings.HasPrefix(m, "gpt-5.1") || strings.HasPrefix(m, "gpt-5.2") || strings.HasPrefix(m, "gpt-5.6") {
+		gen := GPTGeneration(m)
+		if slices.ContainsFunc(noneEffortGenerations, func(v provider.Version) bool { return gen.Compare(v) == 0 }) {
 			return EffortSpec("medium", "none", "low", "medium", "high")
 		}
-		if GPTGeneration(m) == 5 {
+		if gen.Compare(provider.Version{5}) == 0 {
 			return EffortSpec("medium", "minimal", "low", "medium", "high")
 		}
 		// Any other gpt-5.x: unclassified, so no control and no parameter. These
@@ -148,6 +152,10 @@ func OpenAIThinkingSpec(modelID string) ThinkingSpec {
 
 	return ThinkingSpec{}
 }
+
+// noneEffortGenerations are the GPT-5 generations whose documented
+// reasoning_effort set is none/low/medium/high.
+var noneEffortGenerations = []provider.Version{{5, 1}, {5, 2}, {5, 6}}
 
 // isOSeriesReasoning reports whether a (lower-cased) model id is an o-series
 // reasoning model that accepts reasoning_effort. Includes o1, o3, o3-mini and

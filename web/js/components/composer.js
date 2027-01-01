@@ -881,7 +881,11 @@ class Composer extends JugglerElement {
 
     // ArrowUp/Down: navigate history, but only when cursor is stuck at
     // the top/bottom. Let the browser move the cursor first, then check
-    // in a microtask whether it actually moved. Any modifier (Shift for
+    // in the next task whether it actually moved. No event marks that: a caret
+    // move fires no input/beforeinput, and selectionchange fires only when the
+    // caret DID move — never in the stuck case this is looking for. The
+    // browser applies the key's default action straight after this dispatch,
+    // so the next task is ordered after it, not timed against it. Any modifier (Shift for
     // selection, Alt/Ctrl/Meta for word/line jumps) means the user is
     // navigating/selecting text, so leave the keypress alone.
     if ((e.key === 'ArrowUp' || e.key === 'ArrowDown')
@@ -2030,23 +2034,15 @@ class Composer extends JugglerElement {
         this._pasteLastValue = textarea.value;
         this._pasteLastCaret = textarea.selectionStart;
         textarea.style.height = 'auto';
-        const attemptResize = (/** @type {number} */ attempts) => {
-          if (textarea.offsetHeight > 0) {
-            this.autoResize(textarea);
-          } else if (attempts < 5) {
-            requestAnimationFrame(() => attemptResize(attempts + 1));
-          }
-        };
         // Settle synchronously when the textarea is already laid out (the
         // tab-switch case) so the column's scroll-to-bottom runs against a
         // stable composer-box height instead of a still-growing one — otherwise
         // the textarea inflates a few frames later and shoves the footer
-        // below the fold. Re-assert after layout for the not-yet-sized case
-        // (and to correct any width-dependent wrap measurement).
-        attemptResize(0);
-        requestAnimationFrame(() => {
-          requestAnimationFrame(() => attemptResize(0));
-        });
+        // below the fold. A textarea not laid out yet (a hidden or still-building
+        // column) is sized when it is: its width changes on the way, and the
+        // width observer (_bindAutoResize) re-measures on every width change,
+        // which also corrects any width-dependent wrap.
+        if (textarea.offsetHeight > 0) this.autoResize(textarea);
       }
     }
 

@@ -113,9 +113,9 @@ export async function runTests() {
       /** @type {boolean[]} */
       const asked = [];
       const realReveal = tab.revealAttention.bind(tab);
-      tab.revealAttention = (/** @type {boolean} */ selectApproval, /** @type {number} */ attempt) => {
-        if (!attempt) asked.push(selectApproval);
-        return realReveal(selectApproval, attempt);
+      tab.revealAttention = (/** @type {boolean} */ selectApproval) => {
+        asked.push(selectApproval);
+        return realReveal(selectApproval);
       };
 
       await revealLinkedConversation(session, conversation.id);

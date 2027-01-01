@@ -84,6 +84,7 @@ export const INTERACTION_KIND = {
  * @typedef {import('./context-item-types.js').OutcomeSuccess} OutcomeSuccess
  * @typedef {import('./context-item-types.js').OutcomeFailure} OutcomeFailure
  * @typedef {import('./context-item-types.js').Outcome} Outcome
+ * @typedef {import('./context-item-types.js').ActionStatus} ActionStatus
  * @typedef {import('./context-item-types.js').ResultStatus} ResultStatus
  * @typedef {import('./context-item-types.js').ResultStatusMessage} ResultStatusMessage
  * @typedef {import('./context-item-types.js').StatusBranch} StatusBranch
@@ -1131,7 +1132,7 @@ class ContextItem {
    * ladder should build its result with {@link ContextItem#buildStatusUI}
    * rather than open-coding the branches.
    * [Context: viewer]
-   * @param {import('../js/services/action-executor.js').ActionStatus|null} [_actionStatus] - Full execution status
+   * @param {ActionStatus|null} [_actionStatus] - Full execution status
    * @param {Record<string, unknown>} [_toolInput] - Original tool input parameters
    * @param {{conversation?: unknown, session?: unknown, toolUseId?: string}} [_context] - Optional context
    * @returns {ResultStatusMessage|null} Status message config
@@ -1271,7 +1272,7 @@ class ContextItem {
 
   /**
    * Resolve terminal (cancelled/error) status from an action status object.
-   * @param {import('../js/services/action-executor.js').ActionStatus} actionStatus - Action status
+   * @param {ActionStatus} actionStatus - Action status
    * @param {string|HTMLElement} [failurePrefix] - Prefix for error messages; an
    *   element (a link to the file that failed) is kept as it is
    * @param {string|HTMLElement} [cancelledMessage] - Custom cancelled message
@@ -1303,7 +1304,7 @@ class ContextItem {
    * if its branch applies, so the success branch can read `actionStatus.result`
    * freely. Return a ResultStatusMessage from a branch to override its status
    * (e.g. a call that "succeeded" but reports a tool-side error).
-   * @param {import('../js/services/action-executor.js').ActionStatus|null|undefined} actionStatus - Action status
+   * @param {ActionStatus|null|undefined} actionStatus - Action status
    * @param {StatusUIConfig} config - Per-branch content, and a type label when not {@link ContextItem#getTypeLabel}
    * @returns {ResultStatusMessage|null} Status config, or null when there is no status
    */

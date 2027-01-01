@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"juggler/internal/atomicio"
 	"juggler/internal/jlog"
 )
 
@@ -75,11 +76,11 @@ func (r *Registry) saveSnapshot(t *Terminal) {
 	if err != nil {
 		return
 	}
-	if err := writeAtomic(filepath.Join(r.cfg.Dir, t.id+scrollbackExt), snap.Scrollback); err != nil {
+	if err := atomicio.WriteFile(filepath.Join(r.cfg.Dir, t.id+scrollbackExt), snap.Scrollback, 0o600); err != nil {
 		jlog.Error("[Terminal] Cannot keep terminal %s: %v", t.id, err)
 		return
 	}
-	if err := writeAtomic(filepath.Join(r.cfg.Dir, t.id+metaExt), meta); err != nil {
+	if err := atomicio.WriteFile(filepath.Join(r.cfg.Dir, t.id+metaExt), meta, 0o600); err != nil {
 		jlog.Error("[Terminal] Cannot keep terminal %s: %v", t.id, err)
 	}
 }
@@ -89,7 +90,7 @@ func (r *Registry) loadSnapshot(id string) (snapshot, bool) {
 	if r.cfg.Dir == "" {
 		return snapshot{}, false
 	}
-	meta, err := os.ReadFile(filepath.Join(r.cfg.Dir, id+metaExt))
+	meta, err := atomicio.RobustReadFile(filepath.Join(r.cfg.Dir, id+metaExt))
 	if err != nil {
 		return snapshot{}, false
 	}
@@ -98,7 +99,7 @@ func (r *Registry) loadSnapshot(id string) (snapshot, bool) {
 		jlog.Error("[Terminal] Ignoring the unreadable snapshot of %s: %v", id, err)
 		return snapshot{}, false
 	}
-	snap.Scrollback, _ = os.ReadFile(filepath.Join(r.cfg.Dir, id+scrollbackExt))
+	snap.Scrollback, _ = atomicio.RobustReadFile(filepath.Join(r.cfg.Dir, id+scrollbackExt))
 	return snap, true
 }
 
@@ -151,13 +152,4 @@ func historyOf(scrollback []byte, cols, rows int) []byte {
 		kept = append(kept, l)
 	}
 	return []byte(strings.Join(kept, "\r\n"))
-}
-
-// writeAtomic replaces path with data, so a crash mid-write leaves the old file.
-func writeAtomic(path string, data []byte) error {
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
 }

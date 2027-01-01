@@ -68,7 +68,9 @@ export const MESSAGE_TYPES = Object.freeze({
  * context item (system-prompt, memory, file-content, rule, plan, …).
  *
  * Mirrors the worker's `isConversationalItemType`
- * (cmd/juggler/worker/messages.go): keep the two in sync. Used to bound the
+ * (cmd/juggler/worker/messages.go): both are held to `conversationalItemTypes`
+ * in web/js-tests/fixtures/wire-protocol.json (unit:wire-protocol-parity,
+ * TestWireParityConversationalItemTypes). Used to bound the
  * *leading run* of starting-context items — the auto-seeded standing items
  * (agents files, project memory) that sit at the top of a conversation before
  * the first message. Both the worker's sub-thread inheritance

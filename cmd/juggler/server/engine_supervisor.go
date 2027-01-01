@@ -5,6 +5,7 @@
 package server
 
 import (
+	"context"
 	"sync/atomic"
 	"time"
 
@@ -69,11 +70,18 @@ type engineSupervisor struct {
 	// back. Installed by the app layer, which owns the window; nil elsewhere.
 	recovery atomic.Pointer[EngineRecovery]
 	// readyGate, when set, is called at the start of every LLM turn (and
-	// before a worker-driven strategy hook) to guarantee the hidden engine
+	// before a worker-driven strategy hook, through ensureReady) to guarantee the hidden engine
 	// WebView is connected before the turn can emit any tool request. Returns
-	// false if the engine did not connect in time. Nil in test mode and the
+	// false if the engine is not coming or the turn stopped waiting. Nil in test mode and the
 	// test-pool, where the engine is an always-connected iframe.
 	readyGate atomic.Pointer[EngineReadyGate]
+	// changed is closed and replaced at every change that can connect the
+	// engine or end a wait for it: an attach, a detach, a realm heard from
+	// again after the liveness window, the supervisor giving up (see changes).
+	changed atomic.Pointer[chan struct{}]
+	// gaveUp is set when the supervisor stops trying to revive the engine,
+	// and cleared by the next attach.
+	gaveUp atomic.Bool
 	// testHooks is what a test pool installs on the supervisor (see
 	// test_process_pids.go); empty in a production build.
 	testHooks engineTestHooks
@@ -95,12 +103,18 @@ func (e *engineSupervisor) attach(c *WSClient, ok bool) {
 	e.noteAlive()
 	e.silenceReported.Store(false)
 	e.noteAttached()
+	e.gaveUp.Store(false)
+	e.signal()
 }
 
 // detach forgets c as the engine connection, unless another has replaced it,
 // and reports whether it was the attached one.
 func (e *engineSupervisor) detach(c *WSClient, ok bool) bool {
-	return ok && e.conn.CompareAndSwap(c, nil)
+	if !ok || !e.conn.CompareAndSwap(c, nil) {
+		return false
+	}
+	e.signal()
+	return true
 }
 
 // connected reports whether the engine browser is connected AND its JS
@@ -128,11 +142,11 @@ func (e *engineSupervisor) setReadyGate(gate EngineReadyGate) {
 }
 
 // ensureReady runs the engine-readiness gate if one is installed, blocking
-// until the engine is connected. Returns true when the engine is ready (or no
-// gate is set, e.g. in tests).
-func (e *engineSupervisor) ensureReady() bool {
+// until the engine is connected or ctx is done. Returns true when the engine is
+// ready (or no gate is set, e.g. in tests).
+func (e *engineSupervisor) ensureReady(ctx context.Context) bool {
 	if g := e.readyGate.Load(); g != nil {
-		return (*g)()
+		return (*g)(ctx)
 	}
 	return true
 }
@@ -143,17 +157,111 @@ func (e *engineSupervisor) ensureReady() bool {
 // see engine_liveness.go for why the transport can outlive the realm.
 func (s *Server) IsEngineConnected() bool { return s.engine.connected() }
 
-// WaitForEngineConnected blocks until an engine client connects or the timeout
-// expires. Returns true if the engine connected within the timeout.
+// changes is the channel closed at the next change to the engine's state (see
+// changed). Read it before checking that state, so that a change landing
+// between the check and the wait still wakes the waiter.
+func (e *engineSupervisor) changes() <-chan struct{} {
+	for {
+		if ch := e.changed.Load(); ch != nil {
+			return *ch
+		}
+		ch := make(chan struct{})
+		e.changed.CompareAndSwap(nil, &ch)
+	}
+}
+
+// signal wakes everything waiting on a change to the engine's state.
+func (e *engineSupervisor) signal() {
+	next := make(chan struct{})
+	if prev := e.changed.Swap(&next); prev != nil {
+		close(*prev)
+	}
+}
+
+// giveUpAt is when a wait for the engine that has had nothing to go on since
+// since should stop expecting it, or zero while the supervisor is still working
+// on it: an engine attached (live, or silent and due for eviction), or one it
+// evicted and is waiting on or reloading. Those end in a connect or in the
+// supervisor giving up, both of which a waiter hears, however long a starved
+// machine makes them take. Otherwise it is idle past since or the current
+// boot's last step, whichever came later: an engine still getting further in
+// its boot is never cut off.
+func (e *engineSupervisor) giveUpAt(since time.Time, idle time.Duration) time.Time {
+	if e.conn.Load() != nil || e.evictedAt.Load() != 0 {
+		return time.Time{}
+	}
+	if step := e.bootStepAt(); step.After(since) {
+		since = step
+	}
+	return since.Add(idle)
+}
+
+// WaitForEngineConnected blocks until the engine is connected or the timeout
+// expires, and reports whether it is connected.
 func (s *Server) WaitForEngineConnected(timeout time.Duration) bool {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		if s.IsEngineConnected() {
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	for {
+		changed := s.engine.changes()
+		if s.engine.connected() {
 			return true
 		}
-		time.Sleep(100 * time.Millisecond)
+		select {
+		case <-changed:
+		case <-timer.C:
+			return s.engine.connected()
+		}
 	}
-	return false
+}
+
+// AwaitEngine blocks until the engine is connected, and answers false only
+// once the engine is not coming or nobody is waiting for it: the supervisor has
+// given up reviving it, ctx is done, the server is shutting down, or, with
+// nothing working on the engine, it has gone idle without getting any further
+// in its boot (giveUpAt). While the supervisor is working on the engine the wait
+// has no span at all.
+func (s *Server) AwaitEngine(ctx context.Context, idle time.Duration) bool {
+	since := time.Now()
+	for {
+		changed := s.engine.changes()
+		if s.engine.connected() {
+			return true
+		}
+		if s.engine.gaveUp.Load() {
+			return false
+		}
+		at := s.engine.giveUpAt(since, idle)
+		var expired <-chan time.Time
+		var timer *time.Timer
+		if !at.IsZero() {
+			wait := time.Until(at)
+			if wait <= 0 {
+				return false
+			}
+			timer = time.NewTimer(wait)
+			expired = timer.C
+		}
+		waiting := true
+		select {
+		case <-changed:
+		case <-expired:
+		case <-ctx.Done():
+			waiting = false
+		case <-s.shutdownChan:
+			waiting = false
+		}
+		if timer != nil {
+			timer.Stop()
+		}
+		if !waiting {
+			return false
+		}
+		if at.IsZero() {
+			// The supervisor was working on the engine until this wake, so the
+			// idle span counts from here.
+			since = time.Now()
+		}
+	}
 }
 
 // SetEngineReadyGate installs the engine-readiness gate called at the start of
@@ -274,13 +382,13 @@ func (e *engineSupervisor) superviseAt(now time.Time) {
 	}
 
 	if n := e.recoveries.Add(1); n > maxEngineRecoveries {
-		e.evictedAt.Store(0)
+		e.giveUp()
 		jlog.Error("[engine] gave up reviving the engine after %d attempts — tools cannot run in this session", maxEngineRecoveries)
 		return
 	}
 	g := e.recovery.Load()
 	if g == nil {
-		e.evictedAt.Store(0)
+		e.giveUp()
 		jlog.Error("[engine] evicted engine did not reconnect within %v and no recovery hook is installed", engineReconnectGrace)
 		return
 	}
@@ -291,6 +399,14 @@ func (e *engineSupervisor) superviseAt(now time.Time) {
 	jlog.Info("[engine] engine neither reconnected nor got further in its boot for %v since its eviction or last reload — reloading it (attempt %d of %d)",
 		engineReconnectGrace, e.recoveries.Load(), maxEngineRecoveries)
 	(*g)()
+}
+
+// giveUp ends the supervisor's attempts to revive the engine, and with them
+// every wait for it (AwaitEngine) until another engine attaches.
+func (e *engineSupervisor) giveUp() {
+	e.evictedAt.Store(0)
+	e.gaveUp.Store(true)
+	e.signal()
 }
 
 // evictSilent closes a wedged engine's socket. Closing is what makes the

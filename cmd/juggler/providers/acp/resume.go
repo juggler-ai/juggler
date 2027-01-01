@@ -6,7 +6,6 @@ package acp
 
 import (
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -68,7 +67,7 @@ func sessionsPath(projectRoot, convID string) string {
 
 func readSessions(path string) map[string]storedEntry {
 	out := map[string]storedEntry{}
-	if data, err := os.ReadFile(path); err == nil {
+	if data, err := atomicio.RobustReadFile(path); err == nil {
 		if err := json.Unmarshal(data, &out); err != nil {
 			jlog.Debug("[acp] %s: %v", path, err)
 			return map[string]storedEntry{}

@@ -1459,11 +1459,6 @@ const (
 	// deletes, and that a /compact fold names in its summary: either way the
 	// model can still get it back with restore_dropped_file.
 	ItemTypeDroppedFile = "dropped-file"
-	// ItemTypeCompactionSummary is the folded product of context-window
-	// recovery: one item replacing a summarized prefix of the conversation.
-	// buildMessages emits it as a single user message with an inert-data
-	// header; it is conversational (and re-foldable by a later recovery).
-	ItemTypeCompactionSummary = "compaction-summary"
 	// ItemTypeNotice is a durable, user-facing record of something that happened
 	// to a turn and is worth reading after the fact — a provider rebuilding its
 	// context cache, say. It carries Summary (a one-line explanation, the whole
@@ -1482,13 +1477,14 @@ const (
 // opposed to a standing context item (system-prompt, memory, file-content,
 // rule, plan, …). Used to bound the leading run of starting-context items a
 // sub-thread is seeded with (see collectSeedItemMaps): the run ends at the
-// first conversational item.
+// first conversational item. The browser's isConversationalItemType
+// (web/sdk/lib/message.js) must agree: TestWireParityConversationalItemTypes
+// and unit:wire-protocol-parity hold both to the wire manifest.
 func isConversationalItemType(t string) bool {
 	switch t {
 	case ItemTypeUser, ItemTypeAssistant, ItemTypeThinking, ItemTypeProviderState, ItemTypeToolAction,
 		ItemTypeThread, ItemTypeMetaToolResult, ItemTypeError,
-		ItemTypeSystemReminder, ItemTypeGuidance, ItemTypeCompactionSummary,
-		ItemTypeNotice, ItemTypeProviderAsk:
+		ItemTypeSystemReminder, ItemTypeGuidance, ItemTypeNotice, ItemTypeProviderAsk:
 		return true
 	default:
 		return false

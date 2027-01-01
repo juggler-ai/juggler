@@ -72,12 +72,24 @@ func resizeHandleFlags() map[string]any {
 	}
 }
 
-// closeFlushTimeout bounds the whole close-requested handshake — every window
-// flushing its composer drafts and confirming they reached disk. Generous enough
-// to cover a page whose worker is mid-turn (the page allows 2.5s per
-// conversation and answers regardless), short enough that a wedged webview can't
-// make the app feel hung on Cmd+Q.
-const closeFlushTimeout = 4 * time.Second
+// The close-requested handshake — a page putting its composer drafts on disk
+// before its window closes or the app quits — is bounded by the page's
+// liveness, never by how long the flush takes. The announcement hands the page
+// closeFlushBeat (the one source of that interval: the page reads it from the
+// announcement), and the page says it is still working that often, from the
+// moment it receives the announcement until it answers. However long a slow
+// machine or a busy worker makes the flush, a page that keeps saying so is
+// waited for.
+//
+// closeFlushSilence is how long the app goes without hearing from a page before
+// it counts the page as unable to answer: never reached (its renderer gone or
+// reloading, the announcement lost) or held by one task for many beats, which
+// is what a wedged renderer looks like from here. Either way there is nothing a
+// wait could save, and closing goes ahead as if nothing were unsaved.
+const (
+	closeFlushBeat    = 250 * time.Millisecond
+	closeFlushSilence = 32 * closeFlushBeat
+)
 
 // linuxGpuPolicy maps the resolved webviewenv GPU decision (see
 // webviewenv.LinuxWebviewGpuAcceleration) to the Wails policy for the *visible*
@@ -288,10 +300,25 @@ type winEntry struct {
 
 // flushWait is one close-requested handshake with one window's page. done
 // closes when the page answers; report is what that answer said, written
-// before done closes and read only after it has.
+// before done closes and read only after it has. heard closes at each sign of
+// life from the page while it works on the answer, and is replaced by a fresh
+// one, so every caller waiting on the handshake hears each; it is read and
+// replaced only on the registry goroutine.
 type flushWait struct {
 	done   chan struct{}
 	report flushReport
+	heard  chan struct{}
+}
+
+func newFlushWait() *flushWait {
+	return &flushWait{done: make(chan struct{}), heard: make(chan struct{})}
+}
+
+// nextSignOfLife is the channel that closes at fw's page's next sign of life.
+func (a *appState) nextSignOfLife(fw *flushWait) <-chan struct{} {
+	var heard chan struct{}
+	a.reg(func(*regState) { heard = fw.heard })
+	return heard
 }
 
 // flushReport is what pages answered a close-requested announcement with:
@@ -709,7 +736,7 @@ func (a *appState) run(specs []windowSpec, restoring bool) error {
 				a.showWindow(initial)
 			})
 		} else {
-			go a.revealInitialWindowWhenReady(initial)
+			go a.revealInitialWindowWhenReady(initial, windowUp)
 		}
 		for _, s := range rest {
 			a.openWindow(s, launch)
@@ -1808,11 +1835,12 @@ func (a *appState) handleWindowClosed(e *winEntry) {
 // callers can want the same window flushed at once — the gate closing that one
 // window, and a quit sweeping every window — and the page can only answer what
 // it was last told. Re-arming would raise the sequence number under the reply
-// already on its way, so the answer would be refused as stale and the first
-// waiter would spend the whole deadline waiting for a reply that had already
-// come. Sharing the handshake releases both on that one reply.
+// already on its way, so the answer would be refused as stale, and the page's
+// signs of life with it, and the first waiter would wait out a silence for a
+// reply that had already come. Sharing the handshake releases both on that one
+// reply.
 func (a *appState) armFlushWait(e *winEntry) (string, *flushWait) {
-	fresh := &flushWait{done: make(chan struct{})}
+	fresh := newFlushWait()
 	token := ""
 	var fw *flushWait
 	a.reg(func(st *regState) {
@@ -1836,8 +1864,8 @@ func (a *appState) armFlushWait(e *winEntry) (string, *flushWait) {
 // releaseFlushWait completes the handshake for e when token names the current
 // announcement, recording what the page reported, and unblocking whoever is
 // waiting to close or quit. Anything else — a stale sequence number, a repeat
-// of one already answered — is ignored: the waiter keeps waiting and
-// eventually times out.
+// of one already answered — is ignored: the waiter keeps waiting, for the
+// page's answer to the current announcement or its silence.
 func (a *appState) releaseFlushWait(e *winEntry, token string, report flushReport) {
 	a.reg(func(st *regState) {
 		w := st.windows[e.id]
@@ -1852,6 +1880,21 @@ func (a *appState) releaseFlushWait(e *winEntry, token string, report flushRepor
 	})
 }
 
+// noteFlushAlive records the page's sign of life on the handshake for e — it
+// received the announcement token names and is still working on its answer —
+// so whoever waits on it keeps waiting. One quoting any other announcement is
+// ignored, quietly: beats cross the answer in flight as a matter of course.
+func (a *appState) noteFlushAlive(e *winEntry, token string) {
+	a.reg(func(st *regState) {
+		w := st.windows[e.id]
+		if w == nil || w.flush == nil || token != strconv.Itoa(w.flushSeq) {
+			return
+		}
+		close(w.flush.heard)
+		w.flush.heard = make(chan struct{})
+	})
+}
+
 // notifyWindowCloseRequested tells one webview that its native window is about to
 // close, giving page-owned state a chance to flush before teardown. It returns
 // the handshake the page's report completes; the caller does the waiting, so
@@ -1859,7 +1902,8 @@ func (a *appState) releaseFlushWait(e *winEntry, token string, report flushRepor
 //
 // Nothing here can be inferred from ExecJS returning: it only schedules the
 // script (ExecJS → InvokeSync → InvokeAsync → an async WKWebView evaluate), so
-// the page's reply on /drafts-flushed is the only real evidence the flush ran.
+// the page's replies — /drafts-flushing as it works, /drafts-flushed when done
+// — are the only real evidence it received the announcement and flushed.
 func (a *appState) notifyWindowCloseRequested(e *winEntry) *flushWait {
 	if e == nil || !canAnnounceClose(e) {
 		return nil
@@ -1873,15 +1917,15 @@ func (a *appState) notifyWindowCloseRequested(e *winEntry) *flushWait {
 }
 
 // canAnnounceClose reports whether e has a webview to announce a close to;
-// announceCloseRequested dispatches the announcement to e's page, which answers
-// on /drafts-flushed quoting token. Variables so a test can stand a page in.
+// announceCloseRequested dispatches the announcement to e's page, which says it
+// is working on /drafts-flushing every beatMs and answers on /drafts-flushed,
+// quoting token on both. Variables so a test can stand a page in.
 var (
 	canAnnounceClose       = func(e *winEntry) bool { return e.win != nil }
 	announceCloseRequested = func(e *winEntry, token string) {
-		application.InvokeAsync(func() {
-			e.win.ExecJS("window.dispatchEvent(new CustomEvent('juggler:window-close-requested'," +
-				"{detail:{ackToken:'" + token + "'}}))")
-		})
+		script := "window.dispatchEvent(new CustomEvent('juggler:window-close-requested'," +
+			"{detail:{ackToken:'" + token + "',beatMs:" + strconv.FormatInt(closeFlushBeat.Milliseconds(), 10) + "}}))"
+		application.InvokeAsync(func() { e.win.ExecJS(script) })
 	}
 )
 
@@ -1892,9 +1936,8 @@ var (
 // they could not confirm on disk, and the files they hold unsaved edits to, in
 // window order.
 //
-// Every window is notified first and waited on afterwards, against one shared
-// deadline: the flushes are independent, so N windows should cost one timeout
-// rather than N.
+// Every window is notified first, then all are waited on at once: the flushes
+// are independent, so N silent windows cost one silence rather than N.
 func (a *appState) notifyAllWindowsCloseRequested() flushReport {
 	var wins []*winEntry
 	a.reg(func(st *regState) { wins = sortedWindows(st) })
@@ -1904,43 +1947,63 @@ func (a *appState) notifyAllWindowsCloseRequested() flushReport {
 		waits[i] = a.notifyWindowCloseRequested(e)
 	}
 
-	deadline := time.Now().Add(closeFlushTimeout)
-	var report flushReport
+	reports := make([]flushReport, len(wins))
+	var wg sync.WaitGroup
 	for i, fw := range waits {
-		report.add(a.awaitFlush(wins[i].id, fw, deadline))
+		wg.Go(func() { reports[i] = a.awaitFlush(wins[i].id, fw) })
+	}
+	wg.Wait()
+	var report flushReport
+	for _, r := range reports {
+		report.add(r)
 	}
 	return report
 }
 
-// awaitFlush blocks until the page answers the handshake fw, or deadline
-// passes, and returns what the answer reported. A nil fw means there was
-// nothing to notify. Callers waiting on several windows share one deadline, so
-// the whole set costs at most one timeout — an already-expired deadline returns
-// at once, with the answer if it has come.
+// flushSilence starts one wait for a page's next sign of life: expired fires
+// once closeFlushSilence has passed, and stop ends the wait early. A variable
+// so a test decides when a page has been silent too long.
+var flushSilence = func() (expired <-chan time.Time, stop func()) {
+	t := time.NewTimer(closeFlushSilence)
+	return t.C, func() { t.Stop() }
+}
+
+// awaitFlush blocks until the page answers the handshake fw, and returns what
+// the answer reported. A nil fw means there was nothing to notify.
 //
-// A page that does not answer in time counts as nothing unsaved, and is only
-// logged. A live page always answers inside the deadline, its own flushes
-// bounded well within it: one whose worker is wedged, or whose disk is full,
-// answers with the conversations it could not save. Silence means its renderer
-// is gone or wedged, and then there is nothing a question could save: keeping
-// the window would hold up every close and quit on a page that can never answer.
-func (a *appState) awaitFlush(id string, fw *flushWait, deadline time.Time) flushReport {
+// It waits as long as the page shows it is alive and working (noteFlushAlive),
+// however long that is: a flush is slow on a loaded machine or behind a busy
+// worker, and its answer is the only word on whether the user's typing is on
+// disk. The page bounds its own waits on its workers, by their silence, and one
+// whose worker is wedged or whose disk is full answers with the conversations
+// it could not save.
+//
+// Only a page silent for closeFlushSilence — never reached, or gone or wedged
+// since — counts as nothing unsaved, and is only logged. There is nothing a
+// question could save then: keeping the window would hold up every close and
+// quit on a page that can never answer.
+func (a *appState) awaitFlush(id string, fw *flushWait) flushReport {
 	if fw == nil {
 		return flushReport{}
 	}
-	select {
-	case <-fw.done:
-		return fw.report
-	default:
-	}
-	timer := time.NewTimer(time.Until(deadline))
-	defer timer.Stop()
-	select {
-	case <-fw.done:
-		return fw.report
-	case <-timer.C:
-		logf("window %s did not answer its draft flush in time; closing anyway", id)
-		return flushReport{}
+	for {
+		heard := a.nextSignOfLife(fw)
+		select {
+		case <-fw.done:
+			return fw.report
+		default:
+		}
+		expired, stop := flushSilence()
+		select {
+		case <-fw.done:
+			stop()
+			return fw.report
+		case <-heard:
+			stop()
+		case <-expired:
+			logf("window %s went %s without a sign of life during its draft flush; closing anyway", id, closeFlushSilence)
+			return flushReport{}
+		}
 	}
 }
 

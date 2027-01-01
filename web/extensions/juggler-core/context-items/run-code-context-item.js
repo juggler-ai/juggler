@@ -31,9 +31,6 @@ const t = translator('@juggler/core');
 
 /** @typedef {{toolUseId?: string|null, id: string, conversation?: any}} ProgramRef */
 
-/** How long keeping a snapshot may take before the hold goes ahead without one. */
-const SNAPSHOT_SAVE_TIMEOUT_MS = 30000;
-
 /**
  * Where a program is kept: its conversation and tool-use id, or null for an
  * item with neither, which has nowhere to be kept.
@@ -92,7 +89,9 @@ async function loadSnapshot(item, held) {
 /**
  * Keep a program's snapshot, replacing any before it, written as JSON, which
  * a program's answers already are, having crossed the sandbox boundary.
- * Throws if it is not kept within SNAPSHOT_SAVE_TIMEOUT_MS, or `signal` aborts.
+ * Throws if it is not kept, if `signal` aborts, or if the link to the server
+ * drops first (saveProgramSnapshot): never on a clock, so a large snapshot a
+ * slow disk is still writing is not cut off.
  * @param {ProgramRef} item - The program
  * @param {SavedProgram} saved - Its snapshot
  * @param {AbortSignal} signal - Ends the attempt (the program has ended)
@@ -101,16 +100,7 @@ async function loadSnapshot(item, held) {
 export async function saveSnapshot(item, saved, signal) {
   const at = keptAt(item);
   if (!at) return;
-  const attempt = new AbortController();
-  const giveUp = () => attempt.abort();
-  const timer = setTimeout(giveUp, SNAPSHOT_SAVE_TIMEOUT_MS);
-  signal.addEventListener('abort', giveUp, { once: true });
-  try {
-    await saveProgramSnapshot(at.convId, at.toolUseId, { ...saved, images: [...saved.images] }, attempt.signal);
-  } finally {
-    clearTimeout(timer);
-    signal.removeEventListener('abort', giveUp);
-  }
+  await saveProgramSnapshot(at.convId, at.toolUseId, { ...saved, images: [...saved.images] }, signal);
 }
 
 /**
@@ -488,10 +478,13 @@ class RunCodeContextItem extends QueryCodeContextItem {
 
   /**
    * Keeps a run's snapshots: one per hold, replacing the last, and drops the
-   * last once the program ends. A snapshot that cannot be kept (too large, or
-   * the write failed or took too long) takes the one before it with it, so
-   * the program waits with none: a restart then fails cleanly, rather than
-   * resuming from an earlier hold and making again what it did since.
+   * last once the program ends. A snapshot that cannot be kept (too large, the
+   * write failed, or the link to the server dropped under it) takes the one
+   * before it with it, so the program waits with none: a restart then fails
+   * cleanly, rather than resuming from an earlier hold and making again what
+   * it did since. The drop is asked for after every failed save, not only when
+   * an earlier one was kept: a write the server had already taken in full when
+   * the client gave up on it may still land.
    * @param {{record: any, journalled: any, images: any}} run - The run's call record, journal and images
    * @param {AbortSignal} signal - The program's signal: ends a save under way
    * @returns {{keep: (request: {name: unknown, input: unknown}, step: number) => Promise<void>, drop: (resumed: boolean) => Promise<void>}} The keeper
@@ -526,7 +519,7 @@ class RunCodeContextItem extends QueryCodeContextItem {
             await saveSnapshot(this, snapshot, signal);
             kept = true;
           } catch {
-            if (kept) await dropSnapshot(this);
+            await dropSnapshot(this);
             kept = false;
           }
         })();
@@ -640,7 +633,7 @@ class RunCodeContextItem extends QueryCodeContextItem {
 
   /**
    * @override
-   * @param {import('../../../js/services/action-executor.js').ActionStatus|null} actionStatus - Status
+   * @param {import('juggler/context-item').ActionStatus|null} actionStatus - Status
    * @param {Record<string, unknown>} toolInput - Original tool input
    * @param {{conversation?: any, messageThread?: any, session?: any, toolUseId?: string}} [context] - UI context
    * @returns {import('juggler/context-item').ResultStatusMessage|null} Status config

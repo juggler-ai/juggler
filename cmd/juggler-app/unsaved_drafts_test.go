@@ -389,8 +389,11 @@ func TestAnAgreedQuitIsNotAskedAboutEdits(t *testing.T) {
 func TestAPageThatNeverAnswersCountsAsNothingUnsaved(t *testing.T) {
 	a := newTestAppState(t)
 	e := registerTestWindow(a, "w1")
+	silence := fakeSilence(t)
 	_, fw := a.armFlushWait(e)
-	if r := a.awaitFlush(e.id, fw, time.Now().Add(-time.Second)); r.unsaved != 0 || len(r.edits) != 0 {
+	got := awaitInBackground(a, e.id, fw)
+	silence.next(t, "awaiting the page").expire <- time.Time{}
+	if r := report(t, got, "the page stayed silent"); r.unsaved != 0 || len(r.edits) != 0 {
 		t.Fatalf("silence counted as %d unsaved and %q edited", r.unsaved, r.edits)
 	}
 }

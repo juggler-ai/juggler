@@ -157,9 +157,7 @@ func TestProjectEnvValidName(t *testing.T) {
 // empty map removes the file.
 func TestProjectEnvWrite(t *testing.T) {
 	_, project := isolate(t)
-	if err := os.MkdirAll(filepath.Join(project, ".git", "info"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	put(t, filepath.Join(project, ".git", "HEAD"), "ref: refs/heads/main\n")
 
 	if err := Write(project, ScopeLocal, map[string]string{"bad name": "x"}); err == nil {
 		t.Fatal("an invalid name was written")
@@ -207,5 +205,25 @@ func TestProjectEnvWrite(t *testing.T) {
 	}
 	if _, err := os.Stat(Path(ScopeLocal, project)); !os.IsNotExist(err) {
 		t.Fatalf("an empty write left the file: %v", err)
+	}
+}
+
+// A project that is a linked worktree keeps its local file out of git too: git
+// reads info/exclude from the repository's common directory, not from the
+// worktree's own git directory.
+func TestProjectEnvWriteExcludesInLinkedWorktree(t *testing.T) {
+	_, main := isolate(t)
+	put(t, filepath.Join(main, ".git", "HEAD"), "ref: refs/heads/main\n")
+	put(t, filepath.Join(main, ".git", "worktrees", "wt", "HEAD"), "ref: refs/heads/wt\n")
+	put(t, filepath.Join(main, ".git", "worktrees", "wt", "commondir"), "../..\n")
+	tree := t.TempDir()
+	put(t, filepath.Join(tree, ".git"), "gitdir: "+filepath.Join(main, ".git", "worktrees", "wt")+"\n")
+
+	if err := Write(tree, ScopeLocal, map[string]string{"S": "secret"}); err != nil {
+		t.Fatal(err)
+	}
+	exclude, err := os.ReadFile(filepath.Join(main, ".git", "info", "exclude"))
+	if err != nil || strings.Count(string(exclude), localExcludePattern) != 1 {
+		t.Fatalf("local file not excluded in the common directory: %q, %v", exclude, err)
 	}
 }

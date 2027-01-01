@@ -7,9 +7,9 @@ package core
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 
+	"juggler/internal/atomicio"
 	"juggler/internal/projectpaths"
 )
 
@@ -86,7 +86,7 @@ func (s *Session) checkWritable() error {
 // server asks before it spawns a project's session, so the refusal reaches
 // the user as words rather than as a session that exited.
 func CheckProjectWritable(projectPath string) error {
-	data, err := os.ReadFile(filepath.Join(projectpaths.StateDir(projectPath), "session.json"))
+	data, err := atomicio.RobustReadFile(filepath.Join(projectpaths.StateDir(projectPath), "session.json"))
 	if err != nil {
 		return nil
 	}

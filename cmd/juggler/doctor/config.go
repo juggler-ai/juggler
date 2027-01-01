@@ -16,6 +16,7 @@ import (
 
 	"juggler/cmd/juggler/msg"
 	"juggler/cmd/juggler/projectenv"
+	"juggler/internal/atomicio"
 )
 
 func init() {
@@ -132,7 +133,7 @@ func filepathJoin(dir, name string) string {
 // so. The finding gives the position of the fault and never the file's text:
 // these files hold API keys and tokens.
 func parseJSONFile(path string, cache bool) (Finding, bool) {
-	data, err := os.ReadFile(path)
+	data, err := atomicio.RobustReadFile(path)
 	if err != nil {
 		return Finding{
 			ID:       "config.unreadable:" + path,

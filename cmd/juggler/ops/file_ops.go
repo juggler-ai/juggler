@@ -16,6 +16,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"juggler/internal/atomicio"
 )
 
 // Read tool limits
@@ -725,11 +727,8 @@ func (ops *FileOperations) writeFile(params map[string]any) (any, error) {
 		}
 		currentHashBytes := sha256.Sum256(raw)
 		if currentHash := hex.EncodeToString(currentHashBytes[:]); p.ExpectedHash != "" && currentHash != p.ExpectedHash {
-			return nil, &CodedError{
-				Code:   CodeFileChanged,
-				Msg:    fmt.Sprintf("file '%s' has changed on disk since the write was prepared. Re-read the file and retry", path),
-				Detail: map[string]any{"path": path, "contentHash": currentHash},
-			}
+			return nil, fileChangedError(path, currentHash,
+				fmt.Sprintf("file '%s' has changed on disk since the write was prepared. Re-read the file and retry", path))
 		}
 		if p.KeepFormat {
 			encoded, encErr := detectTextFormat(raw).encode(content)
@@ -755,7 +754,7 @@ func (ops *FileOperations) writeFile(params map[string]any) (any, error) {
 	if fileExists {
 		mode = info.Mode()
 	}
-	if err := writeFileAtomic(absPath, out, mode); err != nil {
+	if err := atomicio.WriteFile(absPath, out, mode); err != nil {
 		return nil, fmt.Errorf("failed to write file '%s': %w. Check permissions and disk space", path, err)
 	}
 
@@ -826,7 +825,8 @@ func (ops *FileOperations) editFile(params map[string]any) (any, error) {
 	defer unlock()
 
 	if expectedHash != "" && expectedHash != currentHash {
-		return nil, fmt.Errorf("file '%s' has changed on disk since the edit was prepared. Re-read the file and retry with its current content", path)
+		return nil, fileChangedError(path, currentHash,
+			fmt.Sprintf("file '%s' has changed on disk since the edit was prepared. Re-read the file and retry with its current content", path))
 	}
 
 	var newContentStr string
@@ -930,7 +930,7 @@ func (ops *FileOperations) editFile(params map[string]any) (any, error) {
 	if usedCRLF {
 		outBytes = []byte(strings.ReplaceAll(newContentStr, "\n", "\r\n"))
 	}
-	if err := writeFileAtomic(absPath, outBytes, fileInfo.Mode()); err != nil {
+	if err := atomicio.WriteFile(absPath, outBytes, fileInfo.Mode()); err != nil {
 		return nil, fmt.Errorf("failed to write updated file '%s': %w. Check permissions and disk space", path, err)
 	}
 
@@ -995,7 +995,8 @@ func (ops *FileOperations) editFileLines(params map[string]any) (any, error) {
 	defer unlock()
 
 	if expectedHash != "" && expectedHash != currentHash {
-		return nil, fmt.Errorf("file '%s' has changed on disk since the edit was prepared. Re-read the file and retry with its current content", path)
+		return nil, fileChangedError(path, currentHash,
+			fmt.Sprintf("file '%s' has changed on disk since the edit was prepared. Re-read the file and retry with its current content", path))
 	}
 
 	lines := strings.Split(currentContentStr, "\n")
@@ -1118,7 +1119,7 @@ func (ops *FileOperations) editFileLines(params map[string]any) (any, error) {
 	if usedCRLF {
 		outBytes = []byte(strings.ReplaceAll(newFileContent, "\n", "\r\n"))
 	}
-	if err := writeFileAtomic(absPath, outBytes, fileInfo.Mode()); err != nil {
+	if err := atomicio.WriteFile(absPath, outBytes, fileInfo.Mode()); err != nil {
 		return nil, fmt.Errorf("failed to write updated file '%s': %w. Check permissions and disk space", path, err)
 	}
 
@@ -1464,6 +1465,13 @@ func (ops *FileOperations) mkdir(params map[string]any) (any, error) {
 
 	pathResult, err := ops.scope.Resolve(p.Path)
 	if err != nil {
+		return nil, err
+	}
+	// Resolve also admits folders that are open for reading only (the user's
+	// skill folders, their global instruction files); creating a directory is a
+	// write, so it must fall inside the writable scope as well. No caller carries
+	// an approval, so an out-of-scope mkdir is refused outright.
+	if err := ops.scope.AuthorizeOutOfScopeWrite(pathResult.AbsPath, p.Path, "mkdir", false); err != nil {
 		return nil, err
 	}
 

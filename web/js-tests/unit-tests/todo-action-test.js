@@ -172,9 +172,10 @@ export async function runTests(_ctx) {
         standing: item.getStatusUI(null),
         pending: item.getStatusUI({ pending: true }),
         success: item.getStatusUI({ success: true, result: { total: 2, completed: 1, inProgress: 1 } }),
-        fallback: item.getStatusUI({}),
+        cancelled: item.getStatusUI({ success: false, cancelled: true }),
         error: item.getStatusUI({ error: 'model-facing English' }),
       };
+      assert(states.cancelled.status === 'cancelled', `a cancelled row is not drawn as cancelled: ${JSON.stringify(states.cancelled)}`);
       for (const [state, ui] of Object.entries(states)) {
         assert(isPseudoLocalized(ui.typeName), `${state}: type name ${JSON.stringify(ui.typeName)}`);
         if (state !== 'error') assert(isPseudoLocalized(ui.summary), `${state}: summary ${JSON.stringify(ui.summary)}`);

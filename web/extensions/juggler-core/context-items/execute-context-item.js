@@ -1194,7 +1194,7 @@ class ExecuteContextItem extends ContextItem {
    *
    * Provides command with expandable output for all execute results.
    * @override
-   * @param {import('../../../js/services/action-executor.js').ActionStatus|null} actionStatus - Action execution status
+   * @param {import('juggler/context-item').ActionStatus|null} actionStatus - Action execution status
    * @param {Record<string, unknown>} toolInput - Original tool input parameters
    * @param {{conversation?: unknown, session?: unknown, toolUseId?: string}} [_context] - Optional context (unused)
    * @returns {import('juggler/context-item').ResultStatusMessage|null} Status message config

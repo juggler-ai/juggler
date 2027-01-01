@@ -212,7 +212,7 @@ class DefineCommandContextItem extends ContextItem {
   /**
    * Status UI for the define-command tool action.
    * @override
-   * @param {import('../../../js/services/action-executor.js').ActionStatus|null} actionStatus - Execution status
+   * @param {import('juggler/context-item').ActionStatus|null} actionStatus - Execution status
    * @param {Record<string, unknown>} toolInput - Original tool input
    * @returns {import('juggler/context-item').ResultStatusMessage|null} Status message config
    */

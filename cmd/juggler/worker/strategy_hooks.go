@@ -5,6 +5,7 @@
 package worker
 
 import (
+	"context"
 	"encoding/json"
 	"time"
 )
@@ -36,13 +37,30 @@ const defaultStrategyHookTimeout = 10 * time.Second
 
 // ensureEngineReady brings the on-demand engine up and waits for it to connect.
 // Returns true when no gate is installed (tests / test-pool: the engine is an
-// always-on iframe).
-func (w *ConversationWorker) ensureEngineReady() bool {
-	ready := w.deps().engineReadyFunc
+// always-on iframe). The gate has no span of its own while the engine may still
+// come, so the wait also ends, false, when the run is cancelled or the worker
+// stops; the gate's context is cancelled with it.
+func (r *run) ensureEngineReady() bool {
+	ready := r.deps().engineReadyFunc
 	if ready == nil {
 		return true
 	}
-	return ready()
+	ctx, cancel := context.WithCancel(r.lifetimeContext())
+	defer cancel()
+	result := make(chan bool, 1)
+	go func() { result <- ready(ctx) }()
+	for {
+		select {
+		case ok := <-result:
+			return ok
+		case <-r.t.wake:
+			if r.loadState() == StateCancelling {
+				return false
+			}
+		case <-r.done:
+			return false
+		}
+	}
 }
 
 // dispatchStrategyHook sends a run-strategy-hook request to the engine only. A

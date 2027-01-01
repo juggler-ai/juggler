@@ -13,8 +13,16 @@ import (
 )
 
 // newOpenCmds opens a path with the user's default handler via xdg-open.
-func newOpenCmds(path string) []*exec.Cmd {
-	return []*exec.Cmd{exec.Command("xdg-open", path)}
+func newOpenCmds(path string) []launcher {
+	return []launcher{xdgOpen(path)}
+}
+
+// xdgOpen hands a path to `xdg-open`, which documents its failures as exit
+// codes — no handler for the type, or a path it could not act on. On a desktop
+// it recognises it delegates and returns; on one it does not, it runs the
+// handler itself in the foreground and exits only when that does.
+func xdgOpen(path string) launcher {
+	return launcher{cmd: exec.Command("xdg-open", path), exit: mayBecomeApp}
 }
 
 // newRevealCmds reveals a path in the file manager, best way first.
@@ -24,27 +32,24 @@ func newOpenCmds(path string) []*exec.Cmd {
 // actually selects the file — the thing the button says it does.
 // `--print-reply` is what makes it a question: without it dbus-send returns
 // success whether or not anyone was listening, and there would be nothing to
-// fall back from.
+// fall back from. With it, dbus-send returns with the reply, or fails when none
+// comes within D-Bus's own reply timeout.
 //
 // Where no file manager answers that call, opening the containing directory is
 // the universal equivalent: not a selection, but the folder the file is in.
-func newRevealCmds(path string) []*exec.Cmd {
+func newRevealCmds(path string) []launcher {
 	item := (&url.URL{Scheme: "file", Path: path}).String()
-	return []*exec.Cmd{
-		exec.Command(
-			"dbus-send", "--session", "--print-reply",
-			"--dest=org.freedesktop.FileManager1",
-			"/org/freedesktop/FileManager1",
-			"org.freedesktop.FileManager1.ShowItems",
-			"array:string:"+item, "string:",
-		),
-		exec.Command("xdg-open", filepath.Dir(path)),
+	return []launcher{
+		{
+			cmd: exec.Command(
+				"dbus-send", "--session", "--print-reply",
+				"--dest=org.freedesktop.FileManager1",
+				"/org/freedesktop/FileManager1",
+				"org.freedesktop.FileManager1.ShowItems",
+				"array:string:"+item, "string:",
+			),
+			exit: exitsOnHandoff,
+		},
+		xdgOpen(filepath.Dir(path)),
 	}
-}
-
-// exitStatusMeansFailure reports whether the launcher's exit status is worth
-// believing. `xdg-open` documents its failures as exit codes — no handler for
-// the type, or a path it could not act on — so it always is.
-func exitStatusMeansFailure(_ bool) bool {
-	return true
 }

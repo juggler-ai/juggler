@@ -11,6 +11,7 @@ import (
 	"juggler/cmd/juggler/core"
 	"juggler/cmd/juggler/gitattr"
 	"juggler/cmd/juggler/worker"
+	"juggler/internal/atomicio"
 	"juggler/internal/projectpaths"
 )
 
@@ -59,7 +60,7 @@ func (d conversationDirectory) BoundTo(ctx context.Context, workspace string) []
 		if live != nil {
 			bound = live.WorkspaceID()
 		} else {
-			state, err := os.ReadFile(core.ConvDocPath(dir))
+			state, err := atomicio.RobustReadFile(core.ConvDocPath(dir))
 			if err != nil {
 				continue
 			}

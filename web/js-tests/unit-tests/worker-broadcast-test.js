@@ -35,7 +35,6 @@ import strategyRegistry from '../../js/registries/strategy-registry.js';
 import {
   __holdNextRegistryRebuildForTests,
   anyLocalConversationBusy,
-  QUIESCENCE_TIMEOUT_MS,
   reloadRegistries,
   __whenRegistriesSettledForTests,
 } from '../../js/registries/reload-registries.js';
@@ -367,8 +366,9 @@ export async function runTests(_ctx) {
         g.setInterval = realInterval;
       }
       try {
-        assert(armed.length === 1 && armed[0] === `setTimeout ${QUIESCENCE_TIMEOUT_MS}`,
-          `the only clock a waiting reload arms is its give-up, got ${JSON.stringify(armed)}`);
+        // No give-up either: a rebuild over a running turn empties the
+        // registries under its next tool call, which then reads as unknown.
+        assert(armed.length === 0, `a waiting reload arms no clock, got ${JSON.stringify(armed)}`);
         turn.processingState.status = 'idle';
         await new Promise((resolve) => setTimeout(resolve, 0));
         assert(registriesPopulated(), `the reload went ahead before anything announced the turn had ended (strategies=${strategyRegistry.isInitialized()} items=${contextItemRegistry.isInitialized()} busy=${anyLocalConversationBusy()})`);

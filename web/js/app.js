@@ -93,7 +93,7 @@ import { startShortcutStore } from './services/shortcut-store.js';
 import { provideAppSession } from './utils/app-session.js';
 import { initViewportFit } from './utils/viewport-fit.js';
 import { installPressFeedback } from './utils/press-feedback.js';
-import { reportDraftsFlushed, hasNativeHost, closeThisWindow } from '../sdk/lib/window-control.js';
+import { reportDraftsFlushed, reportDraftsFlushing, hasNativeHost, closeThisWindow } from '../sdk/lib/window-control.js';
 import { installLinkGuard } from './services/link-guard.js';
 import pinboardView from './services/pinboard-view.js';
 import { installFileRefLinks } from './services/file-ref-links.js';
@@ -238,15 +238,16 @@ class JugglerApp {
    * every pending draft, force the affected conversations to disk, then tell the
    * host it may proceed.
    *
-   * The host blocks on that reply, so this must always answer — hence the short
-   * per-conversation timeout and allSettled rather than all(). A worker that
-   * can't be reached costs its slice of the budget and nothing more; the host
-   * bounds the total wait anyway and quits on expiry.
+   * The host blocks on that reply, and waits for it as long as this page says
+   * it is working (every beatMs), so this must always answer — hence each
+   * worker's wait bounded by its silence, and allSettled rather than all(). A
+   * worker that can't be reached is answered for as unsaved and nothing more.
    * @param {string} [token] - Ack token identifying the host's announcement.
+   * @param {number} [beatMs] - How often the host wants a sign of life.
    * @private
    */
-  async _flushDraftsForClose(token) {
-    await answerCloseRequest(token, this._draftFlushParts());
+  async _flushDraftsForClose(token, beatMs) {
+    await answerCloseRequest(token, this._draftFlushParts(), beatMs);
   }
 
   /**
@@ -271,10 +272,11 @@ class JugglerApp {
   _draftFlushParts() {
     return {
       rescue: () => this.flushComposerDrafts(),
-      // Comfortably inside the host's close wait: a wedged worker is answered
-      // for as unsaved well before the host would give up on this page.
+      // Bounded by the worker's silence: a wedged worker is answered for as
+      // unsaved, which has the host ask rather than wait on this page.
       flush: (id) => workerManager.flushPersistence(id, CLOSE_FLUSH_ACK_TIMEOUT_MS),
       edits: keepUnsavedWork,
+      alive: reportDraftsFlushing,
       report: reportDraftsFlushed,
     };
   }
@@ -327,8 +329,8 @@ class JugglerApp {
     // pins can hold unsaved edits, and the host waits for an answer either way,
     // so silence here would be charged to every window close.
     window.addEventListener('juggler:window-close-requested', (e) => {
-      const token = /** @type {CustomEvent} */ (e).detail?.ackToken;
-      void this._flushDraftsForClose(token);
+      const detail = /** @type {CustomEvent} */ (e).detail;
+      void this._flushDraftsForClose(detail?.ackToken, detail?.beatMs);
     });
     // A browser tab has no close handshake: it asks the browser to ask, and
     // sends the copies of unsaved edits still settling as it goes.

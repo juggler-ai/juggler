@@ -15,7 +15,9 @@
  * `session-handlers`, `isRestingStatus` against each status's `holdsClaim`, which
  * the Go half checks against `statusHoldsClaim`, and
  * `Conversation.handleValidationNotice` against each validation code's
- * `bounced`, which the Go half checks against where the worker raises it.
+ * `bounced`, which the Go half checks against where the worker raises it, and
+ * `isConversationalItemType` against `conversationalItemTypes`, which the Go
+ * half checks against its own `isConversationalItemType`.
  * @module unit-tests/wire-protocol-parity-test
  */
 
@@ -25,6 +27,7 @@ import { WebSocketService } from '../../js/services/websocket.js';
 import { SESSION_MESSAGE_HANDLERS } from '../../js/protocol/session-message-handlers.js';
 import { isRestingStatus } from '../../js/model/processing-status.js';
 import Conversation from '../../js/model/conversation.js';
+import { isConversationalItemType } from '../../sdk/lib/message.js';
 
 /**
  * @typedef {object} TestResult
@@ -37,6 +40,8 @@ import Conversation from '../../js/model/conversation.js';
  * @typedef {object} WireManifest
  * @property {{
  *   outbound: Array<{type: string, jsHandler: boolean}>,
+ *   itemTypes: string[],
+ *   conversationalItemTypes: {types: string[]},
  *   processingStatuses: Array<{status: string, holdsClaim: boolean}>,
  *   validationCodes: {codes: Array<{code: string, bounced: boolean}>},
  * }} worker The worker's messages and statuses.
@@ -125,6 +130,18 @@ export async function runTests(_ctx) {
     }
     assert(!isRestingStatus('a-status-nobody-declared'),
       'an undeclared status must hold the claim, as statusHoldsClaim treats it');
+  });
+
+  run('isConversationalItemType agrees with conversationalItemTypes (Go: isConversationalItemType)', () => {
+    const declared = new Set(m.worker.conversationalItemTypes.types);
+    assert(declared.size > 5, 'the manifest lists too few conversational item types');
+    for (const type of m.worker.itemTypes) {
+      assert(isConversationalItemType(type) === declared.has(type),
+        `isConversationalItemType('${type}') is ${isConversationalItemType(type)}, but the manifest says ${declared.has(type)}`);
+    }
+    for (const type of declared) {
+      assert(m.worker.itemTypes.includes(type), `conversationalItemTypes lists '${type}', which itemTypes does not`);
+    }
   });
 
   run('a validation-error hands the message back exactly when its code bounced the send', () => {

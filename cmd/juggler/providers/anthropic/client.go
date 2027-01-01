@@ -773,8 +773,10 @@ func (c *Client) sendMessageStreaming(ctx context.Context, req provider.MessageR
 			}
 
 		case "content_block_start":
-			// Finalize any previous block before starting new one
-			c.finalizeCurrentBlock(&currentTextBuilder, &currentToolUse, &currentThinking, currentBlockType)
+			// Finalize any previous block before starting new one. A block
+			// closed here never reached content_block_stop, so it is discarded
+			// rather than dispatched, and so is any parse error it carries.
+			_, _ = c.finalizeCurrentBlock(&currentTextBuilder, &currentToolUse, &currentThinking, currentBlockType)
 
 			// Initialize accumulator based on block type
 			currentBlockType = event.ContentBlock.Type
@@ -852,7 +854,10 @@ func (c *Client) sendMessageStreaming(ctx context.Context, req provider.MessageR
 
 		case "content_block_stop":
 			// Finalize the current block
-			block := c.finalizeCurrentBlock(&currentTextBuilder, &currentToolUse, &currentThinking, currentBlockType)
+			block, err := c.finalizeCurrentBlock(&currentTextBuilder, &currentToolUse, &currentThinking, currentBlockType)
+			if err != nil {
+				return nil, err
+			}
 			currentBlockType = ""
 
 			// For tool_use blocks, stream to frontend (no execution - frontend handles that)
@@ -956,13 +961,15 @@ func (c *Client) sendMessageStreaming(ctx context.Context, req provider.MessageR
 }
 
 // finalizeCurrentBlock finalizes the current block being accumulated.
-// Returns the finalized block if one was created, nil otherwise.
+// Returns the finalized block if one was created, nil otherwise. The error is
+// a tool_use block whose input does not parse (see provider.ParseToolCallInput):
+// the turn is abandoned with it rather than dispatching the call.
 func (c *Client) finalizeCurrentBlock(
 	textBuilder *strings.Builder,
 	toolUse **toolUseAccumulator,
 	thinking **thinkingAccumulator,
 	blockType string,
-) *provider.ContentBlock {
+) (*provider.ContentBlock, error) {
 	var block *provider.ContentBlock
 
 	switch blockType {
@@ -994,30 +1001,31 @@ func (c *Client) finalizeCurrentBlock(
 
 	case "tool_use", "server_tool_use":
 		if *toolUse != nil {
-			// Parse accumulated JSON
-			var input map[string]any
-			argsStr := (*toolUse).argsBuilder.String()
-			if argsStr != "" {
-				if err := json.Unmarshal([]byte(argsStr), &input); err != nil {
-					jlog.Error("Failed to parse tool input JSON for %s: %v", (*toolUse).name, err)
-					input = map[string]any{}
-				}
-			} else {
-				input = map[string]any{}
+			acc := *toolUse
+			*toolUse = nil
+			// A block never identified is not a call: with no id its result
+			// could not be matched back to it, and with no name there is
+			// nothing to run.
+			if acc.id == "" || acc.name == "" {
+				jlog.Info("[anthropic] dropping tool_use block: no id or name (id %q, name %q)", acc.id, acc.name)
+				return nil, nil
 			}
-
+			input, err := provider.ParseToolCallInput(acc.name, acc.id, acc.argsBuilder.String())
+			if err != nil {
+				jlog.Error("[anthropic] %v", err)
+				return nil, err
+			}
 			b := provider.ContentBlock{
 				Type:      provider.ContentBlockTypeToolUse,
-				ToolUseID: (*toolUse).id,
-				ToolName:  (*toolUse).name,
+				ToolUseID: acc.id,
+				ToolName:  acc.name,
 				ToolInput: input,
 			}
 			block = &b
-			*toolUse = nil
 		}
 	}
 
-	return block
+	return block, nil
 }
 
 var _ provider.ConversationProvider = (*Client)(nil)

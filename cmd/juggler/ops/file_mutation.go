@@ -9,12 +9,9 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"golang.org/x/text/encoding/unicode"
-
-	"juggler/internal/atomicio"
 )
 
 // pathLocker serializes content mutations to a given file path. It uses a
@@ -243,41 +240,4 @@ func (f textFormat) encode(text string) ([]byte, error) {
 	default:
 		return []byte(text), nil
 	}
-}
-
-// writeFileAtomic writes data to path via a temp file in the same directory
-// followed by an atomic rename. Unlike os.WriteFile (which truncates at open
-// time but never shrinks the file on the write itself), this can never leave a
-// half-written file or a stale tail from a previous, longer write — the rename
-// swaps the whole inode or fails. The temp file lives in the same directory so
-// the rename stays on one filesystem (cross-device rename is not atomic).
-func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
-	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, ".juggler-write-*")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmpName)
-		}
-	}()
-
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Chmod(tmpName, mode); err != nil {
-		return err
-	}
-	if err := atomicio.RobustRename(tmpName, path); err != nil {
-		return err
-	}
-	cleanup = false
-	return nil
 }

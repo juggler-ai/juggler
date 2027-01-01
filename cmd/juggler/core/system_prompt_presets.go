@@ -156,7 +156,7 @@ func (s *SystemPromptPresetStore) SetDefault(id string) error {
 // read loads and parses the file, returning a zero-value struct when absent.
 func (s *SystemPromptPresetStore) read() (systemPromptPresetsFile, error) {
 	var f systemPromptPresetsFile
-	data, err := os.ReadFile(s.filePath)
+	data, err := atomicio.RobustReadFile(s.filePath)
 	if os.IsNotExist(err) {
 		return f, nil
 	}

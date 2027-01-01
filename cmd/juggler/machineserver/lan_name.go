@@ -89,7 +89,7 @@ func (s *Server) claimedHost(name string) (string, int) {
 	if s.lanClaim == nil {
 		s.lanClaim = &lanNameClaim{}
 		if s.lanNamePath != "" {
-			if data, err := os.ReadFile(s.lanNamePath); err == nil {
+			if data, err := atomicio.RobustReadFile(s.lanNamePath); err == nil {
 				_ = json.Unmarshal(data, s.lanClaim)
 			} else if !errors.Is(err, fs.ErrNotExist) {
 				jlog.Error("[machineserver] reading the claimed LAN name: %v", err)

@@ -17,6 +17,7 @@
  */
 
 import { MAX_CONVERSATION_NAME_LENGTH } from '../utils/constants.js';
+import { codePointLength, sliceCodePoints } from '../utils/code-points.js';
 import { t } from '../../sdk/lib/i18n.js';
 
 /** The bare display/folder fallback for a conversation that has no name yet. */
@@ -72,7 +73,7 @@ export function displayConversationName(name) {
  * @param {string} sourceName - Name of the conversation being derived from
  * @param {string} word - Suffix word, e.g. 'copy' or 'continued'
  * @param {(name: string) => boolean} isTaken - Reports whether a candidate name is already in use
- * @param {number} [maxLength] - Character cap for the result
+ * @param {number} [maxLength] - Cap for the result, in code points
  * @returns {string} A unique "<base> (<word>)" name within the cap.
  */
 export function uniqueSuffixedName(sourceName, word, isTaken, maxLength = MAX_CONVERSATION_NAME_LENGTH) {
@@ -84,12 +85,10 @@ export function uniqueSuffixedName(sourceName, word, isTaken, maxLength = MAX_CO
    * @returns {string} The base clipped to make room for suffix, plus suffix.
    */
   const withSuffix = (suffix) => {
-    let clipped = base.slice(0, Math.max(0, maxLength - suffix.length));
-    // Don't strand a lone high surrogate when the clip lands mid-pair (an emoji
-    // in the name), and drop whitespace the clip exposed so the suffix doesn't
-    // float away from the base.
-    if (/[\uD800-\uDBFF]$/.test(clipped)) clipped = clipped.slice(0, -1);
-    clipped = clipped.trimEnd();
+    // Counted in code points, as the server counts runes, so an emoji costs one
+    // and is never split. Whitespace the clip exposed is dropped so the suffix
+    // doesn't float away from the base.
+    const clipped = sliceCodePoints(base, maxLength - codePointLength(suffix)).trimEnd();
     // Nothing left of the base (empty source, or a suffix that fills the cap on
     // its own): return the bare suffix rather than a name with a leading space,
     // which the server would trim into a different name than we asked for.

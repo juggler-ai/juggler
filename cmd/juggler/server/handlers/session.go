@@ -24,6 +24,7 @@ import (
 	"juggler/cmd/juggler/msg"
 	"juggler/cmd/juggler/worker"
 	"juggler/cmd/juggler/workspace"
+	"juggler/internal/atomicio"
 	"juggler/internal/jlog"
 
 	"github.com/gorilla/mux"
@@ -820,7 +821,7 @@ func (api *SessionAPI) duplicateConversationFiles(ctx context.Context, srcID, ds
 func withoutHeldSends(srcDir string, doc []byte) ([]byte, error) {
 	state := doc
 	if state == nil {
-		data, err := os.ReadFile(core.ConvDocPath(srcDir))
+		data, err := atomicio.RobustReadFile(core.ConvDocPath(srcDir))
 		if os.IsNotExist(err) {
 			return nil, nil
 		}

@@ -552,7 +552,7 @@ func (m *Manager) SetTurnSnapshot(fn TurnSnapshotFunc) {
 // SetEngineReadyFunc sets the engine-readiness gate used by all workers before
 // dispatching a strategy hook to the engine at turn-start. See
 // workerDeps.engineReadyFunc.
-func (m *Manager) SetEngineReadyFunc(fn func() bool) {
+func (m *Manager) SetEngineReadyFunc(fn func(ctx context.Context) bool) {
 	m.updateDeps(func(d *workerDeps) { d.engineReadyFunc = fn })
 }
 

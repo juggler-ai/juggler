@@ -2143,6 +2143,7 @@
   "Stopped after finding {count} repositories": "Se detuvo tras encontrar {count} repositorios",
   "Stopped after searching {count} directories": "Se detuvo tras buscar en {count} directorios",
   "Stopped on conflicts. Resolve them in Changes, or abort.": "Detenido por conflictos. Resuélvelos en Cambios, o cancela.",
+  "Stopped on conflicts. Your changes are in the stash “{stash}”, and won't be put back when this ends: apply it yourself afterwards.": "Detenido por conflictos. Tus cambios están en el stash «{stash}» y no se restaurarán cuando esto termine: aplícalo tú mismo después.",
   "Stopped the turn that was running.": "Se detuvo el turno que estaba en curso.",
   "Stopped. What would you like instead?": "Detenido. ¿Qué prefieres hacer?",
   "Stopped. Your move…": "Detenido. Te toca…",

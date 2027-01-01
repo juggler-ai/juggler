@@ -29,6 +29,10 @@ const (
 	Read Mode = iota
 	// Write is a command whose purpose is to change it.
 	Write
+	// Interactive is a command a person runs at a terminal (a CLI subcommand):
+	// it takes the locks it needs, and unlike a Write may ask that person for
+	// credentials.
+	Interactive
 )
 
 // Observe, when set, is told of every command built here — its context and its
@@ -59,7 +63,8 @@ var Observe func(ctx context.Context, args []string)
 //
 // A Write takes the locks it needs, which is what serializes it against every
 // other writer of the repository; see Exec for how one is run. It is also told
-// never to wait on a terminal or an editor nobody can see.
+// never to wait on a terminal or an editor nobody can see. An Interactive
+// command is left to use the terminal it was run from.
 //
 // Every command runs in the inherited environment less the variables that
 // would point it at another repository (strippedEnv), so a caller adding its

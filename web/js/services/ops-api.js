@@ -19,6 +19,7 @@
 import { extractHttpErrorParts, withApiToken, withDeadline } from './http.js';
 import { apiUrl, basePath } from '../utils/api-url.js';
 import { base64ToBytes } from '../utils/base64.js';
+import { whenLinkDrops } from './websocket.js';
 
 // ============================================================================
 // OpsError - Backend Operation Errors (not bugs)
@@ -284,7 +285,7 @@ function rootedArgs(signal, allowedPaths, workspaceId) {
  * @property {string} [replace] - Content to replace with (alternative alias)
  * @property {boolean} [dryRun] - If true, return full file content for diff preview without writing
  * @property {boolean} [replace_all] - If true, replace all exact occurrences of old_str
- * @property {string} [expectedHash] - SHA-256 the file's bytes must still hash to; the edit is refused if the file changed since the approved dryRun preview
+ * @property {string} [expectedHash] - SHA-256 the file's bytes must still hash to; the edit is refused, with code `FILE_CHANGED` and the current `contentHash` in its detail, if the file changed since the approved dryRun preview
  * @property {boolean} [outOfRootApproved] - Marks an out-of-scope edit as user-approved for the backend defence-in-depth check (set only on the modal-approved execution path)
  */
 
@@ -325,7 +326,7 @@ function rootedArgs(signal, allowedPaths, workspaceId) {
  * @property {number} [contextLine] - Line number for context validation
  * @property {string} [contextText] - Expected text at context line
  * @property {boolean} [dryRun] - If true, validate but don't write (returns oldContent)
- * @property {string} [expectedHash] - SHA-256 the file's bytes must still hash to; the edit is refused if the file changed since the approved dryRun preview
+ * @property {string} [expectedHash] - SHA-256 the file's bytes must still hash to; the edit is refused, with code `FILE_CHANGED` and the current `contentHash` in its detail, if the file changed since the approved dryRun preview
  * @property {boolean} [outOfRootApproved] - Marks an out-of-scope edit as user-approved for the backend defence-in-depth check (set only on the modal-approved execution path)
  */
 
@@ -863,20 +864,37 @@ function programSnapshotUrl(convId, toolUseId) {
  * Keep the snapshot a program tool takes while one of its calls waits on the
  * user, beside its conversation and out of its document, replacing any earlier
  * one. Read back only by a program run again after its engine was lost.
+ *
+ * The program's approval card waits on this, so it ends when the link to the
+ * server dies, as well as on `signal`. It has no clock of its own: a large
+ * snapshot a slow disk is still writing is progress, not a hang.
  * @param {string} convId - Conversation that owns the program
  * @param {string} toolUseId - The program's tool-use id
  * @param {unknown} snapshot - Anything JSON can hold
  * @param {AbortSignal} [signal] - Abort signal for cancellation
+ * @param {{whenLinkDrops?: (onDrop: () => void) => () => void}} [options] - What ends the save besides `signal` (default {@link whenLinkDrops})
  * @returns {Promise<void>}
  * @throws {OpsError} When it is not kept: too large (past 32 MiB), or the
- *   conversation is not this project's
+ *   conversation is not this project's. An AbortError when `signal` aborts or
+ *   the link drops.
  */
-export async function saveProgramSnapshot(convId, toolUseId, snapshot, signal) {
-  await opsFetch(programSnapshotUrl(convId, toolUseId), {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(snapshot)
-  }, { failMessage: "Failed to keep the program's snapshot", signal, read: async () => undefined });
+export async function saveProgramSnapshot(convId, toolUseId, snapshot, signal, options = {}) {
+  const { whenLinkDrops: watchLink = whenLinkDrops } = options;
+  const attempt = new AbortController();
+  const giveUp = () => attempt.abort();
+  if (signal?.aborted) giveUp();
+  signal?.addEventListener('abort', giveUp, { once: true });
+  const stopWatching = watchLink(giveUp);
+  try {
+    await opsFetch(programSnapshotUrl(convId, toolUseId), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(snapshot)
+    }, { failMessage: "Failed to keep the program's snapshot", signal: attempt.signal, read: async () => undefined });
+  } finally {
+    stopWatching();
+    signal?.removeEventListener('abort', giveUp);
+  }
 }
 
 /**
@@ -1885,9 +1903,11 @@ export async function decide(params, signal) {
 // ============================================================================
 
 /**
- * Result of an OS open/reveal launch.
+ * Result of an OS open/reveal launch. A launch the OS refused rejects instead.
  * @typedef {object} OSLaunchResult
- * @property {boolean} opened - True when the handler was launched.
+ * @property {boolean} opened - True only when the launcher confirmed it took the path.
+ * @property {'opened'|'handed-off'} outcome - 'handed-off' when the launcher took
+ *   the path but says nothing more (Windows, or a Linux launcher still running).
  * @property {boolean} reveal - True for a reveal-in-file-manager launch.
  * @property {string} path - The resolved absolute path that was acted on.
  */

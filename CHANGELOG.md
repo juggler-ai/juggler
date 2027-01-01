@@ -14,6 +14,12 @@ The project follows semantic versioning.
 - Fixed TaskOutput waits over five minutes failing in `juggler run`
 - A failed `create_thread` call now reports its error to the model
 - Fixed ACP sub-agents not receiving the question they were asked
+- Fixed Anthropic tool calls with garbled arguments running with none instead of retrying
+- Fixed out-of-quota errors from OpenAI-compatible providers being retried as rate limits
+- Fixed emoji counting double toward the conversation and workspace name limit
+- Fixed `env.local.json` not being kept out of git in a linked worktree or submodule
+- Fixed quitting on a busy machine losing unsaved drafts
+- Fixed a slow desktop start being killed as a window that never appeared
 
 ## [0.9.1] - 2026-12-31
 

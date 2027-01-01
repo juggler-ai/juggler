@@ -186,3 +186,36 @@ func TestResolveAdmitsLinkedUserSkills(t *testing.T) {
 		}
 	}
 }
+
+// TestMkdirStaysInWritableScope: Resolve admits the user's skill folders and
+// global instruction files for reading only, so mkdir — a write — must not
+// create anything there, though it creates directories in the project.
+func TestMkdirStaysInWritableScope(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("JUGGLER_SKILLS_USER_DIR", base)
+	skills := filepath.Join(base, "juggler", "skills")
+	if err := os.MkdirAll(skills, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	project := t.TempDir()
+	ops := NewFileOperations(NewPathScope(project, nil))
+
+	for _, path := range []string{
+		filepath.Join(skills, "planted"),
+		filepath.Join(base, "juggler", "AGENTS.md"),
+	} {
+		if _, err := ops.mkdir(map[string]any{"path": path, "recursive": true}); err == nil {
+			t.Errorf("mkdir(%s) succeeded outside the writable scope", path)
+		}
+		if _, err := os.Stat(path); err == nil {
+			t.Errorf("mkdir(%s) created a directory outside the writable scope", path)
+		}
+	}
+
+	if _, err := ops.mkdir(map[string]any{"path": "sub/dir", "recursive": true}); err != nil {
+		t.Fatalf("mkdir in the project: %v", err)
+	}
+	if info, err := os.Stat(filepath.Join(project, "sub", "dir")); err != nil || !info.IsDir() {
+		t.Errorf("mkdir in the project made no directory: %v", err)
+	}
+}

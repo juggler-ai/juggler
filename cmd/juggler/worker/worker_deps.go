@@ -4,7 +4,10 @@
 
 package worker
 
-import "time"
+import (
+	"context"
+	"time"
+)
 
 // workerDeps is what the worker is handed from outside: the callbacks into the
 // server that resolve paths and names, persist the doc, call the model, and
@@ -66,13 +69,13 @@ type workerDeps struct {
 	turnSnapshot TurnSnapshotFunc
 
 	// engineReadyFunc brings the on-demand engine WebView up and waits until it
-	// is connected, returning false if it could not. Used by the worker to
+	// is connected, returning false if it is not coming or ctx is done. Used by the worker to
 	// guarantee the engine is present before dispatching a strategy hook to it
 	// at turn-start (the LLM-call gate runs too late for onActivate, whose
 	// guidance must be in the doc before the turn's messages are built). Nil in
 	// tests / the test-pool, where the engine is an always-on iframe — treated
 	// as always-ready.
-	engineReadyFunc func() bool
+	engineReadyFunc func(ctx context.Context) bool
 
 	// engineTierClock reads how long the engine's scheduling tier has been run
 	// in all (osactivity.BackgroundTierClock), so the holds on a quiet engine
@@ -190,7 +193,7 @@ func (w *ConversationWorker) SetTurnSnapshot(fn TurnSnapshotFunc) {
 // SetEngineReadyFunc registers the gate that brings the on-demand engine up and
 // waits for it to connect. The worker calls it before dispatching a strategy
 // hook to the engine at turn-start.
-func (w *ConversationWorker) SetEngineReadyFunc(fn func() bool) {
+func (w *ConversationWorker) SetEngineReadyFunc(fn func(ctx context.Context) bool) {
 	w.setDeps(func(d *workerDeps) { d.engineReadyFunc = fn })
 }
 

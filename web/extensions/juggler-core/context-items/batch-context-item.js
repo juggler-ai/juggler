@@ -461,7 +461,7 @@ class BatchContextItem extends ContextItem {
   /**
    * Get status UI configuration
    * @override
-   * @param {import('../../../js/services/action-executor.js').ActionStatus|null} actionStatus - Status
+   * @param {import('juggler/context-item').ActionStatus|null} actionStatus - Status
    * @param {Record<string, unknown>} toolInput - Original tool input
    * @returns {import('juggler/context-item').ResultStatusMessage|null} Status config
    */

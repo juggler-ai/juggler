@@ -554,3 +554,43 @@ func TestWriteFileKeepFormat(t *testing.T) {
 		}
 	})
 }
+
+// TestEditStaleHashIsFileChanged: an edit whose expectedHash no longer matches
+// the file is refused with the same CodeFileChanged error writeFile gives,
+// carrying the file's current hash, and leaves the file alone.
+func TestEditStaleHashIsFileChanged(t *testing.T) {
+	dir := t.TempDir()
+	ops := NewFileOperations(NewPathScope(dir, nil))
+	seed := []byte("alpha\nbeta\n")
+	abs := filepath.Join(dir, "f.txt")
+	if err := os.WriteFile(abs, seed, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	hash, err := ops.Execute(context.Background(), "getFileHash", map[string]any{"path": "f.txt"})
+	if err != nil {
+		t.Fatalf("getFileHash: %v", err)
+	}
+	current := hash.(map[string]any)["contentHash"]
+	stale := strings.Repeat("0", 64)
+
+	for _, tc := range []struct {
+		op     string
+		params map[string]any
+	}{
+		{"editFile", map[string]any{"path": "f.txt", "old_str": "beta", "new_str": "BETA", "expectedHash": stale}},
+		{"editFileLines", map[string]any{"path": "f.txt", "startLine": float64(2), "endLine": float64(2), "newContent": "BETA", "expectedHash": stale}},
+	} {
+		_, err := ops.Execute(context.Background(), tc.op, tc.params)
+		var coded *CodedError
+		if !errors.As(err, &coded) || coded.Code != CodeFileChanged {
+			t.Errorf("%s: want CodedError %s, got %v", tc.op, CodeFileChanged, err)
+			continue
+		}
+		if got := coded.Detail["contentHash"]; got != current {
+			t.Errorf("%s: detail contentHash %v, want the current %v", tc.op, got, current)
+		}
+		if got, _ := os.ReadFile(abs); !bytes.Equal(got, seed) {
+			t.Errorf("%s: a stale edit changed the file: %q", tc.op, got)
+		}
+	}
+}

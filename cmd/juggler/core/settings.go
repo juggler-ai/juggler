@@ -551,7 +551,7 @@ func GlobalSettingsPath() string { return globalSettingsPath() }
 // it even when a non-nil error is also returned (missing file returns nil
 // error; a real read/parse failure returns defaults plus the error for logging).
 func LoadGlobalSettings() (*GlobalSettings, error) {
-	data, err := os.ReadFile(globalSettingsPath())
+	data, err := atomicio.RobustReadFile(globalSettingsPath())
 	if err != nil {
 		if os.IsNotExist(err) {
 			return defaultGlobalSettings(), nil
@@ -588,22 +588,29 @@ func withSettingsLock(fn func() error) error {
 	return withFileLock(settingsLockPath(), "settings", fn)
 }
 
-// withFileLock runs fn holding an exclusive lock on lockPath.
+// withFileLock is WithFileLock bounded by settingsLockTimeout.
+func withFileLock(lockPath, what string, fn func() error) error {
+	return WithFileLock(lockPath, what, settingsLockTimeout, fn)
+}
+
+// WithFileLock runs fn holding an exclusive lock on lockPath, waiting at most
+// timeout for it.
 //
-// A machine runs one juggler server per open project, so "load, change one field,
-// write it back" on a file in the shared config directory is genuinely concurrent
-// ACROSS PROCESSES and has to be serialised or one writer silently reverts
-// another. An in-process lock cannot see the other servers; this can.
+// A machine runs one juggler server per open project, beside the machine server
+// and the desktop app, so "load, change one field, write it back" on a file in
+// the shared config or cache directory is genuinely concurrent ACROSS PROCESSES
+// and has to be serialised or one writer silently reverts another. An in-process
+// lock cannot see the other processes; this can. Each call opens its own handle,
+// so two goroutines of one process exclude each other too.
 //
 // `what` names the thing being locked, for the error a caller shows and the log
 // line a failed release leaves.
-func withFileLock(lockPath, what string, fn func() error) error {
-	dir := userpaths.ConfigDir()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("failed to create config directory: %w", err)
+func WithFileLock(lockPath, what string, timeout time.Duration, fn func() error) error {
+	if err := os.MkdirAll(filepath.Dir(lockPath), 0o700); err != nil {
+		return fmt.Errorf("failed to create the %s lock's directory: %w", what, err)
 	}
 	l := flock.New(lockPath)
-	ctx, cancel := context.WithTimeout(context.Background(), settingsLockTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	locked, err := l.TryLockContext(ctx, 20*time.Millisecond)
 	if err != nil {
@@ -614,7 +621,7 @@ func withFileLock(lockPath, what string, fn func() error) error {
 	}
 	defer func() {
 		if err := l.Unlock(); err != nil {
-			jlog.Error("[%s] failed to release the %s lock: %v", what, what, err)
+			jlog.Error("[filelock] failed to release the %s lock: %v", what, err)
 		}
 	}()
 	return fn()

@@ -107,7 +107,7 @@ func (ops *FileOperations) followFile(params map[string]any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	absPath, err := ops.scope.ResolveRead(p.Path, p.UserInitiated, false)
+	absPath, err := ops.scope.ResolveUserInitiated(p.Path, p.UserInitiated)
 	if err != nil {
 		return nil, err
 	}

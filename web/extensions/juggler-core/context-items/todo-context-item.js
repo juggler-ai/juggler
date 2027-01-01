@@ -414,7 +414,7 @@ class TodoContextItem extends ContextItem {
 
   /**
    * Status UI for the standing item card and the tool-action row.
-   * @param {import('../../../js/services/action-executor.js').ActionStatus|null} [actionStatus] - Action status
+   * @param {import('juggler/context-item').ActionStatus|null} [actionStatus] - Action status
    * @param {Record<string, unknown>} [_toolInput] - Tool input
    * @param {object} [_context] - Context
    * @returns {import('juggler/context-item').ResultStatusMessage|null} Status UI config
@@ -427,29 +427,15 @@ class TodoContextItem extends ContextItem {
       return { typeName, summary: this.getBriefSummary() };
     }
 
-    if (actionStatus.pending) {
-      return { typeName, summary: t('Updating todos') };
-    }
-
-    if (actionStatus.success) {
-      const result = /** @type {TodoResult} */ (actionStatus.result);
-      return {
-        typeName,
-        summary: t('{completed}/{total} completed', { completed: result?.completed ?? 0, total: result?.total ?? 0 }),
-        status: /** @type {import('juggler/context-item').ResultStatus} */ ('success')
-      };
-    }
-
-    if (actionStatus.error) {
-      // The error is the tool result the model read, shown as it was.
-      return {
-        typeName,
-        summary: actionStatus.error,
-        status: /** @type {import('juggler/context-item').ResultStatus} */ ('error')
-      };
-    }
-
-    return { typeName, summary: typeName };
+    // A failure shows the tool result the model read, as it was.
+    return this.buildStatusUI(actionStatus, {
+      typeName,
+      pending: t('Updating todos'),
+      success: () => {
+        const result = /** @type {TodoResult} */ (actionStatus.result);
+        return t('{completed}/{total} completed', { completed: result?.completed ?? 0, total: result?.total ?? 0 });
+      }
+    });
   }
 
   /**

@@ -13,12 +13,16 @@
  * (core.SanitizedNameMaxRunes) — "Long name (continued)" would land on disk as
  * "Long name (contin", and after a reload the continuation is indistinguishable
  * from its source. uniqueSuffixedName clips the BASE instead.
+ *
+ * The cap counts code points on both sides (Go counts runes), so a title the
+ * auto-namer writes at the cap — emoji and all — is one the rename accepts.
  * @module unit-tests/conversation-naming-test
  */
 
 import { uniqueSuffixedName } from '../../js/model/conversation-naming.js';
 import { MAX_CONVERSATION_NAME_LENGTH } from '../../js/utils/constants.js';
-import { assert } from '../utilities/test-helpers.js';
+import Session from '../../js/model/session.js';
+import { assert, trackTestSession } from '../utilities/test-helpers.js';
 
 /**
  * @typedef {object} TestResult
@@ -122,15 +126,43 @@ export async function runTests(_ctx) {
     assert(derived === `${head} (copy)`, `expected "${head} (copy)", got "${derived}"`);
   });
 
-  await test('surrogate pairs are not split by the clip', () => {
-    // Emoji are two UTF-16 units each; clipping mid-pair would leave a lone
-    // high surrogate that renders as a replacement character.
-    const source = '🙂'.repeat(MAX_CONVERSATION_NAME_LENGTH / 2);
+  await test('the cap counts code points, and the clip never splits one', () => {
+    // Emoji are two UTF-16 units each. The cap is in code points, as the
+    // server's is in runes, so a 48-emoji source keeps 48 - 7 of them; clipping
+    // mid-pair would leave a lone high surrogate.
+    const source = '🙂'.repeat(MAX_CONVERSATION_NAME_LENGTH);
     const derived = uniqueSuffixedName(source, 'copy', nothingTaken);
     assert(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(derived),
       `lone high surrogate in "${derived}"`);
-    assert(derived.endsWith(' (copy)'), `suffix must survive intact, got "${derived}"`);
-    assert(derived.length <= MAX_CONVERSATION_NAME_LENGTH, `over the cap: "${derived}"`);
+    const want = `${'🙂'.repeat(MAX_CONVERSATION_NAME_LENGTH - ' (copy)'.length)} (copy)`;
+    assert(derived === want, `expected ${[...want].length} code points, got ${[...derived].length}: "${derived}"`);
+  });
+
+  // ---- Session.renameConversation validates the cap in code points ----
+  await test('a name of 48 emoji is accepted, 49 refused', async () => {
+    /** @type {string[]} */
+    const sent = [];
+    const session = /** @type {any} */ (trackTestSession(new Session(/** @type {any} */ ({
+      renameConversation: async (/** @type {string} */ _id, /** @type {string} */ name) => {
+        sent.push(name);
+        return { name };
+      }
+    }))));
+    session.registry.insert('conv_abc', { id: 'conv_abc', name: 'Old', setMetadata: () => {} }, 'test');
+
+    const atCap = '🚀'.repeat(MAX_CONVERSATION_NAME_LENGTH);
+    await session.renameConversation('conv_abc', atCap);
+    assert(sent[0] === atCap,
+      `a ${MAX_CONVERSATION_NAME_LENGTH}-emoji name (what the auto-namer may write) was refused`);
+
+    let code;
+    try {
+      await session.renameConversation('conv_abc', `${atCap}🚀`);
+    } catch (e) {
+      code = /** @type {any} */ (e).code;
+    }
+    assert(code === 'INVALID', `a name one code point over the cap was not refused, code ${code}`);
+    assert(sent.length === 1, 'the over-cap name reached the server');
   });
 
   await test('empty source yields the bare suffix', () => {

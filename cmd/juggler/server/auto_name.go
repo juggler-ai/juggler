@@ -15,6 +15,7 @@ import (
 	"juggler/cmd/juggler/core"
 	"juggler/cmd/juggler/msg"
 	"juggler/cmd/juggler/providers/provider"
+	"juggler/cmd/juggler/server/handlers"
 	"juggler/cmd/juggler/worker"
 	"juggler/internal/jlog"
 )
@@ -27,19 +28,14 @@ import (
 // would match) is still eligible. A manual "auto-name now" (force) bypasses this
 // guard, and the enable setting with it.
 
-// Raw credential keys mirror handlers/config.go (autoNameDisabledKey,
-// autoNameInstructionKey). Read live so a settings change takes effect on the
-// next auto-name attempt without a restart.
-const (
-	autoNameDisabledKey    = "auto_name_disabled"
-	autoNameInstructionKey = "auto_name_instruction"
-)
-
 const (
 	// autoNameFirstMessageLimit caps how much of the first message is sent to the
 	// cheap model (runes, not bytes, so multibyte text isn't split).
 	autoNameFirstMessageLimit = 500
-	// autoNameMaxLen bounds the sanitized title length (runes).
+	// autoNameMaxLen bounds the sanitized title length (runes). It equals the
+	// browser's MAX_CONVERSATION_NAME_LENGTH (web/js/utils/constants.js, also
+	// code points), so a title written at the cap is one a rename accepts;
+	// TestAutoNameMaxLenMatchesJS holds them together.
 	autoNameMaxLen = 48
 	// autoNameMaxWords rejects a reply with more words than a plausible title —
 	// a sentence, not a title, is the usual sign the model answered the message
@@ -247,10 +243,10 @@ func (s *Server) autoNamer() worker.AutoNameFunc {
 	return func(convID, firstMessage, providerName, model, thinking string, force bool) {
 		instruction := ""
 		if store != nil {
-			if !force && store.GetRawKey(autoNameDisabledKey) == "1" {
+			if !force && store.GetRawKey(handlers.AutoNameDisabledCredKey) == "1" {
 				return
 			}
-			instruction = store.GetRawKey(autoNameInstructionKey)
+			instruction = store.GetRawKey(handlers.AutoNameInstructionCredKey)
 		}
 		go s.autoNameConversation(convID, firstMessage, instruction, force, core.ModelRef{
 			Provider: providerName,

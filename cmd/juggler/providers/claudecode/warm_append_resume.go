@@ -30,6 +30,7 @@ import (
 
 	"juggler/cmd/juggler/providers/anthropic"
 	"juggler/cmd/juggler/providers/provider"
+	"juggler/internal/atomicio"
 	"juggler/internal/jlog"
 )
 
@@ -138,7 +139,7 @@ func (c *Client) snapshotWarmSession() []byte {
 	if path == "" {
 		return nil
 	}
-	data, err := os.ReadFile(path)
+	data, err := atomicio.RobustReadFile(path)
 	if err != nil {
 		return nil
 	}
@@ -191,7 +192,7 @@ func (c *Client) appendToolResultsToWarmSession(results []provider.Message, snap
 		}
 	}
 	if len(snapshot) == 0 || err != nil {
-		data, readErr := os.ReadFile(path)
+		data, readErr := atomicio.RobustReadFile(path)
 		if readErr != nil {
 			return fmt.Errorf("read warm session %s: %w", path, readErr)
 		}
@@ -213,15 +214,14 @@ func (c *Client) appendToolResultsToWarmSession(results []provider.Message, snap
 	}
 	out = append(out, '\n')
 
-	// Atomic replace so a torn write can never corrupt the warm session: write a
-	// sibling temp then rename over the original (the CLI is dead, so no reader
-	// races us).
-	tmp := path + ".juggler-append.tmp"
-	if err := os.WriteFile(tmp, out, 0o644); err != nil {
-		return fmt.Errorf("write temp session: %w", err)
+	// Replaced whole (atomicio.WriteFile), so a torn write can never corrupt the
+	// warm session, keeping the mode the CLI gave the file. The CLI is dead, so
+	// no reader races us.
+	mode := os.FileMode(0o644)
+	if info, err := os.Stat(path); err == nil {
+		mode = info.Mode().Perm()
 	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
+	if err := atomicio.WriteFile(path, out, mode); err != nil {
 		return fmt.Errorf("replace warm session: %w", err)
 	}
 	return nil

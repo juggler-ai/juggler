@@ -251,6 +251,41 @@ func TestAgentRunEndsWithItsRequester(t *testing.T) {
 	assertGone(t, r, conv, dir)
 }
 
+// Resolving a run's model waits as long as the run lives and no longer: the
+// wait is ended by whatever ends the run, here its requester cancelling it.
+func TestAgentRunModelResolutionEndsWithTheRun(t *testing.T) {
+	r := newAgentRunRig(t)
+	r.engine(t)
+	viewer := dialViewer(t, r.ts)
+
+	waiting := make(chan context.Context, 1)
+	r.s.agentRunModelResolver = func(ctx context.Context, _ json.RawMessage) (core.ModelRef, error) {
+		waiting <- ctx
+		<-ctx.Done()
+		return core.ModelRef{}, ctx.Err()
+	}
+	startRun(t, viewer, "run_m", nil)
+	var ctx context.Context
+	select {
+	case ctx = <-waiting:
+	case <-time.After(agentRunBudget):
+		t.Fatal("the run's model was never resolved")
+	}
+	if _, ok := ctx.Deadline(); ok {
+		t.Error("the resolution has a deadline of its own; the run's lifetime bounds it")
+	}
+
+	_ = viewer.WriteJSON(map[string]any{"type": frameAgentRunCancel, "runId": "run_m"})
+	var res agentRunResultFrame
+	readFrame(t, viewer, frameAgentRunResult, &res)
+	if res.Status != AgentRunCancelled {
+		t.Errorf("result %+v, want cancelled", res)
+	}
+	if ctx.Err() == nil {
+		t.Error("the run ended but its model resolution is still waiting")
+	}
+}
+
 // The server owns the clock: a run that outlives its timeout ends as timeout,
 // and is torn down like any other.
 func TestAgentRunTimesOut(t *testing.T) {

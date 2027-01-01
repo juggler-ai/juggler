@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"juggler/cmd/juggler/providers/provider"
+	"juggler/internal/jlog"
 )
 
 // messageTypeContextItem is the wire message type for a standing (non-system)
@@ -403,20 +404,35 @@ func wireToolName(name string) string {
 
 // buildToolUseMap returns a tool-use message map from the item's tool fields.
 func buildToolUseMap(item ConversationItem) map[string]any {
-	var toolInput map[string]any
-	if item.ToolInput != nil {
-		_ = json.Unmarshal(item.ToolInput, &toolInput)
-	}
 	m := map[string]any{
 		"type":      "tool-use",
 		"toolUseId": item.ToolUseID,
 		"toolName":  wireToolName(item.ToolName),
-		"toolInput": toolInput,
+		"toolInput": wireToolInput(item),
 	}
 	if len(item.ProviderData) > 0 {
 		m["providerData"] = item.ProviderData
 	}
 	return m
+}
+
+// wireToolInput is the input a tool-use replays with: the recorded one, or an
+// empty object when none was recorded or it is not a JSON object. Providers
+// require a tool_use's input to be an object (Anthropic refuses a block
+// without one), so replaying nothing would fail every later request of the
+// conversation, and dropping the call would orphan its result, which they
+// refuse too. The call's result, replayed after it, says what it did.
+func wireToolInput(item ConversationItem) map[string]any {
+	var input map[string]any
+	if len(item.ToolInput) > 0 {
+		if err := json.Unmarshal(item.ToolInput, &input); err != nil {
+			jlog.Error("[request] tool call %s (%s) has an input that is not a JSON object (%v); replayed with an empty one", item.ToolUseID, item.ToolName, err)
+		}
+	}
+	if input == nil {
+		input = map[string]any{}
+	}
+	return input
 }
 
 // buildToolResultMap returns a tool-result message map from the item's Result JSON,

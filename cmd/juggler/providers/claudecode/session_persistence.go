@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"juggler/cmd/juggler/core"
+	"juggler/internal/atomicio"
 	"juggler/internal/jlog"
 	"juggler/internal/projectpaths"
 )
@@ -91,7 +92,7 @@ func loadDiskSession(stateDir, convID, workingDir, configDir string) *activeSess
 	var data []byte
 	var err error
 	if p != "" {
-		data, err = os.ReadFile(p)
+		data, err = atomicio.RobustReadFile(p)
 	}
 	if err != nil || len(data) == 0 {
 		// Fall back to legacy location and migrate on success.
@@ -177,7 +178,9 @@ func saveDiskSession(stateDir, convID, workingDir, configDir string, sess *activ
 		jlog.Debug("saveDiskSession: mkdir failed for %s: %v", p, err)
 		return
 	}
-	if err := os.WriteFile(p, data, 0o644); err != nil {
+	// Written whole, so a crash mid-write cannot leave a file that fails to
+	// parse and loses the session's resume.
+	if err := atomicio.WriteFile(p, data, 0o644); err != nil {
 		jlog.Debug("saveDiskSession: write failed for %s: %v", p, err)
 	}
 }

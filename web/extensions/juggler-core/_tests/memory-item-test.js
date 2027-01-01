@@ -552,6 +552,8 @@ export async function runTests(ctx) {
         shown[`row ${name} type name`] = String(ui?.typeName);
         if (summaryIsText) shown[`row ${name}`] = String(ui?.summary);
       }
+      const cancelledRow = /** @type {any} */ (item.getStatusUI(/** @type {any} */ ({ success: false, cancelled: true })));
+      assert(cancelledRow?.status === 'cancelled', `a cancelled row is not drawn as cancelled: ${JSON.stringify(cancelledRow)}`);
       const errorRow = /** @type {any} */ (item.getStatusUI(/** @type {any} */ ({ success: false, error: 'Memory update failed: 1' })));
       shown['row error type name'] = String(errorRow?.typeName);
       assert(errorRow?.summary === 'Memory update failed: 1', `an error row shows the model's English as it was: ${errorRow?.summary}`);

@@ -1959,5 +1959,22 @@ class WebSocketService {
 const wsService = new WebSocketService();
 export default wsService;
 
+/**
+ * Call `onDrop` once the link to the server is dead: at once if it is down
+ * now, else when it closes. The link watchdog declares a silent link dead
+ * ({@link LINK_STALL_MS}), so this ends for a link that hangs as well as one
+ * that fails — the liveness to bound a request to this server by, where a
+ * clock would give up on one that is merely slow.
+ * @param {() => void} onDrop - Called once, when the link is dead
+ * @returns {() => void} Stops watching
+ */
+export function whenLinkDrops(onDrop) {
+  if (!wsService.isConnected()) {
+    onDrop();
+    return () => {};
+  }
+  return wsService.on('close', () => onDrop());
+}
+
 // Also export the class for isolated unit testing of the reconnect policy.
 export { WebSocketService };

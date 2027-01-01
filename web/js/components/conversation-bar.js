@@ -45,6 +45,7 @@ import { openWorkspaceCreate } from './workspace-create-dialog.js';
 import { openConversationRename } from './conversation-rename.js';
 import RecentTabSwitcher, { recentTabOrder } from './recent-tab-switcher.js';
 import JugglerElement from './juggler-element.js';
+import { whenTabShown } from './conversation-tab.js';
 import { showAlert, showConfirm, showNotice } from './modal-dialog.js';
 import { whyNotRebind, moveNeedsConfirmation, rebindConversation } from '../services/workspace-rebinding.js';
 import { extractErrorMessage, errorText } from '../../sdk/lib/error-utils.js';
@@ -507,8 +508,8 @@ class ConversationBar extends JugglerElement {
   /** @private */
   _enterActiveTab() {
     this._exitTabListFocus();
-    const activeTab = /** @type {any} */ (this._tabElements.get(this._session?.visibleConversationId || ''));
-    activeTab?._focusInput?.();
+    const id = this._session?.visibleConversationId;
+    if (id) this._focusConversationInput(id);
   }
 
   /** @private */
@@ -2102,12 +2103,7 @@ class ConversationBar extends JugglerElement {
       return;
     }
 
-    if (focusInput) {
-      requestAnimationFrame(() => {
-        const activeTab = /** @type {any} */ (this._tabElements.get(conversationId));
-        activeTab?._focusInput?.();
-      });
-    }
+    if (focusInput) this._focusConversationInput(conversationId);
   }
 
   /**
@@ -2455,18 +2451,23 @@ class ConversationBar extends JugglerElement {
   }
 
   /**
-   * Move keyboard focus into a conversation's composer. Used on new-tab
-   * creation when auto-naming is on: instead of prompting for a name, we drop
-   * the user straight into the composer (the LLM names the tab from the first
-   * message). Deferred a frame so the freshly-activated tab's composer-box exists
-   * and is laid out, matching the tab-switch focus path.
+   * Move keyboard focus into a conversation's composer: on a switch that asks
+   * for it, on entering the tab from the tab list, and on new-tab creation when
+   * auto-naming is on (instead of prompting for a name, we drop the user
+   * straight into the composer; the LLM names the tab from the first message).
+   *
+   * Waits for the tab to be shown with its columns synced ({@link whenTabShown}):
+   * a first showing builds its composer a task after the switch, however long
+   * that build takes. Nothing is focused if the switch is overtaken first —
+   * another conversation shown, or this one deleted.
    * @param {string} conversationId
    * @private
    */
   _focusConversationInput(conversationId) {
-    requestAnimationFrame(() => {
-      const activeTab = /** @type {any} */ (this._tabElements.get(conversationId));
-      activeTab?._focusInput?.();
+    void whenTabShown(this._session, conversationId).then((shown) => {
+      if (!shown || this._session?.visibleConversationId !== conversationId) return;
+      const tab = /** @type {import('./conversation-tab.js').default|undefined} */ (this._tabElements.get(conversationId));
+      tab?.focusComposer();
     });
   }
 

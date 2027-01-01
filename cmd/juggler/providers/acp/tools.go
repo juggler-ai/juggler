@@ -18,10 +18,16 @@ const toolsPrompt = "The MCP server \"" + toolServerName + "\" serves the tools 
 
 // mcpServer is a stdio MCP server as session/new names one.
 type mcpServer struct {
-	Name    string   `json:"name"`
-	Command string   `json:"command"`
-	Args    []string `json:"args"`
-	Env     []string `json:"env"`
+	Name    string        `json:"name"`
+	Command string        `json:"command"`
+	Args    []string      `json:"args"`
+	Env     []envVariable `json:"env"`
+}
+
+// envVariable is one environment variable of an mcpServer.
+type envVariable struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
 }
 
 // sessionServers returns a session's mcpServers. It is empty if socket is "".
@@ -33,5 +39,5 @@ func sessionServers(socket string) ([]any, error) {
 	if err != nil {
 		return nil, fmt.Errorf("acp: locate the tool bridge: %w", err)
 	}
-	return []any{mcpServer{Name: toolServerName, Command: exe, Args: []string{ToolsCommand, socket}, Env: []string{}}}, nil
+	return []any{mcpServer{Name: toolServerName, Command: exe, Args: []string{ToolsCommand, socket}, Env: []envVariable{}}}, nil
 }

@@ -6,7 +6,6 @@ package acp
 
 import (
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -98,28 +97,29 @@ func TestHook(t *testing.T) {
 		}
 	})
 
-	t.Run("a served agent finds this juggler first on PATH", func(t *testing.T) {
+	t.Run("a served agent is told where juggler is, and keeps its PATH", func(t *testing.T) {
 		exe, err := os.Executable()
 		if err != nil {
 			t.Fatal(err)
 		}
-		// The last PATH given is the one the process gets.
-		path := func(env []string) string {
-			var got string
-			for _, kv := range env {
-				if name, value, _ := strings.Cut(kv, "="); strings.EqualFold(name, "PATH") {
-					got = value
-				}
-			}
-			return got
-		}
+		t.Setenv(exeEnv, "")
 		configured := map[string]string{"PATH": "/configured"}
-		want := filepath.Dir(exe) + string(os.PathListSeparator) + "/configured"
-		if got := path(agentEnv(Command{toolFile: "/t/tools.json", Env: configured})); got != want {
-			t.Errorf("PATH = %q, want %q", got, want)
+		env := agentEnv(Command{toolFile: "/t/tools.json", Env: configured})
+		if !slices.Contains(env, exeEnv+"="+exe) {
+			t.Errorf("env has no %s=%s", exeEnv, exe)
 		}
-		if got := path(agentEnv(Command{Env: configured})); got != "/configured" {
-			t.Errorf("PATH = %q, want it untouched for an agent served no tools", got)
+		// The last PATH given is the one the process gets.
+		var path string
+		for _, kv := range env {
+			if name, value, _ := strings.Cut(kv, "="); strings.EqualFold(name, "PATH") {
+				path = value
+			}
+		}
+		if path != "/configured" {
+			t.Errorf("PATH = %q, want it untouched", path)
+		}
+		if env := agentEnv(Command{}); slices.Contains(env, exeEnv+"="+exe) {
+			t.Errorf("an agent served no tools was given %s", exeEnv)
 		}
 	})
 }

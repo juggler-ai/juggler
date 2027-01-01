@@ -11,7 +11,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync"
 
@@ -33,17 +32,10 @@ func agentEnv(agent Command) []string {
 	for k, v := range agent.Env {
 		env = append(env, k+"="+v)
 	}
-	// The agent's hook can then name `juggler` alone, and get this build.
+	// For the agent's hook. PATH stays as it is: adding this program's folder
+	// would change which `node` or `git` the agent finds.
 	if exe, err := os.Executable(); err == nil && agent.toolFile != "" {
-		path, ok := agent.Env["PATH"]
-		if !ok {
-			path = os.Getenv("PATH")
-		}
-		dir := filepath.Dir(exe)
-		if path != "" {
-			dir += string(os.PathListSeparator) + path
-		}
-		env = append(env, "PATH="+dir)
+		env = append(env, exeEnv+"="+exe)
 	}
 	return append(env, toolsEnv+"="+agent.toolFile)
 }

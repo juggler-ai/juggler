@@ -124,10 +124,10 @@
 //	    "edit_file": "edit"}
 //	}
 //
-// and as the agent's hook command for every tool, guarded for runs outside
-// Juggler:
+// and as the agent's hook command for every tool. JUGGLER_EXE names this
+// program, and is set only for an agent served tools:
 //
-//	command -v juggler >/dev/null || exit 0; juggler acp-hook
+//	test -n "$JUGGLER_EXE" || exit 0; "$JUGGLER_EXE" acp-hook
 //
 // # Sessions across restarts
 //

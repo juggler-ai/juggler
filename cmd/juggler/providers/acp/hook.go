@@ -22,6 +22,9 @@ const HookCommand = "acp-hook"
 // toolsEnv holds the tool file path in the environment of an agent served tools.
 const toolsEnv = "JUGGLER_ACP_TOOLS"
 
+// exeEnv holds this program's path in the environment of an agent served tools.
+const exeEnv = "JUGGLER_EXE"
+
 // ToolOverrides configures the tools served to an agent, and which of the
 // agent's own tools [RunHook] refuses.
 type ToolOverrides struct {

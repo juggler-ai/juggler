@@ -103,6 +103,12 @@
 //
 // # Juggler's tools
 //
+// A permission request for a served tool is allowed once without asking, since
+// Juggler's approval rules apply to the call itself. The request's tool name
+// says which it is: "juggler", punctuation and the tool's name, with or without
+// "mcp" ahead. An agy call_mcp_tool request names the server and tool in its
+// input instead.
+//
 // An agent with toolOverrides in acp.json is served Juggler's tools over MCP,
 // and each new session gets Juggler's system prompt and context items: in
 // systemPrompt where the agent takes one, else in a known agent's own _meta

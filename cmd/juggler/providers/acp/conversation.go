@@ -704,13 +704,16 @@ func (t *threadSession) handlePermission(sess *session, id json.RawMessage, para
 	}
 	spec := t.conversation.client.spec
 	req := PermissionRequest{ToolCall: p.ToolCall, Options: p.Options}
-	var outcome PermissionOutcome
+	outcome, served := allowServedCall(t.host.Load(), p)
 	var asking turnState
-	if ts := t.turn.Load(); ts != nil {
+	// A served call needs nobody: asking blocks while the turn is held.
+	if ts := t.turn.Load(); ts != nil && !served {
 		asking.ctx, asking.asker = ts.startAsk()
 		defer ts.endAsk()
 	}
-	if asking.asker != nil {
+	if served {
+		jlog.Debug("[acp] permission for %q: a served tool, allowed once", permissionSubject(p.ToolCall))
+	} else if asking.asker != nil {
 		// A user is watching: Juggler's rules answer what they rule on, and
 		// the rest is the user's, shown in the thread and recorded there with
 		// the answer.

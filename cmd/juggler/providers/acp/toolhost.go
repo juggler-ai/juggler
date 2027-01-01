@@ -178,6 +178,16 @@ func (h *toolHost) publish(tools []provider.ToolDefinition) error {
 	return nil
 }
 
+// serves reports whether an agent's tool call of this name and input is one of
+// a served tool.
+func (h *toolHost) serves(name string, input map[string]any) bool {
+	h.guard.acquire()
+	defer h.guard.release()
+	return slices.ContainsFunc(h.tools, func(t mcptool.Tool) bool {
+		return isToolCall(name, t.Name, input)
+	})
+}
+
 func (h *toolHost) accept() {
 	for {
 		conn, err := h.listener.Accept()

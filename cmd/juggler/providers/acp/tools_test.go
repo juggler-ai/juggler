@@ -141,6 +141,49 @@ func TestToolConnectionNeedsToken(t *testing.T) {
 	}
 }
 
+func TestIsToolCall(t *testing.T) {
+	for _, c := range []struct {
+		name, tool string
+		want       bool
+	}{
+		{name: "mcp_juggler_bash", tool: "bash", want: true},
+		{name: "mcp__juggler__bash", tool: "bash", want: true},
+		{name: "juggler/batch_read", tool: "batch_read", want: true},
+		{name: "juggler.bash", tool: "bash", want: true},
+		{name: "bash", tool: "bash"},
+		{name: "jugglerbash", tool: "bash"},
+		{name: "mcp_other_bash", tool: "bash"},
+		{name: "mcp_juggler_bash_extra", tool: "bash"},
+		{name: "mcp_juggler_batch_read", tool: "read"},
+		{name: "x_mcp_juggler_bash", tool: "bash"},
+		{name: "", tool: "bash"},
+	} {
+		if got := isToolCall(c.name, c.tool, nil); got != c.want {
+			t.Errorf("isToolCall(%q, %q) = %v", c.name, c.tool, got)
+		}
+	}
+
+	// agy's wrapper names the server and tool in its input.
+	for _, c := range []struct {
+		name, input string
+		want        bool
+	}{
+		{name: "call_mcp_tool", input: `{"ServerName":"juggler","ToolName":"write","Arguments":{}}`, want: true},
+		{name: "call_mcp_tool", input: `{"ServerName":"other","ToolName":"write"}`},
+		{name: "call_mcp_tool", input: `{"ServerName":"juggler","ToolName":"run_command"}`},
+		// Only the wrapper's input says which tool it calls.
+		{name: "run_command", input: `{"ServerName":"juggler","ToolName":"write"}`},
+	} {
+		var input map[string]any
+		if err := json.Unmarshal([]byte(c.input), &input); err != nil {
+			t.Fatal(err)
+		}
+		if got := isToolCall(c.name, "write", input); got != c.want {
+			t.Errorf("isToolCall(%q, write, %s) = %v", c.name, c.input, got)
+		}
+	}
+}
+
 func TestRemoveStaleHosts(t *testing.T) {
 	parent := t.TempDir()
 	// folder creates a tool folder holding files, last changed an hour ago.
@@ -434,6 +477,31 @@ func TestToolCalls(t *testing.T) {
 		if sr := await(t, done); sr.err != nil {
 			t.Fatal(sr.err)
 		}
+	})
+
+	t.Run("a permission request for a served tool is allowed without asking", func(t *testing.T) {
+		tt := startToolTurn(t, ctx, true)
+		ask := func(name string) string {
+			tt.fa.writeRequest(t, rawID(9), "session/request_permission", requestPermissionParams{
+				SessionID: "s1",
+				ToolCall:  json.RawMessage(`{"toolCallId":"t1","name":"` + name + `","title":"Run mcp_juggler_bash"}`),
+				Options: []permissionOption{
+					{OptionID: "always", Kind: "allow_always"},
+					{OptionID: "ok", Kind: kindAllowOnce},
+					{OptionID: "no", Kind: kindRejectOnce},
+				},
+			})
+			return string(tt.fa.readMsg(t).Result)
+		}
+		if got := ask("mcp_juggler_bash"); !strings.Contains(got, `"ok"`) {
+			t.Errorf("a served tool: %s, want allow once", got)
+		}
+		// Nobody is there to ask, so anything else is declined.
+		if got := ask("run_command"); !strings.Contains(got, `"no"`) {
+			t.Errorf("the agent's own tool: %s, want it declined", got)
+		}
+		tt.fa.writeResult(t, tt.prompt.ID, map[string]any{"stopReason": "end_turn"})
+		await(t, tt.done)
 	})
 
 	t.Run("an agent that exits while a call is held is replaced, and told the result", func(t *testing.T) {

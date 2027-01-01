@@ -105,7 +105,8 @@
 //
 // An agent with toolOverrides in acp.json is served Juggler's tools over MCP,
 // and each new session gets Juggler's system prompt and context items: in
-// systemPrompt where the agent takes one, else ahead of its first prompt.
+// systemPrompt where the agent takes one, else in a known agent's own _meta
+// field (capabilityMeta), else ahead of its first prompt.
 // For such a call, Submit returns a tool_use block, and the next Submit must
 // carry the result. After an hour without one, the prompt is cancelled, and a
 // later result is reported in the next prompt, as is one for a call the agent

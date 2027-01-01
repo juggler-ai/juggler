@@ -72,6 +72,26 @@ type agentCapabilities struct {
 	LoadSession         bool                `json:"loadSession"`
 	PromptCapabilities  promptCapabilities  `json:"promptCapabilities"`
 	SessionCapabilities sessionCapabilities `json:"sessionCapabilities"`
+	Meta                capabilityMeta      `json:"_meta"`
+}
+
+// capabilityMeta is what Juggler reads of agentCapabilities._meta: the known
+// agents' own ways of taking a system prompt.
+type capabilityMeta struct {
+	Antigravity struct {
+		SystemPrompt struct {
+			Append bool `json:"append"`
+		} `json:"systemPrompt"`
+	} `json:"antigravity"`
+}
+
+// systemPromptMeta returns the session/new _meta that gives text as a system
+// prompt to an agent with its own field for one, or nil for any other agent.
+func (m capabilityMeta) systemPromptMeta(text string) map[string]any {
+	if !m.Antigravity.SystemPrompt.Append {
+		return nil
+	}
+	return map[string]any{"antigravity": map[string]any{"systemPrompt": map[string]any{"append": text}}}
 }
 
 // sessionCapabilities names the optional session methods the agent serves;
@@ -108,6 +128,8 @@ type newSessionParams struct {
 	Cwd          string        `json:"cwd"`
 	MCPServers   []any         `json:"mcpServers"`
 	SystemPrompt *systemPrompt `json:"systemPrompt,omitempty"`
+	// Meta is for session/new only.
+	Meta map[string]any `json:"_meta,omitempty"`
 }
 
 type newSessionResult struct {
@@ -224,6 +246,12 @@ func handshake(ctx context.Context, tr *transport, spec AgentSpec, cwd, resumeID
 		s = nil
 	}
 	resumed := s != nil
+	// An agent's own field, where it has no standard one. It is sent to a new
+	// session only: agy saves the text with the session, and adds a different
+	// text sent later beside it.
+	if !resumed && system == nil && spec.instructions != "" {
+		params.Meta = caps.Meta.systemPromptMeta(spec.instructions)
+	}
 	if !resumed {
 		newRaw, err := tr.call(ctx, "session/new", params)
 		if err != nil {
@@ -255,7 +283,7 @@ func handshake(ctx context.Context, tr *transport, spec AgentSpec, cwd, resumeID
 	}
 	s.adoptThoughtDefault()
 	// An agent that takes no system prompt reads them ahead of its first one.
-	if !resumed && system == nil {
+	if !resumed && system == nil && params.Meta == nil {
 		s.preamble = spec.instructions
 	}
 	return s, resumed, nil

@@ -237,6 +237,115 @@ func TestToolCalls(t *testing.T) {
 		}
 	})
 
+	t.Run("an image result reaches the agent as an image", func(t *testing.T) {
+		tt := startToolTurn(t, ctx, true)
+		reply := tt.call("ls")
+		req := tt.paused(t, "a screenshot", false)
+		req.Messages[len(req.Messages)-1].Parts = []provider.MediaPart{{Type: provider.MediaTypeImage, Mime: "image/png", Data: []byte{1, 2, 3}}}
+
+		done := tt.submit(ctx, req, newChunkCollector())
+		got := replyText(await(t, reply))
+		for _, want := range []string{`"type":"image"`, `"mimeType":"image/png"`, `"data":"AQID"`, "a screenshot"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("agent was answered %s, want it to hold %s", got, want)
+			}
+		}
+		tt.fa.writeResult(t, tt.prompt.ID, map[string]any{"stopReason": "end_turn"})
+		if sr := await(t, done); sr.err != nil {
+			t.Fatal(sr.err)
+		}
+	})
+
+	t.Run("a call made while another is held is handed over next", func(t *testing.T) {
+		tt := startToolTurn(t, ctx, true)
+		first := tt.call("ls")
+		req := tt.paused(t, "a.go", false)
+		second := tt.call("pwd")
+
+		tt.chunks = newChunkCollector()
+		tt.done = tt.submit(ctx, req, tt.chunks)
+		if got := replyText(await(t, first)); !strings.Contains(got, `"a.go"`) {
+			t.Fatalf("the first call was answered %s", got)
+		}
+		req = tt.paused(t, "/w", false)
+		if got := toolUses(tt.chunks)[0].ToolInput["command"]; got != "pwd" {
+			t.Fatalf("handed over %v, want the second call", got)
+		}
+
+		done := tt.submit(ctx, req, newChunkCollector())
+		if got := replyText(await(t, second)); !strings.Contains(got, `"/w"`) {
+			t.Fatalf("the second call was answered %s", got)
+		}
+		tt.fa.writeResult(t, tt.prompt.ID, map[string]any{"stopReason": "end_turn"})
+		if sr := await(t, done); sr.err != nil {
+			t.Fatal(sr.err)
+		}
+	})
+
+	t.Run("a permission request made while a call is held waits for the next Submit", func(t *testing.T) {
+		tt := startToolTurn(t, ctx, true)
+		reply := tt.call("ls")
+		req := tt.paused(t, "a.go", false)
+		tt.fa.writeRequest(t, rawID(9), "session/request_permission", requestPermissionParams{
+			SessionID: "s1",
+			ToolCall:  json.RawMessage(`{"toolCallId":"t1","title":"Edit main.go"}`),
+			Options:   []permissionOption{{OptionID: "ok", Kind: kindAllowOnce}},
+		})
+		// Nobody is there to ask, so it must be neither approved nor declined.
+		select {
+		case m := <-tt.fa.inbox:
+			t.Fatalf("answered %s %s with no Submit running", m.Method, m.Result)
+		case <-time.After(100 * time.Millisecond):
+		}
+
+		asked := make(chan provider.Ask, 1)
+		asking := provider.WithUserAsker(ctx, func(_ context.Context, ask provider.Ask) (provider.AskAnswer, error) {
+			asked <- ask
+			return provider.AskAnswer{OptionID: "ok"}, nil
+		})
+		done := tt.submit(asking, req, newChunkCollector())
+		await(t, reply)
+		if got := await(t, asked).Title; got != "Edit main.go" {
+			t.Fatalf("asked about %q", got)
+		}
+		if m := tt.fa.readMsg(t); !strings.Contains(string(m.Result), `"ok"`) {
+			t.Fatalf("permission response = %s, want the allow", m.Result)
+		}
+		tt.fa.writeResult(t, tt.prompt.ID, map[string]any{"stopReason": "end_turn"})
+		if sr := await(t, done); sr.err != nil {
+			t.Fatal(sr.err)
+		}
+	})
+
+	t.Run("an agent that exits while a call is held is replaced, and told the result", func(t *testing.T) {
+		tt := startToolTurn(t, ctx, true)
+		reply := tt.call("ls")
+		req := tt.paused(t, "a.go", false)
+		tt.fa.closeStdout()
+		await(t, tt.conv.thread("").open.done)
+
+		next := newFakeAgent()
+		fakeSpawn(t, next)
+		done := tt.submit(ctx, req, newChunkCollector())
+		if got := replyText(await(t, reply)); !strings.Contains(got, `"isError":true`) {
+			t.Fatalf("the dead agent's call was answered %s", got)
+		}
+		answerInit(t, next, map[string]any{})
+		m := next.readMsg(t)
+		if m.Method != "session/new" {
+			t.Fatalf("call = %s, want session/new", m.Method)
+		}
+		next.writeResult(t, m.ID, map[string]any{"sessionId": "s2"})
+		prompt := next.readMsg(t)
+		if prompt.Method != "session/prompt" || !strings.Contains(string(prompt.Params), "a.go") {
+			t.Fatalf("call = %s %s, want the unread result", prompt.Method, prompt.Params)
+		}
+		next.writeResult(t, prompt.ID, map[string]any{"stopReason": "end_turn"})
+		if sr := await(t, done); sr.err != nil {
+			t.Fatal(sr.err)
+		}
+	})
+
 	t.Run("a new message ends the paused prompt before sending its own", func(t *testing.T) {
 		tt := startToolTurn(t, ctx, true)
 		reply := tt.call("ls")

@@ -5,6 +5,8 @@
 package acp
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"slices"
@@ -83,6 +85,19 @@ func TestHook(t *testing.T) {
 			if err := o.check(); err != nil {
 				t.Errorf("%+v: %v", o, err)
 			}
+		}
+	})
+
+	t.Run("an agent without overrides stays trusted", func(t *testing.T) {
+		// What the fingerprint hashed before there were overrides.
+		sum := sha256.Sum256([]byte(`{"project":".","name":"agy","command":"agy","args":null,"env":null,"options":null}`))
+		agent := AgentConfig{Command: "agy"}
+		if got := trustFingerprint(".", "agy", agent); got != hex.EncodeToString(sum[:]) {
+			t.Fatalf("fingerprint = %s, want it unchanged", got)
+		}
+		agent.ToolOverrides = &ToolOverrides{}
+		if got := trustFingerprint(".", "agy", agent); got == hex.EncodeToString(sum[:]) {
+			t.Fatal("fingerprint ignores toolOverrides")
 		}
 	})
 

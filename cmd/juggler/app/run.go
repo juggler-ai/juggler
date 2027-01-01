@@ -82,7 +82,7 @@ func Run(cfg Config) int {
 	// `juggler acp-hook` is what a user's agent hook runs; its stdout is the
 	// hook's answer.
 	if len(os.Args) > 1 && os.Args[1] == acp.HookCommand {
-		return acp.RunHook(os.Stdin, os.Stdout)
+		return acp.RunHook(os.Stdin, os.Stdout, os.Stderr)
 	}
 
 	// Install the asset overlay before anything reads web.Files — the machine

@@ -35,6 +35,9 @@ type ToolOverrides struct {
 	// the agent's tool name and {replacement} by Juggler's, both JSON-string
 	// escaped.
 	Reply string `json:"reply,omitempty"`
+	// ExitCode, if not 0, is the hook's exit status for a refusal, for an
+	// agent that refuses by status. Reply then goes to standard error as well.
+	ExitCode int `json:"exitCode,omitempty"`
 	// Replace maps agent tool names to Juggler tool names. It requires
 	// ToolNameField and Reply.
 	Replace map[string]string `json:"replace,omitempty"`
@@ -45,14 +48,18 @@ func (o *ToolOverrides) check() error {
 	if o != nil && len(o.Replace) > 0 && (o.ToolNameField == "" || o.Reply == "") {
 		return errors.New("acp: toolOverrides.replace needs toolNameField and reply")
 	}
+	if o != nil && (o.ExitCode < 0 || o.ExitCode > 255) {
+		return errors.New("acp: toolOverrides.exitCode must be from 0 to 255")
+	}
 	return nil
 }
 
-// RunHook reads a tool hook's input from in and returns the exit code. It
-// writes Reply to out for a tool that [ToolOverrides.Replace] maps to a served
-// tool. For any other call, or outside an agent served tools, it writes
-// nothing.
-func RunHook(in io.Reader, out io.Writer) int {
+// RunHook reads a tool hook's input from in and returns the exit code. For a
+// tool that [ToolOverrides.Replace] maps to a served tool, it writes Reply to
+// out and returns [ToolOverrides.ExitCode], writing Reply to errOut too if
+// that is not 0. For any other call, or outside an agent served tools, it
+// writes nothing and returns 0.
+func RunHook(in io.Reader, out, errOut io.Writer) int {
 	// Taken whole, so that the agent's write never fails.
 	input, readErr := io.ReadAll(in)
 	file := os.Getenv(toolsEnv)
@@ -82,7 +89,13 @@ func RunHook(in io.Reader, out io.Writer) int {
 		jlog.Error("[acp] %s: %v", HookCommand, err)
 		return 1
 	}
-	return 0
+	if o.ExitCode != 0 {
+		// An agent that refuses by status may read the reason from here.
+		if _, err := fmt.Fprintln(errOut, reply); err != nil {
+			jlog.Error("[acp] %s: %v", HookCommand, err)
+		}
+	}
+	return o.ExitCode
 }
 
 // escaped returns s as it reads inside a JSON string.

@@ -116,8 +116,10 @@
 //
 // The agent's own tools stay enabled. To refuse some, add a tool hook to the
 // agent that runs `juggler acp-hook`, and list the tools under replace. This
-// steers the agent and is not a security boundary. The field names, reply and
-// tool names are the agent's own; for example, in acp.json:
+// steers the agent and is not a security boundary. For an agent whose hooks
+// refuse by exit status, set exitCode: the hook exits with it and writes the
+// reply to standard error too. The field names, reply, status and tool names are
+// the agent's own; for example, in acp.json:
 //
 //	"toolOverrides": {
 //	  "toolNameField": "toolCall.name",

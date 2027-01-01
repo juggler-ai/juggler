@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -57,16 +58,34 @@ func TestHook(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Setenv(toolsEnv, publish(t, c.overrides))
 			var out strings.Builder
-			if code := RunHook(strings.NewReader(c.input), &out); code != 0 || out.String() != c.out {
+			if code := RunHook(strings.NewReader(c.input), &out, io.Discard); code != 0 || out.String() != c.out {
 				t.Fatalf("exit %d, out %q", code, out.String())
 			}
 		})
 	}
 
+	t.Run("a refusal exits with the configured status", func(t *testing.T) {
+		byStatus := *overrides
+		byStatus.ExitCode = 2
+		t.Setenv(toolsEnv, publish(t, &byStatus))
+		var out, errOut strings.Builder
+		code := RunHook(strings.NewReader(`{"toolCall":{"name":"run_command"}}`), &out, &errOut)
+		want := `{"decision":"deny","reason":"Use bash, not run_command."}` + "\n"
+		if code != 2 || out.String() != want || errOut.String() != want {
+			t.Fatalf("exit %d, out %q, errOut %q", code, out.String(), errOut.String())
+		}
+
+		out.Reset()
+		errOut.Reset()
+		if code := RunHook(strings.NewReader(`{"toolCall":{"name":"read_file"}}`), &out, &errOut); code != 0 || out.String()+errOut.String() != "" {
+			t.Fatalf("an allowed call: exit %d, out %q, errOut %q", code, out.String(), errOut.String())
+		}
+	})
+
 	t.Run("says nothing outside Juggler", func(t *testing.T) {
 		t.Setenv(toolsEnv, "")
 		var out strings.Builder
-		if code := RunHook(strings.NewReader(`{"toolCall":{"name":"run_command"}}`), &out); code != 0 || out.String() != "" {
+		if code := RunHook(strings.NewReader(`{"toolCall":{"name":"run_command"}}`), &out, io.Discard); code != 0 || out.String() != "" {
 			t.Fatalf("exit %d, out %q", code, out.String())
 		}
 	})
@@ -76,6 +95,8 @@ func TestHook(t *testing.T) {
 		for _, o := range []*ToolOverrides{
 			{Replace: replace, Reply: "x"},
 			{Replace: replace, ToolNameField: "x"},
+			{ExitCode: -1},
+			{ExitCode: 256},
 		} {
 			if o.check() == nil {
 				t.Errorf("accepted %+v", o)

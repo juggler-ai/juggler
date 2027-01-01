@@ -88,6 +88,11 @@ func newToolHost() (*toolHost, error) {
 
 // publish replaces the served tools.
 func (h *toolHost) publish(tools []provider.ToolDefinition) error {
+	// These edit the transcript, which an agent keeping its own history never
+	// reads back.
+	tools = slices.DeleteFunc(slices.Clone(tools), func(t provider.ToolDefinition) bool {
+		return t.Name == "fresh_context" || t.Name == "drop_context_items"
+	})
 	list, withheld := mcptool.List(tools, nil)
 	for _, w := range withheld {
 		jlog.Info("[acp] tool %q withheld from tools/list: %s", w.Name, w.Reason)

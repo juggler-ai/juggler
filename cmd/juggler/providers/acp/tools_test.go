@@ -28,9 +28,13 @@ func TestServeTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(host.close)
-	// A tool with no usable schema is left out, and the rest are still listed.
+	// A tool with no usable schema, or one that only edits the transcript, is
+	// left out, and the rest are still listed.
+	schema := json.RawMessage(`{"type":"object"}`)
 	if err := host.publish([]provider.ToolDefinition{
-		{Name: "bash", Description: "Run a command", InputSchema: json.RawMessage(`{"type":"object"}`)},
+		{Name: "fresh_context", InputSchema: schema},
+		{Name: "bash", Description: "Run a command", InputSchema: schema},
+		{Name: "drop_context_items", InputSchema: schema},
 		{Name: "broken"},
 	}); err != nil {
 		t.Fatal(err)

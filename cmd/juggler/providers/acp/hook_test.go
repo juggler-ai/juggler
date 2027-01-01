@@ -85,15 +85,19 @@ func TestHook(t *testing.T) {
 		}
 	})
 
-	t.Run("only an agent served Juggler's tools is marked", func(t *testing.T) {
+	t.Run("an agent served no tools gets the environment unchanged", func(t *testing.T) {
 		t.Setenv(toolsEnv, "/inherited")
-		env := agentEnv(Command{ToolOverrides: &ToolOverrides{}, Env: map[string]string{"A": "b"}})
-		if !slices.Contains(env, "A=b") || env[len(env)-1] != toolsEnv+"=" {
-			t.Fatalf("env = %v, want the mark cleared last", env[len(env)-2:])
+		want := append(os.Environ(), "A=b")
+		if env := agentEnv(Command{Env: map[string]string{"A": "b"}}); !slices.Equal(env, want) {
+			t.Fatalf("env ends %v, want only the configured A=b added", env[len(want)-1:])
 		}
-		env = agentEnv(Command{toolFile: "/t/tools.json"})
+	})
+
+	t.Run("a served agent's tool file replaces an inherited one", func(t *testing.T) {
+		t.Setenv(toolsEnv, "/inherited")
+		env := agentEnv(Command{toolFile: "/t/tools.json"})
 		if env[len(env)-1] != toolsEnv+"=/t/tools.json" {
-			t.Fatalf("env ends %s, want the mark", env[len(env)-1])
+			t.Fatalf("env ends %s, want the tool file", env[len(env)-1])
 		}
 	})
 
@@ -117,9 +121,6 @@ func TestHook(t *testing.T) {
 		}
 		if path != "/configured" {
 			t.Errorf("PATH = %q, want it untouched", path)
-		}
-		if env := agentEnv(Command{}); slices.Contains(env, exeEnv+"="+exe) {
-			t.Errorf("an agent served no tools was given %s", exeEnv)
 		}
 	})
 }

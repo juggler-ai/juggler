@@ -27,16 +27,19 @@ type agentProc struct {
 
 // agentEnv returns the agent process's environment.
 func agentEnv(agent Command) []string {
-	// toolsEnv is appended last so it overrides inherited or configured values.
 	env := os.Environ()
 	for k, v := range agent.Env {
 		env = append(env, k+"="+v)
 	}
+	if agent.toolFile == "" {
+		return env
+	}
 	// For the agent's hook. PATH stays as it is: adding this program's folder
 	// would change which `node` or `git` the agent finds.
-	if exe, err := os.Executable(); err == nil && agent.toolFile != "" {
+	if exe, err := os.Executable(); err == nil {
 		env = append(env, exeEnv+"="+exe)
 	}
+	// Appended last, to override inherited or configured values.
 	return append(env, toolsEnv+"="+agent.toolFile)
 }
 

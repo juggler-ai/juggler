@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
@@ -59,6 +60,7 @@ type toolHost struct {
 	queued []*parkedCall
 	// taken are the calls handed out and not yet answered.
 	taken  map[string]*parkedCall
+	conns  map[net.Conn]struct{}
 	closed bool
 }
 
@@ -77,6 +79,7 @@ func newToolHost() (*toolHost, error) {
 		guard:   newLock(),
 		tools:   []mcptool.Tool{},
 		taken:   make(map[string]*parkedCall),
+		conns:   make(map[net.Conn]struct{}),
 	}
 	if h.listener, err = net.Listen("unix", h.socket); err != nil {
 		_ = os.RemoveAll(dir)
@@ -120,13 +123,33 @@ func (h *toolHost) accept() {
 		if err != nil {
 			return
 		}
-		var rpc *transport
-		rpc = newTransport(conn, conn, func() {
-			h.giveUp(func(c *parkedCall) bool { return c.from == rpc })
-			_ = conn.Close()
-		}, nil)
-		rpc.start(&mcpPeer{host: h, rpc: rpc})
+		h.serve(conn)
 	}
+}
+
+// serve answers conn's requests until it ends, or closes it if h is closed.
+func (h *toolHost) serve(conn net.Conn) {
+	h.guard.acquire()
+	defer h.guard.release()
+	if h.closed {
+		_ = conn.Close()
+		return
+	}
+	h.conns[conn] = struct{}{}
+	var rpc *transport
+	rpc = newTransport(conn, conn, func() {
+		h.giveUp(func(c *parkedCall) bool { return c.from == rpc })
+		h.drop(conn)
+	}, nil)
+	rpc.start(&mcpPeer{host: h, rpc: rpc})
+}
+
+// drop closes conn and forgets it.
+func (h *toolHost) drop(conn net.Conn) {
+	h.guard.acquire()
+	delete(h.conns, conn)
+	h.guard.release()
+	_ = conn.Close()
 }
 
 // mcpPeer answers the MCP requests of one connection.
@@ -270,15 +293,20 @@ func (h *toolHost) release(text string) {
 	}
 }
 
-// close stops listening, releases every call and removes the files.
+// close stops listening, releases every call, ends the connections and removes
+// the files.
 func (h *toolHost) close() {
 	h.guard.acquire()
 	h.closed = true
+	conns := slices.Collect(maps.Keys(h.conns))
 	h.guard.release()
 	if err := h.listener.Close(); err != nil {
 		jlog.Debug("[acp] close tool socket: %v", err)
 	}
 	h.release("Juggler closed the conversation.")
+	for _, conn := range conns {
+		h.drop(conn)
+	}
 	if err := os.RemoveAll(h.dir); err != nil {
 		jlog.Debug("[acp] remove tool directory: %v", err)
 	}

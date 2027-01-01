@@ -81,6 +81,35 @@ func TestServeTools(t *testing.T) {
 	}
 }
 
+func TestCloseEndsToolConnections(t *testing.T) {
+	host, err := newToolHost()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(host.close)
+	conn, err := net.Dial("unix", host.socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	// A round trip, so that the connection is accepted before close.
+	if _, err := io.WriteString(conn, `{"jsonrpc":"2.0","id":1,"method":"ping"}`+"\n"); err != nil {
+		t.Fatal(err)
+	}
+	answers := bufio.NewReader(conn)
+	if _, err := answers.ReadString('\n'); err != nil {
+		t.Fatal(err)
+	}
+
+	host.close()
+	if err := conn.SetReadDeadline(time.Now().Add(3 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := answers.ReadString('\n'); !errors.Is(err, io.EOF) {
+		t.Fatalf("read after close: %v, want the connection ended", err)
+	}
+}
+
 // toolTurn is a conversation with an agent listed one tool, stopped where the
 // agent has its first prompt.
 type toolTurn struct {

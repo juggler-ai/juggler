@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"juggler/cmd/juggler/providers/mcptool"
 	"juggler/cmd/juggler/providers/provider"
 	"juggler/internal/jlog"
 )
@@ -399,7 +400,7 @@ func (t *threadSession) submitTurn(ctx context.Context, msg provider.Message, re
 			t.open = nil
 			p.ts.attach(ctx, callback)
 			for id, m := range results {
-				host.answer(id, resultReply(m))
+				host.answer(id, mcptool.Result(m.Content, m.Parts, m.IsError))
 			}
 			return t.drive(ctx, p, host)
 		}

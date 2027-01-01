@@ -6,7 +6,6 @@ package acp
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -96,19 +95,6 @@ func (p *openPrompt) outcomes(results map[string]provider.Message) string {
 		return ""
 	}
 	return "Your last turn ended before you could read these tool results.\n" + b.String()
-}
-
-// resultReply converts a tool-result message to MCP content.
-func resultReply(m provider.Message) bridgeReply {
-	reply := textReply(m.Content, m.IsError)
-	for _, part := range m.Parts {
-		if part.Type == provider.MediaTypeImage && len(part.Data) > 0 {
-			reply.Content = append(reply.Content, map[string]any{
-				"type": "image", "mimeType": part.Mime, "data": base64.StdEncoding.EncodeToString(part.Data),
-			})
-		}
-	}
-	return reply
 }
 
 // drive blocks until p ends or calls a tool. A nil host serves no tools.

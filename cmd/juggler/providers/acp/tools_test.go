@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"juggler/cmd/juggler/providers/mcptool"
 	"juggler/cmd/juggler/providers/provider"
 )
 
@@ -27,7 +28,11 @@ func TestServeTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(host.close)
-	if err := host.publish([]provider.ToolDefinition{{Name: "bash", Description: "Run a command"}}); err != nil {
+	// A tool with no usable schema is left out, and the rest are still listed.
+	if err := host.publish([]provider.ToolDefinition{
+		{Name: "bash", Description: "Run a command", InputSchema: json.RawMessage(`{"type":"object"}`)},
+		{Name: "broken"},
+	}); err != nil {
 		t.Fatal(err)
 	}
 	inR, inW := io.Pipe()
@@ -63,7 +68,7 @@ func TestServeTools(t *testing.T) {
 	if len(calls) != 1 || calls[0].name != "bash" || calls[0].input["command"] != "ls" {
 		t.Fatalf("calls = %+v, want one bash ls", calls)
 	}
-	host.answer(calls[0].id, textReply("a.go", false))
+	host.answer(calls[0].id, mcptool.Result("a.go", nil, false))
 	expect(`"text":"a.go"`)
 
 	_ = inW.Close()
@@ -120,7 +125,7 @@ func startToolTurn(t *testing.T, ctx context.Context, listed bool, caps ...map[s
 }
 
 func (tt *toolTurn) submit(ctx context.Context, req provider.MessageRequest, col *chunkCollector) chan submitResult {
-	req.Tools = []provider.ToolDefinition{{Name: "bash"}}
+	req.Tools = []provider.ToolDefinition{{Name: "bash", InputSchema: json.RawMessage(`{"type":"object"}`)}}
 	done := make(chan submitResult, 1)
 	go func() {
 		r, err := tt.conv.Submit(ctx, req, col.cb)
@@ -130,10 +135,10 @@ func (tt *toolTurn) submit(ctx context.Context, req provider.MessageRequest, col
 }
 
 // call makes a tool call as the agent's MCP client does.
-func (tt *toolTurn) call(command string) chan bridgeReply {
-	out := make(chan bridgeReply, 1)
+func (tt *toolTurn) call(command string) chan mcptool.CallResult {
+	out := make(chan mcptool.CallResult, 1)
 	go func() {
-		var reply bridgeReply
+		var reply mcptool.CallResult
 		conn, err := net.Dial("unix", tt.socket)
 		if err == nil {
 			defer func() { _ = conn.Close() }()
@@ -148,7 +153,7 @@ func (tt *toolTurn) call(command string) chan bridgeReply {
 			err = json.Unmarshal(answer.Result, &reply)
 		}
 		if err != nil {
-			reply = textReply(err.Error(), true)
+			reply = mcptool.Result(err.Error(), nil, true)
 		}
 		out <- reply
 	}()
@@ -166,7 +171,7 @@ func await[T any](t *testing.T, ch chan T) T {
 	}
 }
 
-func replyText(r bridgeReply) string {
+func replyText(r mcptool.CallResult) string {
 	data, _ := json.Marshal(r)
 	return string(data)
 }
@@ -215,7 +220,7 @@ func TestToolCalls(t *testing.T) {
 
 		col := newChunkCollector()
 		done := tt.submit(ctx, req, col)
-		if got := replyText(await(t, reply)); !strings.Contains(got, `"a.go"`) || !strings.Contains(got, `"isError":false`) {
+		if got := replyText(await(t, reply)); !strings.Contains(got, `"a.go"`) || strings.Contains(got, `"isError":true`) {
 			t.Fatalf("agent was answered %s", got)
 		}
 		tt.fa.writeResult(t, tt.prompt.ID, map[string]any{"stopReason": "end_turn"})

@@ -5,7 +5,6 @@
 package acp
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 )
@@ -16,13 +15,6 @@ const toolServerName = "juggler"
 // toolsPrompt is what an agent is told about the server.
 const toolsPrompt = "The MCP server \"" + toolServerName + "\" serves the tools of Juggler, the application the user is working in. " +
 	"Prefer them over your own tools."
-
-// mcpTool is one entry of an MCP tools/list result.
-type mcpTool struct {
-	Name        string          `json:"name"`
-	Description string          `json:"description"`
-	InputSchema json.RawMessage `json:"inputSchema"`
-}
 
 // mcpServer is a stdio MCP server as session/new names one.
 type mcpServer struct {

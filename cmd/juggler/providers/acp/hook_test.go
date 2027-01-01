@@ -5,6 +5,7 @@
 package acp
 
 import (
+	"encoding/json"
 	"os"
 	"slices"
 	"strings"
@@ -23,7 +24,7 @@ func TestHook(t *testing.T) {
 		}
 		t.Cleanup(host.close)
 		host.overrides = overrides
-		if err := host.publish([]provider.ToolDefinition{{Name: "bash"}}); err != nil {
+		if err := host.publish([]provider.ToolDefinition{{Name: "bash", InputSchema: json.RawMessage(`{"type":"object"}`)}}); err != nil {
 			t.Fatal(err)
 		}
 		return host.file

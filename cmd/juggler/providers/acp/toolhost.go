@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"juggler/cmd/juggler/providers/mcptool"
 	"juggler/cmd/juggler/providers/provider"
 	"juggler/internal/atomicio"
 	"juggler/internal/jlog"
@@ -25,22 +26,12 @@ type toolFile struct {
 	Overrides *ToolOverrides `json:"overrides,omitempty"`
 }
 
-// bridgeReply is an MCP tools/call result.
-type bridgeReply struct {
-	Content []any `json:"content"`
-	IsError bool  `json:"isError"`
-}
-
-func textReply(text string, isError bool) bridgeReply {
-	return bridgeReply{Content: []any{map[string]any{"type": "text", "text": text}}, IsError: isError}
-}
-
 // parkedCall is a tool call waiting for its result.
 type parkedCall struct {
 	id    string
 	name  string
 	input map[string]any
-	reply chan bridgeReply // buffered(1), written once
+	reply chan mcptool.CallResult // buffered(1), written once
 	// from and request are the connection and MCP request id it came in on.
 	from    *transport
 	request string
@@ -63,7 +54,7 @@ type toolHost struct {
 	arrived chan struct{}
 
 	guard lock
-	tools []mcpTool
+	tools []mcptool.Tool
 	// queued are the calls not yet taken, in arrival order.
 	queued []*parkedCall
 	// taken are the calls handed out and not yet answered.
@@ -84,7 +75,7 @@ func newToolHost() (*toolHost, error) {
 		socket:  filepath.Join(dir, "s"),
 		arrived: make(chan struct{}, 1),
 		guard:   newLock(),
-		tools:   []mcpTool{},
+		tools:   []mcptool.Tool{},
 		taken:   make(map[string]*parkedCall),
 	}
 	if h.listener, err = net.Listen("unix", h.socket); err != nil {
@@ -97,14 +88,12 @@ func newToolHost() (*toolHost, error) {
 
 // publish replaces the served tools.
 func (h *toolHost) publish(tools []provider.ToolDefinition) error {
-	list := make([]mcpTool, 0, len(tools))
-	names := make([]string, 0, len(tools))
-	for _, tool := range tools {
-		schema := tool.InputSchema
-		if len(schema) == 0 {
-			schema = json.RawMessage(`{"type":"object"}`)
-		}
-		list = append(list, mcpTool{Name: tool.Name, Description: tool.Description, InputSchema: schema})
+	list, withheld := mcptool.List(tools, nil)
+	for _, w := range withheld {
+		jlog.Info("[acp] tool %q withheld from tools/list: %s", w.Name, w.Reason)
+	}
+	names := make([]string, 0, len(list))
+	for _, tool := range list {
 		names = append(names, tool.Name)
 	}
 	data, err := json.Marshal(toolFile{Tools: names, Overrides: h.overrides})
@@ -193,18 +182,18 @@ func (p *mcpPeer) handleRequest(id json.RawMessage, method string, params json.R
 }
 
 // call queues p, giving it an id, and blocks until it is answered.
-func (h *toolHost) call(p *parkedCall) bridgeReply {
+func (h *toolHost) call(p *parkedCall) mcptool.CallResult {
 	var raw [12]byte
 	_, _ = rand.Read(raw[:]) // never fails
 	if p.input == nil {
 		p.input = map[string]any{}
 	}
-	p.id, p.reply = "toolu_acp_"+hex.EncodeToString(raw[:]), make(chan bridgeReply, 1)
+	p.id, p.reply = "toolu_acp_"+hex.EncodeToString(raw[:]), make(chan mcptool.CallResult, 1)
 
 	h.guard.acquire()
 	if h.closed {
 		h.guard.release()
-		return textReply("Juggler closed the conversation.", true)
+		return mcptool.Result("Juggler closed the conversation.", nil, true)
 	}
 	h.queued = append(h.queued, p)
 	h.guard.release()
@@ -236,7 +225,7 @@ func (h *toolHost) giveUp(match func(*parkedCall) bool) {
 		if !match(c) {
 			return false
 		}
-		c.reply <- textReply("The caller gave up.", true)
+		c.reply <- mcptool.Result("The caller gave up.", nil, true)
 		return true
 	})
 	for _, c := range h.taken {
@@ -252,7 +241,7 @@ func (h *toolHost) abandoned(calls []*parkedCall) bool {
 }
 
 // answer answers the taken call id, if it is still waiting.
-func (h *toolHost) answer(id string, reply bridgeReply) {
+func (h *toolHost) answer(id string, reply mcptool.CallResult) {
 	h.guard.acquire()
 	defer h.guard.release()
 	if c := h.taken[id]; c != nil {
@@ -265,13 +254,14 @@ func (h *toolHost) answer(id string, reply bridgeReply) {
 func (h *toolHost) release(text string) {
 	h.guard.acquire()
 	defer h.guard.release()
+	reply := mcptool.Result(text, nil, true)
 	for _, c := range h.queued {
-		c.reply <- textReply(text, true)
+		c.reply <- reply
 	}
 	h.queued = nil
 	for id, c := range h.taken {
 		delete(h.taken, id)
-		c.reply <- textReply(text, true)
+		c.reply <- reply
 	}
 }
 

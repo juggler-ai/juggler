@@ -61,14 +61,14 @@ func (p *openPrompt) finished() bool {
 }
 
 // toolResults returns the results in msgs for the calls p waits on. spoke
-// reports that a user message follows them.
+// reports that something to send the agent follows them.
 func (p *openPrompt) toolResults(msgs []provider.Message) (results map[string]provider.Message, spoke bool) {
 	results = make(map[string]provider.Message, len(p.waiting))
 	for _, m := range msgs {
 		switch {
 		case m.Type == "tool-result" && slices.ContainsFunc(p.waiting, func(c *parkedCall) bool { return c.id == m.ToolUseID }):
 			results[m.ToolUseID] = m
-		case m.Type == "user" && len(results) > 0:
+		case saidToAgent(m.Type) && len(results) > 0:
 			spoke = true
 		}
 	}
@@ -95,7 +95,7 @@ func (p *openPrompt) outcomes(results map[string]provider.Message) string {
 	if b.Len() == 0 {
 		return ""
 	}
-	return "Your last turn was stopped before you could read these tool results.\n" + b.String()
+	return "Your last turn ended before you could read these tool results.\n" + b.String()
 }
 
 // resultReply converts a tool-result message to MCP content.

@@ -407,12 +407,13 @@ func (t *threadSession) submitTurn(ctx context.Context, msg provider.Message, re
 		if p.finished() {
 			p.ts.attach(ctx, callback)
 		}
-		t.abandon(p, host, stoppedText)
+		// Neutral: what ends the turn here need not be the user's doing.
+		t.abandon(p, host, "Juggler ended this turn before answering the call.")
 		// The agent never read these results, so the next prompt reports them.
 		// With nothing newly said, msg is an earlier message: send them alone.
 		if owed := p.outcomes(results); owed != "" {
 			if spoke {
-				msg.Content = owed + "\nThe user's message:\n" + msg.Content
+				msg.Content = owed + "\nSent since then:\n" + msg.Content
 			} else {
 				msg = provider.Message{Type: "user", Content: owed}
 			}
@@ -809,14 +810,7 @@ func latestUserMessage(msgs []provider.Message) (provider.Message, bool) {
 		if found && provider.MessageTypeToRole(m.Type) == "assistant" {
 			break
 		}
-		// Context items and tool results also have the user role, but are not
-		// something said to the agent.
-		switch m.Type {
-		case "user", "system-reminder", "guidance":
-		default:
-			continue
-		}
-		if strings.TrimSpace(m.Content) == "" && len(m.Parts) == 0 {
+		if !saidToAgent(m.Type) || strings.TrimSpace(m.Content) == "" && len(m.Parts) == 0 {
 			continue
 		}
 		if found {
@@ -826,6 +820,13 @@ func latestUserMessage(msgs []provider.Message) (provider.Message, bool) {
 		msg, found = m, true
 	}
 	return msg, found
+}
+
+// saidToAgent reports whether a message of type kind is something said to the
+// agent, and so is sent to it.
+func saidToAgent(kind string) bool {
+	// Context items and tool results also have the user role, but are not.
+	return kind == "user" || kind == "system-reminder" || kind == "guidance"
 }
 
 // imageWithheldNote tells a text-only agent that the user attached images it

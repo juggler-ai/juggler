@@ -259,6 +259,37 @@ func TestToolCalls(t *testing.T) {
 		}
 	})
 
+	t.Run("a note after the results is sent, and not blamed on the user", func(t *testing.T) {
+		for _, kind := range []string{"system-reminder", "guidance"} {
+			tt := startToolTurn(t, ctx, true)
+			reply := tt.call("ls")
+			req := tt.paused(t, "a.go", false)
+			req.Messages = append(req.Messages, provider.Message{Type: kind, Content: "the budget is nearly spent"})
+
+			done := tt.submit(ctx, req, newChunkCollector())
+			answer := replyText(await(t, reply))
+			if m := tt.fa.readMsg(t); m.Method != "session/cancel" {
+				t.Fatalf("call = %s, want session/cancel", m.Method)
+			}
+			tt.fa.writeResult(t, tt.prompt.ID, map[string]any{"stopReason": "cancelled"})
+			next := tt.fa.readMsg(t)
+			for _, want := range []string{"a.go", "the budget is nearly spent"} {
+				if next.Method != "session/prompt" || !strings.Contains(string(next.Params), want) {
+					t.Fatalf("%s: call = %s %s, want it to hold %s", kind, next.Method, next.Params, want)
+				}
+			}
+			for _, said := range []string{answer, string(next.Params)} {
+				if strings.Contains(strings.ToLower(said), "user") || strings.Contains(said, "stopped") {
+					t.Errorf("%s: %s blames the user", kind, said)
+				}
+			}
+			tt.fa.writeResult(t, next.ID, map[string]any{"stopReason": "end_turn"})
+			if sr := await(t, done); sr.err != nil {
+				t.Fatal(sr.err)
+			}
+		}
+	})
+
 	t.Run("Cancel answers a paused call", func(t *testing.T) {
 		tt := startToolTurn(t, ctx, true)
 		reply := tt.call("ls")

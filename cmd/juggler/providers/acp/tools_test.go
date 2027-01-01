@@ -13,10 +13,13 @@ import (
 	"io/fs"
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/gofrs/flock"
 
 	"juggler/cmd/juggler/providers/mcptool"
 	"juggler/cmd/juggler/providers/provider"
@@ -107,6 +110,58 @@ func TestCloseEndsToolConnections(t *testing.T) {
 	}
 	if _, err := answers.ReadString('\n'); !errors.Is(err, io.EOF) {
 		t.Fatalf("read after close: %v, want the connection ended", err)
+	}
+}
+
+func TestRemoveStaleHosts(t *testing.T) {
+	parent := t.TempDir()
+	// folder creates a tool folder holding files, last changed an hour ago.
+	folder := func(name string, files ...string) string {
+		t.Helper()
+		dir := filepath.Join(parent, name)
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range files {
+			if err := os.WriteFile(filepath.Join(dir, f), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		old := time.Now().Add(-time.Hour)
+		if err := os.Chtimes(dir, old, old); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	dead := folder("jacp-dead", hostLock, "tools.json")
+	empty := folder("jacp-empty")
+	owned := folder("jacp-owned", hostLock)
+	unlocked := folder("jacp-nolock", "tools.json")
+	other := folder("other", hostLock)
+	young := folder("jacp-young", hostLock)
+	if err := os.Chtimes(young, time.Now(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	owner := flock.New(filepath.Join(owned, hostLock))
+	if err := owner.Lock(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = owner.Unlock() })
+
+	removeStaleHosts(parent)
+	for dir, kept := range map[string]bool{dead: false, empty: false, owned: true, unlocked: true, other: true, young: true} {
+		if _, err := os.Stat(dir); (err == nil) != kept {
+			t.Errorf("%s: kept = %v, want %v", filepath.Base(dir), err == nil, kept)
+		}
+	}
+
+	host, err := newToolHost()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(host.close)
+	if got, err := flock.New(filepath.Join(host.dir, hostLock)).TryLock(); err != nil || got {
+		t.Errorf("a live host's lock: taken = %v, %v, want it held", got, err)
 	}
 }
 

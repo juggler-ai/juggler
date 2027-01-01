@@ -8,12 +8,18 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"net"
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
+	"time"
+
+	"github.com/gofrs/flock"
 
 	"juggler/cmd/juggler/providers/mcptool"
 	"juggler/cmd/juggler/providers/provider"
@@ -44,7 +50,8 @@ type parkedCall struct {
 // call until it is answered. A toolHost is safe for concurrent use. The zero
 // value is not usable. Call newToolHost.
 type toolHost struct {
-	dir      string // private to the user; holds the file and the socket
+	dir      string       // private to the user; holds the file and the socket
+	held     *flock.Flock // locked until close
 	file     string
 	socket   string
 	listener net.Listener
@@ -64,10 +71,53 @@ type toolHost struct {
 	closed bool
 }
 
+const (
+	// hostLock is the file in a toolHost's folder that it holds locked.
+	hostLock = "lock"
+	// hostPrefix starts the name of a toolHost's folder.
+	hostPrefix = "jacp-"
+	// staleAfter is the age below which a folder is never removed.
+	staleAfter = time.Minute
+)
+
+// sweep removes stale folders once per process.
+var sweep sync.Once
+
+// removeStaleHosts removes the toolHost folders in parent whose process has
+// ended.
+func removeStaleHosts(parent string) {
+	dirs, err := filepath.Glob(filepath.Join(parent, hostPrefix+"*"))
+	if err != nil {
+		jlog.Debug("[acp] find stale tool directories: %v", err)
+	}
+	for _, dir := range dirs {
+		info, err := os.Lstat(dir)
+		// A young folder may not be locked yet.
+		if err != nil || !info.IsDir() || time.Since(info.ModTime()) < staleAfter {
+			continue
+		}
+		path := filepath.Join(dir, hostLock)
+		if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+			_ = os.Remove(dir) // only if empty
+			continue
+		}
+		held := flock.New(path)
+		if taken, err := held.TryLock(); err != nil || !taken {
+			continue
+		}
+		// Unlocked first: Windows does not remove a locked file.
+		_ = held.Unlock()
+		if err := os.RemoveAll(dir); err != nil {
+			jlog.Debug("[acp] remove stale tool directory: %v", err)
+		}
+	}
+}
+
 // newToolHost listens for one thread's tool calls. The caller closes it.
 func newToolHost() (*toolHost, error) {
+	sweep.Do(func() { removeStaleHosts(os.TempDir()) })
 	// Short names: a unix socket's path has a small limit.
-	dir, err := os.MkdirTemp("", "jacp-*")
+	dir, err := os.MkdirTemp("", hostPrefix+"*")
 	if err != nil {
 		return nil, fmt.Errorf("acp: create tool directory: %w", err)
 	}
@@ -80,8 +130,14 @@ func newToolHost() (*toolHost, error) {
 		tools:   []mcptool.Tool{},
 		taken:   make(map[string]*parkedCall),
 		conns:   make(map[net.Conn]struct{}),
+		held:    flock.New(filepath.Join(dir, hostLock)),
+	}
+	if err := h.held.Lock(); err != nil {
+		_ = os.RemoveAll(dir)
+		return nil, fmt.Errorf("acp: lock tool directory: %w", err)
 	}
 	if h.listener, err = net.Listen("unix", h.socket); err != nil {
+		_ = h.held.Unlock()
 		_ = os.RemoveAll(dir)
 		return nil, fmt.Errorf("acp: listen for tool calls: %w", err)
 	}
@@ -306,6 +362,9 @@ func (h *toolHost) close() {
 	h.release("Juggler closed the conversation.")
 	for _, conn := range conns {
 		h.drop(conn)
+	}
+	if err := h.held.Unlock(); err != nil {
+		jlog.Debug("[acp] unlock tool directory: %v", err)
 	}
 	if err := os.RemoveAll(h.dir); err != nil {
 		jlog.Debug("[acp] remove tool directory: %v", err)

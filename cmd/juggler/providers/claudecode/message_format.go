@@ -187,8 +187,9 @@ func (c *Client) commonArgs(systemPrompt string) []string {
 //	{"type":"user","message":{"role":"user","content":[...]},"parent_tool_use_id":null,"session_id":"<uuid>"}
 //
 // where content is the array of content blocks (text, tool_result, etc.) for
-// that user-role message in Anthropic API format.
-func (c *Client) formatMessagesAsStreamJSONLines(messages []provider.Message, sessionID string) ([]string, error) {
+// that user-role message in Anthropic API format. When servesTools is set, an
+// envelope that starts a turn closes with toolNameNote (see withToolNameNote).
+func (c *Client) formatMessagesAsStreamJSONLines(messages []provider.Message, sessionID string, servesTools bool) ([]string, error) {
 	apiMessages := anthropic.TransformToAPIMessagesForCLI(messages)
 
 	// Coalesce every user-role message into a SINGLE stream-json envelope.
@@ -215,6 +216,7 @@ func (c *Client) formatMessagesAsStreamJSONLines(messages []provider.Message, se
 	if len(content) == 0 {
 		return nil, nil
 	}
+	content = withToolNameNote(content, servesTools)
 	envelope := map[string]any{
 		"type":               "user",
 		"message":            map[string]any{"role": "user", "content": content},

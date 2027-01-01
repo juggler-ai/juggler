@@ -406,11 +406,12 @@ func newSyntheticEntry(role string, content any, entryUUID string, parentUUID an
 }
 
 // tailStdinLine returns the stream-json envelope for the trailing user turn
-// to be piped on stdin once --resume has loaded the file.
-func tailStdinLine(plan *syntheticSessionPlan) []byte {
+// to be piped on stdin once --resume has loaded the file. When servesTools is
+// set, a tail that starts a turn closes with toolNameNote (see withToolNameNote).
+func tailStdinLine(plan *syntheticSessionPlan, servesTools bool) []byte {
 	envelope := map[string]any{
 		"type":               "user",
-		"message":            map[string]any{"role": "user", "content": plan.tailContent},
+		"message":            map[string]any{"role": "user", "content": withToolNameNote(plan.tailContent, servesTools)},
 		"parent_tool_use_id": nil,
 		"session_id":         plan.sessionUUID,
 	}

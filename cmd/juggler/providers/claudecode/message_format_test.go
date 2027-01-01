@@ -33,7 +33,7 @@ func TestFormatMessagesCoalescesToSingleEnvelope(t *testing.T) {
 		{Type: "user", Content: "third"},
 	}
 
-	lines, err := c.formatMessagesAsStreamJSONLines(msgs, "sess-1")
+	lines, err := c.formatMessagesAsStreamJSONLines(msgs, "sess-1", false)
 	if err != nil {
 		t.Fatalf("formatMessagesAsStreamJSONLines: %v", err)
 	}
@@ -82,7 +82,7 @@ func TestFormatMessagesNoUserMessagesReturnsEmpty(t *testing.T) {
 	c := &Client{}
 	lines, err := c.formatMessagesAsStreamJSONLines([]provider.Message{
 		{Type: "assistant", Content: "only an assistant turn"},
-	}, "sess-2")
+	}, "sess-2", true)
 	if err != nil {
 		t.Fatalf("formatMessagesAsStreamJSONLines: %v", err)
 	}

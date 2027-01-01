@@ -106,7 +106,7 @@ func (c *Client) startFreshSession(ctx context.Context, req provider.MessageRequ
 	if plan != nil {
 		// Synthetic-resume path: file holds the history, only the tail user
 		// turn goes on stdin.
-		if err := c.writeStdinDelta(append(tailStdinLine(plan), '\n')); err != nil {
+		if err := c.writeStdinDelta(append(tailStdinLine(plan, len(req.Tools) > 0), '\n')); err != nil {
 			return c.finalizeTurn(req, nil, c.cliBootError("write fresh-session tail message", err))
 		}
 	} else {
@@ -121,7 +121,7 @@ func (c *Client) startFreshSession(ctx context.Context, req provider.MessageRequ
 			jlog.Info("⚠ claudecode: no synthetic plan for %d messages — discarding assistant history and every tool_use block",
 				len(req.Messages))
 		}
-		lines, err := c.formatMessagesAsStreamJSONLines(req.Messages, "")
+		lines, err := c.formatMessagesAsStreamJSONLines(req.Messages, "", len(req.Tools) > 0)
 		if err != nil {
 			return c.finalizeTurn(req, nil, fmt.Errorf("format stream-json messages: %w", err))
 		}
@@ -226,7 +226,7 @@ func (c *Client) attachControlProtocol(tools []provider.ToolDefinition) error {
 // fresh -p invocation.
 func (c *Client) runPersistentResumeTurn(ctx context.Context, req provider.MessageRequest, deltaStart, deltaEnd int, callback provider.StructuredStreamCallback) (*provider.StreamResult, error) {
 	delta := req.Messages[deltaStart:deltaEnd]
-	deltaLines, err := c.formatMessagesAsStreamJSONLines(delta, c.activeSession.sessionUUID)
+	deltaLines, err := c.formatMessagesAsStreamJSONLines(delta, c.activeSession.sessionUUID, len(req.Tools) > 0)
 	if err != nil {
 		return c.coldStartFallback(ctx, req, callback, fmt.Sprintf("delta-unserializable: %v", err))
 	}
@@ -307,7 +307,7 @@ func continuationNudgeForRequest(req provider.MessageRequest) string {
 
 func (c *Client) runResumeNudge(ctx context.Context, req provider.MessageRequest, callback provider.StructuredStreamCallback, claimsRequest bool) (*provider.StreamResult, error) {
 	nudge := []provider.Message{{Type: "user", Content: continuationNudgeForRequest(req)}}
-	nudgeLines, err := c.formatMessagesAsStreamJSONLines(nudge, c.activeSession.sessionUUID)
+	nudgeLines, err := c.formatMessagesAsStreamJSONLines(nudge, c.activeSession.sessionUUID, len(req.Tools) > 0)
 	if err != nil || len(nudgeLines) == 0 {
 		return c.coldStartFallback(ctx, req, callback, fmt.Sprintf("nudge-unserializable: %v", err))
 	}

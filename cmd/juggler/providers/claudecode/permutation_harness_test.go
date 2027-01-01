@@ -118,7 +118,8 @@ type fakeScript struct {
 
 // tapeRecord is one line of the pairing tape. Event "emit" records a tools/call
 // the fake sent (ReqID → ToolID it mirrors); event "answer" records a
-// control_response the provider wrote back (ReqID → result Text).
+// control_response the provider wrote back (ReqID → result Text); event "user"
+// records a user envelope as it arrived on stdin (Text).
 type tapeRecord struct {
 	Event  string `json:"event"`
 	ReqID  string `json:"reqID"`
@@ -298,6 +299,7 @@ func runScriptedFake(out *bufio.Writer, sessionID string) {
 		}
 		switch env.Type {
 		case "user":
+			appendTape(tapePath, tapeRecord{Event: "user", Text: string(line)})
 			if cursor >= len(script.Turns) {
 				continue // exhausted script; ignore further prompts
 			}

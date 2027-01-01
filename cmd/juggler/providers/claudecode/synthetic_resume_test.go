@@ -552,7 +552,7 @@ func TestWriteSyntheticSessionToolUseShape(t *testing.T) {
 	// tool_result into history (so the file ends with a fully-paired
 	// tool call), the tail carries ONLY the user's new text.
 	var tail map[string]any
-	if err := json.Unmarshal(tailStdinLine(plan), &tail); err != nil {
+	if err := json.Unmarshal(tailStdinLine(plan, false), &tail); err != nil {
 		t.Fatalf("tail not valid JSON: %v", err)
 	}
 	if tail["type"] != "user" {
@@ -681,7 +681,7 @@ func TestSyntheticTranscript_ToolInputAlwaysValidJSON(t *testing.T) {
 	// Invariant 3: the stdin tail (the other thing juggler writes to the CLI) is
 	// valid JSON too. It carries no tool_use here, but the same json.Marshal path
 	// guards it, and a regression would surface as an unparseable envelope.
-	if err := json.Unmarshal(tailStdinLine(plan), new(map[string]any)); err != nil {
+	if err := json.Unmarshal(tailStdinLine(plan, false), new(map[string]any)); err != nil {
 		t.Fatalf("stdin tail is not valid JSON: %v", err)
 	}
 }

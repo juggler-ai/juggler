@@ -82,7 +82,7 @@ func (c *Client) runWarmAppendResume(ctx context.Context, req provider.MessageRe
 	if len(stdinMsgs) == 0 {
 		stdinMsgs = []provider.Message{{Type: "user", Content: continuationNudgeForRequest(req)}}
 	}
-	lines, err := c.formatMessagesAsStreamJSONLines(stdinMsgs, c.activeSession.sessionUUID)
+	lines, err := c.formatMessagesAsStreamJSONLines(stdinMsgs, c.activeSession.sessionUUID, len(req.Tools) > 0)
 	if err != nil || len(lines) == 0 {
 		return c.coldStartFallback(ctx, req, callback,
 			fmt.Sprintf("warm-append-tail-unserializable: err=%v lines=%d", err, len(lines)))

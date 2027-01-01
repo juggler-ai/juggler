@@ -4,7 +4,11 @@
 
 package claudecode
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"juggler/cmd/juggler/providers/mcptool"
+)
 
 // StreamMessage represents a message in Claude CLI's stream-json output.
 // Different message formats use different fields:
@@ -128,26 +132,8 @@ type MCPToolsCallParams struct {
 // MCPToolsCallResult is the result payload our in-process MCP server
 // returns on a successful tools/call. The CLI surfaces Content as the
 // LLM's view of the tool output; IsError flips the response to a
-// tool-failure branch in the LLM. Each Content entry is an MCPContentBlock
-// or an MCPImageBlock.
-type MCPToolsCallResult struct {
-	Content []any `json:"content"`
-	IsError bool  `json:"isError,omitempty"`
-}
-
-// MCPContentBlock is a text block in an MCP tools/call result.
-type MCPContentBlock struct {
-	Type string `json:"type"` // "text"
-	Text string `json:"text"`
-}
-
-// MCPImageBlock is an image block in an MCP tools/call result: base64 bytes
-// keyed by MIME type. The CLI hands it to the model inside the tool_result.
-type MCPImageBlock struct {
-	Type     string `json:"type"` // "image"
-	Data     string `json:"data"`
-	MimeType string `json:"mimeType"`
-}
+// tool-failure branch in the LLM.
+type MCPToolsCallResult = mcptool.CallResult
 
 // MCPInitializeResult is the result payload returned by our in-process MCP
 // server's initialize method.

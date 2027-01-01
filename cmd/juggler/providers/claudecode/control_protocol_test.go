@@ -251,20 +251,6 @@ func TestToolDefsToMCPList_WithholdsMalformedSchemas(t *testing.T) {
 	}
 }
 
-// TestValidateToolInputSchema_AcceptsNoArgTools guards the validator against
-// over-reach: a tool with no parameters is legitimate, and withholding one
-// would break a working tool in the name of tidiness.
-func TestValidateToolInputSchema_AcceptsNoArgTools(t *testing.T) {
-	for _, schema := range []string{
-		`{"type":"object","properties":{}}`,
-		`{"type":"object"}`,
-	} {
-		if reason := validateToolInputSchema(json.RawMessage(schema)); reason != "" {
-			t.Errorf("schema %s rejected: %s", schema, reason)
-		}
-	}
-}
-
 // TestControlProtocol_ToolsCallDeferredUntilWorkerResponds: a CLI-side
 // tools/call arrives, we record it as pending (no response yet), and only
 // when deliverNextToolResult is called do we emit the control_response. Mirrors

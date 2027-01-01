@@ -13,11 +13,10 @@
 package claudecode
 
 import (
-	"bytes"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 
+	"juggler/cmd/juggler/providers/mcptool"
 	"juggler/cmd/juggler/providers/provider"
 	"juggler/internal/jlog"
 )
@@ -27,17 +26,10 @@ import (
 // given mcp_message belongs to.
 const mcpServerName = "juggler"
 
-// mcpToolDef is the slim ToolDefinition shape the CLI expects from
-// tools/list — name, description, inputSchema, and the `_meta` annotations
-// the CLI reads (maxResultSizeCharsKey). Wider provider.Tool fields
-// are flattened down here. Defined as raw JSON to side-step pulling the
-// full provider.Tool shape into the protocol layer.
-type mcpToolDef struct {
-	Name        string          `json:"name"`
-	Description string          `json:"description,omitempty"`
-	InputSchema json.RawMessage `json:"inputSchema,omitempty"`
-	Meta        map[string]any  `json:"_meta,omitempty"`
-}
+// mcpToolDef is the tools/list entry the CLI reads: name, description,
+// inputSchema, and the `_meta` annotations the CLI reads
+// (maxResultSizeCharsKey).
+type mcpToolDef = mcptool.Tool
 
 // maxResultSizeCharsKey is the tools/list annotation by which a tool tells the
 // CLI how many characters of its text result to keep in the conversation.
@@ -66,67 +58,22 @@ const cliMaxResultSizeChars = 500000
 // would produce names like `mcp__juggler__mcp__juggler__bash` and the
 // CLI reports "Unknown tool" when the LLM tries to call them.
 //
-// A tool whose schema fails validateToolInputSchema is dropped from the
-// payload and named in the log rather than failing the whole list. The
-// consumer of tools/list rejects a malformed payload wholesale, so one bad
-// schema would otherwise cost the model every tool it has — and it fails
-// downstream, far from the definition at fault. Dropping bounds the damage to
-// the offending tool and puts its name where the diagnosis starts.
+// A tool whose schema is malformed is dropped from the payload and named in
+// the log rather than failing the whole list (mcptool.List).
 func toolDefsToMCPList(tools []provider.ToolDefinition) ([]json.RawMessage, error) {
-	out := make([]json.RawMessage, 0, len(tools))
-	for _, t := range tools {
-		if reason := validateToolInputSchema(t.InputSchema); reason != "" {
-			jlog.Info("[claudecode] tool %q withheld from tools/list: %s", t.Name, reason)
-			continue
-		}
-		def := mcpToolDef{
-			Name:        t.Name,
-			Description: t.Description,
-			InputSchema: t.InputSchema,
-			Meta:        map[string]any{maxResultSizeCharsKey: cliMaxResultSizeChars},
-		}
+	list, withheld := mcptool.List(tools, map[string]any{maxResultSizeCharsKey: cliMaxResultSizeChars})
+	for _, w := range withheld {
+		jlog.Info("[claudecode] tool %q withheld from tools/list: %s", w.Name, w.Reason)
+	}
+	out := make([]json.RawMessage, 0, len(list))
+	for _, def := range list {
 		raw, err := json.Marshal(def)
 		if err != nil {
-			return nil, fmt.Errorf("marshal tool %q: %w", t.Name, err)
+			return nil, fmt.Errorf("marshal tool %q: %w", def.Name, err)
 		}
 		out = append(out, raw)
 	}
 	return out, nil
-}
-
-// validateToolInputSchema reports why an inputSchema is unusable as an MCP
-// parameter schema, or "" when it is well-formed. Tool parameters are always
-// passed as a named object, so the root must be an object schema: anything
-// else is refused downstream, where the error names neither the tool nor the
-// missing keyword.
-//
-// The check is deliberately narrow — it rejects only what is unambiguously
-// broken, so a tool is never withheld over a stylistic quibble. `properties`
-// may legitimately be absent on a no-argument tool; when present it must be an
-// object. Stricter house rules (properties always declared, every `required`
-// name present in them) belong in the extension test suite, which owns every
-// definition and can fail the build instead of a live turn.
-func validateToolInputSchema(raw json.RawMessage) string {
-	if len(raw) == 0 {
-		return "no inputSchema declared"
-	}
-	var schema struct {
-		Type       string          `json:"type"`
-		Properties json.RawMessage `json:"properties"`
-	}
-	if err := json.Unmarshal(raw, &schema); err != nil {
-		return fmt.Sprintf("inputSchema is not a JSON object: %v", err)
-	}
-	if schema.Type != "object" {
-		if schema.Type == "" {
-			return `inputSchema has no "type" (want "object")`
-		}
-		return fmt.Sprintf("inputSchema type is %q, want \"object\"", schema.Type)
-	}
-	if len(schema.Properties) > 0 && !bytes.HasPrefix(bytes.TrimSpace(schema.Properties), []byte("{")) {
-		return "inputSchema properties is not a JSON object"
-	}
-	return ""
 }
 
 // mcpInitializeResult is the canonical initialize response we send back
@@ -170,21 +117,8 @@ func jsonrpcFailure(id json.RawMessage, code int, message string) (json.RawMessa
 }
 
 // mcpToolsCallSuccess builds the JSONRPC envelope for a successful
-// tools/call response. Content text + IsError mirror MCP's spec; the CLI
-// uses IsError to decide whether to surface as a failed tool to the LLM.
-// Each image part with resolved bytes follows the text as an image block; a
-// part whose asset was missing has no bytes and is skipped.
+// tools/call response (mcptool.Result); the CLI uses IsError to decide whether
+// to surface it as a failed tool to the LLM.
 func mcpToolsCallSuccess(id json.RawMessage, content string, parts []provider.MediaPart, isError bool) (json.RawMessage, error) {
-	blocks := []any{MCPContentBlock{Type: "text", Text: content}}
-	for _, part := range parts {
-		if part.Type != "image" || len(part.Data) == 0 {
-			continue
-		}
-		blocks = append(blocks, MCPImageBlock{
-			Type:     "image",
-			Data:     base64.StdEncoding.EncodeToString(part.Data),
-			MimeType: part.Mime,
-		})
-	}
-	return jsonrpcSuccess(id, MCPToolsCallResult{Content: blocks, IsError: isError})
+	return jsonrpcSuccess(id, mcptool.Result(content, parts, isError))
 }

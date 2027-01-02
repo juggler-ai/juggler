@@ -125,6 +125,9 @@ type turnState struct {
 	// out. answered is signalled as each ends.
 	asks     int
 	answered chan struct{}
+	// discarded reports that nothing reads the turn any more: the prompt was
+	// abandoned or the thread closed.
+	discarded bool
 
 	guard  lock
 	output strings.Builder
@@ -215,7 +218,7 @@ func (ts *turnState) attach(ctx context.Context, cb provider.StructuredStreamCal
 func (ts *turnState) discard() {
 	ts.emitting.acquire()
 	defer ts.emitting.release()
-	ts.asker = nil
+	ts.asker, ts.discarded = nil, true
 	ts.unhold(func(provider.StreamChunk) (*provider.ToolResult, error) { return nil, nil })
 }
 
@@ -246,16 +249,22 @@ func (ts *turnState) unhold(cb provider.StructuredStreamCallback) {
 
 // startAsk returns the turn's context and asker for a permission request, and
 // keeps the prompt from being held until endAsk. It blocks while the prompt is
-// held.
-func (ts *turnState) startAsk() (context.Context, provider.UserAsker) {
+// held. ok is false, and nothing is to be ended, if the user stopped the turn
+// or it was discarded: ACP has a request left pending then answered
+// "cancelled".
+func (ts *turnState) startAsk() (ctx context.Context, asker provider.UserAsker, ok bool) {
 	for {
 		ts.emitting.acquire()
 		resumed := ts.resumed
+		if ts.discarded || ts.stopped.Load() {
+			ts.emitting.release()
+			return nil, nil, false
+		}
 		if resumed == nil {
 			ts.asks++
 			ctx, asker := ts.ctx, ts.asker
 			ts.emitting.release()
-			return ctx, asker
+			return ctx, asker, true
 		}
 		ts.emitting.release()
 		<-resumed
@@ -706,13 +715,18 @@ func (t *threadSession) handlePermission(sess *session, id json.RawMessage, para
 	req := PermissionRequest{ToolCall: p.ToolCall, Options: p.Options}
 	outcome, served := allowServedCall(t.host.Load(), p)
 	var asking turnState
+	live := true
 	// A served call needs nobody: asking blocks while the turn is held.
 	if ts := t.turn.Load(); ts != nil && !served {
-		asking.ctx, asking.asker = ts.startAsk()
-		defer ts.endAsk()
+		if asking.ctx, asking.asker, live = ts.startAsk(); live {
+			defer ts.endAsk()
+		}
 	}
 	if served {
 		jlog.Debug("[acp] permission for %q: a served tool, allowed once", permissionSubject(p.ToolCall))
+	} else if !live {
+		jlog.Debug("[acp] permission for %q: the turn ended first, cancelled", permissionSubject(p.ToolCall))
+		outcome = PermissionOutcome{}
 	} else if asking.asker != nil {
 		// A user is watching: Juggler's rules answer what they rule on, and
 		// the rest is the user's, shown in the thread and recorded there with

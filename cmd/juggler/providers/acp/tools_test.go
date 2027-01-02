@@ -479,6 +479,29 @@ func TestToolCalls(t *testing.T) {
 		}
 	})
 
+	t.Run("a permission request left waiting by a held turn the user stops is cancelled", func(t *testing.T) {
+		tt := startToolTurn(t, ctx, true)
+		reply := tt.call("ls")
+		tt.paused(t, "a.go", false)
+		// A reject_once tells a decline, which cancelling is not, apart. It is
+		// cancelled whether it arrives before the stop or after.
+		tt.fa.writeRequest(t, rawID(9), "session/request_permission", requestPermissionParams{
+			SessionID: "s1",
+			ToolCall:  json.RawMessage(`{"toolCallId":"t1","title":"Edit main.go"}`),
+			Options:   []permissionOption{{OptionID: "ok", Kind: kindAllowOnce}, {OptionID: "no", Kind: kindRejectOnce}},
+		})
+		tt.conv.Cancel("")
+		await(t, reply)
+		m := tt.fa.readMsg(t)
+		if m.Method == "session/cancel" {
+			m = tt.fa.readMsg(t)
+		}
+		if string(m.ID) != "9" || !strings.Contains(string(m.Result), `"cancelled"`) {
+			t.Fatalf("got %s %s %s, want the request cancelled", m.Method, m.ID, m.Result)
+		}
+		tt.fa.writeResult(t, tt.prompt.ID, map[string]any{"stopReason": "cancelled"})
+	})
+
 	t.Run("a permission request for a served tool is allowed without asking", func(t *testing.T) {
 		tt := startToolTurn(t, ctx, true)
 		ask := func(name string) string {

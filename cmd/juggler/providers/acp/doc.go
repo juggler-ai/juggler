@@ -94,7 +94,9 @@
 // transcript, and what they would ask about is put to the user in the thread,
 // with Juggler's own buttons, so a "don't ask again" saves a Juggler rule. A
 // request with no Juggler equivalent is put to the user with the agent's own
-// options. A dismissal is a refusal. Without a user — a hidden call — the
+// options. A dismissal is a refusal. A request still waiting when the user
+// stops the turn, or its held prompt is abandoned, is answered "cancelled", as
+// ACP has a client answer those after session/cancel. Without a user — a hidden call — the
 // spec's Approver answers (DeclineAll, for the agents in acp.json and when a
 // spec names none: nobody is there to approve), and the decision is shown in
 // the transcript. A later phase
@@ -107,7 +109,11 @@
 // Juggler's approval rules apply to the call itself. The request's tool name
 // says which it is: "juggler", punctuation and the tool's name, with or without
 // "mcp" ahead. An agy call_mcp_tool request names the server and tool in its
-// input instead.
+// input instead. ACP's toolCall has no standard field for the tool's name:
+// this reads toolCall.name, which agy sends, and an agent that names no tool
+// there is asked as for any other request. An MCP server configured in the
+// agent itself under the name "juggler" is indistinguishable from the served
+// one, so requests for its tools are allowed the same way.
 //
 // An agent with toolOverrides in acp.json is served Juggler's tools over MCP,
 // and each new session gets Juggler's system prompt and context items: in
@@ -135,9 +141,17 @@
 //	}
 //
 // and as the agent's hook command for every tool. JUGGLER_EXE names this
-// program, and is set only for an agent served tools:
+// program, and is set only for an agent served tools. For a POSIX shell:
 //
 //	test -n "$JUGGLER_EXE" || exit 0; "$JUGGLER_EXE" acp-hook
+//
+// For an agent that runs hooks with cmd.exe on Windows:
+//
+//	if defined JUGGLER_EXE "%JUGGLER_EXE%" acp-hook
+//
+// and with PowerShell:
+//
+//	if ($env:JUGGLER_EXE) { & $env:JUGGLER_EXE acp-hook; exit $LASTEXITCODE }
 //
 // # Sessions across restarts
 //

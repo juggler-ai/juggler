@@ -988,6 +988,18 @@ const SHORTCUT_DEFS = [
     allowInInput: true,
   },
   {
+    id: 'enrich-prompt',
+    label: markForTranslation('Enrich prompt'),
+    description: markForTranslation('Rewrite the prompt you are writing with more detail and context, as the '
+      + 'Enrich button does. Press it again to stop a rewrite, or to switch between the rewrite and your original.'),
+    category: markForTranslation('Editing'),
+    // ⌘I / Ctrl+I: "improve". The message box is plain text, so there is no
+    // italic for it to take. shift:false leaves ⇧⌘I to the browser's developer
+    // tools on other platforms.
+    defaultBinding: { mod: true, shift: false, key: 'i' },
+    allowInInput: true,
+  },
+  {
     id: 'undo',
     label: markForTranslation('Undo'),
     description: markForTranslation('Undo the last change in the current conversation.'),

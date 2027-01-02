@@ -20,9 +20,11 @@ import { ModelRowsTab } from './model-rows-tab.js';
 
 /**
  * "Models" tab (id `models`): the model new conversations start on, the cheap
- * model background jobs and extensions use, and the decision model. Seeded
- * from the shared loadConfig() fetch; each picker persists immediately via PUT
- * /api/default-model, /api/cheap-model or /api/decision-model.
+ * model background jobs and extensions use, the decision model, and the model
+ * the composer's Enrich button rewrites prompts with. Seeded from the shared
+ * loadConfig() fetch; each picker persists immediately via PUT
+ * /api/default-model, /api/cheap-model, /api/decision-model or
+ * /api/enrich-model.
  *
  * The models agents may ask for when they delegate are on the Sub-agents tab
  * (subagents-tab.js); the jobs the cheap model runs are switched on the
@@ -40,14 +42,16 @@ export class ModelsTab extends ModelRowsTab {
     this.cheapModel = { explicit: false };
     /** @type {{provider?: string, model?: string, explicit?: boolean, available?: boolean}} @private - Decision model for tasks that want one, such as Auto-approve. explicit=false means none is chosen and the cheap model is used instead; available=false on an explicit choice means it cannot serve right now. */
     this.decisionModel = { explicit: false };
+    /** @type {{provider?: string, model?: string, thinking?: string, explicit?: boolean, available?: boolean, autoResolved?: {provider: string, model: string}}} @private - Model the composer's Enrich button uses. explicit=false means Automatic, the default model; available=false on an explicit choice means it cannot serve and Automatic stands in. */
+    this.enrichModel = { explicit: false };
     /** @type {number} @private - Counts re-reads of the model choices and saves of one, so a re-read that was overtaken is dropped. */
     this._choicesGeneration = 0;
   }
 
   /**
-   * Receive the shared loadConfig() payload: store the providers and the three
+   * Receive the shared loadConfig() payload: store the providers and the four
    * model choices and (on a full render) draw the rows.
-   * @param {{providers: any[], defaultModel: {provider: string, model: string, thinking?: string, serviceTier?: string, explicit?: boolean}, cheapModel?: {provider?: string, model?: string, thinking?: string, serviceTier?: string, explicit?: boolean, disabled?: boolean, autoResolved?: {provider: string, model: string}}|null, decisionModel?: {provider?: string, model?: string, explicit?: boolean, available?: boolean}|null}} data
+   * @param {{providers: any[], defaultModel: {provider: string, model: string, thinking?: string, serviceTier?: string, explicit?: boolean}, cheapModel?: {provider?: string, model?: string, thinking?: string, serviceTier?: string, explicit?: boolean, disabled?: boolean, autoResolved?: {provider: string, model: string}}|null, decisionModel?: {provider?: string, model?: string, explicit?: boolean, available?: boolean}|null, enrichModel?: import('../../services/settings-api.js').ModelChoice|null}} data
    * @param {boolean} renderFields
    */
   onConfigLoaded(data, renderFields) {
@@ -55,6 +59,7 @@ export class ModelsTab extends ModelRowsTab {
     this.defaultModel = data.defaultModel;
     if (data.cheapModel) this.cheapModel = data.cheapModel;
     if (data.decisionModel) this.decisionModel = data.decisionModel;
+    if (data.enrichModel) this.enrichModel = data.enrichModel;
     if (renderFields) {
       this._fieldsRendered = true;
       this._renderModelRows();
@@ -62,7 +67,7 @@ export class ModelsTab extends ModelRowsTab {
   }
 
   /**
-   * Re-read the default, cheap and decision models and redraw their rows. A
+   * Re-read the default, cheap, decision and enrich models and redraw their rows. A
    * failed read keeps the value held; a read overtaken by a newer one or by a
    * save is dropped. While a picker is open the rows are left alone and
    * redrawn when it closes.
@@ -72,35 +77,38 @@ export class ModelsTab extends ModelRowsTab {
   async _refreshChoices() {
     const generation = ++this._choicesGeneration;
     const held = this.currentModelChoices();
-    const [defaultModel, cheapModel, decisionModel] = await Promise.all([
+    const [defaultModel, cheapModel, decisionModel, enrichModel] = await Promise.all([
       settingsApi.getDefaultModel({ fallback: held.defaultModel }),
       settingsApi.getCheapModel({ fallback: held.cheapModel }),
       settingsApi.getDecisionModel({ fallback: held.decisionModel }),
+      settingsApi.getEnrichModel({ fallback: held.enrichModel }),
     ]);
     if (generation !== this._choicesGeneration) return;
     this.defaultModel = defaultModel || held.defaultModel;
     this.cheapModel = cheapModel || held.cheapModel;
     this.decisionModel = decisionModel || held.decisionModel;
+    this.enrichModel = enrichModel || held.enrichModel;
     this._redrawUnlessPicking();
   }
 
   /**
-   * Draw the default, cheap and decision model rows.
+   * Draw the default, cheap, decision and enrich model rows.
    * @protected
    */
   _drawModelRows() {
     this.renderDefaultModelField();
     this.renderCheapModelField();
     this.renderDecisionModelField();
+    this.renderEnrichModelField();
   }
 
   /**
-   * The three model choices this tab holds — what the panel's config load keeps
+   * The four model choices this tab holds — what the panel's config load keeps
    * when a re-read of one fails, rather than blanking a picker already drawn.
-   * @returns {{defaultModel: import('../../services/settings-api.js').ModelChoice, cheapModel: import('../../services/settings-api.js').ModelChoice, decisionModel: import('../../services/settings-api.js').ModelChoice}} The current choices.
+   * @returns {{defaultModel: import('../../services/settings-api.js').ModelChoice, cheapModel: import('../../services/settings-api.js').ModelChoice, decisionModel: import('../../services/settings-api.js').ModelChoice, enrichModel: import('../../services/settings-api.js').ModelChoice}} The current choices.
    */
   currentModelChoices() {
-    return { defaultModel: this.defaultModel, cheapModel: this.cheapModel, decisionModel: this.decisionModel };
+    return { defaultModel: this.defaultModel, cheapModel: this.cheapModel, decisionModel: this.decisionModel, enrichModel: this.enrichModel };
   }
 
   /**
@@ -162,6 +170,79 @@ export class ModelsTab extends ModelRowsTab {
       statusText: (ref) => this._decisionModelStatusText(ref),
       onSave: (config) => this._saveDecisionModel(config),
     });
+  }
+
+  /**
+   * Render the "Enrich model" row: the model the composer's Enrich button
+   * rewrites a prompt with. "Automatic" is the default model, at its lowest
+   * reasoning level — never the cheap model, whose rewrites add too little.
+   */
+  renderEnrichModelField() {
+    this._renderModelRow({
+      containerId: '#enrich-model-field-container',
+      nameLabel: t('Enrich model'),
+      description: t('"Automatic" uses your default model.'),
+      current: this.enrichModel || { explicit: false },
+      offeredProviders: () => this._chatProviders(),
+      statusText: (ref) => this._enrichModelStatusText(ref),
+      onSave: (config) => this._saveEnrichModel(config),
+    });
+  }
+
+  /**
+   * Persist the chosen enrich model. A null config clears it (Automatic).
+   *
+   * Applied optimistically, and put back as it was if the save fails — same
+   * contract as the other model rows. Re-read afterwards, since whether the
+   * pick can serve and what Automatic resolves to are the server's answers.
+   * @param {import('../../model/model-config.js').ModelConfigShape} config
+   * @private
+   */
+  async _saveEnrichModel(config) {
+    const previous = this.enrichModel;
+    // A re-read of the choices already in flight predates this one.
+    this._choicesGeneration++;
+    const body = this._modelRowBody(config);
+    this.enrichModel = {
+      provider: body.provider,
+      model: body.model,
+      thinking: body.thinking || '',
+      explicit: !!(body.provider && body.model),
+    };
+    this.renderEnrichModelField();
+    try {
+      // Out-of-band completions never forward a serving tier.
+      /** @type {{provider: string, model: string, thinking?: string}} */
+      const choice = { provider: body.provider, model: body.model };
+      if (body.thinking) choice.thinking = body.thinking;
+      await settingsApi.setEnrichModel(choice);
+      this.enrichModel = await settingsApi.getEnrichModel({ fallback: this.enrichModel }) || { explicit: false };
+      this.renderEnrichModelField();
+    } catch (err) {
+      console.error('[SettingsPanel] Failed to save enrich model:', err);
+      this.enrichModel = previous;
+      this.renderEnrichModelField();
+      await showAlert(t('Couldn\'t save the enrich model.\n\n{error}', { error: errorText(err) }), t('Error'));
+    }
+  }
+
+  /**
+   * The enrich row's status line: what Automatic currently means, or, for an
+   * explicit pick that cannot serve, that Automatic is standing in for it.
+   * @param {import('../../services/settings-api.js').ModelChoice} ref
+   * @returns {string} short status describing the current enrich-model state
+   * @private
+   */
+  _enrichModelStatusText(ref) {
+    if (!ref || !ref.explicit) {
+      const auto = ref && ref.autoResolved;
+      if (auto && auto.provider && auto.model) {
+        return t('Auto — currently {model}.', { model: modelLabelFromList(this.providers, auto.provider, auto.model) });
+      }
+      return t('Auto — no provider is configured yet.');
+    }
+    if (ref.available === false) return t('Unavailable right now — your default model is used instead.');
+    return this._explicitModelStatusText(ref);
   }
 
   /**

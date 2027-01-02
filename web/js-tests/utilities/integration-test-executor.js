@@ -446,6 +446,7 @@ import { runTests as runModelsTabTests } from '../unit-tests/models-tab-test.js'
 import { runTests as runDecisionProvidersTests } from '../unit-tests/decision-providers-test.js';
 import { runTests as runDecideOpTests } from '../unit-tests/decide-op-test.js';
 import { runTests as runReplySuggestionsTests } from '../unit-tests/reply-suggestions-test.js';
+import { runTests as runPromptEnrichTests } from '../unit-tests/prompt-enrich-test.js';
 import { runTests as runCommandEditorTests } from '../unit-tests/command-editor-test.js';
 import { runTests as runCommandsTabTests } from '../unit-tests/commands-tab-test.js';
 import { runTests as runFindTests } from '../unit-tests/find-test.js';
@@ -757,6 +758,7 @@ const UNIT_TEST_SUITES = [
   { name: 'unit:decision-providers', run: runDecisionProvidersTests },
   { name: 'unit:decide-op', run: runDecideOpTests },
   { name: 'unit:reply-suggestions', run: runReplySuggestionsTests },
+  { name: 'unit:prompt-enrich', run: runPromptEnrichTests },
   { name: 'unit:command-editor', run: runCommandEditorTests },
   { name: 'unit:commands-tab', run: runCommandsTabTests },
   { name: 'unit:find', run: runFindTests },

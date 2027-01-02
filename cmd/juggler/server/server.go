@@ -103,6 +103,7 @@ type serverAPIs struct {
 	configAPI         *handlers.ConfigAPI
 	modelPrefsAPI     *handlers.ModelPreferencesAPI
 	decisionModelAPI  *handlers.DecisionModelAPI
+	enrichModelAPI    *handlers.EnrichModelAPI
 	modelTierAPI      *handlers.ModelTierAPI
 	// systemPromptPresetsAPI serves user-saved system-prompt presets and the
 	// chosen session-default preset id (~/.juggler/system-prompt-presets.json).
@@ -118,6 +119,7 @@ type serverStores struct {
 	defaultModelStore  *core.DefaultModelStore
 	cheapModelStore    *core.CheapModelStore
 	decisionModelStore *core.DecisionModelStore
+	enrichModelStore   *core.EnrichModelStore
 	standardModelStore *core.ModelTierStore
 	advancedModelStore *core.ModelTierStore
 	recentModelsStore  *core.RecentModelsStore
@@ -437,6 +439,10 @@ func newServerStores() (serverStores, *core.SystemPromptPresetStore, error) {
 	if err != nil {
 		return serverStores{}, nil, fmt.Errorf("failed to create decision model store: %w", err)
 	}
+	enrichModelStore, err := core.NewEnrichModelStore()
+	if err != nil {
+		return serverStores{}, nil, fmt.Errorf("failed to create enrich model store: %w", err)
+	}
 	standardModelStore, err := core.NewModelTierStore(core.ModelTierStandard)
 	if err != nil {
 		return serverStores{}, nil, fmt.Errorf("failed to create standard model store: %w", err)
@@ -454,6 +460,7 @@ func newServerStores() (serverStores, *core.SystemPromptPresetStore, error) {
 		defaultModelStore:  defaultModelStore,
 		cheapModelStore:    cheapModelStore,
 		decisionModelStore: decisionModelStore,
+		enrichModelStore:   enrichModelStore,
 		standardModelStore: standardModelStore,
 		advancedModelStore: advancedModelStore,
 		recentModelsStore:  recentModels,
@@ -507,6 +514,7 @@ func (s *Server) newServerAPIs(credStore *core.CredentialsStore, systemPromptPre
 		configAPI:         configAPI,
 		modelPrefsAPI:     handlers.NewModelPreferencesAPI(s.defaultModelStore, s.cheapModelStore, s.recentModelsStore, s.resolveDefaultModel, s.resolveCheapModel),
 		decisionModelAPI:  handlers.NewDecisionModelAPI(s.decisionModelStore, s.resolveDecisionModel),
+		enrichModelAPI:    handlers.NewEnrichModelAPI(s.enrichModelStore, s.resolveEnrichModel, s.enrichModelServes),
 		modelTierAPI: handlers.NewModelTierAPI([]*core.ModelTierStore{s.standardModelStore, s.advancedModelStore},
 			s.resolveAgentModel, s.resolveModelSpec),
 

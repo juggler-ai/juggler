@@ -119,6 +119,7 @@ func TestForgetProviderReferences(t *testing.T) {
 	defaults, _ := NewDefaultModelStore()
 	cheap, _ := NewCheapModelStore()
 	decision, _ := NewDecisionModelStore()
+	enrich, _ := NewEnrichModelStore()
 	standard, _ := NewModelTierStore(ModelTierStandard)
 	advanced, _ := NewModelTierStore(ModelTierAdvanced)
 	recents, _ := NewRecentModelsStore()
@@ -131,6 +132,7 @@ func TestForgetProviderReferences(t *testing.T) {
 	mustSave(defaults.Save(ModelRef{Provider: gone, Model: "a"}))
 	mustSave(cheap.Save(CheapModelSetting{ModelRef: ModelRef{Provider: gone, Model: "a"}}))
 	mustSave(decision.Save(ModelRef{Provider: gone, Model: "a"}))
+	mustSave(enrich.Save(ModelRef{Provider: gone, Model: "a"}))
 	mustSave(standard.Save(ModelRef{Provider: gone, Model: "a"}))
 	mustSave(advanced.Save(ModelRef{Provider: kept, Model: "b"}))
 	mustSave(recents.Add(ModelRef{Provider: kept, Model: "b"}))
@@ -159,6 +161,9 @@ func TestForgetProviderReferences(t *testing.T) {
 	}
 	if ref, _ := decision.Load(); ref.Provider == gone {
 		t.Errorf("decision model still names %s", gone)
+	}
+	if ref, _ := enrich.Load(); ref.Provider == gone {
+		t.Errorf("enrich model still names %s", gone)
 	}
 	if ref, _ := standard.Load(); ref.Provider == gone {
 		t.Errorf("standard model still names %s", gone)

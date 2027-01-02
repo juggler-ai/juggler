@@ -22,7 +22,7 @@ import {
 import { getModelSelector } from '../services/model-cycler.js';
 import { jumpToAttentionAnywhere } from '../services/attention-anywhere.js';
 import findBar, { findPanelFor } from './find-bar.js';
-import { saveAndClearFocusedComposer } from './composer.js';
+import { saveAndClearFocusedComposer, enrichFocusedComposer } from './composer.js';
 
 /**
  * Step the visible tab's item selection one item up or down.
@@ -113,6 +113,9 @@ export function registerConversationShortcuts(session) {
   // ⌘S sets the prompt being written aside into the prompt history. It acts on
   // the composer that holds focus, and claims the key everywhere else too.
   keyShortcutManager.register('save-and-clear-prompt', saveAndClearFocusedComposer);
+  // ⌘I is the Enrich button of the composer that holds focus. Elsewhere it
+  // falls through.
+  keyShortcutManager.register('enrich-prompt', enrichFocusedComposer);
   // Opens the model picker and leaves it open — the counterpart to ⌥⌘M, which
   // shows the same picker as a HUD that closes with the modifiers. The picker
   // takes the keyboard itself once open (filter, arrows, Enter, Escape) from a

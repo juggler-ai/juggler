@@ -27,7 +27,7 @@ import { settingsUrl, settingsHeaders } from './settings-endpoint.js';
  */
 
 /**
- * The model chosen for a role (default, cheap, decision), as the server reports it.
+ * The model chosen for a role (default, cheap, decision, enrich), as the server reports it.
  * @typedef {object} ModelChoice
  * @property {string} [provider] - Provider name; empty for Automatic.
  * @property {string} [model] - Model id; empty for Automatic.
@@ -35,8 +35,8 @@ import { settingsUrl, settingsHeaders } from './settings-endpoint.js';
  * @property {string} [serviceTier] - Serving tier; empty for standard.
  * @property {boolean} [explicit] - False when the server chooses (Automatic).
  * @property {boolean} [disabled] - Cheap model only: the user wants none.
- * @property {boolean} [available] - Decision model only: whether it can serve now.
- * @property {{provider: string, model: string}} [autoResolved] - The cheap model: what Automatic resolved to.
+ * @property {boolean} [available] - Decision and enrich models: whether an explicit choice can serve now.
+ * @property {{provider: string, model: string}} [autoResolved] - The cheap and enrich models: what Automatic resolved to.
  */
 
 /**
@@ -253,6 +253,24 @@ export function getDecisionModel(policy = {}) {
  */
 export function setDecisionModel(choice) {
   return fetchJson(apiUrl('/decision-model'), { method: 'PUT', body: choice });
+}
+
+/**
+ * GET /api/enrich-model: the model the composer's Enrich button rewrites prompts with.
+ * @param {RequestPolicy} [policy]
+ * @returns {Promise<ModelChoice|null>} The choice.
+ */
+export function getEnrichModel(policy = {}) {
+  return fetchJson(apiUrl('/enrich-model'), { ...policy });
+}
+
+/**
+ * PUT /api/enrich-model. An empty provider/model clears it (Automatic).
+ * @param {{provider: string, model: string, thinking?: string}} choice
+ * @returns {Promise<any>} The server's answer.
+ */
+export function setEnrichModel(choice) {
+  return fetchJson(apiUrl('/enrich-model'), { method: 'PUT', body: choice });
 }
 
 /**

@@ -28,7 +28,7 @@ import {
 } from './skill-mention-provider.js';
 import {
   THREAD_ARROW_SVG, PAPERCLIP_SVG, SEND_ARROW_SVG, CLOCK_SVG, OPEN_IN_FULL_SVG, CLOSE_FULLSCREEN_SVG,
-  PROMPT_HISTORY_SVG,
+  PROMPT_HISTORY_SVG, AUTO_FIX_HIGH_SVG,
 } from '../utils/icons.js';
 import { showNotice } from './modal-dialog.js';
 import { openSettings } from '../services/settings-launcher.js';
@@ -86,6 +86,15 @@ import {
   updateScheduleButton,
 } from './composer-schedule.js';
 import { buildHistoryMenu } from './composer-history.js';
+import {
+  activateEnrich,
+  attachEnrich,
+  cancelEnrich,
+  detachEnrich,
+  isEnriching,
+  onEnrichInput,
+  syncEnrichToText,
+} from './composer-enrich.js';
 import {
   bindComposerNotes,
   notesForSend,
@@ -372,6 +381,8 @@ class Composer extends JugglerElement {
       this.setupListeners();
       this._syncPasteMirror();
       if (this._conversation) this.setConversation(this._conversation);
+      // The disconnect let go of a rewrite in flight; take it up again.
+      attachEnrich(this);
     }
     this._syncChromeHide();
     this._bindHostListeners();
@@ -411,6 +422,9 @@ class Composer extends JugglerElement {
       this._conversationMetadataObserver = null;
     }
     this._stopChromeHide();
+    // A rewrite in flight carries on without the box, into its thread's draft
+    // (a tab switch parks the tab and throws its boxes away).
+    detachEnrich(this);
     // Tear down the token mirror — critically, this detaches the document-level
     // selectionchange listener so a removed box leaves no dangling handler.
     teardownPasteMirror(this);
@@ -702,6 +716,10 @@ class Composer extends JugglerElement {
     // the footer Stop button's job, so this never morphs into a Stop control.
     onClick('#send-button', () => this.sendMessage());
 
+    // Enrich: rewrite the draft, cancel a rewrite, or switch between the
+    // rewrite and the original (composer-enrich.js).
+    onClick('.composer-enrich-btn', () => activateEnrich(this));
+
     // Clicking (or tapping) the context-cache warning surfaces its explanation —
     // touch has no hover, so the native-title tooltip would otherwise never
     // appear there.
@@ -777,6 +795,8 @@ class Composer extends JugglerElement {
       this._reconcileTokens(textarea, /** @type {InputEvent} */ (e).inputType);
       this._scheduleAutoResize(textarea);
       this._updateSendButtonState();
+      // A user's edit takes down the note the last rewrite left.
+      onEnrichInput(this);
       // Debounced draft save for page reload restoration
       this._scheduleDraftSave(textarea.value);
       // @ file completions
@@ -826,6 +846,12 @@ class Composer extends JugglerElement {
     // single object under Backspace/Delete/Arrow. A fast no-op when the box
     // holds no tokens.
     if (this._handleTokenKeydown(e, textarea)) return;
+
+    // Escape during a rewrite stops the rewrite, and nothing else.
+    if (e.key === 'Escape' && cancelEnrich(this)) {
+      e.preventDefault();
+      return;
+    }
 
     // Whether a plain Enter sends is the user's choice; Shift+Enter never sends,
     // ⌘/Ctrl+Enter always does and Alt+Enter always inserts a newline. On a
@@ -993,6 +1019,9 @@ class Composer extends JugglerElement {
       sendBtn.setAttribute('aria-label', title);
     }
     this._updateNewThreadControls();
+    // Every change of text comes through here, typed or set: Enrich's offer to
+    // switch versions holds only while the box shows one of them.
+    syncEnrichToText(this);
     // The schedule button follows the same empty rule; updateScheduleButton
     // re-reads emptiness itself, so just re-render it.
     updateScheduleButton(this);
@@ -1621,6 +1650,9 @@ class Composer extends JugglerElement {
       return 'empty or disabled';
     }
 
+    // A rewrite in flight is about to replace the text: send what it gives.
+    if (isEnriching(this)) return 'enriching';
+
     // A dropped file still uploading to the project would be left out of the
     // message, so the send waits for it, the draft untouched.
     const uploading = this._pendingTextFiles.find((/** @type {any} */ entry) => entry._uploading);
@@ -1984,6 +2016,9 @@ class Composer extends JugglerElement {
     // the textarea. Restore the draft only on a real switch to a different thread.
     const key = `${messageThread.conversationId}::${messageThread.threadItemId ?? 'root'}`;
     const isNewThread = this._restoredThreadKey !== key;
+    // Enrich's rewrite and its offer to switch versions belong to the draft
+    // of the thread being left: a rewrite in flight carries on into it.
+    if (isNewThread) detachEnrich(this);
 
     // Switching away from a previously-bound thread: flush its live draft first,
     // so in-flight typing isn't stranded by the keystroke debounce (which may
@@ -2044,6 +2079,8 @@ class Composer extends JugglerElement {
         // which also corrects any width-dependent wrap.
         if (textarea.offsetHeight > 0) this.autoResize(textarea);
       }
+      // This thread's rewrite, still running or landed while no box showed it.
+      attachEnrich(this);
     }
 
     // A different thread is a different situation, so let it re-pick even when
@@ -2536,6 +2573,7 @@ class Composer extends JugglerElement {
                     enterkeyhint="enter"
                 ></textarea>
                 <input type="file" class="attach-file-input" multiple hidden />
+                <div class="composer-enrich-note" role="status" hidden></div>
                 <input-controls class="input-controls">
                     <input-controls-tools>
                         <input-controls-actions>
@@ -2577,6 +2615,12 @@ class Composer extends JugglerElement {
                             </button>
                         </input-controls-actions>
                         <input-controls-send>
+                            <button class="composer-enrich-btn input-ctrl-btn btn-ghost is-empty" aria-disabled="true"
+                                    title="${escapeHtml(t('Rewrite the prompt with more detail and context'))}"
+                                    aria-label="${escapeHtml(t('Rewrite the prompt with more detail and context'))}">
+                                <span class="composer-enrich-icon" aria-hidden="true" data-mode="idle">${AUTO_FIX_HIGH_SVG}</span>
+                                <span class="composer-enrich-label">${escapeHtml(t('Enrich'))}</span>
+                            </button>
                             <button class="new-thread-btn input-ctrl-btn btn-ghost" title="${escapeHtml(t('Create a new sub-thread'))}">
                                 <span class="new-thread-arrow" aria-hidden="true">${THREAD_ARROW_SVG}</span>
                                 <span class="new-thread-label">${escapeHtml(t('Thread'))}</span>
@@ -2623,6 +2667,18 @@ class Composer extends JugglerElement {
 }
 
 customElements.define('composer-box', Composer);
+
+/**
+ * The Enrich command: what the Enrich button of the composer that holds focus
+ * would do — rewrite its draft, stop a rewrite, or switch versions.
+ * @returns {boolean} Whether a composer held focus to act on.
+ */
+export function enrichFocusedComposer() {
+  const box = /** @type {Composer|null} */ (document.activeElement?.closest?.('composer-box') ?? null);
+  if (!box) return false;
+  activateEnrich(box);
+  return true;
+}
 
 /**
  * The ⌘S / Ctrl+S command: save and clear the composer that holds focus — the

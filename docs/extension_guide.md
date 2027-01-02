@@ -523,12 +523,12 @@ strategy changes what that thread may do, not how the conversation looks.
 
 | Id | Control |
 |----|---------|
-| `commands`, `prompt-history`, `skills`, `send-later` | The composer's slash-commands, prompt-history, load-a-skill and send-later buttons |
+| `commands`, `prompt-history`, `skills`, `send-later`, `enrich` | The composer's slash-commands, prompt-history, load-a-skill, send-later and Enrich buttons |
 | `log`, `tokens` | The footer's conversation-log button and token count |
 | `add-context`, `undo-redo`, `duplicate`, `continue` | The footer's add-context-item, undo/redo, duplicate-as-new-conversation and continue buttons |
 
-Only the button goes: a typed `/` or `$`, ⌘Z and the prompt-history keys keep
-working. The log, add-context, duplicate, send-later and continue buttons have
+Only the button goes: a typed `/` or `$`, ⌘Z, the prompt-history keys and the
+Enrich shortcut keep working. The log, add-context, duplicate, send-later and continue buttons have
 no other route, so hiding them puts them out of reach while the strategy is
 active (typing "continue" stands in for the last).
 

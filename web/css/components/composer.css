@@ -804,13 +804,65 @@ composer-box input-controls-tools {
     }
 }
 
-/* Too little room for the tray and "↪ Thread" side by side: the pill drops its
-   word and becomes a round icon — the same height and outline, the word still
-   in its tooltip. How little is too little depends on what else is on the row:
-   the expand button and the cache warning each come and go, and each takes
-   about 2.25rem of it. The widths are a finger's row's (touch), so a desktop
-   row folds a little before it must. */
+/* Too little room for the whole row: Enrich drops its word first, becoming a
+   round wand, then the Thread pill drops its word and becomes a round icon —
+   each the same height, the word still in its tooltip. How little is too little
+   depends on what else is on the row: the expand button and the cache warning
+   each come and go, and each takes about 2.25rem of it. The widths are a
+   finger's row's (touch), so a desktop row folds a little before it must. */
+@container composer-tools (max-width: 23rem) {
+    composer-box .composer-enrich-btn.input-ctrl-btn {
+        width: var(--composer-row-h);
+        padding: 0;
+        justify-content: center;
+    }
+
+    composer-box .composer-enrich-btn .composer-enrich-label {
+        display: none;
+    }
+}
+
+@container composer-tools (max-width: 25.25rem) {
+    composer-box:has(:is(.expand-input-btn, .context-cache-warning-btn):where(:not([hidden]))) .composer-enrich-btn.input-ctrl-btn {
+        width: var(--composer-row-h);
+        padding: 0;
+        justify-content: center;
+    }
+
+    composer-box:has(:is(.expand-input-btn, .context-cache-warning-btn):where(:not([hidden]))) .composer-enrich-btn .composer-enrich-label {
+        display: none;
+    }
+}
+
+@container composer-tools (max-width: 27.5rem) {
+    composer-box:has(.expand-input-btn:where(:not([hidden]))):has(.context-cache-warning-btn:where(:not([hidden]))) .composer-enrich-btn.input-ctrl-btn {
+        width: var(--composer-row-h);
+        padding: 0;
+        justify-content: center;
+    }
+
+    composer-box:has(.expand-input-btn:where(:not([hidden]))):has(.context-cache-warning-btn:where(:not([hidden]))) .composer-enrich-btn .composer-enrich-label {
+        display: none;
+    }
+}
+
+/* A phone's row has no room for the wand beside the expand button or the
+   cache warning as well: Enrich steps aside while they show (on a 320px screen,
+   either; on a 360px one, both), so the row keeps to one line. Both come and
+   go with what is in the box, and Enrich returns with them. */
 @container composer-tools (max-width: 17rem) {
+    composer-box:has(:is(.expand-input-btn, .context-cache-warning-btn):where(:not([hidden]))) .composer-enrich-btn {
+        display: none;
+    }
+}
+
+@container composer-tools (max-width: 19.5rem) {
+    composer-box:has(.expand-input-btn:where(:not([hidden]))):has(.context-cache-warning-btn:where(:not([hidden]))) .composer-enrich-btn {
+        display: none;
+    }
+}
+
+@container composer-tools (max-width: 19.5rem) {
     composer-box .new-thread-btn.input-ctrl-btn {
         width: var(--composer-row-h);
         padding: 0;
@@ -822,7 +874,7 @@ composer-box input-controls-tools {
     }
 }
 
-@container composer-tools (max-width: 19.25rem) {
+@container composer-tools (max-width: 21.75rem) {
     composer-box:has(:is(.expand-input-btn, .context-cache-warning-btn):where(:not([hidden]))) .new-thread-btn.input-ctrl-btn {
         width: var(--composer-row-h);
         padding: 0;
@@ -834,7 +886,7 @@ composer-box input-controls-tools {
     }
 }
 
-@container composer-tools (max-width: 21.5rem) {
+@container composer-tools (max-width: 24rem) {
     composer-box:has(.expand-input-btn:where(:not([hidden]))):has(.context-cache-warning-btn:where(:not([hidden]))) .new-thread-btn.input-ctrl-btn {
         width: var(--composer-row-h);
         padding: 0;
@@ -1013,11 +1065,13 @@ composer-box[data-strategy-selector="chip"] composer-status-line .strategy-selec
 }
 
 /* The composer's own buttons a strategy hides. Only the buttons go: a typed
-   `/` or `$`, and the history keys, still work; send-later has no other route. */
+   `/` or `$`, the history keys and the Enrich shortcut still work; send-later
+   has no other route. */
 composer-box[data-chrome-hide~="commands"] .commands-button,
 composer-box[data-chrome-hide~="prompt-history"] .history-button,
 composer-box[data-chrome-hide~="skills"] .skill-button,
-composer-box[data-chrome-hide~="send-later"] .schedule-send-btn {
+composer-box[data-chrome-hide~="send-later"] .schedule-send-btn,
+composer-box[data-chrome-hide~="enrich"] .composer-enrich-btn {
     display: none;
 }
 
@@ -1037,6 +1091,121 @@ composer-box .new-thread-btn.input-ctrl-btn {
 .new-thread-btn .new-thread-arrow svg {
     width: 0.875rem;
     height: 0.875rem;
+}
+
+/* Enrich (composer-enrich.js) — a wand and "Enrich", first in the send
+   cluster: a ghost pill of the row's height, with no outline of its own, so it
+   reads as an action on the text rather than another place to send it. While a
+   rewrite is in flight the wand is a spinner and the text shimmers; after one
+   lands the box is tinted for a moment and the button offers the original. */
+composer-box .composer-enrich-btn.input-ctrl-btn {
+    height: var(--composer-row-h);
+    padding: 0 var(--space-10);
+    border-radius: var(--radius-pill);
+}
+
+composer-box .composer-enrich-icon {
+    display: flex;
+    align-items: center;
+}
+
+/* The direct child only: the working state's <juggler-spinner> holds an svg
+   per club, which a descendant rule would size to the whole spinner. */
+composer-box .composer-enrich-icon > svg {
+    width: 0.875rem;
+    height: 0.875rem;
+}
+
+/* Nothing typed yet: dim and inert, as Send is. */
+composer-box .composer-enrich-btn.is-empty {
+    opacity: var(--disabled-opacity);
+    pointer-events: none;
+}
+
+/* The draft being rewritten: read-only, with a band of the accent sweeping
+   across the whole bubble, not just the text's own box within it. Send holds
+   until the rewrite lands or is stopped. */
+composer-box.is-enriching textarea:not(.field-input) {
+    cursor: progress;
+}
+
+/* Both the shimmer and the tint after a rewrite lands are painted on a layer
+   filling the bubble, under everything in it: the bubble isolates itself so
+   the layer's z-index of -1 puts it above the bubble's own background. */
+composer-box.is-enriching composer-box-wrapper,
+composer-box.is-enriched composer-box-wrapper {
+    isolation: isolate;
+}
+
+composer-box.is-enriching composer-box-wrapper::before,
+composer-box.is-enriched composer-box-wrapper::before {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    content: "";
+    pointer-events: none;
+}
+
+composer-box.is-enriching composer-box-wrapper::before {
+    background-image: linear-gradient(
+        90deg,
+        transparent 0%,
+        transparent 35%,
+        color-mix(in srgb, var(--accent-blue) 14%, transparent) 50%,
+        transparent 65%,
+        transparent 100%
+    );
+    background-size: 200% 100%;
+    animation: composer-enrich-shimmer 1.6s linear infinite;
+}
+
+@keyframes composer-enrich-shimmer {
+    from { background-position: 100% 0; }
+    to { background-position: -100% 0; }
+}
+
+composer-box .send-btn.is-held {
+    opacity: var(--disabled-opacity);
+    pointer-events: none;
+}
+
+/* A rewrite just landed: the bubble flushes with the accent and fades. */
+composer-box.is-enriched composer-box-wrapper::before {
+    animation: composer-enrich-landed 2s var(--ease-out) forwards;
+}
+
+@keyframes composer-enrich-landed {
+    from { background-color: color-mix(in srgb, var(--accent-blue) 16%, transparent); }
+    to { background-color: transparent; }
+}
+
+/* Reduced motion stills the shimmer and the fade. The button's spinner keeps
+   turning, as every busy spinner does (spinner.css says why). */
+@media (prefers-reduced-motion: reduce) {
+    composer-box.is-enriched composer-box-wrapper::before {
+        animation: none;
+    }
+
+    composer-box.is-enriching composer-box-wrapper::before {
+        animation: none;
+        background-image: none;
+        background-color: color-mix(in srgb, var(--accent-blue) 8%, transparent);
+    }
+}
+
+/* Why a rewrite was not used, or that there was nothing to improve: one quiet
+   line between the text and the controls, gone after a few seconds or at the
+   next edit. */
+composer-box .composer-enrich-note {
+    margin-top: var(--space-8);
+    font-size: var(--font-size-meta);
+    line-height: var(--leading-tight);
+    color: var(--text-secondary);
+}
+
+composer-box .composer-enrich-note.is-error {
+    color: var(--danger);
 }
 
 /* Schedule-send ("send later") button — shares the .input-ctrl-btn ghost pill
@@ -1264,6 +1433,22 @@ composer-box.touch-composer composer-status-line button.input-ctrl-btn {
    button's does (utils/press-feedback.js). */
 composer-box.touch-composer input-controls-actions .input-ctrl-btn:hover:not(:disabled),
 composer-box.touch-composer composer-status-line .input-ctrl-btn:hover:not(:disabled, [aria-expanded="true"]:where(.strategy-selector-button, .permission-btn)) {
+    background: transparent;
+    border-color: transparent;
+    color: var(--text-secondary);
+}
+
+composer-box.touch-composer .composer-enrich-btn.input-ctrl-btn {
+    width: var(--composer-row-h);
+    padding: 0;
+    justify-content: center;
+}
+
+composer-box.touch-composer .composer-enrich-btn .composer-enrich-label {
+    display: none;
+}
+
+composer-box.touch-composer input-controls-send .composer-enrich-btn:hover:not(:disabled) {
     background: transparent;
     border-color: transparent;
     color: var(--text-secondary);

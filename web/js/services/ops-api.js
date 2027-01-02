@@ -1706,6 +1706,7 @@ export async function webSearch(params, signal) {
  * @typedef {object} GenerateTextResult
  * @property {string} text - The generated text (trimmed).
  * @property {GenerateTextUsage} usage - Token accounting.
+ * @property {boolean} [truncated] - The output cap ended the text before the model did.
  */
 
 /**

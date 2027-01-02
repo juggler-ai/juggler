@@ -279,6 +279,46 @@ func TestModelPolicyNamedModel(t *testing.T) {
 	}
 }
 
+// TestModelPolicyEnrichModel pins enrichModelFor: an explicit choice that can
+// serve wins as chosen, anything else lands on the default model at its lowest
+// reasoning level, and the cheap tier is never reached for.
+func TestModelPolicyEnrichModel(t *testing.T) {
+	providers := []ProviderStatus{
+		{Name: "main", Available: true, ModelsWithContext: []ModelWithContext{
+			{ID: "big", ThinkingLevels: []string{"low", "medium", "high"}},
+			{ID: "pick-2025"},
+			{ID: "off", Hidden: true},
+		}},
+		{Name: "gone", Available: false, ModelsWithContext: []ModelWithContext{{ID: "g"}}},
+	}
+	defaultBig := func() core.ModelRef { return core.ModelRef{Provider: "main", Model: "big", Thinking: "high"} }
+	auto := core.ModelRef{Provider: "main", Model: "big", Thinking: "low"}
+
+	cases := []struct {
+		name   string
+		stored core.ModelRef
+		def    func() core.ModelRef
+		want   core.ModelRef
+		ok     bool
+	}{
+		{"unset is the default model at its lowest level", core.ModelRef{}, defaultBig, auto, true},
+		{"an explicit choice is used as chosen, matched to its dated id",
+			core.ModelRef{Provider: "main", Model: "pick", Thinking: "high"}, defaultBig,
+			core.ModelRef{Provider: "main", Model: "pick-2025", Thinking: "high"}, true},
+		{"a choice of an unavailable provider falls back", core.ModelRef{Provider: "gone", Model: "g"}, defaultBig, auto, true},
+		{"a hidden choice falls back", core.ModelRef{Provider: "main", Model: "off"}, defaultBig, auto, true},
+		{"no default and nothing chosen is none", core.ModelRef{}, func() core.ModelRef { return core.ModelRef{} }, core.ModelRef{}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := enrichModelFor(providers, tc.stored, tc.def)
+			if got != tc.want || ok != tc.ok {
+				t.Fatalf("enrichModelFor = %+v, %v; want %+v, %v", got, ok, tc.want, tc.ok)
+			}
+		})
+	}
+}
+
 // TestModelPolicyDecisionModel: a decision choice serves only from a provider
 // that offers decisions and still lists the model visibly, matched to its dated
 // id the way the cheap tier is.

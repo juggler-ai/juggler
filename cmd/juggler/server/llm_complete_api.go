@@ -40,9 +40,11 @@ const (
 //   - omitted / "cheap" → the resolved cheap model (auto-derived from the
 //     current default when unpinned); unresolvable ⇒ 400.
 //   - "default"         → the resolved default model.
+//   - "enrich"          → the composer's Enrich model (resolveEnrichModel).
 //   - {provider, model, thinking?} → used as-is, validated against the live list.
 //
-// Response: {text, usage:{inputTokens, outputTokens, cachedTokens}}. maxTokens
+// Response: {text, truncated, usage:{inputTokens, outputTokens, cachedTokens}}
+// (completeReplyBody). maxTokens
 // is server-clamped by QuickComplete into a sane [floor, ceiling] band — the
 // floor gives a reasoning cheap model room to think, so plugins never starve it
 // into an empty reply. timeoutMs is clamped here (see clampCompleteTimeout).
@@ -92,14 +94,23 @@ func (s *Server) handleLLMComplete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	handlers.WriteJSON(w, r, 0, map[string]any{
-		"text": res.Text,
+	handlers.WriteJSON(w, r, 0, completeReplyBody(res))
+}
+
+// completeReplyBody is the success response of handleLLMComplete.
+// truncated says the output cap ended the text before the model did: the
+// text is kept (a reviewer's "allow" may be whole), but a caller using the
+// text as a replacement for something must not take a cut-off one.
+func completeReplyBody(res QuickCompleteResult) map[string]any {
+	return map[string]any{
+		"text":      res.Text,
+		"truncated": res.StopReason == provider.StopReasonMaxTokens,
 		"usage": map[string]any{
 			"inputTokens":  res.Usage.InputTokens,
 			"outputTokens": res.Usage.OutputTokens,
 			"cachedTokens": res.Usage.CachedTokens,
 		},
-	})
+	}
 }
 
 // clampCompleteTimeout turns a caller-supplied millisecond bound into the
@@ -167,7 +178,7 @@ func (s *Server) resolveLLMCompleteModel(ctx context.Context, raw json.RawMessag
 		return s.resolveCheapAlias(ctx)
 	}
 
-	// String alias: "cheap" | "default".
+	// String alias: "cheap" | "default" | "enrich".
 	var alias string
 	if err := json.Unmarshal(raw, &alias); err == nil {
 		switch alias {
@@ -177,6 +188,12 @@ func (s *Server) resolveLLMCompleteModel(ctx context.Context, raw json.RawMessag
 			ref, _ := s.resolveDefaultModel(ctx)
 			if ref.Provider == "" || ref.Model == "" {
 				return core.ModelRef{}, msg.NewError("no default model available")
+			}
+			return ref, nil
+		case "enrich":
+			ref, ok := s.resolveEnrichModel(ctx)
+			if !ok {
+				return core.ModelRef{}, msg.NewError("no model available to enrich the prompt with")
 			}
 			return ref, nil
 		default:

@@ -91,6 +91,7 @@ function stripButton({ id, label }) {
  * @property {import('../services/settings-api.js').DefaultModelChoice} defaultModel - The /api/default-model result.
  * @property {import('../services/settings-api.js').ModelChoice|null} [cheapModel] - The /api/cheap-model result.
  * @property {import('../services/settings-api.js').ModelChoice|null} [decisionModel] - The /api/decision-model result.
+ * @property {import('../services/settings-api.js').ModelChoice|null} [enrichModel] - The /api/enrich-model result.
  * @property {object} connectivity - The /api/connectivity result.
  */
 
@@ -290,6 +291,16 @@ class SettingsPanel extends JugglerElement {
                         <div class="settings-form" id="decision-model-form">
                             <div class="settings-card">
                                 <div id="decision-model-field-container"></div>
+                            </div>
+                        </div>
+
+                        <div class="settings-section-heading caps-label-lg">${escapeHtml(t('Enrich model'))}</div>
+                        <p class="settings-description">
+                            ${escapeHtml(t('The model the composer\'s Enrich button uses to rewrite your prompt before you send it. Automatic uses your default model.'))}
+                        </p>
+                        <div class="settings-form" id="enrich-model-form">
+                            <div class="settings-card">
+                                <div id="enrich-model-field-container"></div>
                             </div>
                         </div>
                     </section>
@@ -806,13 +817,14 @@ class SettingsPanel extends JugglerElement {
       // the other three fall back to the tab's current value, so a blip leaves
       // the already-rendered picker alone rather than blanking it.
       const held = this._modelsTab.currentModelChoices();
-      const [config, providersData, defaultModel, cheapModel, decisionModel, connectivity] = await Promise.all([
+      const [config, providersData, defaultModel, cheapModel, decisionModel, enrichModel, connectivity] = await Promise.all([
         // Both prefixes reach only the console: the catch below shows its own message.
         settingsApi.getConfig({ errorPrefix: markUntranslated("Couldn't load config") }),
         settingsApi.getProviders({ errorPrefix: markUntranslated('Failed to load providers') }),
         settingsApi.getDefaultModel({ fallback: held.defaultModel }),
         settingsApi.getCheapModel({ fallback: held.cheapModel }),
         settingsApi.getDecisionModel({ fallback: held.decisionModel }),
+        settingsApi.getEnrichModel({ fallback: held.enrichModel }),
         settingsApi.getConnectivity({ fallback: this._connectivityTab.currentConnectivity() }),
       ]);
 
@@ -831,7 +843,7 @@ class SettingsPanel extends JugglerElement {
       );
 
       /** @type {LoadedSettings} */
-      const data = { config, providers, defaultModel, cheapModel, decisionModel, connectivity };
+      const data = { config, providers, defaultModel, cheapModel, decisionModel, enrichModel, connectivity };
       for (const tab of Object.values(this._tabs)) {
         if (tab.onConfigLoaded) tab.onConfigLoaded(data, renderFields);
       }

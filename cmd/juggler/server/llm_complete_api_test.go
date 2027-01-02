@@ -120,6 +120,19 @@ func TestEmptyReplyError(t *testing.T) {
 	}
 }
 
+// TestCompleteReplyBodyTruncated pins that a reply the output cap cut off says
+// so. Enrich puts the text in place of the user's draft, and a rewrite missing
+// its end passes every other check it makes.
+func TestCompleteReplyBodyTruncated(t *testing.T) {
+	cut := completeReplyBody(QuickCompleteResult{Text: "Fix the", StopReason: provider.StopReasonMaxTokens})
+	if cut["truncated"] != true || cut["text"] != "Fix the" {
+		t.Fatalf("a cut-off reply = %v, want its text marked truncated", cut)
+	}
+	if whole := completeReplyBody(QuickCompleteResult{Text: "Fix it.", StopReason: provider.StopReasonEndTurn}); whole["truncated"] != false {
+		t.Fatalf("a finished reply = %v, want truncated false", whole)
+	}
+}
+
 // TestQuickCompleteTimeoutUnwrapsToDeadlineExceeded pins that the timeout
 // sentinel still unwraps to context.DeadlineExceeded. The auto-namer's retry
 // classification (autoNameTransient) keys on exactly that, so a sentinel that

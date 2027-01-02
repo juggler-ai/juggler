@@ -76,10 +76,10 @@
 
 /**
  * A control of the conversation chrome a strategy can hide. The composer's
- * `commands`, `prompt-history`, `skills` and `send-later` buttons, and the
+ * `commands`, `prompt-history`, `skills`, `send-later` and `enrich` buttons, and the
  * footer's `log`, `tokens`, `add-context`, `undo-redo`, `duplicate` and
  * `continue`. An unknown id is ignored with a console warning.
- * @typedef {'commands'|'prompt-history'|'skills'|'send-later'|'log'|'tokens'|'add-context'|'undo-redo'|'duplicate'|'continue'} ChromeControlId
+ * @typedef {'commands'|'prompt-history'|'skills'|'send-later'|'enrich'|'log'|'tokens'|'add-context'|'undo-redo'|'duplicate'|'continue'} ChromeControlId
  */
 
 /**

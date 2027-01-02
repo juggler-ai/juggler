@@ -333,6 +333,8 @@ func (s *Server) setupConfigRoutes(configAPI *handlers.ConfigAPI) {
 	// it, and the cheap model is used again).
 	api.HandleFunc("/decision-model", s.decisionModelAPI.HandleGet).Methods("GET")
 	api.HandleFunc("/decision-model", s.decisionModelAPI.HandleSet).Methods("PUT")
+	api.HandleFunc("/enrich-model", s.enrichModelAPI.HandleGet).Methods("GET")
+	api.HandleFunc("/enrich-model", s.enrichModelAPI.HandleSet).Methods("PUT")
 
 	// Standard and advanced models: the tiers an agent may ask a thread or
 	// conversation it starts to run on. GET returns the pinned value, or

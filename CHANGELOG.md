@@ -8,6 +8,7 @@ The project follows semantic versioning.
 
 ## [Unreleased]
 
+- Enrich button (⌘I) rewrites your prompt with detail and context before sending
 - Headless Linux download: the server with its own Node, no desktop libraries needed
 - Conversations the agent opens start on the default strategy; Settings → Sub-agents can inherit it or the model
 - ACP agents can use Juggler's tools via `toolOverrides`; `juggler acp-hook` refuses their own

@@ -43,6 +43,7 @@
  * - `prompt-history` — the composer's prompt-history button
  * - `skills` — the composer's load-a-skill button
  * - `send-later` — the composer's send-later button
+ * - `enrich` — the composer's Enrich button
  * - `log` — the footer's open-the-conversation-log button
  * - `tokens` — the footer's token count
  * - `add-context` — the footer's add-context-item button
@@ -56,6 +57,7 @@ const CHROME_CONTROLS = Object.freeze([
   'prompt-history',
   'skills',
   'send-later',
+  'enrich',
   'log',
   'tokens',
   'add-context',

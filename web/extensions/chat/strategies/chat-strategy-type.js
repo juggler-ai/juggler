@@ -57,7 +57,7 @@ export default class ChatStrategyType extends StrategyType {
     projectInstructions: false,
     ui: {
       hide: [
-        'commands', 'prompt-history', 'skills', 'send-later',
+        'commands', 'prompt-history', 'skills', 'send-later', 'enrich',
         'log', 'tokens', 'add-context', 'undo-redo', 'duplicate', 'continue'
       ],
       strategySelector: 'chip',

@@ -488,6 +488,34 @@ func decisionModelFor(providers []ProviderStatus, infoOf providerInfoLookup, sto
 	return core.ModelRef{Provider: stored.Provider, Model: concrete}, true
 }
 
+// enrichModelFor returns the concrete {provider, model, thinking?} the
+// composer's Enrich button rewrites a prompt with, plus whether there is one.
+//
+//  1. Explicit — the user chose a model (stored) that its provider, available,
+//     still lists visibly: used as chosen, reasoning level included.
+//  2. Automatic — the user's default model, at its lowest advertised reasoning
+//     level. A prompt rewrite is a few seconds of writing, and the default
+//     model's own level can be its maximum, which spends the whole bound
+//     thinking. This rung is also where a stale explicit choice lands (a key
+//     removed, a model retired): a pin that cannot serve must not switch the
+//     button off.
+//  3. No default model either → ok=false.
+//
+// It never falls back to the cheap model: a small model's rewrite adds too
+// little to be worth a click, and whoever wants one can choose it outright.
+func enrichModelFor(providers []ProviderStatus, stored core.ModelRef, defaultRef func() core.ModelRef) (core.ModelRef, bool) {
+	if stored.Provider != "" && stored.Model != "" {
+		if concrete, ok := liveModelMatchIn(providers, stored.Provider, stored.Model); ok {
+			return core.ModelRef{Provider: stored.Provider, Model: concrete, Thinking: stored.Thinking}, true
+		}
+	}
+	def := defaultRef()
+	if def.Provider == "" || def.Model == "" {
+		return core.ModelRef{}, false
+	}
+	return core.ModelRef{Provider: def.Provider, Model: def.Model, Thinking: lowestThinkingLevelIn(providers, def.Provider, def.Model)}, true
+}
+
 // modelLimitProvenance says where two of a resolved snapshot's numbers came
 // from, for the messages that quote them. It is kept out of
 // provider.ModelCapabilities, which is the admission snapshot handed to

@@ -119,6 +119,38 @@ func (s *Server) resolveDecisionModel(ctx context.Context) (core.ModelRef, bool)
 	return decisionModelFor(s.cachedProviders(), provider.GetProviderInfo, stored)
 }
 
+// resolveEnrichModel returns the concrete model the composer's Enrich button
+// uses, in enrichModelFor's order, plus whether there is one.
+func (s *Server) resolveEnrichModel(ctx context.Context) (core.ModelRef, bool) {
+	s.awaitProvidersReady(ctx)
+	var stored core.ModelRef
+	if s.enrichModelStore != nil {
+		if loaded, err := s.enrichModelStore.Load(); err == nil {
+			stored = loaded
+		}
+	}
+	defaultRef := func() core.ModelRef {
+		ref, _ := s.resolveDefaultModel(ctx)
+		return ref
+	}
+	return enrichModelFor(s.cachedProviders(), stored, defaultRef)
+}
+
+// enrichModelServes reports whether the user's explicit enrich choice can serve
+// right now, for the settings row; false when nothing is chosen.
+func (s *Server) enrichModelServes(ctx context.Context) bool {
+	if s.enrichModelStore == nil {
+		return false
+	}
+	stored, err := s.enrichModelStore.Load()
+	if err != nil || stored.Provider == "" || stored.Model == "" {
+		return false
+	}
+	s.awaitProvidersReady(ctx)
+	_, ok := liveModelMatchIn(s.cachedProviders(), stored.Provider, stored.Model)
+	return ok
+}
+
 // tierModelStore is the store holding the user's choice for tier, or nil when
 // it could not be opened.
 func (s *Server) tierModelStore(tier core.ModelTier) *core.ModelTierStore {

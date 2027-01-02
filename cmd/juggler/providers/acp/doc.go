@@ -74,10 +74,10 @@
 //     tool blocks.
 //  2. The turn is driven off session/update notifications, not the callback's
 //     return value.
-//  3. The strategy layer is bypassed for ACP turns — iteration caps,
-//     meta-tools and context-item injection do not apply, because the agent
-//     runs its own loop. This is the main product limitation of an ACP
-//     backend; it is by design, not a gap to paper over. Juggler's approval
+//  3. Juggler does not drive the loop of an ACP turn — iteration caps do not
+//     apply, and the system prompt and context items reach only an agent
+//     served Juggler's tools, once per session (below). This is the main
+//     product limitation of an ACP backend. Juggler's approval
 //     rules do apply, to what the agent asks permission for (below), and
 //     Juggler never compacts the conversation (ProviderInfo.KeepsOwnHistory).
 //
@@ -94,12 +94,64 @@
 // transcript, and what they would ask about is put to the user in the thread,
 // with Juggler's own buttons, so a "don't ask again" saves a Juggler rule. A
 // request with no Juggler equivalent is put to the user with the agent's own
-// options. A dismissal is a refusal. Without a user — a hidden call — the
+// options. A dismissal is a refusal. A request still waiting when the user
+// stops the turn, or its held prompt is abandoned, is answered "cancelled", as
+// ACP has a client answer those after session/cancel. Without a user — a hidden call — the
 // spec's Approver answers (DeclineAll, for the agents in acp.json and when a
 // spec names none: nobody is there to approve), and the decision is shown in
 // the transcript. A later phase
 // negotiates fs/* + terminal/* on and routes them through cmd/juggler/ops so
 // agent edits enter juggler's diff/checkpoint/audit trail.
+//
+// # Juggler's tools
+//
+// A permission request for a served tool is allowed once without asking, since
+// Juggler's approval rules apply to the call itself. The request's tool name
+// says which it is: "juggler", punctuation and the tool's name, with or without
+// "mcp" ahead. An agy call_mcp_tool request names the server and tool in its
+// input instead. ACP's toolCall has no standard field for the tool's name:
+// this reads toolCall.name, which agy sends, and an agent that names no tool
+// there is asked as for any other request. An MCP server configured in the
+// agent itself under the name "juggler" is indistinguishable from the served
+// one, so requests for its tools are allowed the same way.
+//
+// An agent with toolOverrides in acp.json is served Juggler's tools over MCP,
+// and each new session gets Juggler's system prompt and context items: in
+// systemPrompt where the agent takes one, else in a known agent's own _meta
+// field (capabilityMeta), else ahead of its first prompt.
+// For such a call, Submit returns a tool_use block, and the next Submit must
+// carry the result. After an hour without one, the prompt is cancelled, and a
+// later result is reported in the next prompt, as is one for a call the agent
+// has since cancelled. The agent may ask its own
+// permission before calling a tool;
+// allow the "juggler" MCP server in its settings to be asked once.
+//
+// The agent's own tools stay enabled. To refuse some, add a tool hook to the
+// agent that runs `juggler acp-hook`, and list the tools under replace. This
+// steers the agent and is not a security boundary. For an agent whose hooks
+// refuse by exit status, set exitCode: the hook exits with it and writes the
+// reply to standard error too. The field names, reply, status and tool names are
+// the agent's own; for example, in acp.json:
+//
+//	"toolOverrides": {
+//	  "toolNameField": "toolCall.name",
+//	  "reply": "{\"decision\":\"deny\",\"reason\":\"Use the juggler {replacement} tool instead of {original}.\"}",
+//	  "replace": {"run_command": "bash", "write_file": "write",
+//	    "edit_file": "edit"}
+//	}
+//
+// and as the agent's hook command for every tool. JUGGLER_EXE names this
+// program, and is set only for an agent served tools. For a POSIX shell:
+//
+//	test -n "$JUGGLER_EXE" || exit 0; "$JUGGLER_EXE" acp-hook
+//
+// For an agent that runs hooks with cmd.exe on Windows:
+//
+//	if defined JUGGLER_EXE "%JUGGLER_EXE%" acp-hook
+//
+// and with PowerShell:
+//
+//	if ($env:JUGGLER_EXE) { & $env:JUGGLER_EXE acp-hook; exit $LASTEXITCODE }
 //
 // # Sessions across restarts
 //
@@ -149,6 +201,12 @@
 //   - permission.go  : session/request_permission → the asker, or Approver.
 //   - translate.go   : an agent's tool call as the Juggler call it amounts to.
 //   - conversation.go: provider.Conversation impl + inbound handler.
+//   - turn.go        : a prompt in flight: pause on a tool call, carry on,
+//     abandon.
+//   - toolhost.go    : the MCP server for Juggler's tools, one per thread.
+//   - bridge.go      : `juggler acp-tools`, the agent's pipe to that server.
+//   - tools.go       : what a session is told about that server.
+//   - hook.go        : `juggler acp-hook`, refusing an agent's own tools.
 //   - discover.go    : Discover, a one-off probe session: the options and
 //     models an agent offers.
 //   - client.go      : provider.Provider impl, NewClient, NewAgentClient.

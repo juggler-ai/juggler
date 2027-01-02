@@ -129,6 +129,12 @@ type session struct {
 	authMethods []authMethod
 	// closable reports that the agent serves session/close.
 	closable bool
+	// preamble is text to put ahead of the next prompt, or "". Needs the
+	// submit token.
+	preamble string
+	// remember stores sessionID to be carried on, or is nil once it has. Needs
+	// the submit token.
+	remember func()
 
 	// guard serialises opts and stale: a turn's own set calls write them, and
 	// a config_option_update on the reader goroutine replaces opts.
@@ -145,6 +151,15 @@ type session struct {
 
 func newSession(rpc *transport, sessionID string) *session {
 	return &session{rpc: rpc, sessionID: sessionID, guard: newLock()}
+}
+
+// delivered records that the agent has the preamble.
+func (s *session) delivered() {
+	s.preamble = ""
+	if s.remember != nil {
+		s.remember()
+		s.remember = nil
+	}
 }
 
 func (s *session) options() []configOption {

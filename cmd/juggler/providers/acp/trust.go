@@ -56,7 +56,9 @@ func trustFingerprint(projectRoot, name string, ac AgentConfig) string {
 		Args    []string          `json:"args"`
 		Env     map[string]string `json:"env"`
 		Options map[string]string `json:"options"`
-	}{filepath.Clean(projectRoot), name, ac.Command, ac.Args, ac.Env, ac.Options})
+		// Left out when unset, so entries already trusted stay trusted.
+		ToolOverrides *ToolOverrides `json:"toolOverrides,omitempty"`
+	}{filepath.Clean(projectRoot), name, ac.Command, ac.Args, ac.Env, ac.Options, ac.ToolOverrides})
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }

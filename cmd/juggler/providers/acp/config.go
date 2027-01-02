@@ -30,6 +30,8 @@ type AgentConfig struct {
 	// session, keyed by the option id the agent gives them, such as "model".
 	Options map[string]string `json:"options,omitempty"`
 	Enabled *bool             `json:"enabled,omitempty"` // default true when absent
+	// ToolOverrides, when present, serves Juggler's tools to the agent.
+	ToolOverrides *ToolOverrides `json:"toolOverrides,omitempty"`
 
 	// untrusted marks a project entry the user has not trusted (trust.go). Set
 	// by loadMergedConfig; never read from or written to a file.
@@ -188,7 +190,7 @@ func (ac AgentConfig) launch() (Command, error) {
 	if err != nil {
 		return Command{}, fmt.Errorf("command %q not found on PATH: %w", cmd, err)
 	}
-	return Command{Path: path, Args: ac.Args, Env: ac.Env, Options: ac.Options}, nil
+	return Command{Path: path, Args: ac.Args, Env: ac.Env, Options: ac.Options, ToolOverrides: ac.ToolOverrides}, nil
 }
 
 // enabledAgentNames returns the sorted names of every enabled agent with a

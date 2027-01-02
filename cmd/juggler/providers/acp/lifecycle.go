@@ -25,6 +25,24 @@ type agentProc struct {
 	reap   func()
 }
 
+// agentEnv returns the agent process's environment.
+func agentEnv(agent Command) []string {
+	env := os.Environ()
+	for k, v := range agent.Env {
+		env = append(env, k+"="+v)
+	}
+	if agent.toolFile == "" {
+		return env
+	}
+	// For the agent's hook. PATH stays as it is: adding this program's folder
+	// would change which `node` or `git` the agent finds.
+	if exe, err := os.Executable(); err == nil {
+		env = append(env, exeEnv+"="+exe)
+	}
+	// Appended last, to override inherited or configured values.
+	return append(env, toolsEnv+"="+agent.toolFile)
+}
+
 // spawnAgent starts a located ACP agent in the given working directory, wiring
 // stdin/stdout for the JSON-RPC transport and draining stderr into the log. The
 // agent inherits the process environment plus the command's own env. kill is
@@ -40,10 +58,7 @@ var spawnAgent = func(_ context.Context, workingDir string, agent Command) (*age
 	// process teardown happens only on Close / crash recovery.
 	cmd := exec.Command(agent.Path, agent.Args...) //nolint:gosec // user-configured agent command
 	cmd.Dir = workingDir
-	cmd.Env = os.Environ()
-	for k, v := range agent.Env {
-		cmd.Env = append(cmd.Env, k+"="+v)
-	}
+	cmd.Env = agentEnv(agent)
 
 	stdin, err := cmd.StdinPipe()
 	if err != nil {

@@ -6,6 +6,7 @@ package acp
 
 import (
 	"encoding/json"
+	"regexp"
 	"strings"
 
 	"juggler/cmd/juggler/providers/provider"
@@ -68,6 +69,46 @@ const (
 	kindAllowOnce  = "allow_once"
 	kindRejectOnce = "reject_once"
 )
+
+// mcpPrefix is what MCP clients commonly put ahead of the name of a tool of
+// Juggler's server: an optional "mcp", the server's name and punctuation.
+var mcpPrefix = regexp.MustCompile(`^(?:mcp[[:punct:]]+)?` + regexp.QuoteMeta(toolServerName) + `[[:punct:]]+`)
+
+// isToolCall reports whether a tool call of this name and input is one of the
+// served tool.
+func isToolCall(name, tool string, input map[string]any) bool {
+	// agy calls any MCP tool through this one. The input is the model's, so it
+	// counts only under this name.
+	if name == "call_mcp_tool" {
+		return input["ServerName"] == toolServerName && input["ToolName"] == tool
+	}
+	prefix := mcpPrefix.FindString(name)
+	return prefix != "" && name[len(prefix):] == tool
+}
+
+// allowServedCall returns the outcome that allows p once, if p asks about a
+// tool host serves. Juggler's own approval rules rule on the call that follows.
+func allowServedCall(host *toolHost, p requestPermissionParams) (PermissionOutcome, bool) {
+	var tc struct {
+		// Not the title, which for a command is the command's own text.
+		Name     string          `json:"name"`
+		RawInput json.RawMessage `json:"rawInput"`
+	}
+	if host == nil || json.Unmarshal(p.ToolCall, &tc) != nil {
+		return PermissionOutcome{}, false
+	}
+	var input map[string]any
+	_ = json.Unmarshal(tc.RawInput, &input) // an input of another shape names no tool
+	if !host.serves(tc.Name, input) {
+		return PermissionOutcome{}, false
+	}
+	for _, o := range p.Options {
+		if o.Kind == kindAllowOnce {
+			return PermissionOutcome{Selected: true, OptionID: o.OptionID}, true
+		}
+	}
+	return PermissionOutcome{}, false
+}
 
 // granted reports whether outcome lets the agent go ahead: an option was
 // selected and it is not one of the reject kinds.

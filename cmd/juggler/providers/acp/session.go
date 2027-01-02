@@ -72,13 +72,40 @@ type agentCapabilities struct {
 	LoadSession         bool                `json:"loadSession"`
 	PromptCapabilities  promptCapabilities  `json:"promptCapabilities"`
 	SessionCapabilities sessionCapabilities `json:"sessionCapabilities"`
+	Meta                capabilityMeta      `json:"_meta"`
+}
+
+// capabilityMeta is what Juggler reads of agentCapabilities._meta: the known
+// agents' own ways of taking a system prompt.
+type capabilityMeta struct {
+	Antigravity struct {
+		SystemPrompt struct {
+			Append bool `json:"append"`
+		} `json:"systemPrompt"`
+	} `json:"antigravity"`
+}
+
+// systemPromptMeta returns the session/new _meta that gives text as a system
+// prompt to an agent with its own field for one, or nil for any other agent.
+func (m capabilityMeta) systemPromptMeta(text string) map[string]any {
+	if !m.Antigravity.SystemPrompt.Append {
+		return nil
+	}
+	return map[string]any{"antigravity": map[string]any{"systemPrompt": map[string]any{"append": text}}}
 }
 
 // sessionCapabilities names the optional session methods the agent serves;
 // each is an object, present when it does.
 type sessionCapabilities struct {
-	Close  *struct{} `json:"close,omitempty"`
-	Resume *struct{} `json:"resume,omitempty"`
+	Close        *struct{} `json:"close,omitempty"`
+	Resume       *struct{} `json:"resume,omitempty"`
+	SystemPrompt *struct{} `json:"systemPrompt,omitempty"`
+}
+
+// systemPrompt adds to the agent's own instructions.
+type systemPrompt struct {
+	Mode    string         `json:"mode"`
+	Content []contentBlock `json:"content"`
 }
 
 // promptCapabilities says which content a prompt may carry beyond text and
@@ -98,8 +125,11 @@ type authMethod struct {
 // --- session/new ------------------------------------------------------------
 
 type newSessionParams struct {
-	Cwd        string `json:"cwd"`
-	MCPServers []any  `json:"mcpServers"`
+	Cwd          string        `json:"cwd"`
+	MCPServers   []any         `json:"mcpServers"`
+	SystemPrompt *systemPrompt `json:"systemPrompt,omitempty"`
+	// Meta is for session/new only.
+	Meta map[string]any `json:"_meta,omitempty"`
 }
 
 type newSessionResult struct {
@@ -152,9 +182,8 @@ type cancelParams struct {
 
 // carryOnParams is the request of session/resume and session/load alike.
 type carryOnParams struct {
-	SessionID  string `json:"sessionId"`
-	Cwd        string `json:"cwd"`
-	MCPServers []any  `json:"mcpServers"`
+	SessionID string `json:"sessionId"`
+	newSessionParams
 }
 
 // carryOnResult is their result: the session's options and modes, as a new
@@ -199,7 +228,16 @@ func handshake(ctx context.Context, tr *transport, spec AgentSpec, cwd, resumeID
 	}
 	caps := initRes.AgentCapabilities
 
-	s, modes, err := carryOn(ctx, tr, caps, resumeID, cwd)
+	servers, err := sessionServers(spec.toolSocket, spec.toolToken)
+	if err != nil {
+		return nil, false, err
+	}
+	var system *systemPrompt
+	if caps.SessionCapabilities.SystemPrompt != nil && spec.instructions != "" {
+		system = &systemPrompt{Mode: "append", Content: []contentBlock{{Type: "text", Text: spec.instructions}}}
+	}
+	params := newSessionParams{Cwd: cwd, MCPServers: servers, SystemPrompt: system}
+	s, modes, err := carryOn(ctx, tr, caps, resumeID, params)
 	if err != nil {
 		if IsAuthRequired(err) {
 			return nil, false, classify(spec, initRes.AuthMethods, err)
@@ -208,8 +246,14 @@ func handshake(ctx context.Context, tr *transport, spec AgentSpec, cwd, resumeID
 		s = nil
 	}
 	resumed := s != nil
+	// An agent's own field, where it has no standard one. It is sent to a new
+	// session only: agy saves the text with the session, and adds a different
+	// text sent later beside it.
+	if !resumed && system == nil && spec.instructions != "" {
+		params.Meta = caps.Meta.systemPromptMeta(spec.instructions)
+	}
 	if !resumed {
-		newRaw, err := tr.call(ctx, "session/new", newSessionParams{Cwd: cwd, MCPServers: []any{}})
+		newRaw, err := tr.call(ctx, "session/new", params)
 		if err != nil {
 			return nil, false, classify(spec, initRes.AuthMethods, fmt.Errorf("acp session/new: %w", err))
 		}
@@ -238,13 +282,17 @@ func handshake(ctx context.Context, tr *transport, spec AgentSpec, cwd, resumeID
 		}
 	}
 	s.adoptThoughtDefault()
+	// An agent that takes no system prompt reads them ahead of its first one.
+	if !resumed && system == nil && params.Meta == nil {
+		s.preamble = spec.instructions
+	}
 	return s, resumed, nil
 }
 
 // carryOn asks the agent to carry on session id: session/resume where it
 // serves it, else session/load. It returns no session, and no error, when
 // there is none to carry on or the agent can carry on none.
-func carryOn(ctx context.Context, tr *transport, caps agentCapabilities, id, cwd string) (*session, *sessionModes, error) {
+func carryOn(ctx context.Context, tr *transport, caps agentCapabilities, id string, params newSessionParams) (*session, *sessionModes, error) {
 	method := ""
 	switch {
 	case id == "":
@@ -256,7 +304,7 @@ func carryOn(ctx context.Context, tr *transport, caps agentCapabilities, id, cwd
 	if method == "" {
 		return nil, nil, nil
 	}
-	raw, err := tr.call(ctx, method, carryOnParams{SessionID: id, Cwd: cwd, MCPServers: []any{}})
+	raw, err := tr.call(ctx, method, carryOnParams{id, params})
 	if err != nil {
 		return nil, nil, fmt.Errorf("acp %s: %w", method, err)
 	}

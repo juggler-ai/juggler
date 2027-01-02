@@ -10,6 +10,7 @@ The project follows semantic versioning.
 
 - Headless Linux download: the server with its own Node, no desktop libraries needed
 - Conversations the agent opens start on the default strategy; Settings → Sub-agents can inherit it or the model
+- ACP agents can use Juggler's tools via `toolOverrides`; `juggler acp-hook` refuses their own
 - `juggler run` gives bash commands two minutes by default, up from 30 seconds
 - Fixed TaskOutput waits over five minutes failing in `juggler run`
 - A failed `create_thread` call now reports its error to the model

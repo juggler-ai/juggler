@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -68,16 +69,21 @@ func answerInit(t *testing.T, fa *fakeAgentPipes, caps map[string]any) {
 // them already set — agy is known to reset them on resume without saying.
 func TestHandshakeResumesAStoredSession(t *testing.T) {
 	tr, fa := startTransport(t, newRecordingHandler())
-	res := runHandshake(tr, AgentSpec{Model: "pro", Modes: []string{"auto"}}, "old-session")
-	answerInit(t, fa, map[string]any{"loadSession": true, "sessionCapabilities": map[string]any{"resume": map[string]any{}}})
+	res := runHandshake(tr, AgentSpec{Model: "pro", Modes: []string{"auto"}, instructions: "be brief"}, "old-session")
+	answerInit(t, fa, map[string]any{"loadSession": true, "sessionCapabilities": map[string]any{
+		"resume": map[string]any{}, "systemPrompt": map[string]any{}}})
 
 	m := fa.readMsg(t)
 	var p struct {
-		SessionID string `json:"sessionId"`
-		Cwd       string `json:"cwd"`
+		SessionID    string        `json:"sessionId"`
+		Cwd          string        `json:"cwd"`
+		SystemPrompt *systemPrompt `json:"systemPrompt"`
 	}
 	if err := json.Unmarshal(m.Params, &p); err != nil || m.Method != "session/resume" || p.SessionID != "old-session" || p.Cwd != "/w" {
 		t.Fatalf("call = %s %s, want session/resume of old-session in /w", m.Method, m.Params)
+	}
+	if p.SystemPrompt == nil || p.SystemPrompt.Content[0].Text != "be brief" {
+		t.Errorf("params = %s, want the system prompt sent again", m.Params)
 	}
 	opts := []configOption{
 		selectOption(t, "mode", categoryMode, "auto", "default", "auto"),
@@ -90,6 +96,48 @@ func TestHandshakeResumesAStoredSession(t *testing.T) {
 	r := <-res
 	if r.err != nil || !r.resumed || r.s.sessionID != "old-session" {
 		t.Fatalf("handshake = %+v", r)
+	}
+}
+
+// TestHandshakeSystemPrompt: instructions go in the standard field, else in a
+// known agent's own, else ahead of the first prompt. An agent's own field is
+// sent to a new session only.
+func TestHandshakeSystemPrompt(t *testing.T) {
+	const (
+		standard = `"systemPrompt":{"mode":"append"`
+		own      = `"_meta":{"antigravity":{"systemPrompt":{"append":"be brief"}}}`
+	)
+	ownCaps := map[string]any{"antigravity": map[string]any{"systemPrompt": map[string]any{"append": true}}}
+	resume := map[string]any{"resume": map[string]any{}}
+	for _, c := range []struct {
+		name     string
+		caps     map[string]any
+		resumeID string
+		want     string
+		preamble string
+	}{
+		{name: "the standard field wins", want: standard, caps: map[string]any{
+			"_meta": ownCaps, "sessionCapabilities": map[string]any{"systemPrompt": map[string]any{}}}},
+		{name: "a known agent's own field", caps: map[string]any{"_meta": ownCaps}, want: own},
+		{name: "neither", caps: map[string]any{}, preamble: "be brief"},
+		{name: "a carried-on session keeps what it has", resumeID: "old",
+			caps: map[string]any{"_meta": ownCaps, "sessionCapabilities": resume}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tr, fa := startTransport(t, newRecordingHandler())
+			res := runHandshake(tr, AgentSpec{instructions: "be brief"}, c.resumeID)
+			answerInit(t, fa, c.caps)
+			m := fa.readMsg(t)
+			for _, field := range []string{standard, own} {
+				if got := strings.Contains(string(m.Params), field); got != (field == c.want) {
+					t.Errorf("%s = %s, holds %s = %v", m.Method, m.Params, field, got)
+				}
+			}
+			fa.writeResult(t, m.ID, map[string]any{"sessionId": "s1"})
+			if r := <-res; r.err != nil || r.s.preamble != c.preamble {
+				t.Fatalf("handshake = %+v, want preamble %q", r, c.preamble)
+			}
+		})
 	}
 }
 

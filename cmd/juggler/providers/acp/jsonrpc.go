@@ -29,6 +29,7 @@ var errTransportClosed = errors.New("acp: transport closed")
 const (
 	rpcCodeInvalidParams  = -32602
 	rpcCodeMethodNotFound = -32601
+	rpcCodeInternalError  = -32603
 )
 
 // rpcError is a JSON-RPC 2.0 error object. It doubles as a Go error so a failed

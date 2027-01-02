@@ -1057,6 +1057,7 @@
   "It has Juggler open now, and can come straight in next time.": "Juggler ist dort jetzt geöffnet, und beim nächsten Mal kommt es direkt herein.",
   "It has this session open now, and can come straight in next time.": "Diese Sitzung ist dort jetzt geöffnet, und beim nächsten Mal kommt es direkt herein.",
   "It is a cache file, which Juggler rebuilds when it is missing": "Es ist eine Cache-Datei, die Juggler neu erstellt, wenn sie fehlt",
+  "It is also given Juggler's tools: {overrides}": "Außerdem erhält er die Werkzeuge von Juggler: {overrides}",
   "It never runs until it is corrected.": "Er wird erst ausgeführt, wenn er korrigiert ist.",
   "It was here": "Er war hier",
   "It won't start until you do. Check what it runs before trusting it.": "Er startet erst, wenn Sie das tun. Prüfen Sie, was er ausführt, bevor Sie ihm vertrauen.",

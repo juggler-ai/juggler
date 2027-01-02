@@ -688,9 +688,20 @@ func TestToolCalls(t *testing.T) {
 				t.Fatal(err)
 			}
 			req := tt.paused(t, "a.go", false)
+			host := tt.conv.thread("").host.Load()
 			if how == "disconnected" {
 				_ = conn.Close()
-				time.Sleep(100 * time.Millisecond) // nothing tells when the host has seen it
+				// Nothing answers a closed connection, so the host is watched.
+				for deadline, gone := time.Now().Add(3*time.Second), false; !gone; time.Sleep(time.Millisecond) {
+					if time.Now().After(deadline) {
+						t.Fatal("the host never saw the caller go")
+					}
+					host.guard.acquire()
+					for _, c := range host.taken {
+						gone = gone || c.gone
+					}
+					host.guard.release()
+				}
 			} else {
 				err = enc.Encode(rpcMessage{JSONRPC: "2.0", Method: "notifications/cancelled", Params: json.RawMessage(`{"requestId":7}`)})
 				if err == nil {
@@ -706,7 +717,6 @@ func TestToolCalls(t *testing.T) {
 				}
 			}
 			retry := tt.call("ls")
-			host := tt.conv.thread("").host.Load()
 			for deadline, queued := time.Now().Add(3*time.Second), 0; queued == 0; time.Sleep(time.Millisecond) {
 				if time.Now().After(deadline) {
 					t.Fatal("the retry never arrived")

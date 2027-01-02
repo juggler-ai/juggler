@@ -101,6 +101,15 @@ type threadSession struct {
 	host atomic.Pointer[toolHost]
 	// open is nil unless a prompt waits on a tool. Needs the submit token.
 	open *openPrompt
+	// expiry ends open's hold after holdTimeout; nil when no hold is timed.
+	expiry atomic.Pointer[time.Timer]
+}
+
+// stopExpiry stops timing the open prompt's hold.
+func (t *threadSession) stopExpiry() {
+	if timer := t.expiry.Swap(nil); timer != nil {
+		timer.Stop()
+	}
 }
 
 // turnState carries the callback and accumulators for one in-flight prompt.
@@ -407,6 +416,7 @@ func (t *threadSession) submitTurn(ctx context.Context, msg provider.Message, re
 				return nil, err
 			}
 			t.open = nil
+			t.stopExpiry()
 			p.ts.attach(ctx, callback)
 			for id, m := range results {
 				host.answer(id, mcptool.Result(m.Content, m.Parts, m.IsError))
@@ -549,6 +559,7 @@ func (t *threadSession) close() {
 	if tr := t.handshaking.Load(); tr != nil {
 		tr.close()
 	}
+	t.stopExpiry()
 	t.initLock.acquire()
 	sess := t.sess.Swap(nil)
 	if host := t.host.Swap(nil); host != nil {

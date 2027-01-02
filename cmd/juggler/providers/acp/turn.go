@@ -139,16 +139,20 @@ func (t *threadSession) pause(p *openPrompt, calls []*parkedCall) (*provider.Str
 	t.open = p
 	p.pauses++
 	pause := p.pauses
-	time.AfterFunc(holdTimeout, func() { t.expire(p, pause) })
+	if old := t.expiry.Swap(time.AfterFunc(holdTimeout, func() { t.expire(p, pause) })); old != nil {
+		old.Stop()
+	}
 	return res, nil
 }
 
-// expire abandons p if it still waits on the calls of the given pause. p stays
-// open, so the next Submit reports any results it brings.
+// expire abandons p if it still waits on the calls of the given pause in a
+// thread not closed. p stays open, so the next Submit reports any results it
+// brings.
 func (t *threadSession) expire(p *openPrompt, pause int) {
 	<-t.submit
 	defer func() { t.submit <- struct{}{} }()
-	if t.open != p || p.pauses != pause {
+	// Only close takes a paused thread's host away.
+	if t.open != p || p.pauses != pause || t.host.Load() == nil {
 		return
 	}
 	jlog.Info("[acp] no tool results after %s; cancelling the prompt", holdTimeout)
@@ -159,6 +163,7 @@ func (t *threadSession) expire(p *openPrompt, pause int) {
 // finish reports the prompt that ended.
 func (t *threadSession) finish(p *openPrompt, host *toolHost) (*provider.StreamResult, error) {
 	t.open = nil
+	t.stopExpiry()
 	t.turn.CompareAndSwap(p.ts, nil)
 	if host != nil {
 		host.release("The turn ended before the tool ran.")
@@ -188,6 +193,7 @@ const stoppedText = "The user stopped this turn."
 // until it ends, dropping the session after abandonTimeout.
 func (t *threadSession) abandon(p *openPrompt, host *toolHost, reason string) {
 	t.open = nil
+	t.stopExpiry()
 	p.ts.discard()
 	t.turn.CompareAndSwap(p.ts, nil)
 	if !p.finished() {

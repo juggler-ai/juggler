@@ -455,7 +455,7 @@ export function seedAcpOptions(cfg) {
   return {
     acpOptions: Object.entries(options).map(([id, value]) => ({ id, value: String(value) })),
     acpOffer: null,
-    // No control yet; carried so that saving the form keeps it.
+    // The form has no control for it; carried so that saving keeps it.
     toolOverrides: cfg?.toolOverrides,
   };
 }

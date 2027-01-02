@@ -1057,6 +1057,7 @@
   "It has Juggler open now, and can come straight in next time.": "そのデバイスで Juggler が開いています。次回からはそのまま入れます。",
   "It has this session open now, and can come straight in next time.": "そのデバイスでこのセッションが開いています。次回からはそのまま入れます。",
   "It is a cache file, which Juggler rebuilds when it is missing": "これはキャッシュファイルで、存在しない場合は Juggler が作り直します",
+  "It is also given Juggler's tools: {overrides}": "このエージェントには Juggler のツールも渡されます: {overrides}",
   "It never runs until it is corrected.": "修正されるまで実行されません。",
   "It was here": "ここにありました",
   "It won't start until you do. Check what it runs before trusting it.": "信頼するまで起動しません。信頼する前に、何を実行するか確認してください。",

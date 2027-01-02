@@ -1057,6 +1057,7 @@
   "It has Juggler open now, and can come straight in next time.": "它现在已打开 Juggler，下次可以直接进入。",
   "It has this session open now, and can come straight in next time.": "它现在已打开此会话，下次可以直接进入。",
   "It is a cache file, which Juggler rebuilds when it is missing": "这是缓存文件，缺失时 Juggler 会重新生成",
+  "It is also given Juggler's tools: {overrides}": "它还会获得 Juggler 的工具：{overrides}",
   "It never runs until it is corrected.": "在修正之前它不会运行。",
   "It was here": "它曾在这里",
   "It won't start until you do. Check what it runs before trusting it.": "在你信任它之前它不会启动。信任前请先检查它会运行什么。",

@@ -1057,6 +1057,7 @@
   "It has Juggler open now, and can come straight in next time.": "그 기기에 Juggler가 열려 있으며, 다음부터는 바로 들어올 수 있습니다.",
   "It has this session open now, and can come straight in next time.": "그 기기에 이 세션이 열려 있으며, 다음부터는 바로 들어올 수 있습니다.",
   "It is a cache file, which Juggler rebuilds when it is missing": "캐시 파일이므로 없으면 Juggler가 다시 만듭니다",
+  "It is also given Juggler's tools: {overrides}": "이 에이전트에는 Juggler의 도구도 제공됩니다: {overrides}",
   "It never runs until it is corrected.": "수정될 때까지 실행되지 않습니다.",
   "It was here": "여기에 있었습니다",
   "It won't start until you do. Check what it runs before trusting it.": "신뢰할 때까지 시작되지 않습니다. 신뢰하기 전에 무엇을 실행하는지 확인하세요.",

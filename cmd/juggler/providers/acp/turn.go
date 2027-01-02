@@ -67,7 +67,7 @@ func (p *openPrompt) toolResults(msgs []provider.Message) (results map[string]pr
 		switch {
 		case m.Type == "tool-result" && slices.ContainsFunc(p.waiting, func(c *parkedCall) bool { return c.id == m.ToolUseID }):
 			results[m.ToolUseID] = m
-		case saidToAgent(m.Type) && len(results) > 0:
+		case worthSending(m) && len(results) > 0:
 			spoke = true
 		}
 	}

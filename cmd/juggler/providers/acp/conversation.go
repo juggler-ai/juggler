@@ -839,7 +839,7 @@ func latestUserMessage(msgs []provider.Message) (provider.Message, bool) {
 		if found && provider.MessageTypeToRole(m.Type) == "assistant" {
 			break
 		}
-		if !saidToAgent(m.Type) || strings.TrimSpace(m.Content) == "" && len(m.Parts) == 0 {
+		if !worthSending(m) {
 			continue
 		}
 		if found {
@@ -856,6 +856,11 @@ func latestUserMessage(msgs []provider.Message) (provider.Message, bool) {
 func saidToAgent(kind string) bool {
 	// Context items and tool results also have the user role, but are not.
 	return kind == "user" || kind == "system-reminder" || kind == "guidance"
+}
+
+// worthSending reports whether m is said to the agent and has something in it.
+func worthSending(m provider.Message) bool {
+	return saidToAgent(m.Type) && (strings.TrimSpace(m.Content) != "" || len(m.Parts) > 0)
 }
 
 // imageWithheldNote tells a text-only agent that the user attached images it

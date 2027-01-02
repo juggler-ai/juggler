@@ -618,6 +618,22 @@ func TestToolCalls(t *testing.T) {
 		}
 	})
 
+	t.Run("an empty note after the results carries the prompt on", func(t *testing.T) {
+		tt := startToolTurn(t, ctx, true)
+		reply := tt.call("ls")
+		req := tt.paused(t, "a.go", false)
+		req.Messages = append(req.Messages, provider.Message{Type: "system-reminder", Content: " \n"})
+
+		done := tt.submit(ctx, req, newChunkCollector())
+		if got := replyText(await(t, reply)); !strings.Contains(got, `"a.go"`) || strings.Contains(got, `"isError":true`) {
+			t.Fatalf("agent was answered %s, want the result", got)
+		}
+		tt.fa.writeResult(t, tt.prompt.ID, map[string]any{"stopReason": "end_turn"})
+		if sr := await(t, done); sr.err != nil || sr.res.StopReason != provider.StopReasonEndTurn {
+			t.Fatalf("submit = %+v, %v", sr.res, sr.err)
+		}
+	})
+
 	t.Run("Cancel answers a paused call", func(t *testing.T) {
 		tt := startToolTurn(t, ctx, true)
 		reply := tt.call("ls")

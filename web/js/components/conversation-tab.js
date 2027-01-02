@@ -949,6 +949,14 @@ class ConversationTab extends JugglerElement {
    * deliberate focus change — by then focus is where they put it. Hiding or
    * removing the tab ends it too, as do keyboard navigation (the user is
    * driving the item list, not composing) and an overlay owning the keyboard.
+   *
+   * So does this window losing the keyboard, to another frame or another app.
+   * That leaves focus on <body> as stranding does, but the keyboard is
+   * somewhere real, and taking it back would fight whoever has it: two
+   * same-origin frames each watching (test lanes of one window) would hand it
+   * to and fro in microtasks, and their one event loop would never run a task
+   * again. The window's blur is dispatched inside the focus() that took the
+   * keyboard, before the focusout's deferred judgement runs.
    * @private
    */
   _watchStrandedInputFocus() {
@@ -982,6 +990,8 @@ class ConversationTab extends JugglerElement {
     this.addEventListener('focusout', () => queueMicrotask(judge), { signal });
     document.addEventListener('pointerdown', end, { capture: true, signal });
     document.addEventListener('keydown', end, { capture: true, signal });
+    // Not capture: an element's blur reaches window listeners only in capture.
+    window.addEventListener('blur', end, { signal });
     judge();
   }
 

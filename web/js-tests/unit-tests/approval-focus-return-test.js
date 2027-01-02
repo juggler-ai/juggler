@@ -19,7 +19,8 @@
  * Covers both halves of the rule: that focus comes back at all, and that it is
  * reclaimed when the answer's re-render bounces it to <body> a beat later — a
  * hand-back that fires once has already spent itself by then. And that the
- * user's next action ends the hand-back, so it never fights them.
+ * user's next action, or another frame taking the keyboard, ends the hand-back,
+ * so it never fights them.
  * @module unit-tests/approval-focus-return-test
  */
 
@@ -216,7 +217,36 @@ export async function runTests() {
       'the hand-back must stand down once the user acts, but it took focus back after a pointerdown'
     );
 
-    passed = 3;
+    // Another frame taking the keyboard ends the hand-back too. It leaves this
+    // document's focus on <body>, as a stranding re-render does, but the
+    // keyboard is somewhere real: taking it back would fight that frame, and
+    // two documents each watching to take it back (the lanes of one test
+    // window, each after answering an approval) hand it to and fro in
+    // microtasks forever, and the window's one event loop never runs a task
+    // again. The parent window stands in for the other frame: every lane is a
+    // same-origin frame of one.
+    const other = window.parent;
+    assert(other !== window, 'precondition: this suite runs in a frame, so another frame can take the keyboard');
+    host.dispatchEvent(new CustomEvent('restore-input-focus', { bubbles: true, composed: true }));
+    await waitFor(
+      () => document.activeElement === textarea,
+      { timeoutMs: 2000, description: 'the hand-back to place focus in the message box again' }
+    );
+    const elsewhere = other.document.createElement('button');
+    elsewhere.textContent = 'another frame';
+    other.document.body.appendChild(elsewhere);
+    try {
+      elsewhere.focus();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      assert(
+        other.document.activeElement === elsewhere && document.activeElement !== textarea,
+        'the hand-back must leave the keyboard with another frame that took it, but the message box took it back'
+      );
+    } finally {
+      elsewhere.remove();
+    }
+
+    passed = 4;
   } catch (e) {
     failed = 1;
     errors.push(e instanceof Error ? e.message : String(e));
